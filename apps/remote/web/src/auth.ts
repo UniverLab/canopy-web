@@ -83,13 +83,7 @@ function sessionCookiePresent(): boolean {
   return false;
 }
 
-/**
- * The login behind the session cookie, or null when signed out. Skips the
- * request entirely when no session is hinted and no session cookie reads
- * (fail open: an unreadable hint still fetches, so signed-in boot never
- * breaks on storage).
- */
-export async function fetchLogin(fetchImpl: typeof fetch = fetch): Promise<string | null> {
+async function fetchMeBody(fetchImpl: typeof fetch = fetch): Promise<Record<string, unknown> | null> {
   if (!hintArmed() && !sessionCookiePresent()) {
     return null;
   }
@@ -112,9 +106,44 @@ export async function fetchLogin(fetchImpl: typeof fetch = fetch): Promise<strin
   } catch {
     return null;
   }
-  if (typeof body === "object" && body !== null && typeof (body as { login: unknown }).login === "string") {
+  if (typeof body !== "object" || body === null) {
+    return null;
+  }
+  return body as Record<string, unknown>;
+}
+
+/**
+ * The identity behind the session cookie, or null when signed out. A
+ * response without a numeric uid reads as signed out: the guest flow
+ * needs both fields. Skips the request entirely when no session is
+ * hinted and no session cookie reads (fail open: an unreadable hint
+ * still fetches, so signed-in boot never breaks on storage).
+ */
+export async function fetchIdentity(
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ login: string; uid: number } | null> {
+  const body = await fetchMeBody(fetchImpl);
+  if (
+    body !== null &&
+    typeof body.login === "string" &&
+    typeof body.uid === "number" &&
+    Number.isSafeInteger(body.uid)
+  ) {
     armSessionHint();
-    return (body as { login: string }).login;
+    return { login: body.login, uid: body.uid };
+  }
+  return null;
+}
+
+/**
+ * The login behind the session cookie, or null when signed out. Kept
+ * for the non-guest flows; the guest flow uses fetchIdentity instead.
+ */
+export async function fetchLogin(fetchImpl: typeof fetch = fetch): Promise<string | null> {
+  const body = await fetchMeBody(fetchImpl);
+  if (body !== null && typeof body.login === "string") {
+    armSessionHint();
+    return body.login;
   }
   return null;
 }

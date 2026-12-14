@@ -64,7 +64,7 @@ test("a real browser connects past /turn with no forbidden_origin", async ({ pag
     return { status: res.status, body: (await res.json()) as unknown };
   });
   expect(me.status).toBe(200);
-  expect(me.body).toEqual({ login: LOGIN });
+  expect(me.body).toEqual({ login: LOGIN, uid: UID });
 
   // The audit's 02a fetch from the real browser: a same-origin GET sends no
   // Origin, but Sec-Fetch-Site: same-origin. No host is online, so no_host

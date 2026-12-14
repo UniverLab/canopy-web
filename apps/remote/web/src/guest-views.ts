@@ -8,7 +8,7 @@
 // bundle's chunk. No pairing, no picker, no hub-level control of any kind.
 
 import { armSessionHint } from "./auth.js";
-import { canonicalInviteCode, inviteFormError } from "./guest-invite.js";
+import { formatInvite, inviteFormError, parseInvite } from "./guest-invite.js";
 import { renderTopbar, wireAccount } from "./chrome.js";
 import { rememberGuestReturn } from "./entry-path.js";
 import { syncHeaderFondo } from "./fondo.js";
@@ -200,11 +200,12 @@ export function createGuestView(
       <form id="guest-invite-form" class="invite-form" novalidate>
         <label>Invite code
           <input id="guest-invite-code" name="invite" autocomplete="off" autocapitalize="characters"
-            spellcheck="false" placeholder="CNR-XXXX-XXXX-XXXX-XXXX" maxlength="64"
+            spellcheck="false" placeholder="CNR-XXXX-XXXX-XXXX-XXXX.…" maxlength="128"
             aria-describedby="guest-invite-hint guest-invite-error" aria-invalid="false"
             value="${esc(inviteDraft)}">
         </label>
-        <p class="invite-hint" id="guest-invite-hint">Case, spaces and dashes do not matter.</p>
+        <p class="invite-hint" id="guest-invite-hint">Case, spaces and dashes do not matter.
+        A current link carries a second part after a dot; old links need a new invite.</p>
         <p class="field-error" id="guest-invite-error" role="alert" hidden></p>
         <button type="submit" class="primary">Join</button>
       </form>
@@ -225,8 +226,8 @@ export function createGuestView(
         return;
       }
       inviteDraft = input.value;
-      const canonical = canonicalInviteCode(input.value);
-      if (canonical === null) {
+      const parsed = parseInvite(input.value);
+      if (parsed === null) {
         error.textContent = inviteFormError(input.value);
         error.hidden = false;
         input.setAttribute("aria-invalid", "true");
@@ -236,7 +237,7 @@ export function createGuestView(
       error.textContent = "";
       error.hidden = true;
       input.setAttribute("aria-invalid", "false");
-      callbacks.onInviteSubmit?.(canonical);
+      callbacks.onInviteSubmit?.(formatInvite(parsed));
     });
   }
 

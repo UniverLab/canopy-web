@@ -364,5 +364,5 @@ export async function handleMe(req: Request, env: AuthEnv): Promise<Response> {
   if (session === null) {
     return json({ error: "unauthorized" }, 401);
   }
-  return json({ login: session.login }, 200);
+  return json({ login: session.login, uid: session.uid }, 200);
 }

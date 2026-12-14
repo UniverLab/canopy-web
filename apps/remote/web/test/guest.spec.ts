@@ -110,6 +110,9 @@ test("screenshots a guest inside a granted session", async ({ page }, testInfo) 
 // A guest link without #invite= (or a code the relay refused) lands on
 // the invite form: one labelled field tied to its hint and its error,
 // checked against the code format, sent in the canonical form.
+const TEST_SECRET = "K7Q3HM9P2XACDEFGHJKMNPQRST";
+const TEST_DOTTED = `CNR-7K3Q-HM9P-2XAB-CDEF.${TEST_SECRET}`;
+
 test("a guest without a code types it into the invite form", async ({ page }) => {
   await page.goto("/fake.html?screen=guest&invite=ask");
   const field = page.getByLabel("Invite code");
@@ -122,24 +125,29 @@ test("a guest without a code types it into the invite form", async ({ page }) =>
   await expect(field).toHaveAttribute("aria-invalid", "true");
   await expect(field).toBeFocused();
   expect(await page.evaluate(() => window.__fake.guestInvites?.() ?? [])).toEqual([]);
-  // Lowercase with spaces is fine: the host's canonical form is sent.
-  await field.fill("7k3q hm9p 2xab cdef");
+  // Bare door without a secret: asks for a new invite instead of admitting.
+  await field.fill("CNR-7K3Q-HM9P-2XAB-CDEF");
   await field.press("Enter");
+  await expect(page.locator("#guest-invite-notice")).toContainText("new invite");
+  expect(await page.evaluate(() => window.__fake.guestInvites?.() ?? [])).toEqual([]);
+  // Lowercase with spaces is fine: the host's canonical dotted form is sent.
+  await page.getByLabel("Invite code").fill(`7k3q hm9p 2xab cdef.${TEST_SECRET.toLowerCase()}`);
+  await page.getByLabel("Invite code").press("Enter");
   await expect(page.locator('[data-session="smoke"]')).toBeVisible();
-  expect(await page.evaluate(() => window.__fake.guestInvites?.() ?? [])).toEqual(["CNR-7K3Q-HM9P-2XAB-CDEF"]);
+  expect(await page.evaluate(() => window.__fake.guestInvites?.() ?? [])).toEqual([TEST_DOTTED]);
 });
 
 test("a refused invite asks again with the reason, never the pairing message", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 360, height: 640 });
   await page.goto("/fake.html?screen=guest&invite=refuse");
-  await page.getByLabel("Invite code").fill("CNR-7K3Q-HM9P-2XAB-CDEF");
+  await page.getByLabel("Invite code").fill(TEST_DOTTED);
   await page.getByRole("button", { name: "Join" }).click();
   const notice = page.locator("#guest-invite-notice");
   await expect(notice).toContainText("did not accept this invite code");
   await expect(notice).toHaveAttribute("role", "alert");
   await expect(page.locator("body")).not.toContainText("no longer paired");
   // Prefilled, so a retry with a fresh code is one edit away.
-  await expect(page.getByLabel("Invite code")).toHaveValue("CNR-7K3Q-HM9P-2XAB-CDEF");
+  await expect(page.getByLabel("Invite code")).toHaveValue(TEST_DOTTED);
   const overflow = await page.evaluate(() => {
     const doc = document.scrollingElement ?? document.documentElement;
     return doc.scrollWidth - doc.clientWidth;
@@ -148,7 +156,7 @@ test("a refused invite asks again with the reason, never the pairing message", a
   const join = await page.getByRole("button", { name: "Join" }).boundingBox();
   expect(join?.height ?? 0).toBeGreaterThanOrEqual(44);
   await page.screenshot({ path: testInfo.outputPath("guest-invite-refused.png") });
-  await page.getByLabel("Invite code").fill("CNR-1111-0000-1111-0000");
+  await page.getByLabel("Invite code").fill("CNR-1111-0000-1111-0000.MMMMMMMMMMMMMMMMMMMMMMMMMM");
   await page.getByRole("button", { name: "Join" }).click();
   await expect(page.locator('[data-session="smoke"]')).toBeVisible();
 });

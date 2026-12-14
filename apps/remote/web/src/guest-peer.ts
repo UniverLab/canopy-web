@@ -2,8 +2,9 @@
 // The guest side of the WebRTC handshake with one host, split out of
 // guest.ts to keep the guest entry a readable size.
 
-import { b64decode, idFromSpki, importSpkiVerifyKey, signOffer, verifyAnswer } from "./crypto.js";
+import { b64decode, idFromSpki, importSpkiVerifyKey, verifyAnswer } from "./crypto.js";
 import type { DeviceKey } from "./crypto.js";
+import { buildGuestOffer } from "./guest-offer.js";
 import { getGuestHost, guestHostKey, saveGuestHost } from "./guest-store.js";
 import type { GuestHostRecord } from "./guest-store.js";
 import { asConnectFail, asIceCandidate, connectFailMessage, isBye, loadIceServers } from "./peer.js";
@@ -16,6 +17,14 @@ export interface GuestPeerDeps {
   ownerUid: number;
   hostId: string;
   device: DeviceKey;
+  /** The guest's login: the host verifies the offer against it. */
+  login: string;
+  /** The guest's uid: the host verifies the offer against it. */
+  uid: number;
+  /** The unspent binding secret, or null once spent or never issued. */
+  secret: string | null;
+  /** Called when the host refuses the first offer as bad_signature. */
+  onBadSignature?: () => void;
   fetchTurn?: TurnFetcher;
   createConnection?: PeerConnectionFactory;
   nowMs?: () => number;
@@ -55,6 +64,10 @@ export class GuestPeer {
   private readonly ownerUid: number;
   private readonly hostId: string;
   private readonly device: DeviceKey;
+  private readonly login: string;
+  private readonly uid: number;
+  private readonly secret: string | null;
+  private readonly onBadSignature: (() => void) | null;
   private readonly fetchTurn: TurnFetcher;
   private readonly createConnection: PeerConnectionFactory;
   private readonly nowMs: () => number;
@@ -75,6 +88,10 @@ export class GuestPeer {
     this.ownerUid = deps.ownerUid;
     this.hostId = deps.hostId;
     this.device = deps.device;
+    this.login = deps.login;
+    this.uid = deps.uid;
+    this.secret = deps.secret;
+    this.onBadSignature = deps.onBadSignature ?? null;
     this.fetchTurn = deps.fetchTurn ?? ((url) => globalThis.fetch(url));
     this.createConnection = deps.createConnection ?? ((config) => new RTCPeerConnection(config));
     this.nowMs = deps.nowMs ?? (() => Date.now());
@@ -146,15 +163,17 @@ export class GuestPeer {
         throw new Error("Could not create an offer");
       }
       const ts = String(Math.floor(this.nowMs() / 1000));
-      this.offerSig = await signOffer(this.device.privateKey, this.hostId, ts, sdp);
-      this.relay.send(this.target, {
-        t: "offer",
-        device_id: this.device.deviceId,
+      const guestOffer = await buildGuestOffer({
+        hostId: this.hostId,
+        login: this.login,
+        uid: this.uid,
         ts,
         sdp,
-        sig: this.offerSig,
-        device_spki: this.device.spkiB64,
+        device: this.device,
+        secret: this.secret,
       });
+      this.offerSig = guestOffer.sig;
+      this.relay.send(this.target, guestOffer);
       await new Promise<void>((resolve, reject) => {
         this.settleOpen = { resolve, reject };
       });
@@ -212,6 +231,9 @@ export class GuestPeer {
     }
     const failReason = asConnectFail(body);
     if (failReason !== null) {
+      if (failReason === "bad_signature") {
+        this.onBadSignature?.();
+      }
       this.fail(connectFailMessage(failReason));
       return;
     }
