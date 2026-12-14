@@ -79,7 +79,7 @@ canopy-graphs or use it as a template.
 
 | Script            | What it does                                    |
 | ----------------- | ----------------------------------------------- |
-| `npm run lint`    | eslint over the repo                            |
+| `npm run lint`    | eslint over the repo and workflow SHA-pin/permissions checks |
 | `npm run typecheck` | `tsc --noEmit` (strict)                       |
 | `npm test`        | vitest suite (documents + worker)                |
 | `npm run test:worker` | worker suite only, in the Workers runtime    |
@@ -92,7 +92,8 @@ Canopy's `graph validate` agree on — import them, never copy them.
 
 The install redirector lives in `apps/graphs/` (Cloudflare Worker
 `canopy-graphs`, behind `graphs.univerlab.org`). Deploys are manual only
-(`.github/workflows/deploy.yml`, `workflow_dispatch`). Before the first
+and run from `main` (`.github/workflows/deploy.yml`, `workflow_dispatch`;
+other refs skip the job). Before the first
 deploy, follow the one-time setup in [apps/graphs/README.md](apps/graphs/README.md):
 enable Analytics Engine on the account, bind the custom domain, and set
 `CLOUDFLARE_API_TOKEN`.

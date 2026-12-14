@@ -88,8 +88,11 @@ describe("inviteFormError", () => {
   it("passes a code in any accepted form and names the format otherwise", () => {
     expect(inviteFormError(CODE)).toBeNull();
     expect(inviteFormError("7k3q hm9p 2xab cdef")).toBeNull();
+    expect(inviteFormError(`${CODE}.K7Q3HM9P2XACDEFGHJKMNPQRST`)).toBeNull();
     expect(inviteFormError("")).toBe(INVITE_FORMAT_ERROR);
     expect(inviteFormError("CNR-7K3Q")).toBe(INVITE_FORMAT_ERROR);
+    expect(inviteFormError(`${CODE}.short`)).toBe(INVITE_FORMAT_ERROR);
+    expect(INVITE_FORMAT_ERROR).toContain("dot");
   });
 });
 

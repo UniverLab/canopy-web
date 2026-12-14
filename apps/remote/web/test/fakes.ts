@@ -297,6 +297,33 @@ export async function signTestAnswer(
   return b64encode(new Uint8Array(sig));
 }
 
+/** One guest offer as the new shape carries it: `pubkey`, no `device_id`. */
+export interface GuestOfferEnvelope {
+  sig: unknown;
+  [key: string]: unknown;
+}
+
+// The fake host's answer to a guest offer in the new shape: it reads the
+// signature off the offer body (no device_id field exists anymore) and
+// signs the answer over the device id and that signature, the way the
+// hub's guest path does.
+export async function answerGuestOffer(
+  host: TestHost,
+  deviceId: string,
+  offer: GuestOfferEnvelope,
+  sdp: string,
+): Promise<{ t: "answer"; sdp: string; sig: string; host_spki: string }> {
+  if (typeof offer.sig !== "string") {
+    throw new Error("guest offer carries no signature");
+  }
+  return {
+    t: "answer",
+    sdp,
+    sig: await signTestAnswer(host.privateKey, deviceId, offer.sig, sdp),
+    host_spki: host.record.host_spki,
+  };
+}
+
 export interface VisibilityHarness {
   visibility: { isVisible: () => boolean; onChange: (callback: () => void) => () => void };
   setVisible: (visible: boolean) => void;

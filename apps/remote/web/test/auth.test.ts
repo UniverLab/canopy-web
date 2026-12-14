@@ -4,6 +4,7 @@ import { SESSION_HINT_COOKIE } from "../../worker/src/protocol.js";
 import {
   armSessionHint,
   clearSessionHint,
+  fetchIdentity,
   fetchLogin,
   SESSION_HINT_KEY,
   signOut,
@@ -59,35 +60,35 @@ function breakStorage(): { restore: () => void } {
 
 describe("fetchLogin", () => {
   it("skips the request without a session hint or cookie", async () => {
-    const { fetchImpl, calls } = stubFetch(() => json({ login: "octo" }, 200));
+    const { fetchImpl, calls } = stubFetch(() => json({ login: "octo", uid: 123 }, 200));
     await expect(fetchLogin(fetchImpl)).resolves.toBeNull();
     expect(calls).toEqual([]);
   });
 
   it("fetches when the hint cookie is present with empty localStorage", async () => {
     document.cookie = `${SESSION_HINT_COOKIE}=1; path=/`;
-    const { fetchImpl, calls } = stubFetch(() => json({ login: "octo" }, 200));
+    const { fetchImpl, calls } = stubFetch(() => json({ login: "octo", uid: 123 }, 200));
     await expect(fetchLogin(fetchImpl)).resolves.toBe("octo");
     expect(calls).toHaveLength(1);
   });
 
   it("fetches when the hint cookie is present, hint or not", async () => {
     document.cookie = `${SESSION_HINT_COOKIE}=1; path=/`;
-    const { fetchImpl, calls } = stubFetch(() => json({ login: "octo" }, 200));
+    const { fetchImpl, calls } = stubFetch(() => json({ login: "octo", uid: 123 }, 200));
     await expect(fetchLogin(fetchImpl)).resolves.toBe("octo");
     expect(calls).toHaveLength(1);
   });
 
   it("ignores a cookie whose name merely contains the hint name", async () => {
     document.cookie = `other_${SESSION_HINT_COOKIE}=1; path=/`;
-    const { fetchImpl, calls } = stubFetch(() => json({ login: "octo" }, 200));
+    const { fetchImpl, calls } = stubFetch(() => json({ login: "octo", uid: 123 }, 200));
     await expect(fetchLogin(fetchImpl)).resolves.toBeNull();
     expect(calls).toEqual([]);
   });
 
   it("returns the login behind the session cookie and keeps the hint armed", async () => {
     armSessionHint();
-    const { fetchImpl, calls } = stubFetch(() => json({ login: "octo" }, 200));
+    const { fetchImpl, calls } = stubFetch(() => json({ login: "octo", uid: 123 }, 200));
     await expect(fetchLogin(fetchImpl)).resolves.toBe("octo");
     expect(calls).toEqual([{ url: "/auth/me", init: undefined }]);
     expect(localStorage.getItem(SESSION_HINT_KEY)).toBe("1");
@@ -96,7 +97,7 @@ describe("fetchLogin", () => {
   it("arms the hint on 200", async () => {
     document.cookie = `${SESSION_HINT_COOKIE}=1; path=/`;
     expect(localStorage.getItem(SESSION_HINT_KEY)).toBeNull();
-    const { fetchImpl } = stubFetch(() => json({ login: "octo" }, 200));
+    const { fetchImpl } = stubFetch(() => json({ login: "octo", uid: 123 }, 200));
     await expect(fetchLogin(fetchImpl)).resolves.toBe("octo");
     expect(localStorage.getItem(SESSION_HINT_KEY)).toBe("1");
   });
@@ -124,11 +125,28 @@ describe("fetchLogin", () => {
   it("fetches when storage is denied (fail open)", async () => {
     const storage = breakStorage();
     try {
-      const { fetchImpl, calls } = stubFetch(() => json({ login: "octo" }, 200));
+      const { fetchImpl, calls } = stubFetch(() => json({ login: "octo", uid: 123 }, 200));
       await expect(fetchLogin(fetchImpl)).resolves.toBe("octo");
       expect(calls).toHaveLength(1);
     } finally {
       storage.restore();
+    }
+  });
+});
+
+describe("fetchIdentity", () => {
+  it("returns the login and uid behind the session cookie", async () => {
+    armSessionHint();
+    const { fetchImpl } = stubFetch(() => json({ login: "octo", uid: 123 }, 200));
+    await expect(fetchIdentity(fetchImpl)).resolves.toEqual({ login: "octo", uid: 123 });
+  });
+
+  it("reads a response without a numeric uid as signed out, while fetchLogin keeps working", async () => {
+    armSessionHint();
+    for (const body of [{ login: "octo" }, { login: "octo", uid: "123" }, { login: "octo", uid: 1.5 }]) {
+      const { fetchImpl } = stubFetch(() => json(body, 200));
+      await expect(fetchIdentity(fetchImpl)).resolves.toBeNull();
+      await expect(fetchLogin(fetchImpl)).resolves.toBe("octo");
     }
   });
 });

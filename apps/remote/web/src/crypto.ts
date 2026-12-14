@@ -38,17 +38,17 @@ export function b64decode(b64: string): Uint8Array {
   return bytes;
 }
 
-function utf8(message: string): Uint8Array {
+export function utf8(message: string): Uint8Array {
   return new TextEncoder().encode(message);
 }
 
 // Copy into a fresh ArrayBuffer-backed view for the WebCrypto typed-array
 // generics (Uint8Array<ArrayBufferLike> is not a BufferSource).
-function view(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
+export function view(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
   return new Uint8Array(bytes);
 }
 
-function subtle(): SubtleCrypto {
+export function subtle(): SubtleCrypto {
   return globalThis.crypto.subtle;
 }
 

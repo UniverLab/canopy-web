@@ -23,12 +23,15 @@ export interface InviteStorage {
 const ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 /** Symbols in one code, without the `CNR` prefix and the dashes. */
 const CODE_SYMBOLS = 16;
+/** Symbols in the binding secret after the dot: never sent to the relay. */
+export const SECRET_SYMBOLS = 26;
 /** Where the tab keeps one link's code. */
 const STORAGE_PREFIX = "canopy.remote.invite:";
 
 /** Shown under the form when the typed text is not a code at all. */
 export const INVITE_FORMAT_ERROR =
-  "That is not an invite code: it reads CNR- and 16 letters or digits.";
+  "That is not an invite code: it reads CNR- and 16 letters or digits, " +
+  "then a dot and 26 letters or digits after it.";
 
 /** The relay refused the code before this tab ever joined with it. */
 export const INVITE_REFUSED_MESSAGE =
@@ -41,29 +44,78 @@ export const INVITE_SPENT_MESSAGE =
   "Ask the host for a new one to reconnect.";
 
 /**
+ * A link too old to bind this device's key: the door part alone, or a
+ * first offer the host refused. The guest needs a fresh invite link.
+ */
+export const NEW_INVITE_MESSAGE =
+  "The host needs to issue a new invite for this device. Ask for a new link.";
+
+/** One parsed invite: the relay's door, and the binding secret or null. */
+export interface ParsedInvite {
+  door: string;
+  secret: string | null;
+}
+
+/**
+ * ASCII case fold plus the host's confusable reads (`I`/`L` as 1, `O`
+ * as 0), with dashes and whitespace dropped. Mirrors the host's
+ * normalize_code_input; only ASCII folds, so ß never becomes "SS".
+ */
+function foldSymbols(input: string): string {
+  return input
+    .replace(/[-\s]/g, "")
+    .replace(/[a-z]/g, (c) => c.toUpperCase())
+    .replace(/[IL]/g, "1")
+    .replace(/O/g, "0");
+}
+
+function isCrockford(core: string, len: number): boolean {
+  return core.length === len && [...core].every((c) => ALPHABET.includes(c));
+}
+
+function canonicalDoor(core: string): string | null {
+  const rest = core.length === 3 + CODE_SYMBOLS && core.startsWith("CNR") ? core.slice(3) : core;
+  if (!isCrockford(rest, CODE_SYMBOLS)) {
+    return null;
+  }
+  return `CNR-${rest.slice(0, 4)}-${rest.slice(4, 8)}-${rest.slice(8, 12)}-${rest.slice(12)}`;
+}
+
+/**
+ * Split `door.secret` on the first dot and canonicalise both halves, or
+ * null when either half is not a code. A bare door part (an old link)
+ * parses with a null secret: the page accepts it but cannot bind a key
+ * with it.
+ */
+export function parseInvite(input: string): ParsedInvite | null {
+  const dot = input.indexOf(".");
+  if (dot === -1) {
+    const door = canonicalDoor(foldSymbols(input));
+    return door === null ? null : { door, secret: null };
+  }
+  const door = canonicalDoor(foldSymbols(input.slice(0, dot)));
+  const secret = foldSymbols(input.slice(dot + 1));
+  return door !== null && isCrockford(secret, SECRET_SYMBOLS) ? { door, secret } : null;
+}
+
+/** The canonical stored form: `door`, or `door.secret` with a secret. */
+export function formatInvite(parsed: ParsedInvite): string {
+  return parsed.secret === null ? parsed.door : `${parsed.door}.${parsed.secret}`;
+}
+
+/**
  * Hand-typed input to the canonical `CNR-XXXX-XXXX-XXXX-XXXX` form, or
  * null when it is not a code. Mirrors the host's normalize_code_input:
  * dashes and whitespace ignored, ASCII case folded, Crockford confusables
  * read as digits (`I`/`L` as 1, `O` as 0), the `CNR` prefix optional.
  */
 export function canonicalInviteCode(input: string): string | null {
-  let core = input
-    .replace(/[-\s]/g, "")
-    .replace(/[a-z]/g, (c) => c.toUpperCase())
-    .replace(/[IL]/g, "1")
-    .replace(/O/g, "0");
-  if (core.length === 3 + CODE_SYMBOLS && core.startsWith("CNR")) {
-    core = core.slice(3);
-  }
-  if (core.length !== CODE_SYMBOLS || [...core].some((c) => !ALPHABET.includes(c))) {
-    return null;
-  }
-  return `CNR-${core.slice(0, 4)}-${core.slice(4, 8)}-${core.slice(8, 12)}-${core.slice(12)}`;
+  return canonicalDoor(foldSymbols(input));
 }
 
 /** The form's verdict on typed text: an error message, or null when valid. */
 export function inviteFormError(input: string): string | null {
-  return canonicalInviteCode(input) === null ? INVITE_FORMAT_ERROR : null;
+  return parseInvite(input) === null ? INVITE_FORMAT_ERROR : null;
 }
 
 /**
@@ -103,7 +155,11 @@ function keyFor(link: GuestLink): string {
 export function loadInvite(link: GuestLink, storage = defaultStorage()): string | null {
   try {
     const stored = storage?.getItem(keyFor(link)) ?? null;
-    return stored === null ? null : canonicalInviteCode(stored);
+    if (stored === null) {
+      return null;
+    }
+    const parsed = parseInvite(stored);
+    return parsed === null ? null : formatInvite(parsed);
   } catch {
     return null;
   }

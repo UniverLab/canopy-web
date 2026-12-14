@@ -7,7 +7,7 @@
 // The hub authorizes everything from the relayed GitHub identity: this
 // side only renders what arrives and fails closed on forbidden.
 
-import { fetchLogin, signOut } from "./auth.js";
+import { fetchIdentity, signOut } from "./auth.js";
 import { CatalogStore } from "./catalog.js";
 import { createChannelHandler } from "./channel.js";
 import type { JoinedSnapshot } from "./channel.js";
@@ -19,9 +19,11 @@ import type { GuestPeerDeps } from "./guest-peer.js";
 import {
   INVITE_REFUSED_MESSAGE,
   INVITE_SPENT_MESSAGE,
-  canonicalInviteCode,
+  NEW_INVITE_MESSAGE,
   forgetInvite,
+  formatInvite,
   loadInvite,
+  parseInvite,
   saveInvite,
   takeInviteFragment,
 } from "./guest-invite.js";
@@ -65,12 +67,13 @@ export function parseGuestLink(pathname: string): GuestLink | null {
 }
 
 /**
- * The relay door for a guest of one owner, carrying the invite code. The
- * relay hashes the decoded `invite` value as is, so `code` must already be
- * canonical (see canonicalInviteCode).
+ * The relay door for a guest of one owner, carrying the invite's door
+ * part. The relay hashes the decoded `invite` value as is, so `door`
+ * must already be canonical. The binding secret never rides this URL.
  */
-export function guestRelayUrl(ownerUid: number, code: string): string {
-  return `${defaultRelayUrl()}?guest_of=${ownerUid}&invite=${encodeURIComponent(code)}`;
+export function guestRelayUrl(ownerUid: number, door: string): string {
+  const doorOnly = parseInvite(door)?.door ?? door.split(".", 1)[0] ?? door;
+  return `${defaultRelayUrl()}?guest_of=${ownerUid}&invite=${encodeURIComponent(doorOnly)}`;
 }
 
 
@@ -217,7 +220,7 @@ export interface GuestMountDeps {
   history: { replaceState(data: unknown, unused: string, url?: string): void };
   /** This tab's storage for the invite code (sessionStorage). */
   storage: InviteStorage | null;
-  fetchLogin: () => Promise<string | null>;
+  fetchIdentity: () => Promise<{ login: string; uid: number } | null>;
   signOut: () => Promise<void>;
   ensureDeviceKey: () => Promise<DeviceKey>;
   clearDevice: () => Promise<void>;
@@ -243,7 +246,7 @@ function defaultMountDeps(): GuestMountDeps {
     location: globalThis.location,
     history: globalThis.history,
     storage: sessionStore(),
-    fetchLogin,
+    fetchIdentity,
     signOut,
     ensureDeviceKey,
     clearDevice,
@@ -273,18 +276,19 @@ export async function mountGuest(root: HTMLElement, overrides: Partial<GuestMoun
   const fromFragment = link === null ? null : takeInviteFragment(deps.location, deps.history);
   if (link !== null) {
     if (fromFragment !== null) {
-      const canonical = canonicalInviteCode(fromFragment);
-      if (canonical === null) {
+      const parsed = parseInvite(fromFragment);
+      if (parsed === null) {
         inviteNotice = "The invite code in this link is malformed. Check it, or ask the host for a new link.";
         inviteDraft = fromFragment;
       } else {
-        saveInvite(link, canonical, deps.storage);
+        saveInvite(link, formatInvite(parsed), deps.storage);
       }
     }
     invite = inviteNotice === null ? loadInvite(link, deps.storage) : null;
   }
 
-  const login = await deps.fetchLogin();
+  const identity = await deps.fetchIdentity();
+  const login = identity?.login ?? null;
   const session = createGuestSession(root, {
     login,
     send: (data) => peer?.send(data) ?? false,
@@ -308,13 +312,15 @@ export async function mountGuest(root: HTMLElement, overrides: Partial<GuestMoun
     view.showInvalidLink();
     return;
   }
-  if (login === null) {
+  if (identity === null || !Number.isSafeInteger(identity.uid)) {
     view.showSignIn();
     return;
   }
   // Plain consts: the hoisted connect() below cannot carry the null check.
   const ownerUid = link.ownerUid;
   const hostId = link.hostId;
+  const guestLogin = identity.login;
+  const guestUid = identity.uid;
   const device = await deps.ensureDeviceKey();
 
   // One socket per code: the door URL carries it, so a new code is a new
@@ -366,12 +372,26 @@ export async function mountGuest(root: HTMLElement, overrides: Partial<GuestMoun
       view.showInvite(inviteNotice, inviteDraft);
       return;
     }
-    const socket = relay ?? openRelay(code);
+    // The door opens the relay socket; the secret binds the offer. A bare
+    // door (an old link) cannot bind a key before admission: ask for a
+    // new link instead of sending an offer the host must refuse. After
+    // admission the secret is gone and offers go out signed but unbound.
+    const parsed = parseInvite(code);
+    if (parsed === null) {
+      view.showInvite(inviteNotice, inviteDraft);
+      return;
+    }
+    if (parsed.secret === null && !admitted) {
+      view.showInvite(NEW_INVITE_MESSAGE, "");
+      return;
+    }
+    const socket = relay ?? openRelay(parsed.door);
     view.showConnecting();
     view.setConnectionState("connecting");
     peer?.close();
     peer = null;
     let failed = false;
+    let badSignature = false;
     try {
       await socket.connect();
     } catch {
@@ -386,19 +406,44 @@ export async function mountGuest(root: HTMLElement, overrides: Partial<GuestMoun
       }
       return;
     }
-    const next = new GuestPeer({ ...deps.peer, relay: socket, ownerUid, hostId, device });
+    const next = new GuestPeer({
+      ...deps.peer,
+      relay: socket,
+      ownerUid,
+      hostId,
+      device,
+      login: guestLogin,
+      uid: guestUid,
+      secret: admitted ? null : parsed.secret,
+      onBadSignature: () => {
+        badSignature = true;
+      },
+    });
     peer = next;
     next.onEvent((ev) => {
       if (ev.type === "open") {
-        // The host accepted the offer: the code is spent from here on.
+        // The host accepted the offer: the secret is spent from here on,
+        // so only the door stays in this tab. A reconnect after this
+        // sends signed offers without bind.
         admitted = true;
+        invite = parsed.door;
+        saveInvite(link as GuestLink, parsed.door, deps.storage);
         view.setConnectionState("connected");
         view.showList();
         next.send(buildList(newReqId()));
         session.reattach();
       } else if (ev.type === "failed") {
         failed = true;
-        if (ev.reason === connectFailMessage("forbidden")) {
+        if (badSignature) {
+          // The host refused the offer: the invite is spent and no further
+          // offer goes out on its own.
+          closeRelay();
+          forgetInvite(link as GuestLink, deps.storage);
+          invite = null;
+          admitted = false;
+          view.setConnectionState("failed: invite not accepted");
+          view.showInvite(NEW_INVITE_MESSAGE, "");
+        } else if (ev.reason === connectFailMessage("forbidden")) {
           view.showForbidden(ev.reason);
         } else {
           view.showConnecting();

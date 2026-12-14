@@ -13,14 +13,13 @@ import { createFakeControl, fakeHelloFeatures } from "./fake-control.js";
 import { createFakeDirs } from "./fake-dirs.js";
 import { createFakeShelfDeleter } from "./fake-delete.js";
 import { createFakeGraphs } from "./fake-graphs.js";
+import { mountFakeGuest } from "./fake-guest.js";
 import { createFakeKiller } from "./fake-kill.js";
 import { createFakeMetrics } from "./fake-metrics.js";
 import { createFakeResume } from "./fake-resume.js";
 import { createFakeScheduler } from "./fake-schedule.js";
 import { createFakeUploads } from "./fake-upload.js";
 import { GraphStore } from "./graph-store.js";
-import { createGuestSession } from "./guest.js";
-import { INVITE_REFUSED_MESSAGE } from "./guest-invite.js";
 import { MetricsStore } from "./metrics-store.js";
 import { buildDirList } from "./dir-protocol.js";
 import {
@@ -468,55 +467,15 @@ function main(): void {
 
   // Guest mode: the /g/ session wiring against the fake host — no relay,
   // no peer, the same guest views, store, controller and router that
-  // production mounts, already connected. `&invite=ask` starts on the
-  // invite form instead (a link without #invite=), and `&invite=refuse`
-  // also refuses the first code the way the relay's 403 bad_invite lands.
+  // production mounts, already connected. Split into fake-guest.ts.
   if (fakeParams.get("screen") === "guest") {
-    const guestOutput: Uint8Array[] = [];
-    const inviteMode = fakeParams.get("invite");
-    const invites: string[] = [];
-    let refuseNext = inviteMode === "refuse";
-    const admit = (): void => {
-      session.view.setConnectionState("connected");
-      session.view.showList();
-      send(buildList(newReqId()));
-    };
-    const session = createGuestSession(root, {
-      login: "guest-user",
+    mountFakeGuest({
+      root,
+      inviteMode: fakeParams.get("invite"),
       send,
-      onRetry: () => {},
-      onSignOut: () => {},
-      onForgetDevice: () => {},
-      onInviteSubmit: (code) => {
-        invites.push(code);
-        if (refuseNext) {
-          refuseNext = false;
-          session.view.setConnectionState("failed: invite not accepted");
-          session.view.showInvite(INVITE_REFUSED_MESSAGE, code);
-          return;
-        }
-        admit();
+      setDeliverInto: (fn) => {
+        deliverInto = fn;
       },
-      onTerminalBytes: (bytes) => {
-        guestOutput.push(bytes);
-      },
-      onTerminalClear: () => {
-        guestOutput.length = 0;
-      },
-    });
-    deliverInto = (raw: string) => session.push(raw);
-    if (inviteMode === null) {
-      admit();
-    } else {
-      session.view.setConnectionState("connecting");
-      session.view.showInvite(null, "");
-    }
-    window.__fake = {
-      sent: () => [...sent],
-      clearSent: () => {
-        sent.length = 0;
-      },
-      terminalText: () => textOf(guestOutput),
       pushOut: (text: string) => {
         seq += 1;
         deliver({ t: "out", id: "smoke", seq, data: b64(text) });
@@ -528,6 +487,10 @@ function main(): void {
         seq += 1;
         deliver({ t: "out", id: "smoke", seq, data: b64encode(bytes.slice(cut)) });
       },
+      sent: () => [...sent],
+      clearSent: () => {
+        sent.length = 0;
+      },
       failNextPrompt: (code: string, message: string) => {
         promptError = { code, message };
       },
@@ -537,9 +500,7 @@ function main(): void {
       pushMetrics: (patch?: Record<string, unknown>) => {
         fakeMetrics.pushMetrics(patch ?? {});
       },
-      guestOpen: (id: string) => session.open(id),
-      guestInvites: () => [...invites],
-    };
+    });
     return;
   }
 

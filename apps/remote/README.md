@@ -94,8 +94,16 @@ the sign-in); the code rides the fragment, so it never reaches the
 relay's logs or a Referer. The page keeps it in this tab's
 sessionStorage only, strips it from the address bar, and opens the
 relay's guest door with its canonical `CNR-XXXX-XXXX-XXXX-XXXX` form,
-the string whose SHA-256 the host publishes. A link without a code asks
-for it in a form (case, spaces and dashes do not matter). The relay
+the string whose SHA-256 the host publishes. A current link carries a
+second part after a dot — the binding secret the page uses to prove the
+offer comes from this device; only the door part ever reaches the
+relay. Once the host admits the device, the page drops the secret from
+sessionStorage and keeps only the door part so later offers go out
+signed by the device key without it. A link without a code asks for it
+in a form (`CNR-XXXX-XXXX-XXXX-XXXX` plus a dot and 26 characters; case,
+spaces and dashes do not matter). An old link with no second part
+cannot bind a key, and if the host rejects the offer signature the page
+also stops retrying: both cases ask for a new invite link. The relay
 refuses a wrong, expired, revoked or used code before the socket opens;
 the page says so and asks again. Each code opens the door once, so a
 guest whose relay socket closes after joining needs a fresh invite.

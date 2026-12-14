@@ -333,7 +333,7 @@ describe("GET /auth/me", () => {
     const session = await signSession(123, "octo", SECRET, Math.floor(Date.now() / 1000));
     const response = await handleMe(request("/auth/me", `cr_session=${session}`), env);
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ login: "octo" });
+    expect(await response.json()).toEqual({ login: "octo", uid: 123 });
   });
 
   it("answers 401 without a session or with a forged one", async () => {

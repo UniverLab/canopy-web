@@ -11,7 +11,7 @@ same GitHub account, and forward opaque signaling messages between them.
 | `GET /auth/login` | 302 to GitHub's authorize page (identity only, no scope) |
 | `GET /auth/callback` | exchanges the code, sets the `cr_session` cookie, 302 to `/` |
 | `POST /auth/logout` | revokes the session server-side, clears the cookie, 303 to `/` |
-| `GET /auth/me` | `{login}` for the session cookie, else 401 |
+| `GET /auth/me` | `{login, uid}` for the session cookie, else 401 |
 | `GET /ws/device` | upgrades a browser socket into the user's room (cookie) |
 | `GET /ws/host` | upgrades a host socket into the user's room (GitHub token + id + label) |
 | `GET /turn` | `{iceServers}`: Cloudflare TURN credentials plus STUN |
@@ -112,4 +112,4 @@ in the root `package.json`. To release, bump that version by PR, then:
 gh workflow run release.yml --ref main
 ```
 
-`.github/workflows/deploy-remote.yml` deploys this Worker alone (`workflow_dispatch`).
+`.github/workflows/deploy-remote.yml` deploys this Worker alone (`workflow_dispatch`, from `main` only; other refs skip the job).
