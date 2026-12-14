@@ -283,7 +283,7 @@ in the root `package.json`. To release, bump that version by PR, then:
 gh workflow run release.yml --ref main
 ```
 
-`.github/workflows/deploy.yml` deploys this Worker alone (`workflow_dispatch`).
+`.github/workflows/deploy.yml` deploys this Worker alone (`workflow_dispatch`, from `main` only; other refs skip the job).
 
 Reading the counts is deliberately not in this repo: Analytics Engine has no
 dashboard, only the SQL API, and that needs a long-lived read token — which

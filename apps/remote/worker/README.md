@@ -112,4 +112,4 @@ in the root `package.json`. To release, bump that version by PR, then:
 gh workflow run release.yml --ref main
 ```
 
-`.github/workflows/deploy-remote.yml` deploys this Worker alone (`workflow_dispatch`).
+`.github/workflows/deploy-remote.yml` deploys this Worker alone (`workflow_dispatch`, from `main` only; other refs skip the job).
