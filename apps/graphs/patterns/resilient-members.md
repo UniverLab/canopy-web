@@ -61,7 +61,7 @@ A chain only makes sense routing on why the node failed: one router for the whol
 
 ## What we saw
 
-Cascade and round robin reuse the ensemble idea from the parallel proposers: an ensemble already holds several members for one node, so the same structure holds fallbacks instead of parallel drafts. The lab has no measurements on how many runs this saved.
+Cascade and round robin reuse the ensemble idea: an ensemble already holds several members for one node, so the same structure holds fallbacks instead of parallel drafts. The lab has no measurements on how many runs this saved.
 
 ## In Canopy
 

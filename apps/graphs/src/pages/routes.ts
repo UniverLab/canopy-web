@@ -537,6 +537,12 @@ export async function handlePage(
     if (slug === "cross-platform-check") {
       return Response.redirect(new URL("/patterns/adversarial-review", req.url), 301);
     }
+    if (slug === "deterministic-commit") {
+      return Response.redirect(new URL("/patterns/deterministic-gates", req.url), 301);
+    }
+    if (slug === "parallel-proposers") {
+      return textResponse("This pattern was removed: it spent a lot of quota and added little.", 410);
+    }
     return patternResponse(req, env, deps, slug);
   }
   if (segments.length === 1 && segments[0] === "transparency") {

@@ -51,7 +51,7 @@ A plan from one node to the next travels through spec notes, not files. A design
 
 ## In Canopy
 
-A `check` node holds the command. Edges route `pass` forward and `fail` back to the implementer. In `adversarial-developer`, the gate that follows the implementer and its two edges look like this:
+A `check` node holds the command. Edges route `pass` forward and `fail` back to the implementer, and the reviewer's `pass` edge routes to the commit node. In `adversarial-developer`, the gate that follows the implementer and its two edges look like this:
 
 ```json
 {
@@ -87,6 +87,21 @@ The `full-gates-cargo` node is the Rust version of the gate, from `nodes/full-ga
 A TypeScript or web project installs `full-gates-web` instead: the same shape, with a command that runs the install, the lint, the typecheck, the unit tests, the build and the end-to-end tests.
 
 In the catalogue the gate command is the `<GATE-SCRIPT>` placeholder. Replace it with the command that runs your own formatter, linter, dependency audit, coverage floor and test suite. Until you do, the placeholder fails, so a graph cannot pass its gates by doing nothing.
+
+## Commit after the gates pass
+
+Run the gates in order and commit deterministically. The gate runs the formatter, the linter and the tests as one command, in that order, and its exit code is the verdict. A failure's output goes into the next prompt, and the implementer sees why it was sent back.
+
+After the gates pass, a check node with commit rights commits with the spec's own Conventional Commit subject, `<type>(<scope>): <subject>`, verbatim. A model never writes the message. In `adversarial-developer` it is the `Commit` node:
+
+```json
+"config": {
+  "command": "if [ -z \"$(git status --porcelain)\" ]; then echo 'tree clean: nothing to commit'; exit 0; fi; if [ -z \"$CANOPY_SPEC_COMMIT_MESSAGE\" ]; then echo 'CANOPY_SPEC_COMMIT_MESSAGE is empty'; exit 1; fi; git add -A && git commit -q -m \"$CANOPY_SPEC_COMMIT_MESSAGE\" && echo \"committed $(git log -1 --oneline)\"",
+  "commit_rights": true
+}
+```
+
+When the tree is already clean, the command passes without committing. The documenter leaves its docs uncommitted, so `Commit` lands the code and the docs together under the one subject. Add a proof check that HEAD moved only where a concurrent commit from outside the run could be mistaken for this one.
 
 ## Keep hardening the gate
 

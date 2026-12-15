@@ -742,4 +742,43 @@ describe("routing", () => {
     expect(slugs).toContain("adversarial-review");
     expect(slugs).not.toContain("cross-platform-check");
   });
+
+  it("redirects /patterns/deterministic-commit to /patterns/deterministic-gates with 301", async () => {
+    const res = await call("/patterns/deterministic-commit");
+    expect(res.status).toBe(301);
+    expect(res.headers.get("location")).toBe(`${ORIGIN}/patterns/deterministic-gates`);
+
+    const cold = await handlePage(
+      new Request(`${ORIGIN}/patterns/deterministic-commit/`),
+      { INDEX: new FakeKV() },
+      { fetchImpl: fakeFetch([]).fetchImpl, cache: new FakeCache() },
+    );
+    expect(cold).not.toBe(NOT_PAGE);
+    const coldResponse = cold as unknown as Response;
+    expect(coldResponse.status).toBe(301);
+    expect(coldResponse.headers.get("location")).toBe(`${ORIGIN}/patterns/deterministic-gates`);
+
+    const slugs = BUNDLED_PATTERNS.map((b) => b.slug);
+    expect(slugs).toContain("deterministic-gates");
+    expect(slugs).not.toContain("deterministic-commit");
+  });
+
+  it("answers /patterns/parallel-proposers with 410 and the removal line", async () => {
+    const res = await call("/patterns/parallel-proposers");
+    expect(res.status).toBe(410);
+    expect(await res.text()).toBe("This pattern was removed: it spent a lot of quota and added little.");
+
+    const cold = await handlePage(
+      new Request(`${ORIGIN}/patterns/parallel-proposers/`),
+      { INDEX: new FakeKV() },
+      { fetchImpl: fakeFetch([]).fetchImpl, cache: new FakeCache() },
+    );
+    expect(cold).not.toBe(NOT_PAGE);
+    const coldResponse = cold as unknown as Response;
+    expect(coldResponse.status).toBe(410);
+    expect(await coldResponse.text()).toBe("This pattern was removed: it spent a lot of quota and added little.");
+
+    const slugs = BUNDLED_PATTERNS.map((b) => b.slug);
+    expect(slugs).not.toContain("parallel-proposers");
+  });
 });
