@@ -16,6 +16,7 @@ import adversarialDeveloper from "./fixtures/graphs/adversarial-developer/graph.
 import reviewPanel from "./fixtures/patterns/review-panel.figure.json" with { type: "json" };
 import resilientMembers from "./fixtures/patterns/resilient-members.figure.json" with { type: "json" };
 import {
+  parseDocument,
   structureOf,
   type GraphDocument,
   type NodeDocument,
@@ -818,6 +819,112 @@ describe("the pattern figures", () => {
     expect(rises).toHaveLength(2);
     expect(new Set(rises).size).toBe(2);
   });
+
+describe("router and join shapes", () => {
+  const ROUTER_JOIN_GRAPH = {
+    name: "router-join",
+    nodes: [
+      {
+        name: "split",
+        kind: "router",
+        position: 1,
+        config: {
+          fanout: "subset",
+          routes: [
+            { label: "fast", description: "Quick path." },
+            { label: "slow", description: "Careful path." },
+          ],
+        },
+      },
+      { name: "worker-a", kind: "agent", position: 2, config: {} },
+      { name: "worker-b", kind: "agent", position: 3, config: {} },
+      { name: "merge", kind: "join", position: 4, config: {} },
+    ],
+    edges: [
+      { from_node: "split", to_node: "worker-a", condition: { route: "fast" } },
+      { from_node: "split", to_node: "worker-b", condition: { route: "slow" } },
+      { from_node: "worker-a", to_node: "merge", condition: "pass" },
+      { from_node: "worker-b", to_node: "merge", condition: "pass" },
+    ],
+  } as unknown as GraphDocument;
+
+  it("parseDocument keeps the router's route names", () => {
+    const parsed = parseDocument(ROUTER_JOIN_GRAPH);
+    expect(parsed?.nodes.find((node) => node.name === "split")?.routes).toEqual(["fast", "slow"]);
+    expect(parsed?.nodes.find((node) => node.name === "merge")?.routes).toEqual([]);
+  });
+
+  it("a router fanning out subset to two agents converging on a join", () => {
+    const svg = renderPlate(ROUTER_JOIN_GRAPH);
+    expect(svg).toContain(`<g class="node shape-router" data-name="split"`);
+    expect(svg).toContain(`<g class="node shape-join" data-name="merge"`);
+    expect(svg).toContain(`<path class="shape-mark"`);
+    expect(svg).toContain(`data-from="split" data-to="worker-a">fast</text>`);
+    expect(svg).toContain(`data-from="split" data-to="worker-b">slow</text>`);
+    expect(svg).not.toContain(`data-from="worker-a" data-to="merge">`);
+    expect(svg).not.toContain(`data-from="worker-b" data-to="merge">`);
+    expect(svg).toMatchSnapshot();
+  });
+
+  it("omits edge labels for unnamed routes leaving a router", () => {
+    const doc = {
+      name: "router-unnamed",
+      nodes: [
+        { name: "split", kind: "router", position: 1, config: { fanout: "one", routes: [] } },
+        { name: "fallback", kind: "agent", position: 2, config: {} },
+        { name: "finish", kind: "join", position: 3, config: {} },
+      ],
+      edges: [
+        { from_node: "split", to_node: "fallback", condition: { route: "" } },
+        { from_node: "split", to_node: "finish", condition: "pass" },
+      ],
+    } as unknown as GraphDocument;
+    const layout = layoutPlate(doc);
+    expect(layout?.edges.map((edge) => edge.label)).toEqual([null, null]);
+    const svg = renderPlate(doc);
+    expect(svg).not.toContain(`data-from="split" data-to="fallback">`);
+    expect(svg).not.toContain(`data-from="split" data-to="finish">`);
+  });
+
+  it("ignores route conditions on non-routers and fail edges sharing endpoints with a route", () => {
+    const doc = {
+      name: "router-edge-classes",
+      nodes: [
+        { name: "split", kind: "router", position: 1, config: { routes: [{ label: "fast" }] } },
+        { name: "gate", kind: "gate", position: 2, config: {} },
+        { name: "after", kind: "agent", position: 3, config: {} },
+      ],
+      edges: [
+        { from_node: "split", to_node: "gate", condition: "fail" },
+        { from_node: "split", to_node: "gate", condition: { route: "fast" } },
+        { from_node: "gate", to_node: "after", condition: { route: "ignored" } },
+      ],
+    } as unknown as GraphDocument;
+    const layout = layoutPlate(doc);
+    expect(layout?.edges.map((edge) => ({ from: edge.from, to: edge.to, cls: edge.cls, label: edge.label }))).toEqual([
+      { from: "gate", to: "after", cls: "pass", label: null },
+      { from: "split", to: "gate", cls: "fail", label: null },
+      { from: "split", to: "gate", cls: "pass", label: "fast" },
+    ]);
+  });
+
+  it("treats router and join layout rank and x positions like gate", () => {
+    const makeDoc = (firstKind: string, secondKind: string) =>
+      ({
+        name: "rank-parity",
+        nodes: [
+          { name: "first", kind: firstKind, position: 1, config: {} },
+          { name: "second", kind: secondKind, position: 2, config: {} },
+        ],
+        edges: [{ from_node: "first", to_node: "second", condition: "pass" }],
+      }) as unknown as GraphDocument;
+    const gateLayout = layoutPlate(makeDoc("gate", "gate"));
+    const routerJoinLayout = layoutPlate(makeDoc("router", "join"));
+    expect(routerJoinLayout?.nodes.map((node) => ({ name: node.name, rank: node.rank, x: node.x }))).toEqual(
+      gateLayout?.nodes.map((node) => ({ name: node.name, rank: node.rank, x: node.x })),
+    );
+  });
+});
 
   it("sinks failed into from one rank share the rank after it, in document order", () => {
     const twoSinks = {

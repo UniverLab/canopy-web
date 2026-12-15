@@ -220,6 +220,15 @@ const DIR_PICKER_BUDGET = 3_072;
  * code rides the main bundle.
  */
 const WALK_TIMELINE_BUDGET = 1_024;
+/**
+ * Allowance for the router/join shapes and route labels spec (router and
+ * join vocabulary/shapes with fan-out/converge marks, route parsing, and
+ * named-route edge labels): measured +413 B gzip over the allowed total
+ * (limit 181 894 → main 182 307). Added in the feature commit like
+ * WALK_TIMELINE_BUDGET: the router/join shapes and route labels ride the
+ * main bundle through the shared plate code.
+ */
+const ROUTER_BUDGET = 1_024;
 /** The budget the lazy guest chunk is allowed, gzip bytes of JS. */
 const GUEST_BUDGET = 6_144;
 /**
@@ -347,7 +356,8 @@ describe("the remote's bundle", () => {
         SESSION_CLOSE_BUDGET +
         RESUME_BUDGET +
         DIR_PICKER_BUDGET +
-        WALK_TIMELINE_BUDGET,
+        WALK_TIMELINE_BUDGET +
+        ROUTER_BUDGET,
     );
     expect(guestJs, JSON.stringify(report)).toBeLessThanOrEqual(GUEST_BUDGET + GUEST_INVITE_BUDGET);
     expect(editorJs, JSON.stringify(report)).toBeLessThanOrEqual(EDITOR_BUDGET);

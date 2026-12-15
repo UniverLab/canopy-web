@@ -9,8 +9,9 @@
  *
  * Node colours follow univerlab's GraphMorph: the shape fills with its
  * harness colour at 22% over the deep (`--nc`, the Canopy teal when the
- * harness is unknown), chips stay dark with a dim stroke, checks and gates
- * dark with a pale stroke, commits filled teal. A node or member with a
+ * harness is unknown), chips stay dark with a dim stroke, checks, gates,
+ * routers and joins dark with a pale stroke, commits filled teal. A node
+ * or member with a
  * known platform or model family carries its harness stem under its label
  * and its `--nc` accent; unknown harnesses draw no label. Nothing in the
  * plate ever fills white.
@@ -138,7 +139,8 @@ function plateStyle(prefix: string): string {
     }) +
     `.plate-svg .node .shape{fill:color-mix(in srgb, var(--nc, var(--canopy, #00a9a0)) 22%, #04110f);stroke:var(--nc, var(--canopy, #00a9a0));stroke-width:.45}` +
     `.plate-svg .shape-chip .shape{fill:#0c1416;stroke:var(--ink-dim,#9a9890)}` +
-    `.plate-svg .shape-check .shape,.plate-svg .shape-gate .shape{fill:#0c1416;stroke:#e8f6f1}` +
+    `.plate-svg .shape-check .shape,.plate-svg .shape-gate .shape,.plate-svg .shape-router .shape,.plate-svg .shape-join .shape{fill:#0c1416;stroke:#e8f6f1}` +
+    `.plate-svg .shape-mark{fill:none;stroke:#e8f6f1;stroke-width:.4;stroke-linecap:round}` +
     `.plate-svg .shape-commit .shape{fill:color-mix(in srgb, var(--canopy, #00a9a0) 35%, #04110f);stroke:var(--canopy,#00a9a0)}` +
     `.plate-svg .label{font-size:2.3px;fill:#e8f6f1}` +
     `.plate-svg .harness{font-size:1.9px;fill:var(--nc, var(--canopy, #00a9a0));opacity:.9}` +
@@ -276,9 +278,15 @@ function renderEdges(layout: PlateLayout, prefix: string, state: PlateState | un
         state === undefined && layout.walkSeconds > 0
           ? layout.walkTimeline.edges.get(`${edge.cls}:${edge.from}→${edge.to}`)
           : undefined;
+      // A route leaving a router carries its name above the line, in the
+      // plate's own label type; a route without a name shows none.
+      const labelled = edge.label === null
+        ? ""
+        : `<text class="label" x="${num2(edge.lx)}" y="${num2(edge.ly)}" text-anchor="middle" ` +
+          `data-from="${escape(edge.from)}" data-to="${escape(edge.to)}">${escape(edge.label)}</text>`;
       return intervals === undefined || intervals.length === 0
-        ? base + head
-        : base + renderLitEdge(edge, intervals, layout.walkSeconds) + head;
+        ? base + head + labelled
+        : base + renderLitEdge(edge, intervals, layout.walkSeconds) + head + labelled;
     })
     .join("");
 }
@@ -512,6 +520,24 @@ function renderGroups(layout: PlateLayout, state: PlateState | undefined): strin
     .join("");
 }
 
+/**
+ * A router's fan-out mark, or a join's converge mark: three short lines
+ * leaving the router's right side, or entering the join's left side. Both
+ * ride the plate's pale stroke — no new colour.
+ */
+function renderShapeMark(node: PlacedNode): string {
+  if (node.shape !== "router" && node.shape !== "join") {
+    return "";
+  }
+  const above = num2(node.y - 0.9);
+  const middle = num2(node.y);
+  const below = num2(node.y + 0.9);
+  const start = node.shape === "router"
+    ? num2(node.x + (GEOM.router.w * Math.SQRT2) / 2 + 0.4)
+    : num2(node.x - GEOM.join.w / 2 - 1.2);
+  return `<path class="shape-mark" d="M${start} ${above}h0.8M${start} ${middle}h0.8M${start} ${below}h0.8"/>`;
+}
+
 function renderNode(node: PlacedNode, mark: Mark | null): string {
   const geom = GEOM[node.shape];
   const rotate = geom.rot === 0 ? "" : ` transform="rotate(${geom.rot} ${node.x} ${node.y})"`;
@@ -541,6 +567,7 @@ function renderNode(node: PlacedNode, mark: Mark | null): string {
     title +
     `<rect class="shape" x="${node.x - geom.w / 2}" y="${node.y - geom.h / 2}" ` +
     `width="${geom.w}" height="${geom.h}" rx="${geom.rx}"${rotate}/>` +
+    renderShapeMark(node) +
     twin +
     ring +
     label +

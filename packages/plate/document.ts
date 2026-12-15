@@ -70,6 +70,8 @@ export interface NodeView {
   commitRights: boolean;
   /** The canonical harness stem of the node's platform/model, if it names one. */
   harness: string | null;
+  /** A router's declared route names, in document order; empty for other kinds. */
+  routes: string[];
 }
 
 /** One parsed ensemble: its strategy, member labels and wiring. */
@@ -165,12 +167,26 @@ function memberLabel(member: unknown, index: number): string {
   return tag === "" ? numeral : `${numeral}·${tag.slice(0, 9)}`;
 }
 
+/** A route condition's name, or null when the condition names no route. */
+export function routeOf(condition: JsonValue): string | null {
+  if (isRecord(condition) && isString(condition["route"]) && condition["route"] !== "") {
+    return condition["route"];
+  }
+  return null;
+}
+
 /**
- * The vocabulary shape a node draws as: commits are checks with commit
- * rights or a `Commit` name, chips are checks named `Start` or holding the
- * entry, routers read as gates.
+ * The vocabulary shape a node draws as: routers and joins draw as their
+ * own kinds, commits are checks with commit rights or a `Commit` name,
+ * chips are checks named `Start` or holding the entry.
  */
 export function shapeOf(docKind: string, name: string, commitRights: boolean, isEntry: boolean): Kind {
+  if (docKind === "router") {
+    return "router";
+  }
+  if (docKind === "join") {
+    return "join";
+  }
   if (docKind === "check") {
     if (commitRights || name.startsWith("Commit")) {
       return "commit";
@@ -180,7 +196,7 @@ export function shapeOf(docKind: string, name: string, commitRights: boolean, is
     }
     return "check";
   }
-  if (docKind === "gate" || docKind === "router") {
+  if (docKind === "gate") {
     return "gate";
   }
   if (docKind === "agent") {
@@ -207,12 +223,21 @@ export function parseDocument(document: unknown): ParsedGraph | null {
     const kind = node["kind"];
     const position = node["position"];
     const config = node["config"];
+    const routes: string[] = [];
+    if (isRecord(config) && isArray(config["routes"])) {
+      for (const route of config["routes"]) {
+        if (isRecord(route) && isString(route["label"]) && route["label"] !== "") {
+          routes.push(route["label"]);
+        }
+      }
+    }
     nodes.push({
       name: node["name"],
       docKind: isString(kind) ? kind : "check",
       position: isNumber(position) ? position : 0,
       commitRights: isRecord(config) && config["commit_rights"] === true,
       harness: harnessOf(config),
+      routes,
     });
   }
   const edges: EdgeView[] = [];

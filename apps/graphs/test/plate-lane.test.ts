@@ -282,6 +282,6 @@ describe("no-handler plates", () => {
     const svg = renderPlate(qualityBubble as unknown as GraphDocument);
     const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(svg));
     const hex = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
-    expect(hex).toBe("09580ddbeb51a9d7a2606f0797d91d06f1d2fb6c9ab4fa3845ce4dd59f5ebb74");
+    expect(hex).toBe("55ef88c9d6108d0c4db6d7f9c288cf5ff3db110481b080436121aa086244f2b2");
   });
 });

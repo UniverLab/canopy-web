@@ -223,7 +223,7 @@ describe("the plate drawing", () => {
     expect(html).toMatch(/\.doc-cols figure\.plate\.is-live \{[^}]*height: auto;[^}]*aspect-ratio: var\(--plate-ratio, auto\);[^}]*min-height: 200px;[^}]*max-height: 60svh;/);
     expect(html).toMatch(/\.doc-cols figure\.plate\.is-live \{ aspect-ratio: auto; min-height: 420px; max-height: none; \}/);
     // One labelled shape per node: agents are circles, checks rounded
-    // squares, gates and routers diamonds — the router reads as a gate.
+    // squares, gates and routers diamonds — the router has its own shape.
     for (const label of ["build", "test", "gate", "triage", "docs"]) {
       expect(html).toContain(`>${label}</text>`);
     }
@@ -231,7 +231,7 @@ describe("the plate drawing", () => {
       `class="node shape-agent" data-name="build"`,
       `class="node shape-check" data-name="test"`,
       `class="node shape-gate" data-name="gate"`,
-      `class="node shape-gate" data-name="triage"`,
+      `class="node shape-router" data-name="triage"`,
       `class="node shape-agent" data-name="docs"`,
     ]) {
       expect(html).toContain(shape);

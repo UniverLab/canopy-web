@@ -24,6 +24,7 @@
  * and their snapshots stay stable byte for byte.
  */
 import { parseDocument, shapeOf, type EdgeClass } from "./document.js";
+import { columnLabelOf, laneLabelOf, routeLabelOf } from "./route-labels.js";
 import { flowOf, type LaneEdge } from "./flow.js";
 import { doneUnitsOf, handlersOf } from "./handlers.js";
 import {
@@ -118,6 +119,11 @@ export interface PlacedEdge {
   d: string;
   /** The arrowhead stub ending at the target border, or null when the edge carries no marker. */
   head: string | null;
+  /** A route name labelling this edge, or null when the edge carries none. */
+  label: string | null;
+  /** The label's drawn position: the edge midpoint (or the channel top), raised above the line. */
+  lx: number;
+  ly: number;
 }
 
 export interface PlateLayout {
@@ -466,6 +472,7 @@ export function layoutPlate(document: unknown, random: () => number = happyRando
     channel: boolean;
     tip: Pt | null;
     dir: Pt | null;
+    label: string | null;
   }
   const flow = flowOf(parsed, unitId, handlers);
   const raw: RawEdge[] = [];
@@ -488,6 +495,7 @@ export function layoutPlate(document: unknown, random: () => number = happyRando
       channel,
       tip: seat?.tip ?? null,
       dir: seat?.dir ?? null,
+      label: routeLabelOf(parsed, from, to, edge.cls),
     });
   }
   const laneRoutes: LaneEdge[] =
@@ -516,6 +524,7 @@ export function layoutPlate(document: unknown, random: () => number = happyRando
           channel: false,
           tip: null,
           dir: null,
+          label: null,
         });
       }
     }
@@ -579,6 +588,12 @@ export function layoutPlate(document: unknown, random: () => number = happyRando
       for (const point of points ?? []) {
         span(point.x, point.x, point.y, point.y);
       }
+      const label = routeLabelOf(parsed, route.from, route.to, route.cls);
+      if (label !== null && points !== null && points.length >= 2) {
+        const at = laneLabelOf(points);
+        const half = num((label.length * LABEL_CHAR) / 2);
+        span(at.x - half, at.x + half, at.y - 2.4, at.y + 0.4);
+      }
     }
   }
   // An edge bounds by the line it draws, in the same design coordinates
@@ -599,6 +614,11 @@ export function layoutPlate(document: unknown, random: () => number = happyRando
         top,
         Math.max(edge.a.y, edge.b.y),
       );
+    }
+    if (edge.label !== null) {
+      const at = columnLabelOf(edge.a, edge.b, top, edge.channel);
+      const half = num((edge.label.length * LABEL_CHAR) / 2);
+      span(at.x - half, at.x + half, at.y - 2.4, at.y + 0.4);
     }
   }
   if (!Number.isFinite(minX)) {
@@ -660,7 +680,18 @@ export function layoutPlate(document: unknown, random: () => number = happyRando
       if (points === null || points.length < 2) {
         continue;
       }
-      laneEdges.push({ from: route.from, to: route.to, cls: route.cls, d: smooth(lanePath(points)), head: null });
+      const label = routeLabelOf(parsed, route.from, route.to, route.cls);
+      const at = label === null ? null : laneLabelOf(points);
+      laneEdges.push({
+        from: route.from,
+        to: route.to,
+        cls: route.cls,
+        d: smooth(lanePath(points)),
+        head: null,
+        label,
+        lx: at?.x ?? 0,
+        ly: at?.y ?? 0,
+      });
     }
   }
   // The channel heights are measured in design coordinates, against
@@ -673,6 +704,9 @@ export function layoutPlate(document: unknown, random: () => number = happyRando
       const b = shift(edge.b);
       const top = channelY.get(edge);
       const tip = edge.tip === null ? null : shift(edge.tip);
+      const at = edge.label === null
+        ? null
+        : columnLabelOf(a, b, top === undefined ? undefined : top + dy, edge.channel);
       const dir = edge.dir;
       // The arrowhead's own stub: a short run up the final leg ending at
       // the target border, carrying the marker the centre-run path no
@@ -694,6 +728,9 @@ export function layoutPlate(document: unknown, random: () => number = happyRando
         d: smooth(
           edge.channel ? edgePath(a, b, true, 0, true, (top ?? 0) + dy) : edgePath(a, b),
         ),
+        label: edge.label,
+        lx: at?.x ?? 0,
+        ly: at?.y ?? 0,
       };
     }),
     ...laneEdges,
