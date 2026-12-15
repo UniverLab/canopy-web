@@ -19,11 +19,9 @@
 // (no resize ping-pong) and says so in the size row's note.
 
 import { icon } from "./icons-dom.js";
-import { setOwnedWidth } from "./terminal-geometry.js";
+import { OWNED_MAX_COLS, OWNED_MIN_COLS, setOwnedWidth } from "./terminal-geometry.js";
 import type { TermSize, TerminalView } from "./terminal.js";
 import {
-  CONTROL_WIDTH_MAX,
-  CONTROL_WIDTH_MIN,
   CONTROL_WIDTH_STEP,
   readControlSize,
   readControlWidth,
@@ -120,9 +118,9 @@ export function sliderCols(sessionId: string, fittedCols: number | null): number
     return stored;
   }
   if (fittedCols === null) {
-    return CONTROL_WIDTH_MIN;
+    return OWNED_MIN_COLS;
   }
-  return Math.min(CONTROL_WIDTH_MAX, Math.max(CONTROL_WIDTH_MIN, fittedCols));
+  return Math.min(OWNED_MAX_COLS, Math.max(OWNED_MIN_COLS, fittedCols));
 }
 
 export function termSizeHtml(sessionId: string | null, fittedCols: number | null): string {
@@ -141,13 +139,14 @@ export function termSizeHtml(sessionId: string | null, fittedCols: number | null
 }
 
 // The slider that names the width in columns, present only while the
-// switch is on: 40 at its narrowest, 180 at its widest; rows always stay
-// fitted to the panel. The whole label is the 44 px target, like the
-// switch, and the output names the cols × rows in effect. The Fit button
-// beside it returns the width to the cols that fit the panel, so a
-// slider-narrowed terminal always has a one-tap way back.
+// switch is on: OWNED_MIN_COLS at its narrowest, OWNED_MAX_COLS at its
+// widest, named as text at the slider's ends; rows always stay fitted to
+// the panel. The whole label is the 44 px target, like the switch, and
+// the output names the cols × rows in effect. The Fit button beside it
+// returns the width to the cols that fit the panel, so a slider-narrowed
+// terminal always has a one-tap way back.
 function sizeScaleHtml(sessionId: string, value: number): string {
-  return `<label class="term-size-scale"><span>Size</span><input type="range" id="term-size-scale" min="${CONTROL_WIDTH_MIN}" max="${CONTROL_WIDTH_MAX}" step="${CONTROL_WIDTH_STEP}" value="${value}" aria-label="Terminal size"><output id="term-size-value"></output></label><button type="button" id="term-size-fit">Fit</button>`;
+  return `<label class="term-size-scale"><span>Size</span><span aria-hidden="true">${OWNED_MIN_COLS}</span><input type="range" id="term-size-scale" min="${OWNED_MIN_COLS}" max="${OWNED_MAX_COLS}" step="${CONTROL_WIDTH_STEP}" value="${value}" aria-label="Terminal size"><span aria-hidden="true">${OWNED_MAX_COLS}</span><output id="term-size-value"></output></label><button type="button" id="term-size-fit">Fit</button>`;
 }
 
 /** The slice of the open TerminalView the controls drive. */
@@ -312,14 +311,23 @@ export function wireTermControls(deps: TermControlsDeps): TermControls {
   };
 
   // Dragging the slider remembers the cols and lets the panel's own
-  // debounce re-send the width: no second timer.
+  // debounce re-send the width: no second timer. Typed or dragged values
+  // clamp to the owned bounds and the thumb writes back, so the slider
+  // never names a width outside them.
   const bindScale = (input: HTMLInputElement): void => {
     input.addEventListener("input", () => {
       const id = deps.sessionId();
       if (id === null) {
         return;
       }
-      writeControlWidth(id, Number.parseInt(input.value, 10));
+      const parsed = Number.parseInt(input.value, 10);
+      const cols = Number.isInteger(parsed)
+        ? Math.min(OWNED_MAX_COLS, Math.max(OWNED_MIN_COLS, parsed))
+        : OWNED_MIN_COLS;
+      if (input.value !== String(cols)) {
+        input.value = String(cols);
+      }
+      writeControlWidth(id, cols);
       schedule();
     });
   };

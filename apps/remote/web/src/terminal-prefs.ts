@@ -6,6 +6,8 @@
 // storage access is guarded: Safari private mode and embedded webviews throw
 // on localStorage, and a terminal must still open without it.
 
+import { OWNED_MAX_COLS, OWNED_MIN_COLS } from "./terminal-geometry.js";
+
 export const KEYBAR_KEY = "canopy.remote.term.keybar";
 export const CONTROL_SIZE_KEY_PREFIX = "canopy.remote.term.controlSize.";
 
@@ -59,8 +61,6 @@ export function writeKeyBarVisible(value: boolean): void {
 }
 
 export const CONTROL_WIDTH_KEY_PREFIX = "canopy.remote.term.controlWidth.";
-export const CONTROL_WIDTH_MIN = 40;
-export const CONTROL_WIDTH_MAX = 180;
 export const CONTROL_WIDTH_STEP = 1;
 
 export function controlSizeKey(sessionId: string): string {
@@ -89,15 +89,17 @@ export function controlWidthKey(sessionId: string): string {
 
 /**
  * The remembered slider width in columns, or null when never set. The key
- * is new on purpose: older percentage values must not read as columns.
+ * is new on purpose: older percentage values must not read as columns. The
+ * width validates against the owned bounds, so stale stops from the old
+ * narrower range read through unchanged while anything outside reads null.
  */
 export function readControlWidth(sessionId: string): number | null {
   try {
     const value = Number.parseInt(storage()?.getItem(controlWidthKey(sessionId)) ?? "", 10);
     if (
       Number.isInteger(value) &&
-      value >= CONTROL_WIDTH_MIN &&
-      value <= CONTROL_WIDTH_MAX &&
+      value >= OWNED_MIN_COLS &&
+      value <= OWNED_MAX_COLS &&
       value % CONTROL_WIDTH_STEP === 0
     ) {
       return value;

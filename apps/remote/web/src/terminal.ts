@@ -37,6 +37,7 @@ import {
   computeFitScale,
   computeOwnedSize,
   decayFlingVelocity,
+  fitFloor,
   flingVelocity,
   shouldContinueFling,
   shouldStartFling,
@@ -54,7 +55,6 @@ export {
   FLING_WINDOW_MS,
   MAX_ZOOM,
   MIN_GLYPH_PX,
-  MIN_ZOOM,
   OWNED_MAX_COLS,
   OWNED_MAX_ROWS,
   OWNED_MIN_COLS,
@@ -68,6 +68,7 @@ export {
   computeOwnedSize,
   computeScale,
   decayFlingVelocity,
+  fitFloor,
   flingVelocity,
   setOwnedWidth,
   shouldContinueFling,
@@ -188,7 +189,10 @@ export class TerminalView {
     fit.addEventListener("touchmove", (ev) => this.onTouchMove(ev), { passive: false, capture: true });
     fit.addEventListener("touchend", (ev) => this.onTouchEnd(ev), { passive: true });
     fit.addEventListener("touchcancel", () => this.onTouchCancel(), { passive: true });
-    const refit = () => this.refit();
+    const refit = () => {
+      this.refit();
+      this.pinToBottom();
+    };
     if (typeof ResizeObserver !== "undefined") {
       const observer = new ResizeObserver(refit);
       // Both boxes: the pane carries the panel resize (and the browser
@@ -291,9 +295,15 @@ export class TerminalView {
     return this.handle?.bufferText(maxLines) ?? "";
   }
 
-  setZoom(zoom: number): void {
-    this.zoom = clampZoom(zoom);
+  /**
+   * Zoom on top of the fit: 1 is the fitted scale, the default, and the
+   * floor — the terminal never zooms out past the panel width. A caller
+   * with its own absolute floor (the alternate frame fit) passes it.
+   */
+  setZoom(zoom: number, minZoom = fitFloor()): void {
+    this.zoom = clampZoom(zoom, minZoom);
     this.refit();
+    this.pinToBottom();
     this.callbacks.onZoomChange?.();
   }
 
@@ -319,6 +329,7 @@ export class TerminalView {
       }
     }
     this.refit();
+    this.pinToBottom();
   }
 
   // The cols × rows that fit this device's panel at the base scale: the
@@ -359,10 +370,22 @@ export class TerminalView {
     // A resize reflows the buffer and the viewport can jump to the top;
     // while following, pin it back to the latest line at once instead of
     // showing the top first and scrolling down after.
+    this.pinToBottom();
+    return true;
+  }
+
+  /**
+   * Scroll the tail into view while following the shell — after a resize,
+   * zoom, reconnect, mount, buffer exit or keyboard layout change. A no-op
+   * while the user reads history or a fullscreen app owns the frame.
+   */
+  pinToBottom(): void {
     if (this.following && !this.alternate) {
       this.handle?.scrollToBottom();
+      if (this.pane) {
+        this.pane.scrollTop = this.pane.scrollHeight;
+      }
     }
-    return true;
   }
 
   /** The local terminal's current grid, 0 × 0 before mount. */
@@ -388,8 +411,8 @@ export class TerminalView {
       this.setFollowing(false);
       return;
     }
-    this.handle?.scrollToBottom();
     this.setFollowing(true);
+    this.pinToBottom();
   }
 
   refit(): void {
@@ -519,6 +542,9 @@ export class TerminalView {
       handle.write(data);
     }
     this.refit();
+    // A (re)opened terminal reflows onto its grid: pin the tail at once so
+    // a reconnect lands on the last row instead of the scrolled top.
+    this.pinToBottom();
   }
 
   private settleReady(): void {
@@ -553,6 +579,10 @@ export class TerminalView {
       this.refreshFollow();
     }
     this.refit();
+    // Leaving the fullscreen frame returns to the shell tail: pin it, so
+    // the last row is visible instead of wherever the frame left it.
+    // Entering is a no-op (a fullscreen frame has no tail to follow).
+    this.pinToBottom();
     if (alternate && this.pane) {
       this.pane.scrollTop = 0;
     }

@@ -145,7 +145,7 @@ test("fit returns the slider-narrowed width to the fitted size", async ({ page }
   // Fit taps back to the cols that fit the panel (inside the slider range)
   // and moves the slider there.
   await page.locator("#term-size-fit").click();
-  const expected = { cols: Math.min(180, Math.max(40, fitted!.cols)), rows: fitted!.rows };
+  const expected = { cols: Math.min(500, Math.max(20, fitted!.cols)), rows: fitted!.rows };
   await expect.poll(() => resizesSent(page).then((sent) => sent.at(-1))).toEqual(expected);
   await expect(slider).toHaveValue(String(expected.cols));
   await expect(page.locator("#term-size-value")).toHaveText(`${expected.cols} × ${expected.rows}`);
@@ -172,6 +172,73 @@ test("sends the fitted size when leaving the session while owning", async ({ pag
     window.__fake.sent().map((frame) => (frame as { t?: string }).t),
   );
   expect(frameTypes.indexOf("resize")).toBeLessThan(frameTypes.indexOf("detach"));
+});
+
+/** The fitted scale and the xterm/pane tail gaps: how far either scroller sits off its bottom. */
+async function fitAndTail(page: import("@playwright/test").Page): Promise<{
+  scale: number;
+  fit: number;
+  paneOverflow: number;
+  tailGap: number;
+  paneGap: number;
+}> {
+  return page.evaluate(() => {
+    const pane = document.querySelector("#term-pane") as HTMLElement;
+    const fit = document.querySelector(".term-fit") as HTMLElement;
+    const host = document.querySelector(".term-host") as HTMLElement;
+    const screen = host.querySelector(".xterm-screen") as HTMLElement | null;
+    const content = screen && screen.scrollWidth > 0 ? screen.scrollWidth : host.scrollWidth;
+    const viewport = host.querySelector(".xterm-viewport") as HTMLElement | null;
+    return {
+      scale: Number(fit.dataset.scale ?? "0"),
+      // The view fits .term-fit (width 100% of the pane content box), not
+      // the pane itself: the pane's 8px padding would overestimate the fit
+      // by ~4% and the clamped scale could never reach it.
+      fit: fit.clientWidth / content,
+      paneOverflow: pane.scrollWidth - pane.clientWidth,
+      tailGap: viewport ? viewport.scrollHeight - (viewport.scrollTop + viewport.clientHeight) : 0,
+      paneGap: pane.scrollHeight - (pane.scrollTop + pane.clientHeight),
+    };
+  });
+}
+
+test("zooming out stops at the fitted width with the last row visible", async ({ page }) => {
+  // Zoom in first, then zoom out past the old floor: scale returns to
+  // the fit and never drops below it, so columns fill the panel with no
+  // tiny text surrounded by black.
+  await page.locator("#term-zoom-in").click();
+  await expect.poll(() => fitAndTail(page).then((state) => state.scale > state.fit + 0.01)).toBe(true);
+  for (let i = 0; i < 5; i += 1) {
+    await page.locator("#term-zoom-out").click();
+  }
+  const state = await fitAndTail(page);
+  expect(state.scale).toBeGreaterThanOrEqual(state.fit - 1e-9);
+  expect(state.scale).toBeLessThanOrEqual(state.fit + 1e-6);
+  expect(state.paneOverflow).toBeLessThanOrEqual(1);
+  // The tail never leaves: both scrollers sit at the bottom within 2 px and
+  // the host's last greeting is still in the buffer.
+  expect(state.tailGap).toBeLessThanOrEqual(2);
+  expect(state.paneGap).toBeLessThanOrEqual(2);
+  await expect.poll(() => page.evaluate(() => window.__fake.terminalText())).toContain("hello from the host");
+});
+
+test("a slider-narrowed resize keeps the last line visible", async ({ page }) => {
+  await page.locator(".term-size-toggle").click();
+  await expect.poll(() => resizesSent(page).then((sent) => sent.length)).toBe(1);
+  // Narrow the width through the slider: a resize with the named width goes out.
+  await page.evaluate(() => {
+    const input = document.querySelector("#term-size-scale") as HTMLInputElement;
+    input.value = "20";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await expect.poll(() => resizesSent(page).then((sent) => sent.length)).toBe(2);
+  expect(await resizesSent(page).then((sent) => sent.at(-1))).toMatchObject({ cols: 20 });
+  // At 390x844 right after the slider resize, the last row stays visible.
+  await expect.poll(() => fitAndTail(page).then((state) => Math.max(state.tailGap, state.paneGap))).toBeLessThanOrEqual(2);
+  // A panel resize re-asserts the rows; the last line stays visible.
+  await page.setViewportSize({ width: 360, height: 640 });
+  await expect.poll(() => fitAndTail(page).then((state) => Math.max(state.tailGap, state.paneGap))).toBeLessThanOrEqual(2);
+  await expect.poll(() => page.evaluate(() => window.__fake.terminalText())).toContain("hello from the host");
 });
 
 test("lets another device take the size over without fighting", async ({ page }) => {

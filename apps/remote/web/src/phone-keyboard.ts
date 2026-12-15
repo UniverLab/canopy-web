@@ -30,9 +30,15 @@ export function keyboardOpen(
  * the pane stays scrolled to its last rows. Listens to the visual
  * viewport's resize and scroll, coalesced through requestAnimationFrame;
  * returns a dispose that removes the listeners and leaves no attribute
- * or property behind. Without visualViewport it does nothing.
+ * or property behind. Without visualViewport it does nothing. The
+ * optional callback runs after every layout change, so the shell can pin
+ * the terminal tail (its own scroller) past the pane's.
  */
-export function followKeyboard(main: HTMLElement, pane: HTMLElement): () => void {
+export function followKeyboard(
+  main: HTMLElement,
+  pane: HTMLElement,
+  onKeyboardChange?: () => void,
+): () => void {
   const viewport = globalThis.window?.visualViewport;
   if (!viewport) {
     return () => {};
@@ -48,6 +54,7 @@ export function followKeyboard(main: HTMLElement, pane: HTMLElement): () => void
       main.style.removeProperty("--vv-top");
       main.style.removeProperty("--vv-height");
     }
+    onKeyboardChange?.();
   };
   let rafId = 0;
   const schedule = (): void => {

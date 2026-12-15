@@ -100,13 +100,14 @@ describe("control width prefs", () => {
   });
 
   it("reads out-of-range values as null", () => {
-    for (const bad of ["39", "181", "", "abc", "NaN"]) {
+    for (const bad of ["19", "501", "", "abc", "NaN"]) {
       localStorage.setItem(controlWidthKey("smoke"), bad);
       expect(readControlWidth("smoke"), bad).toBeNull();
     }
-    localStorage.setItem(controlWidthKey("smoke"), "40");
-    expect(readControlWidth("smoke")).toBe(40);
-    localStorage.setItem(controlWidthKey("smoke"), "180");
-    expect(readControlWidth("smoke")).toBe(180);
+    // Stale stops from the old narrower range read through unchanged.
+    for (const good of ["20", "40", "150", "180", "500"]) {
+      localStorage.setItem(controlWidthKey("smoke"), good);
+      expect(readControlWidth("smoke"), good).toBe(Number(good));
+    }
   });
 });

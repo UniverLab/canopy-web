@@ -30,7 +30,7 @@ button re-arms.
 
 **Size** controls the terminal width from this device: the size row below
 the key bar offers a "This device controls the size" switch. While it is
-on, a Size slider (40 to 180 columns, rows stay fitted to the panel) sets
+on, a Size slider (20 to 500 columns with min/max ends, rows stay fitted to the panel) sets
 the width and the readout names the cols x rows in effect; **Fit** returns
 the width to the cols that fit the panel in one tap. Turning the switch
 off, leaving the session, or signing out while it is on sends the fitted

@@ -26,7 +26,10 @@ class FakeHandle implements TerminalHandle {
     this.focuses += 1;
   };
   blur = (): void => {};
-  scrollToBottom = (): void => {};
+  scrolledToBottom = 0;
+  scrollToBottom = (): void => {
+    this.scrolledToBottom += 1;
+  };
   isAtBottom = (): boolean => true;
   onUserInput = (callback: (text: string) => void): (() => void) => {
     this.inputListeners.push(callback);
@@ -277,13 +280,22 @@ describe("guest session view", () => {
     const { view, handles } = setup();
     view.showSession("s1", "build");
     view.ensureTerminal("s1", 80, 24);
+    const pinned = handles[0]?.scrolledToBottom ?? 0;
     view.sessionResized("s2", 90, 20);
     view.sessionResized("s1", 120, 40);
     expect(handles).toHaveLength(1);
     expect(handles[0]?.resizes).toEqual([{ cols: 120, rows: 40 }]);
-    // The snapshot at the new size keeps the same terminal.
+    // A resize pins the tail to the last row: once for the reflow, once
+    // for the report itself.
+    expect(handles[0]?.scrolledToBottom).toBe(pinned + 2);
+    // A repeated report at the same grid still pins the tail.
+    view.sessionResized("s1", 120, 40);
+    expect(handles[0]?.resizes).toEqual([{ cols: 120, rows: 40 }]);
+    expect(handles[0]?.scrolledToBottom).toBe(pinned + 3);
+    // The snapshot at the new size keeps the same terminal and pins the tail.
     view.ensureTerminal("s1", 120, 40);
     expect(handles).toHaveLength(1);
+    expect(handles[0]?.scrolledToBottom).toBe(pinned + 4);
   });
 
   it("sends typed text and key-bar keys as input", () => {

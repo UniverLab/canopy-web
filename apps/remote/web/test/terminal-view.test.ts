@@ -5,13 +5,12 @@ import {
   clampZoom,
   classifyTouchGesture,
   computeFitScale,
-  computeMinScale,
   computeOwnedSize,
   computeScale,
   decayFlingVelocity,
+  fitFloor,
   flingVelocity,
   MAX_ZOOM,
-  MIN_ZOOM,
   OWNED_MAX_COLS,
   OWNED_MAX_ROWS,
   OWNED_MIN_COLS,
@@ -151,10 +150,29 @@ describe("scale math", () => {
     expect(computeScale(360, 0, 1)).toBe(1);
   });
 
-  it("clamps the zoom", () => {
-    expect(clampZoom(99)).toBe(MAX_ZOOM);
-    expect(clampZoom(0)).toBe(MIN_ZOOM);
-    expect(clampZoom(1.5)).toBe(1.5);
+  it("clamps the zoom to the caller's minimum", () => {
+    // The fitted floor: zooming out stops at the width-filling scale,
+    // never at tiny text surrounded by black.
+    expect(clampZoom(99, 1)).toBe(MAX_ZOOM);
+    expect(clampZoom(0, 1)).toBe(1);
+    expect(clampZoom(0.5, 1)).toBe(1);
+    expect(clampZoom(1.5, 1)).toBe(1.5);
+    // A caller with its own absolute floor is honoured.
+    expect(clampZoom(0.2, 0.5)).toBe(0.5);
+    expect(clampZoom(99, 0.5)).toBe(MAX_ZOOM);
+    expect(clampZoom(0.7, 0.5)).toBeCloseTo(0.7, 10);
+    // A non-positive floor means unmeasured: back to fitted.
+    expect(clampZoom(0.5, 0)).toBe(1);
+    expect(clampZoom(2, -1)).toBe(2);
+  });
+
+  it("floors the fit at the width-filling scale", () => {
+    expect(fitFloor(356, 672)).toBeCloseTo(356 / 672, 10);
+    expect(fitFloor(400, 800)).toBe(0.5);
+    // Either box unmeasured: fitted.
+    expect(fitFloor(0, 672)).toBe(1);
+    expect(fitFloor(356, 0)).toBe(1);
+    expect(fitFloor()).toBe(1);
   });
 
   it("floors the owner zoom at one", () => {
@@ -166,7 +184,9 @@ describe("scale math", () => {
 
   it("derives zoom from a pinch", () => {
     expect(zoomFromPinch(100, 200, 1)).toBe(2);
-    expect(zoomFromPinch(200, 100, 1)).toBe(0.5);
+    // Pinching closed stops at the fitted floor, never past the panel.
+    expect(zoomFromPinch(200, 100, 1)).toBe(1);
+    expect(zoomFromPinch(200, 100, 1, 0.25)).toBe(0.5);
     expect(zoomFromPinch(0, 100, 1)).toBe(1);
   });
 
@@ -186,6 +206,15 @@ describe("scale math", () => {
   it("keeps the width fit in the normal buffer", () => {
     expect(computeFitScale(340, 100, 672, 408, 1, false)).toBeCloseTo(340 / 672, 10);
     expect(computeFitScale(340, 100, 672, 408, 2, false)).toBeCloseTo((340 / 672) * 2, 10);
+  });
+
+  it("stops the zoom-out at the fitted width", () => {
+    // Zooming out never drops the scale below the width fit: the columns
+    // always fill the panel, in either buffer.
+    expect(computeFitScale(340, 100, 672, 408, 0.5, false)).toBeCloseTo(340 / 672, 10);
+    expect(computeScale(360, 720, 0.5)).toBe(0.5);
+    const frame = Math.min(340 / 672, 100 / 408);
+    expect(computeFitScale(340, 100, 672, 408, 0.5, true)).toBeCloseTo(frame, 10);
   });
 });
 
@@ -231,59 +260,55 @@ describe("control width", () => {
       cols: OWNED_MAX_COLS,
       rows: 150,
     });
+    // Not a width at all: the grid stays as it was.
+    expect(setOwnedWidth({ cols: 44, rows: 19 }, Number.NaN)).toEqual({ cols: 44, rows: 19 });
   });
 });
 
-describe("readable floor", () => {
-  // 14 px JetBrains Mono: 8.4 px cell, 17 px row in a real browser.
-  const ROW_HEIGHT = 17;
+describe("fitted minimum zoom", () => {
+  // 14 px JetBrains Mono: 8.4 px cell in a real browser.
   const CELL_WIDTH = 8.4;
   // Main's 1 rem side padding plus the pane's 1 px border.
   const paneFor = (viewport: number): number => viewport - 34;
 
-  it("never renders a row below 11 CSS px at 360, 390 or 1280", () => {
-    const minScale = computeMinScale(ROW_HEIGHT);
+  it("fills the panel width at every viewport and column count", () => {
     for (const viewport of [360, 390, 1280]) {
       for (const cols of [80, 120]) {
         const pane = paneFor(viewport);
         const content = cols * CELL_WIDTH;
-        const scale = computeScale(pane, content, 1, minScale);
-        expect(scale).toBeCloseTo(Math.max(pane / content, minScale), 10);
-        expect(ROW_HEIGHT * scale).toBeGreaterThanOrEqual(11);
-        // Whatever wins, the terminal never sits narrower than the pane.
+        const scale = computeScale(pane, content, 1);
+        expect(scale).toBeCloseTo(pane / content, 10);
+        // The terminal never sits narrower than the pane.
         expect(content * scale).toBeGreaterThanOrEqual(pane - 1e-9);
       }
     }
   });
 
-  it("picks the floor on a phone and fit-to-width on a desktop", () => {
-    const minScale = computeMinScale(ROW_HEIGHT);
-    // 80 columns at 390 px: fit would be 0.53, the floor is 0.647.
-    expect(computeScale(paneFor(390), 80 * CELL_WIDTH, 1, minScale)).toBeCloseTo(minScale, 10);
+  it("fits to width on a phone and on a desktop", () => {
+    // 80 columns at 390 px: the fit is the scale, nothing narrower.
+    expect(computeScale(paneFor(390), 80 * CELL_WIDTH, 1)).toBeCloseTo(
+      paneFor(390) / (80 * CELL_WIDTH),
+      10,
+    );
     // 80 columns at 1280 px fit comfortably (the app is capped at 48 rem).
-    expect(computeScale(paneFor(1280), 80 * CELL_WIDTH, 1, minScale)).toBeCloseTo(
+    expect(computeScale(paneFor(1280), 80 * CELL_WIDTH, 1)).toBeCloseTo(
       paneFor(1280) / (80 * CELL_WIDTH),
       10,
     );
     // 120 columns still fit at 1280.
-    expect(computeScale(paneFor(1280), 120 * CELL_WIDTH, 1, minScale)).toBeCloseTo(
+    expect(computeScale(paneFor(1280), 120 * CELL_WIDTH, 1)).toBeCloseTo(
       paneFor(1280) / (120 * CELL_WIDTH),
       10,
     );
   });
 
-  it("keeps the − / + zoom on top of either mode", () => {
-    const minScale = computeMinScale(ROW_HEIGHT);
-    expect(computeScale(paneFor(390), 80 * CELL_WIDTH, 2, minScale)).toBeCloseTo(minScale * 2, 10);
-    expect(computeScale(paneFor(390), 80 * CELL_WIDTH, 0.5, minScale)).toBeCloseTo(
-      minScale * 0.5,
-      10,
-    );
-    // Fit on: no floor at all.
-    expect(computeScale(paneFor(390), 80 * CELL_WIDTH, 1, 0)).toBeCloseTo(
-      paneFor(390) / (80 * CELL_WIDTH),
-      10,
-    );
+  it("keeps the − / + zoom on top of the fitted floor", () => {
+    const fit = paneFor(390) / (80 * CELL_WIDTH);
+    expect(computeScale(paneFor(390), 80 * CELL_WIDTH, 2)).toBeCloseTo(fit * 2, 10);
+    // Zooming out stops at the fit: the scale never drops below it.
+    expect(computeScale(paneFor(390), 80 * CELL_WIDTH, 0.5)).toBeCloseTo(fit, 10);
+    // The default zoom is the fitted scale itself.
+    expect(computeScale(paneFor(390), 80 * CELL_WIDTH, fitFloor())).toBeCloseTo(fit, 10);
   });
 });
 
@@ -451,7 +476,8 @@ describe("TerminalView", () => {
     expect(view.isFollowing).toBe(false);
     expect(follows).toEqual([false]);
     view.scrollToLatest();
-    expect(handles[0]?.scrolledToBottom).toBe(1);
+    // One pin from the mount, one from the tap.
+    expect(handles[0]?.scrolledToBottom).toBe(2);
     expect(view.isFollowing).toBe(true);
     expect(follows).toEqual([false, true]);
     view.dispose();
@@ -498,10 +524,19 @@ describe("TerminalView", () => {
     view.zoomIn();
     expect(view.currentZoom).toBeCloseTo(1.25, 5);
     view.zoomOut();
+    expect(view.currentZoom).toBe(1);
+    // Zooming out stops at the fitted scale: the terminal never renders
+    // narrower than the panel.
     view.zoomOut();
-    expect(view.currentZoom).toBeCloseTo(0.8, 5);
+    view.zoomOut();
+    expect(view.currentZoom).toBe(1);
+    view.setZoom(0.01);
+    expect(view.currentZoom).toBe(1);
     view.setZoom(99);
     expect(view.currentZoom).toBe(MAX_ZOOM);
+    // A caller with its own floor is honoured.
+    view.setZoom(0.5, 0.25);
+    expect(view.currentZoom).toBeCloseTo(0.5, 5);
     view.dispose();
   });
 
@@ -819,17 +854,71 @@ describe("TerminalView", () => {
     const handle = handles[0]!;
     layOut(parent, handle, 400, 320);
     expect(view.isFollowing).toBe(true);
+    // The mount pins once; the resize pins again while following.
     expect(view.resize(50, 20)).toBe(true);
-    expect(handle.scrolledToBottom).toBe(1);
+    expect(handle.scrolledToBottom).toBe(2);
     // Scrolled up: a resize no longer yanks the viewport.
     handle.emitScroll(false);
     expect(view.resize(60, 22)).toBe(true);
-    expect(handle.scrolledToBottom).toBe(1);
+    expect(handle.scrolledToBottom).toBe(2);
     // Fullscreen has no tail: no pin either.
     handle.emitScroll(true);
     handle.emitBufferChange(true);
     expect(view.resize(70, 24)).toBe(true);
+    expect(handle.scrolledToBottom).toBe(2);
+    view.dispose();
+  });
+
+  it("pins the tail after zoom and reopen while following", () => {
+    const { parent, view, handles } = setup();
+    Object.defineProperty(parent, "scrollHeight", { value: 600, configurable: true });
+    parent.scrollTop = 100;
+    view.mount(parent, 80, 24);
+    const handle = handles[0]!;
+    layOut(parent, handle, 400, 320);
+    // A fresh mount lands on the tail.
     expect(handle.scrolledToBottom).toBe(1);
+    expect(parent.scrollTop).toBe(600);
+    // Zooming reflows the buffer: the tail pins again while following.
+    parent.scrollTop = 120;
+    view.setZoom(2);
+    expect(handle.scrolledToBottom).toBe(2);
+    expect(parent.scrollTop).toBe(600);
+    // Toggling size owner reflows the fit box and still pins the tail.
+    parent.scrollTop = 80;
+    view.setSizeOwner(true);
+    expect(handle.scrolledToBottom).toBe(3);
+    expect(parent.scrollTop).toBe(600);
+    // Scrolled up into history, a zoom never yanks the viewport.
+    handle.emitScroll(false);
+    parent.scrollTop = 150;
+    view.setZoom(1);
+    expect(handle.scrolledToBottom).toBe(3);
+    expect(parent.scrollTop).toBe(150);
+    view.dispose();
+  });
+
+  it("exposes pinToBottom for reconnect and keyboard paths", () => {
+    const { parent, view, handles } = setup();
+    view.mount(parent, 80, 24);
+    const handle = handles[0]!;
+    layOut(parent, handle, 400, 320);
+    const pinned = handle.scrolledToBottom;
+    // An external size change that kept the grid still pins the tail.
+    view.pinToBottom();
+    expect(handle.scrolledToBottom).toBe(pinned + 1);
+    // Reading history stays put.
+    handle.emitScroll(false);
+    view.pinToBottom();
+    expect(handle.scrolledToBottom).toBe(pinned + 1);
+    // Fullscreen has no tail: no pin either.
+    handle.emitScroll(true);
+    handle.emitBufferChange(true);
+    view.pinToBottom();
+    expect(handle.scrolledToBottom).toBe(pinned + 1);
+    // Leaving the fullscreen frame pins the shell tail again.
+    handle.emitBufferChange(false);
+    expect(handle.scrolledToBottom).toBe(pinned + 2);
     view.dispose();
   });
 
