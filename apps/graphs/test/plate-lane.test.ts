@@ -149,7 +149,7 @@ function endOf(d: string): [number, number] {
 }
 
 describe("canopy-builder", () => {
-  const svg = renderPlate(DOC);
+  const svg = renderPlate(DOC, undefined, undefined, "plate", { errorEdges: true });
   const nodes = boxes(svg);
   const all = [...nodes, ...groupBoxes(svg)];
   const main = nodes.filter((node) => node.lane === "main");
@@ -268,6 +268,24 @@ describe("canopy-builder", () => {
     expect(svg).toContain(".plate-svg .mark-error{fill:var(--attention,#ffb454)");
     expect(svg).toContain(`data-bus="Resilience"`);
     expect(svg).not.toContain(".plate-svg .edge.error{stroke:currentColor");
+  });
+
+  it("omits the error bus and marks by default but keeps Resilience", () => {
+    const plain = renderPlate(DOC);
+    const buses = paths(plain).filter((path) => path.bus !== null);
+    expect(buses.map((bus) => `${bus.bus}:${bus.cls}`).sort()).toEqual(["Human verdict:fail"]);
+    expect(marks(plain).filter((mark) => mark.cls === "fail")).toHaveLength(6);
+    expect(marks(plain).some((mark) => mark.cls === "error")).toBe(false);
+    expect(plain).not.toContain(`data-bus="Resilience"`);
+    expect(boxes(plain).some((box) => box.name === "Resilience")).toBe(true);
+  });
+
+  it("restores the error bus and marks on request", () => {
+    expect(paths(svg).filter((path) => path.bus !== null).map((bus) => `${bus.bus}:${bus.cls}`).sort()).toEqual([
+      "Human verdict:fail",
+      "Resilience:error",
+    ]);
+    expect(marks(svg).some((mark) => mark.cls === "error")).toBe(true);
   });
 });
 

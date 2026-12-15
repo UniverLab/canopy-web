@@ -124,6 +124,27 @@ export function classOf(condition: JsonValue): EdgeClass {
   return "pass";
 }
 
+/**
+ * The parsed graph without its error edges: edges of class `error` are
+ * dropped, error `entryFrom`/`entryCondition` wirings are cleared, and
+ * error `extraEntries` are dropped. Every node, ensemble and the infra
+ * name is kept, so a node reachable only through error edges is still
+ * drawn — it simply reserves no channel lane and no space.
+ */
+export function withoutErrorEdges(parsed: ParsedGraph): ParsedGraph {
+  const edges = parsed.edges.filter((edge) => classOf(edge.condition) !== "error");
+  const ensembles = parsed.ensembles.map((ensemble) => {
+    const entryIsError = ensemble.entryFrom !== null && classOf(ensemble.entryCondition) === "error";
+    return {
+      ...ensemble,
+      entryFrom: entryIsError ? null : ensemble.entryFrom,
+      entryCondition: entryIsError ? null : ensemble.entryCondition,
+      extraEntries: ensemble.extraEntries.filter((entry) => classOf(entry.condition) !== "error"),
+    };
+  });
+  return { ...parsed, edges, ensembles };
+}
+
 /** A wiring target as a unit id: nodes plain, ensembles prefixed. */
 export function targetId(target: JsonValue | EnsembleTarget | undefined): string | null {
   if (isString(target)) {

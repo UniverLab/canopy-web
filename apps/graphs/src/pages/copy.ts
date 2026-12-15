@@ -113,6 +113,7 @@ export const PLATE_ZOOM_OUT = "Zoom out";
 export const PLATE_ZOOM_IN = "Zoom in";
 export const PLATE_FIT = "Fit";
 export const PLATE_FIT_LABEL = "Fit the graph";
+export const PLATE_SHOW_ERROR_EDGES = "Show error edges";
 
 /** The structure section of a graph's markdown twin: nodes and routes as text. */
 export const STRUCTURE_HEADING = "Structure";

@@ -55,6 +55,30 @@ const PLATE_LABELS: PlateLabels = {
 /** The mounted viewer, if the stage currently holds a readable drawing. */
 let viewer: PlateViewer | null = null;
 
+/** The `localStorage` key remembering the error-edges choice. */
+const ERROR_EDGES_KEY = "canopy.remote.graph.errorEdges";
+
+/** Read the remembered error-edges choice; false without storage. */
+function readErrorEdges(): boolean {
+  try {
+    return localStorage.getItem(ERROR_EDGES_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+/** Remember the error-edges choice; a guarded store never throws. */
+function writeErrorEdges(value: boolean): void {
+  try {
+    localStorage.setItem(ERROR_EDGES_KEY, value ? "true" : "false");
+  } catch {
+    /* a guarded store never throws */
+  }
+}
+
+/** The latest args painting the view; the toggle repaints with them. */
+let currentArgs: GraphViewArgs | null = null;
+
 /** The running spec row already scrolled into view; null until it changes. */
 let scrolledRunning: string | null = null;
 
@@ -62,6 +86,7 @@ let scrolledRunning: string | null = null;
 export function disposeGraphView(): void {
   viewer?.dispose();
   viewer = null;
+  currentArgs = null;
 }
 
 function esc(text: string): string {
@@ -109,7 +134,9 @@ function stageOf(args: GraphViewArgs): Stage {
     }
     return { wait: `<p class="graph-wait">Waiting for the drawing…</p>` };
   }
-  const svg = renderPlate(args.doc as GraphDocument, plateStateOf(args.state));
+  const svg = renderPlate(args.doc as GraphDocument, plateStateOf(args.state), undefined, "plate", {
+    errorEdges: readErrorEdges(),
+  });
   return svg === ""
     ? { wait: `<p class="graph-wait">This drawing could not be read.</p>` }
     : { svg };
@@ -284,6 +311,8 @@ function viewHtml(args: GraphViewArgs): string {
     `</div>` +
     `<p class="graph-blocker" id="graph-blocker" hidden></p>` +
     `<p class="graph-note" id="graph-note" hidden></p>` +
+    `<label class="graph-error-toggle"><input type="checkbox" id="graph-error-edges"` +
+    `${readErrorEdges() ? " checked" : ""}>Show error edges</label>` +
     `<div class="graph-stage" id="graph-stage"></div>` +
     `<h2>Specs</h2>` +
     `<ol class="spec-list" id="spec-list"></ol>` +
@@ -296,8 +325,19 @@ function viewHtml(args: GraphViewArgs): string {
 export function renderGraphView(root: HTMLElement, args: GraphViewArgs): void {
   disposeGraphView();
   scrolledRunning = null;
+  currentArgs = args;
   root.innerHTML = viewHtml(args);
   root.querySelector("#graph-back")?.addEventListener("click", () => args.onBack());
+  root.querySelector("#graph-error-edges")?.addEventListener("change", (event) => {
+    const toggle = event.currentTarget;
+    const show = toggle instanceof HTMLInputElement && toggle.checked;
+    writeErrorEdges(show);
+    const main = root.querySelector<HTMLElement>("main.graph-view");
+    const stage = main?.querySelector<HTMLElement>("#graph-stage") ?? null;
+    if (main !== null && stage !== null && currentArgs !== null) {
+      paintStage(stage, currentArgs);
+    }
+  });
   // The painted action rides the button's dataset (repainted in place by
   // every push), so the listener attached once still asks for today's one.
   root.querySelector("#graph-action")?.addEventListener("click", (event) => {
@@ -320,5 +360,6 @@ export function updateGraphView(root: HTMLElement, args: GraphViewArgs): void {
     disposeGraphView();
     return;
   }
+  currentArgs = args;
   paint(main, args);
 }

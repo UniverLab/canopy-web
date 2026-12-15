@@ -23,7 +23,7 @@
  * own injected `random()` — whose default never fails a unit — so plates
  * and their snapshots stay stable byte for byte.
  */
-import { parseDocument, shapeOf, type EdgeClass } from "./document.js";
+import { parseDocument, withoutErrorEdges, shapeOf, type EdgeClass } from "./document.js";
 import { columnLabelOf, laneLabelOf, routeLabelOf } from "./route-labels.js";
 import { flowOf, type LaneEdge } from "./flow.js";
 import { doneUnitsOf, handlersOf } from "./handlers.js";
@@ -208,11 +208,21 @@ export function forceArcOf(cls: EdgeClass, fromId: string, toId: string): boolea
   );
 }
 
-export function layoutPlate(document: unknown, random: () => number = happyRandom): PlateLayout | null {
-  const parsed = parseDocument(document);
-  if (parsed === null) {
+/** Options for `layoutPlate`: `errorEdges` restores the error channels. */
+export interface PlateLayoutOptions {
+  errorEdges?: boolean;
+}
+
+export function layoutPlate(
+  document: unknown,
+  random: () => number = happyRandom,
+  options: PlateLayoutOptions = {},
+): PlateLayout | null {
+  const full = parseDocument(document);
+  if (full === null) {
     return null;
   }
+  const parsed = options.errorEdges === true ? full : withoutErrorEdges(full);
   const { byRank, entry, rankOf, unitId, units } = rankUnits(parsed);
   const orderOf = new Map(units.map((unit) => [unit.id, unit.order]));
   const unitOrder = (id: string): number => orderOf.get(id) ?? Number.MAX_SAFE_INTEGER;

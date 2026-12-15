@@ -464,6 +464,18 @@ figure.plate.is-live {
   cursor: pointer;
 }
 .plate-controls button:hover { border-color: var(--teal); }
+.plate-options { margin: 0 0 0.75rem; }
+.plate-error-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  color: var(--surface-ink-dim);
+  cursor: pointer;
+}
+.plate-error-toggle input { width: 1rem; height: 1rem; accent-color: var(--teal); }
 
 .readme { font-family: var(--font-body); font-size: 1.05rem; line-height: 1.6; }
 .readme h1, .readme h2, .readme h3 {

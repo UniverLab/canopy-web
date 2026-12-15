@@ -2409,6 +2409,29 @@ label > textarea {
   border-radius: var(--radius-card);
 }
 
+/* The error-edges toggle above the stage: one 44 px row. The reset below
+ * undoes the global label > input rule, which would stretch the checkbox
+ * into a full-width block field. */
+.graph-error-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  margin: 0 0 0.5rem;
+  font-size: 0.85rem;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.graph-error-toggle input {
+  display: inline;
+  width: auto;
+  margin: 0;
+  padding: 0;
+  min-height: auto;
+  accent-color: var(--accent);
+}
+
 figure.plate {
   margin: 0;
 }

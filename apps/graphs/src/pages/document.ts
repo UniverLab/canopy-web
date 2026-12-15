@@ -30,6 +30,7 @@ import {
   INSTALL_HEADING,
   OFFICIAL_BADGE,
   PATTERNS_SHEET_LABEL,
+  PLATE_SHOW_ERROR_EDGES,
   README_HEADING,
   REPORT_LABEL,
   REPORT_REPO_LABEL,
@@ -103,9 +104,16 @@ function plateFigure(document: JsonValue, kind: PageRef["kind"]): string {
   const horizontal = kind === "graph"
     ? renderPlate(document as unknown as GraphDocument, undefined, mulberry32(seed), markerSeed)
     : renderNodePlate(document as unknown as NodeDocument, markerSeed);
-  return horizontal === ""
-    ? ""
-    : `<figure class="plate" tabindex="0" data-plate>${horizontal}</figure>`;
+  if (horizontal === "") {
+    return "";
+  }
+  // Graph pages carry their document for the error-edges toggle: the
+  // client re-renders from this script with the same seed and markers.
+  const docScript = kind === "graph"
+    ? `<script type="application/json" data-plate-doc data-seed="${seed}" data-marker="${markerSeed}">` +
+      `${JSON.stringify(document).replace(/</g, "\\u003c")}</script>`
+    : "";
+  return `<figure class="plate" tabindex="0" data-plate>${horizontal}${docScript}</figure>`;
 }
 
 /** One datasheet field: the label and its already-escaped HTML value. */
@@ -405,14 +413,20 @@ export function documentPage(
     `${ref.kind === "graph" ? EDITOR_EDIT_COPY : EDITOR_ADD_TO_GRAPH}</span></a>`;
   const actions = `<p>${[star, edit].filter((part) => part !== "").join(" ")}</p>`;
 
+  const plate = plateFigure(document, ref.kind);
+  const plateToggle = ref.kind === "graph" && plate !== ""
+    ? `<div class="plate-options"><label class="plate-error-toggle">` +
+      `<input type="checkbox" id="plate-error-edges">${escapeHtml(PLATE_SHOW_ERROR_EDGES)}</label></div>`
+    : "";
   const html = [
     banner,
     `<h1 class="doc-title">${escapeHtml(doc.name)}${badge}</h1>`,
     `<p class="description">${escapeHtml(doc.description)}</p>`,
     actions,
     warning,
+    plateToggle,
     `<div class="doc-cols">`,
-    plateFigure(document, ref.kind),
+    plate,
     sheet.html,
     `</div>`,
     readme,

@@ -16,8 +16,10 @@ import adversarialDeveloper from "./fixtures/graphs/adversarial-developer/graph.
 import reviewPanel from "./fixtures/patterns/review-panel.figure.json" with { type: "json" };
 import resilientMembers from "./fixtures/patterns/resilient-members.figure.json" with { type: "json" };
 import {
+  classOf,
   parseDocument,
   structureOf,
+  withoutErrorEdges,
   type GraphDocument,
   type NodeDocument,
 } from "../../../packages/plate/document.js";
@@ -229,7 +231,9 @@ describe("plate invariants", () => {
   }
 
   it("hello-graph: the error destination leaves the flow for the band below", () => {
-    const svg = renderPlate(helloGraph as unknown as GraphDocument);
+    const svg = renderPlate(helloGraph as unknown as GraphDocument, undefined, undefined, "plate", {
+      errorEdges: true,
+    });
     const boxes = nodeBoxes(svg);
     // `tests` is the infra node and an error destination: the band wins, and
     // no unit keeps the lower row.
@@ -297,7 +301,7 @@ describe("plate invariants", () => {
   });
 
   it("canopy-tui-polish: resilience leaves the flow, Commit is filled", () => {
-    const svg = renderPlate(TUI_POLISH_GRAPH);
+    const svg = renderPlate(TUI_POLISH_GRAPH, undefined, undefined, "plate", { errorEdges: true });
     const boxes = nodeBoxes(svg);
     expect(boxes.filter((box) => box.lane === "handler").map((box) => box.name)).toEqual([
       "resilience",
@@ -315,7 +319,9 @@ describe("plate invariants", () => {
   });
 
   it("hello-graph: the escalate route reads as pass, the error as a mark and a bus", () => {
-    const svg = renderPlate(helloGraph as unknown as GraphDocument);
+    const svg = renderPlate(helloGraph as unknown as GraphDocument, undefined, undefined, "plate", {
+      errorEdges: true,
+    });
     const edges = drawnEdges(svg);
     const escalate = edges.find((edge) => edge.from === "triage" && edge.to === "implementer");
     expect(escalate?.cls).toBe("pass");
@@ -326,6 +332,42 @@ describe("plate invariants", () => {
     expect(svg).toContain(`data-from="implementer">⚡</text>`);
     expect(svg).toContain(`<path class="edge error bus"`);
     expect(svg).toContain(`data-bus="tests"`);
+  });
+
+  it("withoutErrorEdges drops error edges and wirings but keeps every node", () => {
+    const parsed = parseDocument(helloGraph);
+    expect(parsed).not.toBeNull();
+    if (parsed === null) {
+      return;
+    }
+    expect(parsed.edges.some((edge) => classOf(edge.condition) === "error")).toBe(true);
+    const stripped = withoutErrorEdges(parsed);
+    expect(stripped.edges.some((edge) => classOf(edge.condition) === "error")).toBe(false);
+    expect(stripped.edges.length).toBeLessThan(parsed.edges.length);
+    expect(stripped.nodes.map((node) => node.name)).toEqual(parsed.nodes.map((node) => node.name));
+    expect(stripped.infra).toBe(parsed.infra);
+    const ensembleDoc = parseDocument({
+      name: "ensemble-error-entry",
+      nodes: [{ name: "start", kind: "check", position: 1, config: {} }],
+      edges: [],
+      ensembles: [
+        {
+          name: "panel",
+          entry_from_node: "start",
+          entry_condition: "error",
+          extra_entry_sources: [{ from_node: "start", condition: "error" }],
+        },
+      ],
+    });
+    expect(ensembleDoc).not.toBeNull();
+    if (ensembleDoc === null) {
+      return;
+    }
+    const strippedEnsemble = withoutErrorEdges(ensembleDoc);
+    expect(strippedEnsemble.ensembles).toHaveLength(1);
+    expect(strippedEnsemble.ensembles[0]?.entryFrom).toBeNull();
+    expect(strippedEnsemble.ensembles[0]?.extraEntries).toEqual([]);
+    expect(strippedEnsemble.ensembles.map((ensemble) => ensemble.name)).toEqual(["panel"]);
   });
 
   it("single-committer: the entry check is a chip, the router-less gate a diamond", () => {
@@ -361,6 +403,44 @@ describe("plate invariants", () => {
     expect(renderPlate("nope" as unknown as GraphDocument)).toBe("");
     expect(renderPlate({} as unknown as GraphDocument)).toBe("");
     expect(renderPlate({ nodes: [], edges: [] } as unknown as GraphDocument)).toBe("");
+  });
+});
+
+describe("error edges", () => {
+  /** One error-only node: `lonely` hangs off the flow by an error edge. */
+  const ERROR_ONLY: GraphDocument = {
+    name: "error-only",
+    nodes: [
+      { name: "start", kind: "check", position: 1, config: {} },
+      { name: "work", kind: "agent", position: 2, config: {} },
+      { name: "lonely", kind: "agent", position: 3, config: {} },
+    ],
+    edges: [
+      { from_node: "start", to_node: "work", condition: "pass" },
+      { from_node: "work", to_node: "lonely", condition: "error" },
+    ],
+  };
+
+  it("omits error edges, marks and buses by default", () => {
+    const svg = renderPlate(ERROR_ONLY);
+    expect(svg).not.toContain(`class="edge error"`);
+    expect(svg).not.toContain(`class="mark mark-error"`);
+    expect(svg).not.toContain(`class="edge error bus"`);
+  });
+
+  it("keeps a node reachable only through error edges", () => {
+    const svg = renderPlate(ERROR_ONLY);
+    expect(svg).toContain(`data-name="lonely"`);
+  });
+
+  it("restores error edges, marks and buses on request", () => {
+    const svg = renderPlate(ERROR_ONLY, undefined, undefined, "plate", { errorEdges: true });
+    expect(svg).toContain(`class="mark mark-error"`);
+    expect(svg).toContain(`data-name="lonely"`);
+    const hello = renderPlate(helloGraph as unknown as GraphDocument, undefined, undefined, "plate", {
+      errorEdges: true,
+    });
+    expect(hello).toContain(`class="edge error bus"`);
   });
 });
 

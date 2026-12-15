@@ -35,6 +35,7 @@ import {
   type PlacedMember,
   type PlacedNode,
   type PlateLayout,
+  type PlateLayoutOptions,
 } from "./layout.js";
 import { GEOM, TYPE, harnessColor } from "./vocabulary.js";
 import { happyRandom, type LitInterval } from "./walk.js";
@@ -694,13 +695,20 @@ function renderLayout(layout: PlateLayout, state: PlateState | undefined, prefix
  * — so two plates in one page each resolve their markers inside their own
  * svg. The default keeps single-plate pages working unchanged.
  */
+/** Options for `renderPlate` and `renderNodePlate`: `errorEdges` draws them. */
+export interface PlateRenderOptions {
+  errorEdges?: boolean;
+}
+
 export function renderPlate(
   document: GraphDocument,
   state?: PlateState,
   random: () => number = happyRandom,
   markerSeed = "plate",
+  options: PlateRenderOptions = {},
 ): string {
-  const layout = layoutPlate(document, random);
+  const layoutOptions: PlateLayoutOptions = { errorEdges: options.errorEdges };
+  const layout = layoutPlate(document, random, layoutOptions);
   return layout === null ? "" : renderLayout(layout, state, markerSeed);
 }
 
@@ -713,6 +721,7 @@ export function renderPlate(
 export function renderNodePlate(
   document: NodeDocument,
   markerSeed = "plate",
+  options: PlateRenderOptions = {},
 ): string {
   if (!isRecord(document) || !isString(document["name"]) || !isString(document["kind"])) {
     return "";
@@ -739,12 +748,12 @@ export function renderNodePlate(
         },
       ],
     };
-    return renderPlate(graph, undefined, undefined, markerSeed);
+    return renderPlate(graph, undefined, undefined, markerSeed, options);
   }
   const graph: GraphDocument = {
     name,
     nodes: [{ name, kind, position: 1, config }],
     edges: [],
   };
-  return renderPlate(graph, undefined, undefined, markerSeed);
+  return renderPlate(graph, undefined, undefined, markerSeed, options);
 }

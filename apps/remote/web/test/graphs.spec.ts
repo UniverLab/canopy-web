@@ -236,6 +236,17 @@ test("draws the builder plate horizontal at 390 px, handlers below the flow", as
   const plate = page.locator("#graph-stage .plate-svg");
   await expect(plate).toHaveClass(/plate-h/);
 
+  // Error edges hide by default: no amber bus into Resilience, no marks.
+  const toggle = page.locator("#graph-error-edges");
+  await expect(toggle).not.toBeChecked();
+  await expect(plate.locator('[data-bus="Resilience"]')).toHaveCount(0);
+  await expect(plate.locator("path.edge.error")).toHaveCount(0);
+
+  // Showing them restores the amber bus into Resilience.
+  await toggle.check();
+  await expect(plate.locator('[data-bus="Resilience"]')).toHaveCount(1);
+  await expect(plate.locator("path.edge.error")).toHaveCount(1);
+
   // The failure terminals sit in a band below the flow, at or right of
   // Start, and one amber bus enters Resilience.
   const measured = await page.evaluate(() => {
@@ -319,4 +330,17 @@ test("draws the builder plate horizontal at 390 px, handlers below the flow", as
   await plate.evaluate((svg) => svg.scrollIntoView({ block: "start" }));
   const shot = await plate.screenshot({ path: testInfo.outputPath("canopy-builder-390x844.png") });
   await testInfo.attach("canopy-builder-390x844", { body: shot, contentType: "image/png" });
+
+  // A reload remembers the choice: reopening the builder still shows errors.
+  await page.reload();
+  await page.locator('[data-tab="graphs"]').click();
+  await page.locator('[data-graph="g-builder"]').click();
+  await expect(page.locator("main.graph-view")).toBeVisible();
+  await expect(page.locator("#graph-error-edges")).toBeChecked();
+  await expect(page.locator('#graph-stage [data-bus="Resilience"]')).toHaveCount(1);
+
+  // Hiding them again drops the bus but keeps Resilience on the plate.
+  await page.locator("#graph-error-edges").uncheck();
+  await expect(page.locator('#graph-stage [data-bus="Resilience"]')).toHaveCount(0);
+  await expect(page.locator('#graph-stage g.node[data-name="Resilience"]')).toHaveCount(1);
 });

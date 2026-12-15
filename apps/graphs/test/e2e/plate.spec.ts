@@ -10,6 +10,7 @@
  * review, never compared.
  */
 import { expect, test, type Page } from "@playwright/test";
+import { VALID_GRAPH_TEXT } from "../documents-fixture.js";
 
 /** The scale out of a `translate(xpx, ypx) scale(z)` paint. */
 function scaleOf(transform: string): number {
@@ -310,6 +311,49 @@ test("a resize keeps the zoom, refits a view at Fit, and never strands it past 4
       return scale <= fit * 4 + 1e-9 && scale >= fit * 0.25 - 1e-9;
     });
   await expect.poll(inRange).toBe(true);
+});
+
+test("the error-edges toggle shows hidden errors and remembers across reload", async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  // Share the fixture graph that carries an implementer→tests error edge
+  // (the catalogue's /g/hello-graph stub uses the five-node fail-only fixture).
+  const created = await page.request.post("/api/drafts", {
+    data: { kind: "graph", document: JSON.parse(VALID_GRAPH_TEXT) },
+  });
+  expect(created.status()).toBe(201);
+  const { id } = (await created.json()) as { id: string };
+  await page.goto(`/d/${id}`, { waitUntil: "load" });
+  const figure = page.locator("figure.plate");
+  await expect(figure).toHaveClass(/is-live/);
+
+  // Hidden by default: the implementer→tests error draws nothing.
+  const toggle = page.locator("#plate-error-edges");
+  await expect(toggle).not.toBeChecked();
+  await expect(figure.locator("path.edge.error")).toHaveCount(0);
+  await expect(figure.locator("text.mark-error")).toHaveCount(0);
+
+  // Showing them restores the amber bus and its mark.
+  await toggle.check();
+  await expect(figure.locator("path.edge.error.bus")).toHaveCount(1);
+  await expect(figure.locator("text.mark-error")).toHaveCount(1);
+
+  // A reload remembers the choice.
+  await page.reload({ waitUntil: "load" });
+  await expect(page.locator("#plate-error-edges")).toBeChecked();
+  await expect(page.locator("figure.plate text.mark-error")).toHaveCount(1);
+
+  // Hiding them again drops the bus and its mark.
+  await page.locator("#plate-error-edges").uncheck();
+  await expect(page.locator("figure.plate text.mark-error")).toHaveCount(0);
+  await expect(page.locator("figure.plate path.edge.error")).toHaveCount(0);
+
+  const shot = await page.screenshot({
+    fullPage: true,
+    path: testInfo.outputPath("plate-error-edges.png"),
+  });
+  await testInfo.attach("plate-error-edges", { body: shot, contentType: "image/png" });
 });
 
 test("a modified key leaves the viewport alone for the browser", async ({ page }) => {

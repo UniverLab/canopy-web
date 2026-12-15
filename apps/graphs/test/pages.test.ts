@@ -117,6 +117,31 @@ describe("route snapshots", () => {
   });
 });
 
+describe("the error-edges toggle", () => {
+  it("offers the toggle with the embedded document on a graph page", async () => {
+    const html = await (await call("/g/hello-graph")).text();
+    expect(html).toContain(`<div class="plate-options">`);
+    expect(html).toContain(`<label class="plate-error-toggle">`);
+    expect(html).toContain(`<input type="checkbox" id="plate-error-edges">Show error edges</label>`);
+    // The toggle rides above the drawing's columns; the figure keeps its
+    // exact viewport hook.
+    expect(html.indexOf(`plate-options`)).toBeLessThan(html.indexOf(`<div class="doc-cols">`));
+    expect(html).toContain(`<figure class="plate" tabindex="0" data-plate>`);
+    const script = /<script type="application\/json" data-plate-doc data-seed="(\d+)" data-marker="([^"]+)">([\s\S]*?)<\/script>/.exec(html);
+    expect(script).not.toBeNull();
+    const embedded = JSON.parse(script?.[3] ?? "") as { nodes: unknown[]; edges: unknown[] };
+    expect(Array.isArray(embedded.nodes)).toBe(true);
+    expect(Array.isArray(embedded.edges)).toBe(true);
+    expect(embedded.nodes.length).toBeGreaterThan(0);
+  });
+
+  it("hides the toggle and the embedded document on a node page", async () => {
+    const html = await (await call("/n/hello-node")).text();
+    expect(html).not.toContain(`plate-error-edges`);
+    expect(html).not.toContain(`data-plate-doc`);
+  });
+});
+
 describe("the markdown twin", () => {
   it("answers Accept: text/markdown with the twin, README verbatim, no HTML", async () => {
     const response = await call("/g/hello-graph", { accept: "text/markdown" });

@@ -11,7 +11,13 @@ import { CatalogStore } from "../src/catalog.js";
 import { createFakeGraphs } from "../src/fake-graphs.js";
 import { GraphRoute } from "../src/graph-route.js";
 import { GraphStore } from "../src/graph-store.js";
-import { controlForStatus, plateStateOf, renderGraphView, updateGraphView } from "../src/graph-view.js";
+import {
+  controlForStatus,
+  disposeGraphView,
+  plateStateOf,
+  renderGraphView,
+  updateGraphView,
+} from "../src/graph-view.js";
 import type { GraphViewArgs } from "../src/graph-view.js";
 import {
   graphStatusIcon,
@@ -452,6 +458,44 @@ describe("the graph view", () => {
     // The push swapped the drawing but painted the same view on it.
     const after = root.querySelector<SVGSVGElement>("#graph-stage .plate-svg");
     expect(after?.style.transform).toBe(zoomed);
+  });
+
+  it("hides error edges behind an unchecked box above the stage", () => {
+    localStorage.clear();
+    const root = document.createElement("div");
+    renderGraphView(root, viewArgs());
+    const box = root.querySelector("#graph-error-edges");
+    expect(box).toBeInstanceOf(HTMLInputElement);
+    expect((box as HTMLInputElement).checked).toBe(false);
+    expect(root.querySelector(".graph-error-toggle")?.textContent).toContain("Show error edges");
+    // The toggle rides above the stage, never inside it.
+    expect(root.querySelector("#graph-stage .graph-error-toggle")).toBeNull();
+    expect(root.innerHTML.indexOf("graph-error-toggle")).toBeLessThan(
+      root.innerHTML.indexOf('id="graph-stage"'),
+    );
+    disposeGraphView();
+  });
+
+  it("remembers the error-edges choice across mounts", () => {
+    localStorage.clear();
+    const root = document.createElement("div");
+    renderGraphView(root, viewArgs());
+    const box = root.querySelector("#graph-error-edges") as HTMLInputElement;
+    box.checked = true;
+    box.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(localStorage.getItem("canopy.remote.graph.errorEdges")).toBe("true");
+    // The repaint keeps the live viewer on the stage.
+    expect(root.querySelector("#graph-stage .plate-svg")).not.toBeNull();
+    expect(root.querySelector("#graph-stage figure.plate")?.classList.contains("is-live")).toBe(true);
+    // A remount — the reload analogue — restores the checked box.
+    const again = document.createElement("div");
+    renderGraphView(again, viewArgs());
+    expect((again.querySelector("#graph-error-edges") as HTMLInputElement).checked).toBe(true);
+    const uncheck = again.querySelector("#graph-error-edges") as HTMLInputElement;
+    uncheck.checked = false;
+    uncheck.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(localStorage.getItem("canopy.remote.graph.errorEdges")).toBe("false");
+    disposeGraphView();
   });
 
   it("holds the stage until the drawing arrives, and past an unreadable one", () => {
