@@ -78,7 +78,9 @@ every 10 seconds while visible.
 Tapping a row opens the graph: the same plate the catalogue draws, with
 the running node lit, the passed and failed nodes badged, and the queue
 below it as a checklist that ticks as specs finish. The plate is a pan and
-zoom canvas at every size. Leaving the view (back,
+zoom canvas at every size. Error edges (the dotted recovery links) stay
+hidden unless the Show error edges checkbox above the plate is ticked;
+the choice is remembered on the device. Leaving the view (back,
 another tab, a hidden page) stops the live updates; returning resumes
 them. If the link drops, the view keeps its last state and says when it
 arrived, then resumes on reconnect.
