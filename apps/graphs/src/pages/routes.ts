@@ -533,7 +533,11 @@ export async function handlePage(
     return patternsResponse(req, env, deps);
   }
   if (segments.length === 2 && segments[0] === "patterns") {
-    return patternResponse(req, env, deps, segments[1] ?? "");
+    const slug = segments[1] ?? "";
+    if (slug === "cross-platform-check") {
+      return Response.redirect(new URL("/patterns/adversarial-review", req.url), 301);
+    }
+    return patternResponse(req, env, deps, slug);
   }
   if (segments.length === 1 && segments[0] === "transparency") {
     return transparencyResponse(req, env, deps);

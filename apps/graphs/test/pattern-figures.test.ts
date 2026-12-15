@@ -8,7 +8,6 @@
  */
 import { describe, expect, it } from "vitest";
 import adversarialReview from "../patterns/adversarial-review.figure.json" with { type: "json" };
-import crossPlatformCheck from "../patterns/cross-platform-check.figure.json" with { type: "json" };
 import deterministicCommit from "../patterns/deterministic-commit.figure.json" with { type: "json" };
 import deterministicGates from "../patterns/deterministic-gates.figure.json" with { type: "json" };
 import eventIntake from "../patterns/event-intake.figure.json" with { type: "json" };
@@ -25,7 +24,6 @@ import { nodeBox } from "../../../packages/plate/vocabulary.js";
 
 const FIGURES: Array<[string, GraphDocument]> = [
   ["adversarial-review", adversarialReview as unknown as GraphDocument],
-  ["cross-platform-check", crossPlatformCheck as unknown as GraphDocument],
   ["deterministic-commit", deterministicCommit as unknown as GraphDocument],
   ["deterministic-gates", deterministicGates as unknown as GraphDocument],
   ["event-intake", eventIntake as unknown as GraphDocument],

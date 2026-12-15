@@ -722,4 +722,24 @@ describe("routing", () => {
     expect(bad.status).toBe(404);
     expect(await bad.text()).toContain("Not found");
   });
+
+  it("redirects /patterns/cross-platform-check to /patterns/adversarial-review with 301", async () => {
+    const res = await call("/patterns/cross-platform-check");
+    expect(res.status).toBe(301);
+    expect(res.headers.get("location")).toBe(`${ORIGIN}/patterns/adversarial-review`);
+
+    const cold = await handlePage(
+      new Request(`${ORIGIN}/patterns/cross-platform-check/`),
+      { INDEX: new FakeKV() },
+      { fetchImpl: fakeFetch([]).fetchImpl, cache: new FakeCache() },
+    );
+    expect(cold).not.toBe(NOT_PAGE);
+    const coldResponse = cold as unknown as Response;
+    expect(coldResponse.status).toBe(301);
+    expect(coldResponse.headers.get("location")).toBe(`${ORIGIN}/patterns/adversarial-review`);
+
+    const slugs = BUNDLED_PATTERNS.map((b) => b.slug);
+    expect(slugs).toContain("adversarial-review");
+    expect(slugs).not.toContain("cross-platform-check");
+  });
 });
