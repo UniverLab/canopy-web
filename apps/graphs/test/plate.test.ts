@@ -85,6 +85,7 @@ interface DrawnPath {
   cls: string;
   d: string;
   marker: string | null;
+  from: string;
   to: string;
 }
 
@@ -92,11 +93,30 @@ interface DrawnPath {
 function drawnPaths(svg: string): DrawnPath[] {
   const paths: DrawnPath[] = [];
   const pattern =
-    /<path class="edge ([a-z]+)" d="([^"]*)"( marker-end="url\(#([a-z0-9-]+)\)")? data-from="[^"]+" data-to="([^"]+)"\/>/g;
+    /<path class="edge ([a-z]+)" d="([^"]*)"( marker-end="url\(#([a-z0-9-]+)\)")? data-from="([^"]+)" data-to="([^"]+)"\/>/g;
   for (const match of svg.matchAll(pattern)) {
-    paths.push({ cls: match[1] ?? "", d: match[2] ?? "", marker: match[4] ?? null, to: match[5] ?? "" });
+    paths.push({ cls: match[1] ?? "", d: match[2] ?? "", marker: match[4] ?? null, from: match[5] ?? "", to: match[6] ?? "" });
   }
   return paths;
+}
+
+interface DrawnHead {
+  cls: string;
+  d: string;
+  marker: string | null;
+  from: string;
+  to: string;
+}
+
+/** The arrowhead stubs with their marker-end and data: one per marker-carrying edge, ending at the target border. */
+function drawnHeads(svg: string): DrawnHead[] {
+  const heads: DrawnHead[] = [];
+  const pattern =
+    /<path class="edge head ([a-z]+)" d="([^"]*)"( marker-end="url\(#([a-z0-9-]+)\)")? data-from="([^"]+)" data-to="([^"]+)"\/>/g;
+  for (const match of svg.matchAll(pattern)) {
+    heads.push({ cls: match[1] ?? "", d: match[2] ?? "", marker: match[4] ?? null, from: match[5] ?? "", to: match[6] ?? "" });
+  }
+  return heads;
 }
 
 /** The drawn ensemble boxes: name and outline rect. */
@@ -646,14 +666,45 @@ describe("plate arrowheads", () => {
   };
   for (const [name, document] of GRAPHS) {
     const svg = renderPlate(document);
-    it(`${name}: every flow edge carries its class marker, order edges none`, () => {
+    it(`${name}: every flow edge ends in its class marker, order edges none`, () => {
       expect(svg).toContain(`<marker id="plate-arrow"`);
       expect(svg).toContain(`<marker id="plate-arrow-fail"`);
       expect(svg).toContain(`<marker id="plate-arrow-error"`);
       const paths = drawnPaths(svg);
       expect(paths.length).toBeGreaterThan(0);
+      const heads = drawnHeads(svg);
+      const bare = paths.filter((path) => path.cls !== "order" && path.marker === null);
+      // Non-vacuous: each catalogue graph draws at least one centre-run
+      // edge, so the one-to-one head checks below fail when the head
+      // stubs are gone instead of passing on two empty lists.
+      expect(bare.length).toBeGreaterThan(0);
       for (const path of paths) {
-        expect(path.marker, `${path.cls} marker`).toBe(markerOf("plate", path.cls));
+        if (path.cls === "order") {
+          expect(path.marker, `${path.cls} marker`).toBeNull();
+          continue;
+        }
+        if (path.marker === null) {
+          // A centre-run edge: its head stub carries the marker.
+          const head = heads.find(
+            (candidate) =>
+              candidate.from === path.from && candidate.to === path.to && candidate.cls === path.cls,
+          );
+          expect(head, `${path.from}→${path.to} head`).toBeDefined();
+          expect(head?.marker, `${path.cls} marker`).toBe(markerOf("plate", path.cls));
+        } else {
+          // A lane-routed edge keeps its marker on the path itself.
+          expect(path.marker, `${path.cls} marker`).toBe(markerOf("plate", path.cls));
+        }
+      }
+      // One head per centre-run edge, each matching a drawn path.
+      expect(heads).toHaveLength(bare.length);
+      for (const head of heads) {
+        expect(
+          bare.some(
+            (path) => path.from === head.from && path.to === head.to && path.cls === head.cls,
+          ),
+          `${head.from}→${head.to} path`,
+        ).toBe(true);
       }
     });
 
@@ -661,17 +712,19 @@ describe("plate arrowheads", () => {
       const boxes = new Map(
         [...nodeBoxes(svg), ...groupBoxes(svg)].map((box) => [box.name, box] as const),
       );
-      for (const path of drawnPaths(svg)) {
-        if (path.cls === "order") {
-          continue;
-        }
-        const box = boxes.get(path.to);
-        expect(box, `target box ${path.to}`).toBeDefined();
+      const tips: Array<{ to: string; d: string }> = [
+        ...drawnHeads(svg),
+        ...drawnPaths(svg).filter((path) => path.cls !== "order" && path.marker !== null),
+      ];
+      expect(tips.length).toBeGreaterThan(0);
+      for (const tip of tips) {
+        const box = boxes.get(tip.to);
+        expect(box, `target box ${tip.to}`).toBeDefined();
         if (box === undefined) {
           continue;
         }
-        const [x, y] = pathEnd(path.d);
-        expect(inside(box, x, y), `${path.to} tip at ${x},${y}`).toBe(false);
+        const [x, y] = pathEnd(tip.d);
+        expect(inside(box, x, y), `${tip.to} tip at ${x},${y}`).toBe(false);
       }
     });
   }
@@ -724,9 +777,8 @@ describe("the pattern figures", () => {
     expect(layout).not.toBeNull();
     const fail = layout?.edges.find((edge) => edge.from === "review-panel" && edge.to === "implement");
     expect(fail?.cls).toBe("fail");
-    // A channel: only straight runs and rounded corners, from the middle
-    // of the source's top edge to the middle of the target's, topping
-    // out above the row.
+    // A channel: only straight runs and rounded corners, from the centre
+    // of the source to the centre of the target, topping out above the row.
     for (const letter of commands(fail?.d ?? "")) {
       expect("MLQ").toContain(letter);
     }
@@ -737,10 +789,9 @@ describe("the pattern figures", () => {
     if (panel === undefined || implement === undefined || fail === undefined) {
       return;
     }
-    const box = nodeBox(implement);
     const round = (value: number): number => Math.round(value * 100) / 100;
-    expect(pathStart(fail.d)).toEqual([round(panel.x), round(panel.y - panel.h / 2)]);
-    expect(pathEnd(fail.d)).toEqual([round(implement.x), round(implement.y - box.hh)]);
+    expect(pathStart(fail.d)).toEqual([round(panel.x), round(panel.y)]);
+    expect(pathEnd(fail.d)).toEqual([round(implement.x), round(implement.y)]);
     const rowTop = Math.min(
       ...(layout?.nodes ?? [])
         .filter((node) => node.lane === "main")

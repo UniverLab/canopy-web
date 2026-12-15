@@ -52,7 +52,8 @@ import {
   type WalkFail,
   type WalkStep,
 } from "./walk.js";
-import { GEOM, edgePath, num, nodeBox, smooth, type Pt } from "./vocabulary.js";
+import { GEOM, edgePath, num, nodeBox, orthogonalPath, smooth, type Pt } from "./vocabulary.js";
+import { markerId } from "./markers.js";
 import {
   GROUP_CHAR,
   GROUP_FOOT,
@@ -100,6 +101,8 @@ export const PAD_TOP = 10;
 export const PAD_BOTTOM = 10;
 /** Extra channel height per channel edge into the drawing: every channel edge gets its own. */
 export const LIFT_STEP = 4;
+/** How far an arrowhead stub runs back along its edge's final leg: just past the head's base, so the stub hides under its own arrowhead. */
+const HEAD_LEN = 1.1;
 /** Node labels longer than this are truncated; the shape keeps the full name. */
 export const LABEL_MAX = 16;
 /** Pixels per viewBox unit for the svg width/height attributes. */
@@ -111,6 +114,8 @@ export interface PlacedEdge {
   to: string;
   cls: EdgeClass;
   d: string;
+  /** The arrowhead stub ending at the target border, or null when the edge carries no marker. */
+  head: string | null;
 }
 
 export interface PlateLayout {
@@ -399,12 +404,12 @@ export function layoutPlate(document: unknown, random: () => number = happyRando
   for (const group of groups) {
     rankByName.set(group.name, group.rank);
   }
-  // Edge endpoints on the unit borders, by drawn name. A forward edge leaves
-  // the source border facing its target at the source height and enters the
-  // target border facing its source at the target height, so the bend sits
-  // at the midpoint of the rank gap. A channel edge leaves the middle of
-  // the source's top edge and enters the middle of the target's top edge,
-  // clearing the units stacked above.
+  // Edge endpoints at the unit centres, by drawn name. Every edge runs
+  // from the centre of its source to the centre of its target — the unit
+  // shapes paint over the line, so it reads as leaving the middle — while
+  // the arrowhead sits apart where the final leg crosses the target
+  // border. A channel edge still leaves upward and runs along its channel
+  // above the flow before dropping into the target centre.
   const groupByName = new Map(groups.map((group) => [group.name, group]));
   const displayName = drawnName;
   /** Whether an edge draws along a channel above the flow. */
@@ -419,21 +424,33 @@ export function layoutPlate(document: unknown, random: () => number = happyRando
     const toRank = rankByName.get(to);
     return fromRank !== undefined && toRank !== undefined && toRank - fromRank <= 0;
   };
-  const forwardEnds = (from: Extent, to: Extent): { a: Pt; b: Pt } =>
-    from.x <= to.x
-      ? {
-          a: { x: num(from.x + from.hw), y: from.y },
-          b: { x: num(to.x - to.hw), y: to.y },
-        }
-      : {
-          a: { x: num(from.x - from.hw), y: from.y },
-          b: { x: num(to.x + to.hw), y: to.y },
-        };
+  const forwardEnds = (from: Extent, to: Extent): { a: Pt; b: Pt } => ({
+    a: { x: num(from.x), y: num(from.y) },
+    b: { x: num(to.x), y: num(to.y) },
+  });
   const channelEnds = (from: Extent, to: Extent): { a: Pt; b: Pt } => {
     return {
-      a: { x: num(from.x), y: num(from.y - from.hh) },
-      b: { x: num(to.x), y: num(to.y - to.hh) },
+      a: { x: num(from.x), y: num(from.y) },
+      b: { x: num(to.x), y: num(to.y) },
     };
+  };
+
+  /**
+   * The arrowhead's seat: the point the final leg crosses the target
+   * border, with the unit arrival direction beside it. A channel drops
+   * onto the top border; a forward edge arrives horizontally, or
+   * vertically when both ends share the axis.
+   */
+  const tipOf = (a: Pt, b: Pt, to: Extent, channel: boolean): { tip: Pt; dir: Pt } => {
+    if (channel) {
+      return { tip: { x: b.x, y: num(to.y - to.hh) }, dir: { x: 0, y: 1 } };
+    }
+    if (a.x === b.x) {
+      const down = b.y === a.y ? 1 : Math.sign(b.y - a.y);
+      return { tip: { x: b.x, y: num(b.y - down * to.hh) }, dir: { x: 0, y: down } };
+    }
+    const ahead = b.x > a.x ? 1 : -1;
+    return { tip: { x: num(b.x - ahead * to.hw), y: b.y }, dir: { x: ahead, y: 0 } };
   };
 
   interface RawEdge {
@@ -443,6 +460,8 @@ export function layoutPlate(document: unknown, random: () => number = happyRando
     a: Pt;
     b: Pt;
     channel: boolean;
+    tip: Pt | null;
+    dir: Pt | null;
   }
   const flow = flowOf(parsed, unitId, handlers);
   const raw: RawEdge[] = [];
@@ -456,7 +475,16 @@ export function layoutPlate(document: unknown, random: () => number = happyRando
     }
     const channel = channelOf(edge.cls, from, to);
     const ends = channel ? channelEnds(fromBox, toBox) : forwardEnds(fromBox, toBox);
-    raw.push({ from, to, cls: edge.cls, ...ends, channel });
+    const seat = markerId("", edge.cls) === null ? null : tipOf(ends.a, ends.b, toBox, channel);
+    raw.push({
+      from,
+      to,
+      cls: edge.cls,
+      ...ends,
+      channel,
+      tip: seat?.tip ?? null,
+      dir: seat?.dir ?? null,
+    });
   }
   const laneRoutes: LaneEdge[] =
     band === null
@@ -482,6 +510,8 @@ export function layoutPlate(document: unknown, random: () => number = happyRando
           a: { x: a.x, y: a.y },
           b: { x: b.x, y: b.y },
           channel: false,
+          tip: null,
+          dir: null,
         });
       }
     }
@@ -626,7 +656,7 @@ export function layoutPlate(document: unknown, random: () => number = happyRando
       if (points === null || points.length < 2) {
         continue;
       }
-      laneEdges.push({ from: route.from, to: route.to, cls: route.cls, d: smooth(lanePath(points)) });
+      laneEdges.push({ from: route.from, to: route.to, cls: route.cls, d: smooth(lanePath(points)), head: null });
     }
   }
   // The channel heights are measured in design coordinates, against
@@ -638,10 +668,25 @@ export function layoutPlate(document: unknown, random: () => number = happyRando
       const a = shift(edge.a);
       const b = shift(edge.b);
       const top = channelY.get(edge);
+      const tip = edge.tip === null ? null : shift(edge.tip);
+      const dir = edge.dir;
+      // The arrowhead's own stub: a short run up the final leg ending at
+      // the target border, carrying the marker the centre-run path no
+      // longer can — the marker end would hide under the unit shape.
+      const head =
+        tip === null || dir === null
+          ? null
+          : smooth(
+              orthogonalPath([
+                { x: num(tip.x - dir.x * HEAD_LEN), y: num(tip.y - dir.y * HEAD_LEN) },
+                tip,
+              ]),
+            );
       return {
         from: edge.from,
         to: edge.to,
         cls: edge.cls,
+        head,
         d: smooth(
           edge.channel ? edgePath(a, b, true, 0, true, (top ?? 0) + dy) : edgePath(a, b),
         ),

@@ -142,7 +142,7 @@ function plateStyle(prefix: string): string {
     `.plate-svg .shape-commit .shape{fill:color-mix(in srgb, var(--canopy, #00a9a0) 35%, #04110f);stroke:var(--canopy,#00a9a0)}` +
     `.plate-svg .label{font-size:2.3px;fill:#e8f6f1}` +
     `.plate-svg .harness{font-size:1.9px;fill:var(--nc, var(--canopy, #00a9a0));opacity:.9}` +
-    `.plate-svg .group-box{fill:none;stroke:var(--canopy,#00a9a0);stroke-width:.3;stroke-dasharray:1.2 .9;opacity:.8}` +
+    `.plate-svg .group-box{fill:#04110f;stroke:var(--canopy,#00a9a0);stroke-width:.3;stroke-dasharray:1.2 .9;opacity:.8}` +
     `.plate-svg .group-title,.plate-svg .group-subtitle{font-size:1.9px;fill:var(--canopy,#00a9a0);letter-spacing:.14em;text-transform:uppercase}` +
     `.plate-svg .member-shape{fill:color-mix(in srgb, var(--nc, var(--canopy, #00a9a0)) 22%, #04110f);stroke:var(--nc, var(--canopy, #00a9a0));stroke-width:.3}` +
     `.plate-svg .member-label{font-size:1.9px;fill:#e8f6f1;text-anchor:middle}` +
@@ -244,15 +244,25 @@ function renderEdges(layout: PlateLayout, prefix: string, state: PlateState | un
   );
   return edges
     .map((edge) => {
+      // A centre-run edge carries no marker itself: its head stub ends at
+      // the target border and carries it, so the arrowhead stays visible
+      // above the unit shape. A lane-routed edge keeps its marker on the
+      // path, as before.
       const base =
-        `<path class="edge ${edge.cls}" d="${edge.d}"${edgeMarker(prefix, edge.cls)} ` +
-        `data-from="${escape(edge.from)}" data-to="${escape(edge.to)}"/>`;
+        `<path class="edge ${edge.cls}" d="${edge.d}"` +
+        (edge.head === null ? edgeMarker(prefix, edge.cls) : "") +
+        ` data-from="${escape(edge.from)}" data-to="${escape(edge.to)}"/>`;
+      const head =
+        edge.head === null
+          ? ""
+          : `<path class="edge head ${edge.cls}" d="${edge.head}"${edgeMarker(prefix, edge.cls)} ` +
+            `data-from="${escape(edge.from)}" data-to="${escape(edge.to)}"/>`;
       // A stateful plate carries no SMIL at all: the overlay is the animation.
       const legs =
         state === undefined && edge.cls === "fail" ? litOf.get(`${edge.from}→${edge.to}`) : undefined;
       return legs === undefined || legs.length === 0 || total <= 0
-        ? base
-        : base + renderLitEdge(edge, legs, total, layout.walkSeconds);
+        ? base + head
+        : base + renderLitEdge(edge, legs, total, layout.walkSeconds) + head;
     })
     .join("");
 }

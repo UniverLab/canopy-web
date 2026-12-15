@@ -274,10 +274,45 @@ test("draws the builder plate horizontal at 390 px, handlers below the flow", as
 
   // Every flow edge — buses included — carries an arrowhead: a plate where
   // a grouped edge lost its marker reads as an unfinished drawing.
-  const missing = await plate.locator("path.edge:not(.order)").evaluateAll((paths) =>
-    paths.filter((path) => path.getAttribute("marker-end") === null).length,
-  );
-  expect(missing).toBe(0);
+  // Centre-run edges carry their arrowhead on a separate `.head` stub, so
+  // match each bare flow edge to one marked head (or bus/lane edge) by its
+  // class and endpoints, one-to-one.
+  const stats = await plate.locator("path.edge:not(.order)").evaluateAll((paths) => {
+    const heads = paths.filter((p) => p.classList.contains("head"));
+    const flow = paths.filter((p) => !p.classList.contains("head"));
+    const marked = (el: Element): boolean => {
+      const m = el.getAttribute("marker-end");
+      return m !== null && m !== "";
+    };
+    const keyOf = (el: Element): string =>
+      `${["pass", "fail", "error"].find((c) => el.classList.contains(c)) ?? ""}:${el.getAttribute("data-from") ?? ""}->${el.getAttribute("data-to") ?? ""}`;
+    let missing = heads.filter((h) => !marked(h)).length;
+    missing += flow.filter((p) => p.classList.contains("bus") && !marked(p)).length;
+    const headCounts = new Map<string, number>();
+    for (const h of heads.filter(marked)) {
+      const k = keyOf(h);
+      headCounts.set(k, (headCounts.get(k) ?? 0) + 1);
+    }
+    for (const p of flow) {
+      if (p.classList.contains("bus") || marked(p)) {
+        continue;
+      }
+      const k = keyOf(p);
+      const left = headCounts.get(k) ?? 0;
+      if (left > 0) {
+        headCounts.set(k, left - 1);
+      } else {
+        missing += 1;
+      }
+    }
+    for (const n of headCounts.values()) {
+      missing += n;
+    }
+    return { flow: flow.length, heads: heads.length, missing };
+  });
+  expect(stats.flow).toBeGreaterThan(0);
+  expect(stats.heads).toBeGreaterThan(0);
+  expect(stats.missing).toBe(0);
 
   // The capture: the whole drawing at phone width, band and done terminal
   // included — the acceptance surface for this geometry.
