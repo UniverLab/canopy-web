@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * The four node kinds a graph document (and therefore the editor) holds,
- * and how each one draws in the plate vocabulary.
+ * The four node kinds a graph document holds, and how each one draws in
+ * the plate vocabulary.
  *
- * Pure and dependency-light on purpose: the server-rendered shell
- * (pages/editor.ts) imports it to draw the palette's kind glyphs, the
- * browser bundle imports it to draw the canvas, and neither pulls the
- * other side in.
+ * Pure and dependency-light on purpose: the remote app's editor imports
+ * it to draw its canvas, and pulls nothing else in. It used to live
+ * beside the catalogue's own visual editor
+ * (`apps/graphs/src/editor/kinds.ts`), which was removed; this module
+ * stays because the remote editor still needs it.
  */
-import { type Kind } from "../../../../packages/plate/vocabulary.js";
+import { type Kind } from "../../../packages/plate/vocabulary.js";
 
 /** The node kinds the schema allows in a graph document. */
 export type NodeKind = "agent" | "check" | "gate" | "router";

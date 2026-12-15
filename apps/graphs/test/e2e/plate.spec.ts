@@ -10,7 +10,6 @@
  * review, never compared.
  */
 import { expect, test, type Page } from "@playwright/test";
-import { VALID_GRAPH_TEXT } from "../documents-fixture.js";
 
 /** The scale out of a `translate(xpx, ypx) scale(z)` paint. */
 function scaleOf(transform: string): number {
@@ -317,18 +316,13 @@ test("the error-edges toggle shows hidden errors and remembers across reload", a
   page,
 }, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  // Share the fixture graph that carries an implementer→tests error edge
-  // (the catalogue's /g/hello-graph stub uses the five-node fail-only fixture).
-  const created = await page.request.post("/api/drafts", {
-    data: { kind: "graph", document: JSON.parse(VALID_GRAPH_TEXT) },
-  });
-  expect(created.status()).toBe(201);
-  const { id } = (await created.json()) as { id: string };
-  await page.goto(`/d/${id}`, { waitUntil: "load" });
+  // Open the fixture graph that carries a fetch→recover error edge
+  // (the e2e-only acme/evil stub carries one check node plus a gate on error).
+  await page.goto("/g/acme/evil/evil", { waitUntil: "load" });
   const figure = page.locator("figure.plate");
   await expect(figure).toHaveClass(/is-live/);
 
-  // Hidden by default: the implementer→tests error draws nothing.
+  // Hidden by default: the fetch→recover error draws nothing.
   const toggle = page.locator("#plate-error-edges");
   await expect(toggle).not.toBeChecked();
   await expect(figure.locator("path.edge.error")).toHaveCount(0);

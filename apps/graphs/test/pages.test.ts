@@ -8,6 +8,7 @@
  */
 import { describe, expect, it, vi } from "vitest";
 import { NOT_PAGE, handlePage } from "../src/pages/routes.js";
+import worker from "../src/index.js";
 import { linkAttrs } from "../src/pages/layout.js";
 import { BLOCKED_HEADING, INDEXING_BODY, INDEXING_HEADING, COMMUNITY_GRAPHS_HEADING, COMMUNITY_NODES_HEADING, COPY_BUTTON, EMPTY_OFFICIAL_GRAPHS, EMPTY_OFFICIAL_NODES, HOME_TITLE, OFFICIAL_GRAPHS_HEADING, OFFICIAL_NODES_HEADING, REPORT_LABEL, REPORT_REPO_LABEL, SEARCH_BUTTON, SEARCH_LABEL, SITE_NAME, TITLE_SEPARATOR } from "../src/pages/copy.js";
 import { REPORT_REPOSITORY_HREF, reportUrl } from "../src/pages/report.js";
@@ -569,16 +570,15 @@ describe("the technical index", () => {
 });
 
 describe("the header band", () => {
-  it("holds the banner home link and Editor/Publish/Patterns/Source over the honeycomb, and no form", async () => {
+  it("holds the banner home link and Publish/Patterns/Source over the honeycomb, and no form", async () => {
     const html = await (await call("/")).text();
     const header = html.slice(html.indexOf(`<header class="site-header">`), html.indexOf(`</header>`));
     expect(header).toContain(`<a class="banner-home" href="/" aria-label="Canopy graphs, home">`);
     expect(header).not.toContain(`<form`);
-    // Editor wears the pencil ruler, Publish the upload arrow, Source the
-    // GitHub mark — Editor sits beside Publish, per the editor spec. Each
-    // link carries its label as aria-label and title too, so the word
+    // Publish wears the upload arrow, Source the GitHub mark. Each link
+    // carries its label as aria-label and title too, so the word
     // survives the phone media query that hides the span.
-    expect(header).toMatch(/<a href="\/editor" aria-label="Editor" title="Editor"><svg[\s\S]*?<\/svg><span>Editor<\/span><\/a>/);
+    expect(header).not.toContain(`/editor`);
     expect(header).toMatch(/<a href="\/publish" aria-label="Publish" title="Publish"><svg[\s\S]*?<\/svg><span>Publish<\/span><\/a>/);
     expect(header).toMatch(
       /<a href="https:\/\/github.com\/UniverLab\/canopy-web" target="_blank" rel="noopener noreferrer" aria-label="Source" title="Source"><svg[\s\S]*?<\/svg><span>Source<\/span><\/a>/,
@@ -601,7 +601,7 @@ describe("the header band", () => {
   });
 
   it("shows no search box on pages that are not home or search", async () => {
-    for (const path of ["/g/hello-graph", "/n/hello-node", "/editor", "/publish", "/patterns"]) {
+    for (const path of ["/g/hello-graph", "/n/hello-node", "/publish", "/patterns"]) {
       const html = await (await call(path, { stubs: searchStubs() })).text();
       expect(html, path).not.toContain(`<form class="search"`);
     }
@@ -666,36 +666,41 @@ describe("the README section", () => {
   });
 });
 
-describe("the editor page", () => {
-  it("renders the shell with its bundle, palette and canvas", async () => {
-    const html = await (await call("/editor")).text();
-    expect(html).toContain(`<h1 class="index-title">Editor</h1>`);
-    expect(html).toContain(`<div class="editor" id="editor">`);
-    // The shell loads its one bundle and stylesheet, and nothing else.
-    expect(html).toContain(`<link rel="stylesheet" href="/editor/editor.css">`);
-    expect(html).toContain(`<script src="/editor/editor.js" defer></script>`);
-    for (const kind of ["agent", "check", "gate", "router"]) {
-      expect(html).toContain(`data-blank="${kind}"`);
+describe("the removed surface", () => {
+  it("answers 410 Gone with the removal line on the editor and drafts paths", async () => {
+    const body =
+      "The graph editor and draft sharing were removed. " +
+      "Describe the graph to an orchestrator with the Canopy MCP tools instead.\n";
+    const paths = ["/editor", "/editor/", "/editor/anything", "/api/drafts", "/api/drafts/", "/api/drafts/abc"];
+    for (const path of paths) {
+      for (const method of ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]) {
+        const response = await worker.fetch(new Request(`${ORIGIN}${path}`, { method }), {});
+        expect(response.status, `${method} ${path}`).toBe(410);
+        expect(response.headers.get("content-type"), `${method} ${path}`).toBe(
+          "text/plain; charset=utf-8",
+        );
+        expect(await response.text(), `${method} ${path}`).toBe(body);
+      }
     }
-    expect(html).toContain(`data-action="export"`);
-    expect(html).toContain(`data-action="copy-link"`);
-    expect(html).toContain(`aria-label="Graph canvas"`);
-    expect(html).toContain(`id="editor-panel"`);
-    expect(html).toContain(`id="editor-chooser"`);
-    // Static markup only: the storage lives in the bundle, not the page.
-    expect(html).not.toContain("localStorage");
-    const twin = await (await call("/editor", { accept: "text/markdown" })).text();
-    expect(twin).toContain(`# Editor`);
-    expect(twin).toContain(`[Editor](/editor)`);
   });
 
-  it("links every document page into the editor", async () => {
+  it("answers 404 (not the draft page) for /d/<id> and 400 for /i/draft/<id>", async () => {
+    const pageResp = await worker.fetch(new Request(`${ORIGIN}/d/missing`), {});
+    expect(pageResp.status).toBe(404);
+    expect(pageResp.headers.get("content-type")).toBe("text/plain; charset=utf-8");
+    expect(await pageResp.text()).not.toContain("Draft not found");
+
+    const installResp = await worker.fetch(new Request(`${ORIGIN}/i/draft/missing`), {});
+    expect(installResp.status).toBe(400);
+  });
+
+  it("links every document page at its repository, with no editor link", async () => {
     const graph = await (await call("/g/hello-graph")).text();
-    expect(graph).toContain(`href="/editor?from=hello-graph"`);
-    expect(graph).toContain(`<span>Edit a copy</span></a>`);
+    expect(graph).not.toContain(`/editor`);
+    expect(graph).toContain(`<span>Star on GitHub</span></a>`);
     const node = await (await call("/n/hello-node")).text();
-    expect(node).toContain(`href="/editor?node=hello-node"`);
-    expect(node).toContain(`<span>Add to a graph</span></a>`);
+    expect(node).not.toContain(`/editor`);
+    expect(node).toContain(`<span>Star on GitHub</span></a>`);
   });
 });
 
@@ -1203,10 +1208,8 @@ describe("page titles", () => {
       "/patterns",
       `/patterns/${slug}`,
       "/publish",
-      "/editor",
       "/transparency",
       "/g/no-such-document",
-      "/d/does-not-exist",
     ];
     for (const path of paths) {
       const html = await (await call(path, { stubs: searchStubs() })).text();

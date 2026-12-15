@@ -9,7 +9,7 @@
  * its pan-and-zoom viewport beside its datasheet — and no horizontal page
  * scroll at 390 px. At every width the header stacks:
  * the banner centred on its own row, the nav in one centred row below
- * (icon-only under 520 px; five fit at 360 px).
+ * (icon-only under 520 px; four fit at 360 px).
  * The datasheet INSTALL row shows its whole command wrapped in its box
  * while the home index rows keep their one-line command — the command a
  * raised field (command surface, visible outline, full ink) at the Copy
@@ -173,7 +173,7 @@ for (const viewport of VIEWPORTS) {
       expect(inks[0]).toBe("rgb(82, 255, 246)");
       expect(inks[10]).toBe("rgb(0, 102, 97)");
       expect(refused.filter((text) => text.includes("Content Security Policy"))).toEqual([]);
-      await expect(page.locator("header nav.site-nav a[href='/editor']")).toHaveText("Editor");
+      await expect(page.locator("header nav.site-nav a[href='/editor']")).toHaveCount(0);
       await expect(page.locator("header nav.site-nav a[href='/publish']")).toHaveText("Publish");
       await expect(page.locator("header nav.site-nav a[href='/patterns']")).toHaveText("Patterns");
       await expect(page.locator("header nav.site-nav a[href='/transparency']")).toHaveText("Transparency");
@@ -188,7 +188,7 @@ for (const viewport of VIEWPORTS) {
           return { left: box.left, right: box.right, width: box.width, height: box.height };
         }),
       }));
-      expect(nav.boxes).toHaveLength(5);
+      expect(nav.boxes).toHaveLength(4);
       for (const box of nav.boxes) {
         expect(box.left).toBeGreaterThanOrEqual(0);
         expect(box.right).toBeLessThanOrEqual(nav.view);
@@ -318,7 +318,7 @@ for (const viewport of VIEWPORTS) {
     await expect(search).toHaveAttribute("aria-hidden", "true");
     await expect(search).toHaveAttribute("stroke", "currentColor");
     await expect(search).toHaveAttribute("stroke-width", "1.75");
-    await expect(page.locator("header nav.site-nav svg.icon")).toHaveCount(5);
+    await expect(page.locator("header nav.site-nav svg.icon")).toHaveCount(4);
     await expect(page.locator("link[rel='preload'][as='font']")).toHaveCount(0);
     expect(
       await page.evaluate(() =>
@@ -498,7 +498,7 @@ test("the home lists sit on dark panels with the search in the page at 1280x900"
   await expect(page.locator("header form")).toHaveCount(0);
 });
 
-test("the header fits the banner and its five links at 480x900", async ({ page }) => {
+test("the header fits the banner and its four links at 480x900", async ({ page }) => {
   // A narrow width just below the labelled nav's threshold, where the
   // icon row below the banner has the least room.
   await page.setViewportSize({ width: 480, height: 900 });
@@ -527,9 +527,9 @@ test("the header fits the banner and its five links at 480x900", async ({ page }
   }
 });
 
-test("the banner fits a 360 px phone beside its five icons", async ({ page }) => {
+test("the banner fits a 360 px phone beside its four icons", async ({ page }) => {
   // The narrowest phone: the banner's 253 px plus the band's gutters, and
-  // the five icon-only links under it — no sideways scroll.
+  // the four icon-only links under it — no sideways scroll.
   await page.setViewportSize({ width: 360, height: 740 });
   await page.goto("/", { waitUntil: "load" });
   const fit = await page.evaluate(() => {
@@ -556,7 +556,7 @@ test("the banner fits a 360 px phone beside its five icons", async ({ page }) =>
       (link) => link.getBoundingClientRect().bottom - bottom,
     );
   });
-  expect(hang).toHaveLength(5);
+  expect(hang).toHaveLength(4);
   for (const over of hang) {
     expect(over).toBeLessThanOrEqual(1);
   }
@@ -586,12 +586,12 @@ test("the header stacks the banner over a centred icon row at 390x844", async ({
 });
 
 for (const width of [360, 390] as const) {
-  test(`the header fits five icon links without sideways scroll at ${width}px`, async ({
+  test(`the header fits four icon links without sideways scroll at ${width}px`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height: 844 });
     await page.goto("/", { waitUntil: "load" });
-    // Five real links now: the fifth is Transparency, icon-only like the
+    // Four real links now, icon-only like the
     // rest under 520 px — the clone stand-in is gone.
     const fit = await page.evaluate(() => {
       const nav = document.querySelector("header nav.site-nav") as HTMLElement;
@@ -602,7 +602,7 @@ for (const width of [360, 390] as const) {
       const el = document.scrollingElement ?? document.documentElement;
       return { links, overflow: el.scrollWidth - el.clientWidth, view: window.innerWidth };
     });
-    expect(fit.links).toHaveLength(5);
+    expect(fit.links).toHaveLength(4);
     expect(fit.overflow).toBeLessThanOrEqual(1);
     for (const link of fit.links) {
       expect(link.left).toBeGreaterThanOrEqual(-1);

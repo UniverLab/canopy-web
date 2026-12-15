@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * The OpenAPI description cannot drift from the API contract: every `GET` and
- * `POST` route in `api.ts`'s header comment is a path in `openApiDocument()`,
+ * The OpenAPI description cannot drift from the API contract: every `GET`
+ * route in `api.ts`'s header comment is a path in `openApiDocument()`,
  * and no other API path is. The router's own `switch` must be covered too, so
  * a new verb breaks this test until both its header line and its OpenAPI entry
- * land beside it. The drafts routes are handled before the read-only switch,
- * which is why the header — not the switch alone — is the list compared.
+ * land beside it. The header — not the switch alone — is the list compared.
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -33,8 +32,8 @@ function documentedPath(verb: string): string {
 
 /**
  * The routes in `api.ts`'s header table: `GET /api/official`,
- * `POST /api/drafts`, `GET /api/drafts/<id>`, with `<param>` spelled
- * `{param}` the way OpenAPI does.
+ * `GET /api/index-status`, with `<param>` spelled `{param}` the way
+ * OpenAPI does.
  */
 function headerRoutes(): string[] {
   return [...API_SOURCE.matchAll(/^\s*\*\s+(?:GET|POST)\s+(\/api\/[^\s?]+)/gm)]

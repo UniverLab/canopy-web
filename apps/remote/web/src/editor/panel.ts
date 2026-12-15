@@ -24,7 +24,7 @@ import {
   type EditorNode,
   type EditorState,
 } from "./state.js";
-import { NODE_KINDS, isNodeKind, type NodeKind } from "../../../../graphs/src/editor/kinds.js";
+import { NODE_KINDS, isNodeKind, type NodeKind } from "../../../../graphs/src/node-kinds.js";
 
 /** What the panel asks of its owner; every hook commits to the state. */
 export interface PanelHooks {

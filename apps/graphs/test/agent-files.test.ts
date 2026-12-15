@@ -150,7 +150,7 @@ describe("the API catalogue", () => {
 });
 
 describe("the OpenAPI description", () => {
-  it("answers /api/openapi.json with an OpenAPI 3.1 document for the seven routes", async () => {
+  it("answers /api/openapi.json with an OpenAPI 3.1 document for the five routes", async () => {
     const response = await call("/api/openapi.json");
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toBe("application/json; charset=utf-8");
@@ -161,8 +161,6 @@ describe("the OpenAPI description", () => {
     };
     expect(body.openapi).toBe("3.1.0");
     expect(Object.keys(body.paths).sort()).toEqual([
-      "/api/drafts",
-      "/api/drafts/{id}",
       "/api/g/{owner}/{repo}/{slug}",
       "/api/index-status",
       "/api/n/{owner}/{repo}/{slug}",
@@ -182,17 +180,6 @@ describe("the OpenAPI description", () => {
     }
     // The 400/404 error shape is pinned once, as a component.
     expect(body.components.schemas["Error"]).toBeDefined();
-    // POST /api/drafts answers 400 both for a malformed body (Error) and
-    // for a document that did not validate (DraftInvalid with problems).
-    const draftPosts = body.paths as unknown as Record<
-      string,
-      { post: { responses: Record<string, { content: { "application/json": { schema: { anyOf?: Array<{ $ref: string }> } } } }> } }
-    >;
-    const draft400 = draftPosts["/api/drafts"].post.responses["400"].content["application/json"].schema;
-    expect(draft400.anyOf?.map((entry) => entry.$ref).sort()).toEqual([
-      "#/components/schemas/DraftInvalid",
-      "#/components/schemas/Error",
-    ]);
   });
 
   it("never reaches the API router, which would 400 it as unknown", async () => {

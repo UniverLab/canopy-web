@@ -29,8 +29,11 @@ const EVIL_GRAPH_TEXT = JSON.stringify({
   format_version: 6,
   name: "evil",
   description: "A community graph with a very long command, for the overflow check.",
-  nodes: [{ name: "fetch", kind: "check", position: 1, config: { command: LONG_COMMAND } }],
-  edges: [],
+  nodes: [
+    { name: "fetch", kind: "check", position: 1, config: { command: LONG_COMMAND } },
+    { name: "recover", kind: "gate", position: 2, config: { output_contains: "ok" } },
+  ],
+  edges: [{ from_node: "fetch", to_node: "recover", condition: "error" }],
 });
 
 /** Discovery and contents for the e2e-only acme/evil repository. */

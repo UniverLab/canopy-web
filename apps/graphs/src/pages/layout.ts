@@ -19,8 +19,6 @@ import {
   COLOPHON_EXP,
   COLOPHON_LINKS,
   COLOPHON_PRODUCT,
-  EDITOR_HREF,
-  EDITOR_LABEL,
   MD_FOOTER,
   PATTERNS_HREF,
   PATTERNS_LABEL,
@@ -51,16 +49,10 @@ export interface Page {
   html: string;
   markdown: string;
   /**
-   * True only for pages that must never be crawled: a draft, which is
-   * ephemeral and personal, emits the robots meta and is absent from the
-   * sitemap and llms.txt. Absent keeps the existing pages byte-identical.
-   */
-  noindex?: boolean;
-  /**
    * Extra stylesheets this one page loads after the kit's, and extra
-   * deferred scripts after the inline ones. The editor passes its bundled
-   * `/editor/editor.css` and `editor.js`, a document page its `/look/plate.js`;
-   * every other page leaves them absent, so its shell stays byte-identical.
+   * deferred scripts after the inline ones. A document page passes its
+   * `/look/plate.js`; every other page leaves them absent, so its shell
+   * stays byte-identical.
    */
   styles?: string[];
   scripts?: string[];
@@ -130,7 +122,6 @@ function htmlDocument(page: Page): string {
     `<meta name="viewport" content="width=device-width, initial-scale=1">`,
     `<title>${title}</title>`,
     `<meta name="description" content="${description}">`,
-    ...(page.noindex === true ? [`<meta name="robots" content="noindex">`] : []),
     lookLinks(),
     ...(page.styles ?? []).map((href) => `<link rel="stylesheet" href="${href}">`),
     `<style>`,
@@ -145,7 +136,6 @@ function htmlDocument(page: Page): string {
     `<div class="band-top">`,
     `<a class="banner-home" href="/" aria-label="Canopy graphs, home">${renderHeaderBanner("graphs")}</a>`,
     `<nav class="site-nav" aria-label="Catalogue">`,
-    `<a href="${EDITOR_HREF}" aria-label="${EDITOR_LABEL}" title="${EDITOR_LABEL}">${iconSvg("pencilRuler")}<span>${EDITOR_LABEL}</span></a>`,
     `<a href="${PUBLISH_HREF}" aria-label="${PUBLISH_LABEL}" title="${PUBLISH_LABEL}">${iconSvg("upload")}<span>${PUBLISH_LABEL}</span></a>`,
     `<a href="${PATTERNS_HREF}" aria-label="${PATTERNS_LABEL}" title="${PATTERNS_LABEL}">${iconSvg("workflow")}<span>${PATTERNS_LABEL}</span></a>`,
     `<a href="${TRANSPARENCY_HREF}" aria-label="${TRANSPARENCY_LABEL}" title="${TRANSPARENCY_LABEL}">${iconSvg("eye")}<span>${TRANSPARENCY_LABEL}</span></a>`,
@@ -189,7 +179,7 @@ export function withMarkdownFooter(markdown: string): string {
 /**
  * Answer a page request: the markdown twin when asked for, the HTML shell
  * otherwise. Both carry a short public cache, like the JSON API's, unless the
- * route names its own (a draft is `no-store`). The HTML branch also carries
+ * route names its own. The HTML branch also carries
  * the agent Link header (llms.txt and the API catalogue), in univerlab.org's
  * shape; the twin needs none.
  */

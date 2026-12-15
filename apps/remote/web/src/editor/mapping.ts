@@ -20,8 +20,8 @@
  * out rather than written half-wired, so the function never emits a
  * document the validator refuses.
  */
-import { isNodeKind } from "../../../../graphs/src/editor/kinds.js";
-import { levelsOf, positionsOf } from "../../../../graphs/src/editor/order.js";
+import { isNodeKind } from "../../../../graphs/src/node-kinds.js";
+import { levelsOf, positionsOf } from "../../../../graphs/src/node-order.js";
 import { SLUG_RE } from "../../../../graphs/src/lib.js";
 import { documentProblems, harnessProblems } from "../../../../graphs/src/validate.js";
 import {

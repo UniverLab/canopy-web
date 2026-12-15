@@ -7,12 +7,10 @@
  *   GET /g/<slug>                             official graph page
  *   GET /g/<owner>/<repo>/<slug>              community graph page
  *   GET /n/<slug>, /n/<owner>/<repo>/<slug>   node pages likewise
- *   GET /d/<id>                               one unreviewed draft, until it expires or installs
  *   GET /patterns                             the lab's pattern pages, as cards
  *   GET /patterns/<slug>                      one pattern: its figure, then its words
  *   GET /llms.txt                             one line per document: name, description, ref
  *   GET /publish, /publish.md                 how to list a graph or node (page, markdown twin)
- *   GET /editor                               the hand-assembly canvas (server-rendered shell)
  *   GET /transparency                         how the index and the review work, a summary and the latest verdicts
  *
  * Every route reads the catalogue through the scheduled index (store.ts,
@@ -30,8 +28,6 @@ import type { StoredReviews } from "../review.js";
 import { OFFICIAL_OWNER, OFFICIAL_REPO, OWNER_RE, REPO_RE, SLUG_RE } from "../lib.js";
 import type { DocumentKind } from "../../../../src/schema.js";
 import type { Doc } from "../documents.js";
-import { docFromDocument } from "../documents.js";
-import { readDraft } from "../drafts.js";
 import { createStore, type BlockedEntry } from "../store.js";
 import { communityFromIndex, documentFromStored, entryFor, officialFromIndex, rowFromEntry, searchFromIndex } from "../catalog.js";
 import { type SearchSort } from "../search.js";
@@ -41,10 +37,6 @@ import {
   BLOCKED_ISSUE_LABEL,
   COMMUNITY_GRAPHS_HEADING,
   COMMUNITY_NODES_HEADING,
-  DRAFT_BANNER_LEAD,
-  DRAFT_BANNER_TAIL,
-  DRAFT_MISSING_BODY,
-  DRAFT_MISSING_HEADING,
   EMPTY_OFFICIAL_GRAPHS,
   EMPTY_OFFICIAL_NODES,
   HOME_TITLE,
@@ -67,11 +59,8 @@ import {
   SITE_NAME,
   TAGLINE,
   TOP_TAB,
-  draftBannerMarkdown,
-  draftTime,
   homePatternsLine,
   homePublishLine,
-  installCommand,
   llmsLine,
   llmsPatternLine,
   resultsFor,
@@ -80,7 +69,6 @@ import { linkAttrs, page, type Page, withMarkdownFooter } from "./layout.js";
 import { iconSvg, type IconName } from "../../../../packages/look/icon-svg.js";
 import { escapeHtml } from "./md.js";
 import { publishPage } from "./publish.js";
-import { editorPage } from "./editor.js";
 import { docRef, pageRef, type PageRef } from "./ref.js";
 import { documentPage } from "./document.js";
 import { docList, docListMarkdown } from "./rows.js";
@@ -192,61 +180,6 @@ function tabs(q: string, active: SearchSort | null): string {
   const tab = (sort: SearchSort, label: string): string =>
     `<a href="${searchHref(q, sort)}"${active === sort ? ` aria-current="page"` : ""}>${label}</a>`;
   return `<nav class="tabs">${tab("top", TOP_TAB)}${tab("new", NEW_TAB)}</nav>`;
-}
-
-/** The draft's banner: unreviewed, expiring at a `<time>`, gone after one install. */
-function draftBanner(expiresAt: string): { html: string; markdown: string } {
-  const when = draftTime(expiresAt);
-  return {
-    html:
-      `<aside class="community-warning" role="note">` +
-      `${iconSvg("triangleAlert")}<p>${escapeHtml(DRAFT_BANNER_LEAD)} ` +
-      `<time datetime="${escapeHtml(expiresAt)}">${escapeHtml(when)}</time> ` +
-      `${escapeHtml(DRAFT_BANNER_TAIL)}</p></aside>`,
-    markdown: draftBannerMarkdown(when),
-  };
-}
-
-/**
- * The draft page: the same document page as `/g` and `/n`, over a document
- * that lives in KV for 30 minutes. Viewing it never consumes it — only
- * `/i/draft/<id>` does — and it carries `noindex`, so no crawler keeps a copy
- * of something that will not exist next time it looks.
- */
-async function draftResponse(req: Request, env: PageEnv, id: string): Promise<Response> {
-  const kv = env.DRAFTS;
-  const record = kv === undefined ? null : await readDraft(kv, id);
-  if (record === null) {
-    const missing = { ...calmPage(DRAFT_MISSING_HEADING, DRAFT_MISSING_BODY, "timer"), noindex: true };
-    return page(req, missing, 404);
-  }
-  // A draft has no repository, no star count and no ref: `standalone` drops
-  // those fields, and the install command names the draft instead of a slug.
-  const ref: PageRef = {
-    kind: record.kind,
-    official: false,
-    owner: "",
-    repo: "",
-    slug: id,
-    ref: `draft:${id}`,
-    repoUrl: "",
-  };
-  const doc = docFromDocument(
-    { kind: record.kind, slug: id, owner: "", repo: "", stars: null, official: false },
-    record.document,
-    "",
-  );
-  const install = installCommand(record.kind, `draft:${id}`);
-  return page(
-    req,
-    documentPage(doc, record.document, ref, {
-      banner: draftBanner(record.expires_at),
-      standalone: true,
-      install,
-    }),
-    200,
-    "no-store",
-  );
 }
 
 function homePage(
@@ -587,9 +520,6 @@ export async function handlePage(
   if (segments.length === 1 && segments[0] === "publish") {
     return page(req, publishPage());
   }
-  if (segments.length === 1 && segments[0] === "editor") {
-    return page(req, editorPage());
-  }
   if (segments.length === 1 && segments[0] === "publish.md") {
     return new Response(withMarkdownFooter(publishPage().markdown), {
       status: 200,
@@ -598,9 +528,6 @@ export async function handlePage(
         "cache-control": "public, max-age=300",
       },
     });
-  }
-  if (segments.length === 2 && segments[0] === "d") {
-    return draftResponse(req, env, segments[1] ?? "");
   }
   if (segments.length === 1 && segments[0] === "patterns") {
     return patternsResponse(req, env, deps);

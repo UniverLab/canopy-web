@@ -19,7 +19,7 @@ const port = e2ePort(9300, import.meta.dirname, "E2E_PORT_GRAPHS");
 
 export default defineConfig({
   testDir: "./test/e2e",
-  testMatch: ["visual.spec.ts", "editor.spec.ts", "patterns.spec.ts", "performance.spec.ts", "plate.spec.ts"],
+  testMatch: ["visual.spec.ts", "patterns.spec.ts", "performance.spec.ts", "plate.spec.ts"],
   timeout: 60_000,
   fullyParallel: false,
   reporter: process.env.CI ? "line" : "list",
