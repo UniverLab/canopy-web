@@ -12,7 +12,6 @@ import deterministicGates from "../patterns/deterministic-gates.figure.json" wit
 import eventIntake from "../patterns/event-intake.figure.json" with { type: "json" };
 import resilientMembers from "../patterns/resilient-members.figure.json" with { type: "json" };
 import reviewPanel from "../patterns/review-panel.figure.json" with { type: "json" };
-import reviewerFixes from "../patterns/reviewer-fixes.figure.json" with { type: "json" };
 import taskRouter from "../patterns/task-router.figure.json" with { type: "json" };
 import { BUNDLED_PATTERNS } from "../src/patterns-data.generated.js";
 import type { GraphDocument } from "../../../packages/plate/document.js";
@@ -26,7 +25,6 @@ const FIGURES: Array<[string, GraphDocument]> = [
   ["event-intake", eventIntake as unknown as GraphDocument],
   ["resilient-members", resilientMembers as unknown as GraphDocument],
   ["review-panel", reviewPanel as unknown as GraphDocument],
-  ["reviewer-fixes", reviewerFixes as unknown as GraphDocument],
   ["task-router", taskRouter as unknown as GraphDocument],
 ];
 

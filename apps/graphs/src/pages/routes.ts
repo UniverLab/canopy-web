@@ -543,6 +543,9 @@ export async function handlePage(
     if (slug === "parallel-proposers") {
       return textResponse("This pattern was removed: it spent a lot of quota and added little.", 410);
     }
+    if (slug === "reviewer-fixes") {
+      return Response.redirect(new URL("/patterns/adversarial-review", req.url), 301);
+    }
     return patternResponse(req, env, deps, slug);
   }
   if (segments.length === 1 && segments[0] === "transparency") {

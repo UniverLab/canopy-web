@@ -2239,11 +2239,10 @@ hello-node	Example catalogue node: drafts an implementation plan.	hello-node
 
 Adversarial review	Review the work with models of different families, one told to break it, and back the verdict with deterministic checks.	/patterns/adversarial-review
 Deterministic gates	Shell checks decide pass or fail, never an LLM judge, and a failure carries its reason into the next prompt.	/patterns/deterministic-gates
-Event intake	A graph that fires on a watched file, turning outside events into specs while nobody is watching.	/patterns/event-intake
-Resilient members	Cascade and round-robin ensembles give one node a fallback ladder or a rotation across providers, so a quota death is not a failed run.	/patterns/resilient-members
-Auditor fixes	The auditor repairs what it finds, instead of writing change requests for another model to read.	/patterns/reviewer-fixes
+Tier Router	A router judges each spec by tier or complexity and sends it to a model suited to it.	/patterns/task-router
+Event intake	A graph triggered by a file watcher or cron that checks for new work, remembers overlapping events for idle, and finishes cleanly.	/patterns/event-intake
+Orchestrator hooks	The graph declares on_blocked, on_failed and on_completed hooks that message an orchestrator session to diagnose and continue or reset the run.	/patterns/resilient-members
 Review panel	An experiment, each reviewer owns one axis, security, performance, maintainability, or project patterns, and every axis must pass.	/patterns/review-panel
-Task router	An experiment, a router judges the task by kind or complexity and sends it to a model suited to it.	/patterns/task-router
 "
 `;
 
