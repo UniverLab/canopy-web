@@ -277,10 +277,11 @@ describe("no-handler plates", () => {
     // their orientation prefix, then again when the walk's unit twins joined
     // the catalogue plate, then when channel edges left from the top middle
     // and the twins started handing off mid-leg with the token, then when
-    // edges started running centre to centre with the head on the target border.
+    // edges started running centre to centre with the head on the target border,
+    // then when unit and edge glows switched to the dot's border-crossing timeline.
     const svg = renderPlate(qualityBubble as unknown as GraphDocument);
     const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(svg));
     const hex = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
-    expect(hex).toBe("d7106c3e668071315e992f024680359017447a0044f148b91f18c528ceb4a5a6");
+    expect(hex).toBe("09580ddbeb51a9d7a2606f0797d91d06f1d2fb6c9ab4fa3845ce4dd59f5ebb74");
   });
 });

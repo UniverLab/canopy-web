@@ -211,13 +211,33 @@ describe("renderPlate with a state", () => {
     expect(twin).toContain(`data-name="${label}"`);
   });
 
-  it("draws one static twin for the running unit and no SMIL", () => {
+  it("draws one static twin for the running unit and no SMIL or edge-lit", () => {
     const svg = renderPlate(CHAIN, {
       nodes: { first: "pass", second: "running" },
       current: "second",
     });
     expect(svg.match(/class="unit-lit"/g) ?? []).toHaveLength(1);
     expect(svg).toMatch(/<rect class="unit-lit"[^>]*data-lit data-name="second"/);
+    expect(svg).not.toContain("edge-lit");
+    expect(svg).not.toContain("<animate");
+    expect(svg).not.toContain("<animateMotion");
+  });
+
+  it("sits the token and glow on a running ensemble group with no edge lit", () => {
+    const svg = renderPlate(TUI_POLISH_GRAPH, {
+      nodes: { proposers: "running" },
+    });
+    const groupMatch =
+      /<g class="ensemble" data-name="proposers"><rect class="group-box" x="(-?[\d.]+)" y="(-?[\d.]+)" width="(-?[\d.]+)" height="(-?[\d.]+)"/.exec(
+        svg,
+      );
+    expect(groupMatch).not.toBeNull();
+    const cx = Math.round((Number(groupMatch?.[1]) + Number(groupMatch?.[3]) / 2) * 100) / 100;
+    const cy = Math.round((Number(groupMatch?.[2]) + Number(groupMatch?.[4]) / 2) * 100) / 100;
+    expect(svg).toContain(`<circle class="token" r="1.1" cx="${cx}" cy="${cy}"/>`);
+    expect(svg.match(/class="unit-lit"/g) ?? []).toHaveLength(1);
+    expect(svg).toMatch(/<rect class="unit-lit"[^>]*data-lit data-name="proposers"/);
+    expect(svg).not.toContain("edge-lit");
     expect(svg).not.toContain("<animate");
     expect(svg).not.toContain("<animateMotion");
   });

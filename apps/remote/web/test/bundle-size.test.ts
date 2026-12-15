@@ -210,6 +210,16 @@ const RESUME_BUDGET = 1_536;
  * this feature's headroom at 3 KB gzip over the pre-change main.
  */
 const DIR_PICKER_BUDGET = 3_072;
+/**
+ * Allowance for the walk-timeline glow spec (every unit and edge lit from
+ * the one walk timeline the dot rides: the leg builder shared with
+ * plateWalk, the per-leg arc-length measure with the Liang-Barsky exit and
+ * the Gauss-Legendre quad lengths, and the discrete SMIL keyTimes): measured
+ * +896 B gzip over the allowed total (main 180 870 → 181 766), JS only.
+ * Added in the feature commit like DIR_PICKER_BUDGET: the shared plate
+ * code rides the main bundle.
+ */
+const WALK_TIMELINE_BUDGET = 1_024;
 /** The budget the lazy guest chunk is allowed, gzip bytes of JS. */
 const GUEST_BUDGET = 6_144;
 /**
@@ -336,7 +346,8 @@ describe("the remote's bundle", () => {
         SWITCH_WIDTH_BUDGET +
         SESSION_CLOSE_BUDGET +
         RESUME_BUDGET +
-        DIR_PICKER_BUDGET,
+        DIR_PICKER_BUDGET +
+        WALK_TIMELINE_BUDGET,
     );
     expect(guestJs, JSON.stringify(report)).toBeLessThanOrEqual(GUEST_BUDGET + GUEST_INVITE_BUDGET);
     expect(editorJs, JSON.stringify(report)).toBeLessThanOrEqual(EDITOR_BUDGET);

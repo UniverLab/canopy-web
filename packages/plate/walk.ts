@@ -237,12 +237,32 @@ export function generateWalk(
 
 /**
  * One drawn fail edge the walk rode, and the legs — zero-based indices
- * into the walk — it rode them on: the renderer lights exactly these.
+ * into the walk — it rode them on: the renderer lights these.
  */
 export interface WalkFail {
   from: string;
   to: string;
   legs: number[];
+}
+
+/** One normalized `[start, end]` window on the walk's `[0, 1]` timeline. */
+export interface LitInterval {
+  start: number;
+  end: number;
+}
+
+/** Per-unit and per-edge lit intervals along one walk's normalized timeline. */
+export interface WalkTimeline {
+  units: Map<string, LitInterval[]>;
+  edges: Map<string, LitInterval[]>;
+}
+
+/** Axis-aligned unit extent in shifted viewBox coordinates. */
+export interface UnitExtent {
+  x: number;
+  y: number;
+  hw: number;
+  hh: number;
 }
 
 /** The start point of a placed edge path: its leading M coordinates. */
@@ -260,6 +280,335 @@ function pathEnd(d: string): Pt | null {
   return { x: Number(nums[nums.length - 2]), y: Number(nums[nums.length - 1]) };
 }
 
+interface BuiltLeg {
+  step: WalkStep;
+  index: number;
+  d: string;
+  penBefore: Pt | null;
+  hasEdge: boolean;
+}
+
+/** Build the per-step SVG path fragments shared by `plateWalk` and `walkTimeline`. */
+function buildLegs(
+  steps: WalkStep[],
+  centres: Map<string, Pt>,
+  edgeOf: (step: WalkStep) => string | null,
+): BuiltLeg[] {
+  const legs: BuiltLeg[] = [];
+  let pen: Pt | null = null;
+  for (const [index, step] of steps.entries()) {
+    const d = edgeOf(step);
+    if (d !== null) {
+      const start = pathStart(d);
+      const end = pathEnd(d);
+      if (start === null || end === null) {
+        break;
+      }
+      legs.push({
+        step,
+        index,
+        d:
+          pen === null
+            ? d
+            : `L${num(start.x)} ${num(start.y)}${d.replace(/^M-?[\d.]+[ ,]-?[\d.]+/, "")}`,
+        penBefore: pen,
+        hasEdge: true,
+      });
+      pen = end;
+    } else {
+      const b = centres.get(step.to);
+      if (b === undefined) {
+        break;
+      }
+      if (pen === null) {
+        const a = centres.get(step.from);
+        if (a === undefined) {
+          break;
+        }
+        legs.push({
+          step,
+          index,
+          d: `M${num(a.x)} ${num(a.y)}L${num(b.x)} ${num(b.y)}`,
+          penBefore: null,
+          hasEdge: false,
+        });
+      } else {
+        legs.push({
+          step,
+          index,
+          d: `L${num(b.x)} ${num(b.y)}`,
+          penBefore: pen,
+          hasEdge: false,
+        });
+      }
+      pen = b;
+    }
+  }
+  return legs;
+}
+
+type PathSeg =
+  | { kind: "L"; p0: Pt; p1: Pt; len: number }
+  | { kind: "Q"; p0: Pt; p1: Pt; p2: Pt; len: number };
+
+const GL5_R1 = Math.sqrt(5 - 2 * Math.sqrt(10 / 7)) / 3;
+const GL5_R2 = Math.sqrt(5 + 2 * Math.sqrt(10 / 7)) / 3;
+const GL5_W0 = 128 / 225;
+const GL5_W1 = (322 + 13 * Math.sqrt(70)) / 900;
+const GL5_W2 = (322 - 13 * Math.sqrt(70)) / 900;
+const GL5_NODES: ReadonlyArray<readonly [number, number]> = [
+  [0, GL5_W0],
+  [-GL5_R1, GL5_W1],
+  [GL5_R1, GL5_W1],
+  [-GL5_R2, GL5_W2],
+  [GL5_R2, GL5_W2],
+];
+
+function evalQ(p0: Pt, p1: Pt, p2: Pt, t: number): Pt {
+  const u = 1 - t;
+  return {
+    x: u * u * p0.x + 2 * u * t * p1.x + t * t * p2.x,
+    y: u * u * p0.y + 2 * u * t * p1.y + t * t * p2.y,
+  };
+}
+
+function quadSpeed(p0: Pt, p1: Pt, p2: Pt, t: number): number {
+  const u = 1 - t;
+  const dx = 2 * (u * (p1.x - p0.x) + t * (p2.x - p1.x));
+  const dy = 2 * (u * (p1.y - p0.y) + t * (p2.y - p1.y));
+  return Math.hypot(dx, dy);
+}
+
+/** Arc length of quadratic Bézier `(p0, p1, p2)` over `[a, b]` via 5-point Gauss-Legendre. */
+function quadArcLen(p0: Pt, p1: Pt, p2: Pt, a = 0, b = 1): number {
+  if (b <= a) {
+    return 0;
+  }
+  const half = (b - a) / 2;
+  const mid = (a + b) / 2;
+  let sum = 0;
+  for (const [x, w] of GL5_NODES) {
+    sum += w * quadSpeed(p0, p1, p2, mid + half * x);
+  }
+  return half * sum;
+}
+
+function parseLegSegments(d: string, penBefore: Pt | null): PathSeg[] {
+  const segs: PathSeg[] = [];
+  let cursor: Pt = penBefore ?? { x: 0, y: 0 };
+  for (const part of d.matchAll(/([MLHVQ])([^MLHVQ]*)/g)) {
+    const cmd = part[1];
+    const nums = (part[2] ?? "").match(/-?[\d.]+/g)?.map(Number) ?? [];
+    if (cmd === "M") {
+      for (let i = 0; i + 1 < nums.length; i += 2) {
+        const next = { x: nums[i] as number, y: nums[i + 1] as number };
+        if (i > 0) {
+          segs.push({ kind: "L", p0: cursor, p1: next, len: Math.hypot(next.x - cursor.x, next.y - cursor.y) });
+        }
+        cursor = next;
+      }
+    } else if (cmd === "L") {
+      for (let i = 0; i + 1 < nums.length; i += 2) {
+        const next = { x: nums[i] as number, y: nums[i + 1] as number };
+        segs.push({ kind: "L", p0: cursor, p1: next, len: Math.hypot(next.x - cursor.x, next.y - cursor.y) });
+        cursor = next;
+      }
+    } else if (cmd === "H") {
+      for (const x of nums) {
+        const next = { x, y: cursor.y };
+        segs.push({ kind: "L", p0: cursor, p1: next, len: Math.hypot(next.x - cursor.x, next.y - cursor.y) });
+        cursor = next;
+      }
+    } else if (cmd === "V") {
+      for (const y of nums) {
+        const next = { x: cursor.x, y };
+        segs.push({ kind: "L", p0: cursor, p1: next, len: Math.hypot(next.x - cursor.x, next.y - cursor.y) });
+        cursor = next;
+      }
+    } else if (cmd === "Q") {
+      for (let i = 0; i + 3 < nums.length; i += 4) {
+        const p1 = { x: nums[i] as number, y: nums[i + 1] as number };
+        const p2 = { x: nums[i + 2] as number, y: nums[i + 3] as number };
+        segs.push({ kind: "Q", p0: cursor, p1, p2, len: quadArcLen(cursor, p1, p2) });
+        cursor = p2;
+      }
+    }
+  }
+  return segs;
+}
+
+function inBox(p: Pt, box: UnitExtent): boolean {
+  return (
+    p.x >= box.x - box.hw &&
+    p.x <= box.x + box.hw &&
+    p.y >= box.y - box.hh &&
+    p.y <= box.y + box.hh
+  );
+}
+
+/** Liang-Barsky clip of segment `(p0, p1)` against `[x ± hw, y ± hh]`. */
+function clipLineExit(p0: Pt, p1: Pt, box: UnitExtent): { t0: number; t1: number } | null {
+  const dx = p1.x - p0.x;
+  const dy = p1.y - p0.y;
+  let t0 = 0;
+  let t1 = 1;
+  const checks: ReadonlyArray<readonly [number, number]> = [
+    [-dx, p0.x - (box.x - box.hw)],
+    [dx, box.x + box.hw - p0.x],
+    [-dy, p0.y - (box.y - box.hh)],
+    [dy, box.y + box.hh - p0.y],
+  ];
+  for (const [p, q] of checks) {
+    if (p === 0) {
+      if (q < 0) {
+        return null;
+      }
+    } else {
+      const r = q / p;
+      if (p < 0) {
+        if (r > t1) {
+          return null;
+        }
+        if (r > t0) {
+          t0 = r;
+        }
+      } else {
+        if (r < t0) {
+          return null;
+        }
+        if (r < t1) {
+          t1 = r;
+        }
+      }
+    }
+  }
+  return t0 <= t1 ? { t0, t1 } : null;
+}
+
+/** Distance along `segs` from the start until the path exits `box`. */
+function exitDist(segs: ReadonlyArray<PathSeg>, box: UnitExtent | undefined): number {
+  if (box === undefined || segs.length === 0) {
+    return 0;
+  }
+  let acc = 0;
+  for (const seg of segs) {
+    if (seg.kind === "L") {
+      const clip = clipLineExit(seg.p0, seg.p1, box);
+      if (clip === null || clip.t0 > 0) {
+        return acc;
+      }
+      if (clip.t1 < 1) {
+        return acc + clip.t1 * seg.len;
+      }
+      acc += seg.len;
+    } else {
+      if (!inBox(seg.p0, box)) {
+        return acc;
+      }
+      if (inBox(seg.p2, box)) {
+        acc += seg.len;
+        continue;
+      }
+      let lo = 0;
+      let hi = 1;
+      for (let i = 0; i < 40; i += 1) {
+        const mid = (lo + hi) / 2;
+        if (inBox(evalQ(seg.p0, seg.p1, seg.p2, mid), box)) {
+          lo = mid;
+        } else {
+          hi = mid;
+        }
+      }
+      return acc + quadArcLen(seg.p0, seg.p1, seg.p2, 0, (lo + hi) / 2);
+    }
+  }
+  return acc;
+}
+
+function reverseSegs(segs: ReadonlyArray<PathSeg>): PathSeg[] {
+  const out: PathSeg[] = [];
+  for (let i = segs.length - 1; i >= 0; i -= 1) {
+    const seg = segs[i] as PathSeg;
+    out.push(
+      seg.kind === "L"
+        ? { kind: "L", p0: seg.p1, p1: seg.p0, len: seg.len }
+        : { kind: "Q", p0: seg.p2, p1: seg.p1, p2: seg.p0, len: seg.len },
+    );
+  }
+  return out;
+}
+
+function round4(value: number): number {
+  return Math.round(value * 10000) / 10000;
+}
+
+function pushInterval(map: Map<string, LitInterval[]>, key: string, start: number, end: number): void {
+  if (end <= start) {
+    return;
+  }
+  const list = map.get(key);
+  if (list === undefined) {
+    map.set(key, [{ start, end }]);
+    return;
+  }
+  const prev = list[list.length - 1];
+  if (prev !== undefined && start <= prev.end) {
+    prev.end = Math.max(prev.end, end);
+  } else {
+    list.push({ start, end });
+  }
+}
+
+/**
+ * Derive the normalized `[0, 1]` lit intervals for every visited unit and
+ * every ridden edge from the exact arc-length timeline that drives `<animateMotion>`.
+ */
+export function walkTimeline(
+  steps: WalkStep[],
+  centres: Map<string, Pt>,
+  extent: ReadonlyMap<string, UnitExtent>,
+  edgeOf: (step: WalkStep) => string | null,
+): WalkTimeline {
+  const units = new Map<string, LitInterval[]>();
+  const edges = new Map<string, LitInterval[]>();
+  const built = buildLegs(steps, centres, edgeOf);
+  if (built.length === 0) {
+    return { units, edges };
+  }
+  const measured = built.map((leg) => {
+    const segs = parseLegSegments(leg.d, leg.penBefore);
+    const len = segs.reduce((sum, seg) => sum + seg.len, 0);
+    const rawExit = exitDist(segs, extent.get(leg.step.from));
+    const rawFromEnd = exitDist(reverseSegs(segs), extent.get(leg.step.to));
+    const exit = Math.max(0, Math.min(rawExit, len));
+    const enter = Math.max(exit, Math.min(len - rawFromEnd, len));
+    return { leg, len, exit, enter };
+  });
+  const totalLen = measured.reduce((sum, item) => sum + item.len, 0);
+  if (totalLen <= 0) {
+    return { units, edges };
+  }
+  const scale = (dist: number): number =>
+    dist <= 0 ? 0 : dist >= totalLen ? 1 : round4(dist / totalLen);
+  let cursor = 0;
+  for (const [index, { leg, len, exit, enter }] of measured.entries()) {
+    const legStart = cursor;
+    const legEnd = index === measured.length - 1 ? totalLen : cursor + len;
+    const tStart = scale(legStart);
+    const tExit = scale(legStart + exit);
+    const tEnter = scale(legStart + enter);
+    const tEnd = scale(legEnd);
+    pushInterval(units, leg.step.from, tStart, tExit);
+    if (leg.hasEdge) {
+      const cls = leg.step.fail ? "fail" : "pass";
+      pushInterval(edges, `${cls}:${leg.step.from}→${leg.step.to}`, tExit, tEnter);
+    }
+    pushInterval(units, leg.step.to, tEnter, tEnd);
+    cursor = legEnd;
+  }
+  return { units, edges };
+}
+
 /**
  * The token's path over the walk's steps: one leg per step along the placed
  * edge whose from and to match, at STEP_SECONDS a leg — fail legs alike,
@@ -275,49 +624,21 @@ export function plateWalk(
   centres: Map<string, Pt>,
   edgeOf: (step: WalkStep) => string | null,
 ): { walk: string | null; seconds: number; fails: WalkFail[] } {
-  const legs: string[] = [];
-  const fails = new Map<string, WalkFail>();
-  let pen: Pt | null = null;
-  for (const [index, step] of steps.entries()) {
-    const d = edgeOf(step);
-    if (d !== null) {
-      const start = pathStart(d);
-      const end = pathEnd(d);
-      if (start === null || end === null) {
-        break;
-      }
-      legs.push(
-        pen === null ? d : `L${num(start.x)} ${num(start.y)}${d.replace(/^M-?[\d.]+[ ,]-?[\d.]+/, "")}`,
-      );
-      pen = end;
-    } else {
-      const b = centres.get(step.to);
-      if (b === undefined) {
-        break;
-      }
-      if (pen === null) {
-        const a = centres.get(step.from);
-        if (a === undefined) {
-          break;
-        }
-        legs.push(`M${num(a.x)} ${num(a.y)}L${num(b.x)} ${num(b.y)}`);
-      } else {
-        legs.push(`L${num(b.x)} ${num(b.y)}`);
-      }
-      pen = b;
-    }
-    if (step.fail) {
-      const key = `${step.from}→${step.to}`;
-      const ridden = fails.get(key) ?? { from: step.from, to: step.to, legs: [] };
-      ridden.legs.push(index);
-      fails.set(key, ridden);
-    }
-  }
+  const legs = buildLegs(steps, centres, edgeOf);
   if (legs.length === 0) {
     return { walk: null, seconds: 0, fails: [] };
   }
+  const fails = new Map<string, WalkFail>();
+  for (const leg of legs) {
+    if (leg.step.fail) {
+      const key = `${leg.step.from}→${leg.step.to}`;
+      const ridden = fails.get(key) ?? { from: leg.step.from, to: leg.step.to, legs: [] };
+      ridden.legs.push(leg.index);
+      fails.set(key, ridden);
+    }
+  }
   return {
-    walk: smooth(legs.join("")),
+    walk: smooth(legs.map((leg) => leg.d).join("")),
     seconds: num(legs.length * STEP_SECONDS),
     fails: [...fails.values()],
   };

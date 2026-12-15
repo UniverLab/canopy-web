@@ -49,8 +49,10 @@ import {
   generateWalk,
   happyRandom,
   plateWalk,
+  walkTimeline,
   type WalkFail,
   type WalkStep,
+  type WalkTimeline,
 } from "./walk.js";
 import { GEOM, edgePath, num, nodeBox, orthogonalPath, smooth, type Pt } from "./vocabulary.js";
 import { markerId } from "./markers.js";
@@ -138,6 +140,8 @@ export interface PlateLayout {
   walkFails: WalkFail[];
   /** The walk's steps — the renderer lights each unit on the legs that touch it. */
   walkSteps: WalkStep[];
+  /** Normalized `[0, 1]` lit intervals for units and edges, derived from the walk path. */
+  walkTimeline: WalkTimeline;
   /** Node names in drawn order, for the svg `<desc>`. */
   order: string[];
 }
@@ -711,11 +715,10 @@ export function layoutPlate(document: unknown, random: () => number = happyRando
   for (const edge of edges) {
     edgeD.set(`${edge.cls}:${edge.from}→${edge.to}`, edge.d);
   }
-  const walked = plateWalk(
-    steps,
-    centres,
-    (step) => edgeD.get(`${step.fail ? "fail" : "pass"}:${step.from}→${step.to}`) ?? null,
-  );
+  const edgeOf = (step: WalkStep): string | null =>
+    edgeD.get(`${step.fail ? "fail" : "pass"}:${step.from}→${step.to}`) ?? null;
+  const walked = plateWalk(steps, centres, edgeOf);
+  const timeline = walkTimeline(steps, centres, shiftedExtent, edgeOf);
 
   const order = [...nodes]
     .sort((a, b) => a.rank - b.rank || a.y - b.y || (a.name < b.name ? -1 : 1))
@@ -735,6 +738,7 @@ export function layoutPlate(document: unknown, random: () => number = happyRando
     walkSeconds: walked.seconds,
     walkFails: walked.fails,
     walkSteps: steps,
+    walkTimeline: timeline,
     order,
   };
 }

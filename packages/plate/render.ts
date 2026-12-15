@@ -36,7 +36,7 @@ import {
   type PlateLayout,
 } from "./layout.js";
 import { GEOM, TYPE, harnessColor } from "./vocabulary.js";
-import { happyRandom, STEP_SECONDS, type WalkStep } from "./walk.js";
+import { happyRandom, type LitInterval } from "./walk.js";
 import { isArray, isNumber, isRecord, isString } from "./guards.js";
 import { markerCss, markerDefs, markerId } from "./markers.js";
 
@@ -177,16 +177,16 @@ function stateStyle(): string {
 }
 
 /**
- * The walk's lighting rules, appended only when the walk actually rode a
- * fail edge: the lit twin copies the fail edge's red dash at a thicker
- * stroke, and `prefers-reduced-motion` hides it whole — SMIL ignores
- * media queries, so hiding the twin is what keeps the resting plate
- * exactly like today's under reduce. Without a ridden fail edge the
- * stylesheet stays byte-identical to the plain plate's.
+ * The walk's lighting rules, appended only when the walk lights units or
+ * edges: lit pass edges glow teal, lit fail edges keep the red dash at a
+ * thicker stroke, lit units copy the unit shape, and
+ * `prefers-reduced-motion` hides them whole — SMIL ignores media queries,
+ * so hiding the twins keeps the resting plate static under reduce.
  */
 function litStyle(): string {
   return (
-    `.plate-svg .edge-lit{fill:none;stroke:#ff6b6b;stroke-width:.8;stroke-dasharray:1.4 1.1}` +
+    `.plate-svg .edge-lit{fill:none;stroke:var(--canopy,#00a9a0);stroke-width:.8}` +
+    `.plate-svg .edge-lit.fail{stroke:#ff6b6b;stroke-dasharray:1.4 1.1}` +
     `.plate-svg .unit-lit{fill:var(--canopy,#00a9a0);fill-opacity:.18;stroke:var(--canopy,#00a9a0);stroke-width:.7}` +
     `@media (prefers-reduced-motion:reduce){.plate-svg .edge-lit{display:none}}` +
     `@media (prefers-reduced-motion:reduce){.plate-svg .unit-lit{display:none}}`
@@ -196,31 +196,47 @@ function litStyle(): string {
 const EDGE_ORDER = { error: 0, order: 1, pass: 2, fail: 3 } as const;
 
 /**
- * The discrete SMIL timing over a walk: one slot per leg, `1` on the legs
- * the lit element rides and `0` elsewhere, with a keyTime per slot. Both
- * the fail-edge twin and the unit twin light through this one builder.
+ * The discrete SMIL timing over a walk: strictly increasing `keyTimes` from
+ * `0` to `1` and discrete `0`/`1` `values` ending `0`, lighting the twin
+ * exactly during each normalized `[start, end]` interval.
  */
-function litTiming(legs: number[], total: number): { values: string; keyTimes: string } {
-  const values: string[] = [];
-  const keyTimes: string[] = [];
-  for (let index = 0; index <= total; index += 1) {
-    keyTimes.push(String(Math.round((index / total) * 10000) / 10000));
-    values.push(index < total && legs.includes(index) ? "1" : "0");
+function litTiming(intervals: ReadonlyArray<LitInterval>): { values: string; keyTimes: string } {
+  const times: number[] = [];
+  const vals: string[] = [];
+  const push = (t: number, v: string): void => {
+    const last = times[times.length - 1];
+    if (last === t) {
+      vals[vals.length - 1] = v;
+    } else {
+      times.push(t);
+      vals.push(v);
+    }
+  };
+  push(0, "0");
+  for (const interval of intervals) {
+    if (interval.end <= interval.start) {
+      continue;
+    }
+    push(interval.start, "1");
+    push(interval.end, "0");
   }
-  return { values: values.join(";"), keyTimes: keyTimes.join(";") };
+  push(1, "0");
+  return { values: vals.join(";"), keyTimes: times.join(";") };
 }
 
 /**
- * The lit twin of a fail edge the walk rode: the same dashed path a
- * touch brighter and thicker, carrying a discrete SMIL opacity animation
- * that lights it exactly while the walker rides its legs — one window
- * per leg, as many as the walk crossed the edge. The twin rides beside
- * the base edge, never in its place, so the static drawing stays whole.
+ * The lit twin of an edge the walk rode: the same path a touch brighter
+ * and thicker, carrying a discrete SMIL opacity animation that lights it
+ * only while the dot is on the edge outside its two units' extents.
  */
-function renderLitEdge(edge: PlacedEdge, legs: number[], total: number, seconds: number): string {
-  const { values, keyTimes } = litTiming(legs, total);
+function renderLitEdge(
+  edge: PlacedEdge,
+  intervals: ReadonlyArray<LitInterval>,
+  seconds: number,
+): string {
+  const { values, keyTimes } = litTiming(intervals);
   return (
-    `<path class="edge-lit" d="${edge.d}" ` +
+    `<path class="edge-lit ${edge.cls}" d="${edge.d}" ` +
     `data-from="${escape(edge.from)}" data-to="${escape(edge.to)}" data-lit>` +
     `<animate attributeName="opacity" calcMode="discrete" values="${values}" ` +
     `keyTimes="${keyTimes}" dur="${seconds}s" repeatCount="indefinite"/>` +
@@ -235,8 +251,6 @@ function edgeMarker(prefix: string, cls: string): string {
 }
 
 function renderEdges(layout: PlateLayout, prefix: string, state: PlateState | undefined): string {
-  const litOf = new Map(layout.walkFails.map((lit) => [`${lit.from}→${lit.to}`, lit.legs]));
-  const total = Math.round(layout.walkSeconds / STEP_SECONDS);
   const edges = [...layout.edges].sort(
     (a, b) =>
       EDGE_ORDER[a.cls] - EDGE_ORDER[b.cls] ||
@@ -258,11 +272,13 @@ function renderEdges(layout: PlateLayout, prefix: string, state: PlateState | un
           : `<path class="edge head ${edge.cls}" d="${edge.head}"${edgeMarker(prefix, edge.cls)} ` +
             `data-from="${escape(edge.from)}" data-to="${escape(edge.to)}"/>`;
       // A stateful plate carries no SMIL at all: the overlay is the animation.
-      const legs =
-        state === undefined && edge.cls === "fail" ? litOf.get(`${edge.from}→${edge.to}`) : undefined;
-      return legs === undefined || legs.length === 0 || total <= 0
+      const intervals =
+        state === undefined && layout.walkSeconds > 0
+          ? layout.walkTimeline.edges.get(`${edge.cls}:${edge.from}→${edge.to}`)
+          : undefined;
+      return intervals === undefined || intervals.length === 0
         ? base + head
-        : base + renderLitEdge(edge, legs, total, layout.walkSeconds) + head;
+        : base + renderLitEdge(edge, intervals, layout.walkSeconds) + head;
     })
     .join("");
 }
@@ -367,11 +383,15 @@ function twinOpen(twin: UnitTwin): string {
 
 /**
  * The catalogue's lit unit: the unit's own rect behind it, riding a
- * discrete SMIL opacity that turns on exactly on the walk's half-legs
- * that touch it. `prefers-reduced-motion` hides it whole.
+ * discrete SMIL opacity that turns on only while the dot is inside its
+ * extent. `prefers-reduced-motion` hides it whole.
  */
-function renderLitUnit(twin: UnitTwin, legs: number[], total: number, seconds: number): string {
-  const { values, keyTimes } = litTiming(legs, total);
+function renderLitUnit(
+  twin: UnitTwin,
+  intervals: ReadonlyArray<LitInterval>,
+  seconds: number,
+): string {
+  const { values, keyTimes } = litTiming(intervals);
   return (
     `${twinOpen(twin)}>` +
     `<animate attributeName="opacity" calcMode="discrete" values="${values}" ` +
@@ -385,37 +405,26 @@ function renderStaticLitUnit(twin: UnitTwin): string {
   return `${twinOpen(twin)}/>`;
 }
 
-/**
- * The half-legs of the walk that touch one unit: a step leaving it lights
- * the first half of its leg, a step reaching it the second half — the glow
- * hands off mid-leg, as the token passes the midpoint, instead of lighting
- * both ends for the whole leg.
- */
-function touchingSlots(steps: WalkStep[], name: string): number[] {
-  const slots: number[] = [];
-  for (const [index, step] of steps.entries()) {
-    if (step.from === name) {
-      slots.push(index * 2);
-    }
-    if (step.to === name) {
-      slots.push(index * 2 + 1);
-    }
-  }
-  return slots;
-}
-
 /** The catalogue's glow: one lit twin per unit the walk visits, behind them. */
 function renderLits(layout: PlateLayout): string {
-  const total = layout.walkSteps.length * 2;
-  if (total === 0) {
+  if (layout.walkSeconds <= 0) {
     return "";
   }
   const units = [
-    ...layout.nodes.map((node) => ({ twin: nodeTwin(node), legs: touchingSlots(layout.walkSteps, node.name) })),
-    ...layout.groups.map((group) => ({ twin: groupTwin(group), legs: touchingSlots(layout.walkSteps, group.name) })),
-  ].filter((unit) => unit.legs.length > 0);
+    ...layout.nodes.map((node) => ({
+      twin: nodeTwin(node),
+      intervals: layout.walkTimeline.units.get(node.name) ?? [],
+    })),
+    ...layout.groups.map((group) => ({
+      twin: groupTwin(group),
+      intervals: layout.walkTimeline.units.get(group.name) ?? [],
+    })),
+  ].filter((unit) => unit.intervals.length > 0);
+  if (units.length === 0) {
+    return "";
+  }
   return `<g class="lits">${units
-    .map((unit) => renderLitUnit(unit.twin, unit.legs, total, layout.walkSeconds))
+    .map((unit) => renderLitUnit(unit.twin, unit.intervals, layout.walkSeconds))
     .join("")}</g>`;
 }
 
@@ -573,7 +582,8 @@ function litPoint(layout: PlateLayout, state: PlateState): { x: number; y: numbe
       }
     }
   }
-  return null;
+  const group = layout.groups.find((placed) => placed.name === key);
+  return group === undefined ? null : { x: group.x, y: group.y };
 }
 
 function renderToken(layout: PlateLayout, state: PlateState | undefined): string {
@@ -607,9 +617,11 @@ function renderLayout(layout: PlateLayout, state: PlateState | undefined, prefix
   const desc = parts.join(" ");
   const cls = "plate-svg plate-h";
   // The overlays' CSS rides only on a stateful or a lit render: a plate
-  // with no walk and no ridden fail edge stays byte-identical to before.
+  // with no walk stays byte-identical to before.
   const needsLit =
-    state === undefined && (layout.walkFails.length > 0 || layout.walkSteps.length > 0);
+    state === undefined &&
+    layout.walkSeconds > 0 &&
+    (layout.walkTimeline.units.size > 0 || layout.walkTimeline.edges.size > 0);
   const style =
     plateStyle(prefix) +
     (state === undefined ? "" : stateStyle()) +
