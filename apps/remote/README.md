@@ -30,13 +30,19 @@ button re-arms.
 
 **Size** controls the terminal width from this device: the size row below
 the key bar offers a "This device controls the size" switch. While it is
-on, a Size slider (20 to 500 columns with min/max ends, rows stay fitted to the panel) sets
-the width and the readout names the cols x rows in effect; **Fit** returns
-the width to the cols that fit the panel in one tap. Turning the switch
-off, leaving the session, or signing out while it is on sends the fitted
-size once, so the host terminal matches the panel instead of staying
-narrowed. The choice is remembered per session and re-applied on the
-next open.
+on, a Size slider (20 to 500 columns with min/max ends, clamped to that
+range, while rows stay fitted to the panel) sets the width and the readout
+names the cols x rows in effect; **Fit** returns the width to the cols that
+fit the panel in one tap. Turning the switch off, leaving the session, or
+signing out while it is on sends the fitted size once, so the host terminal
+matches the panel instead of staying narrowed. The choice is remembered per
+session and re-applied on the next open.
+
+**Zoom** (`+`, `−`, or two-finger pinch) defaults to fitting the panel width
+and scales up to 3×; zooming out stops at that fitted width so text never
+shrinks narrower than the panel. While following output, resizing, zooming,
+reconnecting, or opening and closing the phone keyboard keeps the terminal's
+last row in view.
 
 The **Prompt Builder** sends now or later: Schedule picks a date and time, and
 the sheet lists the session's pending schedules, each with a Cancel. The host
