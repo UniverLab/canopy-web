@@ -25,6 +25,7 @@ import {
 } from "../../../packages/plate/document.js";
 import { renderNodePlate, renderPlate } from "../../../packages/plate/render.js";
 import { layoutPlate } from "../../../packages/plate/layout.js";
+import { CHANNEL_DX } from "../../../packages/plate/channel-offsets.js";
 import { nodeBox } from "../../../packages/plate/vocabulary.js";
 import { mulberry32 } from "../../../packages/plate/walk.js";
 import { BUNDLED_PATTERNS } from "../src/patterns-data.generated.js";
@@ -1033,5 +1034,183 @@ describe("router and join shapes", () => {
     expect(rank.get("sink-right")).toBe(2);
     const order = layout?.order ?? [];
     expect(order.indexOf("sink-left")).toBeLessThan(order.indexOf("sink-right"));
+  });
+});
+
+describe("channel return offsets", () => {
+  const THREE_BACK = {
+    name: "three-back",
+    nodes: [
+      { name: "t1", kind: "agent", position: 1, config: {} },
+      { name: "t2", kind: "agent", position: 2, config: {} },
+      { name: "t3", kind: "agent", position: 3, config: {} },
+      { name: "hub", kind: "agent", position: 4, config: {} },
+    ],
+    edges: [
+      { from_node: "t1", to_node: "t2", condition: "pass" },
+      { from_node: "t2", to_node: "t3", condition: "pass" },
+      { from_node: "t3", to_node: "hub", condition: "pass" },
+      { from_node: "hub", to_node: "t1", condition: "fail" },
+      { from_node: "hub", to_node: "t2", condition: "fail" },
+      { from_node: "hub", to_node: "t3", condition: "fail" },
+    ],
+  } as unknown as GraphDocument;
+
+  const TWO_INTO = {
+    name: "two-into",
+    nodes: [
+      { name: "t1", kind: "agent", position: 1, config: {} },
+      { name: "mid", kind: "agent", position: 2, config: {} },
+      { name: "hub", kind: "agent", position: 3, config: {} },
+    ],
+    edges: [
+      { from_node: "t1", to_node: "mid", condition: "pass" },
+      { from_node: "mid", to_node: "hub", condition: "pass" },
+      { from_node: "hub", to_node: "t1", condition: "fail" },
+      { from_node: "mid", to_node: "t1", condition: "fail" },
+    ],
+  } as unknown as GraphDocument;
+
+  /** The first endpoint of an edge path. */
+  function startOf(d: string): [number, number] {
+    const nums = (d.match(/-?[\d.]+/g) ?? []).map(Number);
+    return [nums[0] ?? Number.NaN, nums[1] ?? Number.NaN];
+  }
+
+  /** The last endpoint of an edge path. */
+  function endOf(d: string): [number, number] {
+    const nums = (d.match(/-?[\d.]+/g) ?? []).map(Number);
+    return [nums[nums.length - 2] ?? Number.NaN, nums[nums.length - 1] ?? Number.NaN];
+  }
+
+  interface Run {
+    x0: number;
+    y0: number;
+    x1: number;
+    y1: number;
+  }
+
+  /** The straight axis-aligned runs of an orthogonal path: every L segment. */
+  function runsOf(d: string): Run[] {
+    const runs: Run[] = [];
+    let pen: [number, number] | null = null;
+    for (const match of d.matchAll(/([MLQ])([^MLQ]*)/g)) {
+      const nums = (match[2] ?? "").trim().split(/[\s,]+/).filter((v) => v !== "").map(Number);
+      if (match[1] === "M") {
+        pen = [nums[0] ?? 0, nums[1] ?? 0];
+      } else if (match[1] === "L") {
+        for (let i = 0; i + 1 < nums.length; i += 2) {
+          const next: [number, number] = [nums[i] ?? 0, nums[i + 1] ?? 0];
+          if (pen !== null) {
+            runs.push({ x0: pen[0], y0: pen[1], x1: next[0], y1: next[1] });
+          }
+          pen = next;
+        }
+      } else {
+        pen = [nums[2] ?? 0, nums[3] ?? 0];
+      }
+    }
+    return runs;
+  }
+
+  /** The length two straight runs share when they are collinear and overlap. */
+  function sharedLength(a: Run, b: Run): number {
+    if (a.x0 === a.x1 && b.x0 === b.x1 && a.x0 === b.x0) {
+      const lo = Math.max(Math.min(a.y0, a.y1), Math.min(b.y0, b.y1));
+      const hi = Math.min(Math.max(a.y0, a.y1), Math.max(b.y0, b.y1));
+      return Math.max(0, hi - lo);
+    }
+    if (a.y0 === a.y1 && b.y0 === b.y1 && a.y0 === b.y0) {
+      const lo = Math.max(Math.min(a.x0, a.x1), Math.min(b.x0, b.x1));
+      const hi = Math.min(Math.max(a.x0, a.x1), Math.max(b.x0, b.x1));
+      return Math.max(0, hi - lo);
+    }
+    return 0;
+  }
+
+  /** Every pair of edges sharing a unit with a common stretch of path. */
+  function overlappingPairs(edges: Array<{ from: string; to: string; d: string }>): string[] {
+    const bad: string[] = [];
+    for (let i = 0; i < edges.length; i += 1) {
+      for (let j = i + 1; j < edges.length; j += 1) {
+        const a = edges[i];
+        const b = edges[j];
+        if (a === undefined || b === undefined) {
+          continue;
+        }
+        if (a.from !== b.from && a.to !== b.to) {
+          continue;
+        }
+        for (const runA of runsOf(a.d)) {
+          for (const runB of runsOf(b.d)) {
+            if (sharedLength(runA, runB) > 1e-9) {
+              bad.push(`${a.from}→${a.to} and ${b.from}→${b.to}`);
+            }
+          }
+        }
+      }
+    }
+    return [...new Set(bad)];
+  }
+
+  it("a node with three return edges leaves at distinct offsets centred on the middle", () => {
+    const layout = layoutPlate(THREE_BACK);
+    expect(layout).not.toBeNull();
+    const hub = layout?.nodes.find((node) => node.name === "hub");
+    expect(hub).toBeDefined();
+    const fails = (layout?.edges ?? []).filter((edge) => edge.cls === "fail" && edge.from === "hub");
+    expect(fails).toHaveLength(3);
+    const rank = new Map((layout?.nodes ?? []).map((node) => [node.name, node.rank]));
+    const byTargetRank = [...fails].sort(
+      (a, b) => (rank.get(a.to) ?? 0) - (rank.get(b.to) ?? 0),
+    );
+    const starts = byTargetRank.map((edge) => startOf(edge.d));
+    const xs = starts.map(([x]) => x);
+    expect(new Set(xs).size).toBe(3);
+    // Ordered by the other end's rank so the paths fan out near the unit.
+    expect(xs[0]).toBeLessThan(xs[1] ?? 0);
+    expect(xs[1]).toBeLessThan(xs[2] ?? 0);
+    // Spaced CHANNEL_DX apart and centred on the middle.
+    expect((xs[1] ?? 0) - (xs[0] ?? 0)).toBeCloseTo(CHANNEL_DX, 5);
+    expect((xs[2] ?? 0) - (xs[1] ?? 0)).toBeCloseTo(CHANNEL_DX, 5);
+    expect(((xs[0] ?? 0) + (xs[2] ?? 0)) / 2).toBeCloseTo(hub?.x ?? 0, 5);
+    // Each leg still emerges from under the painted unit shape.
+    const { hw } = nodeBox(hub ?? { shape: "agent", w: 6, h: 6 });
+    for (const [x] of starts) {
+      expect(Math.abs(x - (hub?.x ?? 0))).toBeLessThan(hw);
+    }
+    expect(overlappingPairs(fails)).toEqual([]);
+  });
+
+  it("a node receiving two fail edges enters at distinct offsets centred on the middle", () => {
+    const layout = layoutPlate(TWO_INTO);
+    expect(layout).not.toBeNull();
+    const target = layout?.nodes.find((node) => node.name === "t1");
+    expect(target).toBeDefined();
+    const fails = (layout?.edges ?? []).filter((edge) => edge.cls === "fail" && edge.to === "t1");
+    expect(fails).toHaveLength(2);
+    const rank = new Map((layout?.nodes ?? []).map((node) => [node.name, node.rank]));
+    const bySourceRank = [...fails].sort(
+      (a, b) => (rank.get(a.from) ?? 0) - (rank.get(b.from) ?? 0),
+    );
+    const ends = bySourceRank.map((edge) => endOf(edge.d));
+    const xs = ends.map(([x]) => x);
+    expect(new Set(xs).size).toBe(2);
+    expect(xs[0]).toBeLessThan(xs[1] ?? 0);
+    expect((xs[1] ?? 0) - (xs[0] ?? 0)).toBeCloseTo(CHANNEL_DX, 5);
+    expect(((xs[0] ?? 0) + (xs[1] ?? 0)) / 2).toBeCloseTo(target?.x ?? 0, 5);
+    const { hw } = nodeBox(target ?? { shape: "agent", w: 6, h: 6 });
+    for (const [x] of ends) {
+      expect(Math.abs(x - (target?.x ?? 0))).toBeLessThan(hw);
+    }
+    expect(overlappingPairs(fails)).toEqual([]);
+  });
+
+  it("the same document lays out the same channel paths", () => {
+    for (const document of [THREE_BACK, TWO_INTO]) {
+      const one = layoutPlate(document);
+      const two = layoutPlate(document);
+      expect(one?.edges.map((edge) => edge.d)).toEqual(two?.edges.map((edge) => edge.d));
+    }
   });
 });

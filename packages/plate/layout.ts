@@ -24,6 +24,7 @@
  * and their snapshots stay stable byte for byte.
  */
 import { parseDocument, withoutErrorEdges, shapeOf, type EdgeClass } from "./document.js";
+import { spreadChannelEnds, type RawEdge } from "./channel-offsets.js";
 import { columnLabelOf, laneLabelOf, routeLabelOf } from "./route-labels.js";
 import { flowOf, type LaneEdge } from "./flow.js";
 import { doneUnitsOf, handlersOf } from "./handlers.js";
@@ -473,17 +474,6 @@ export function layoutPlate(
     return { tip: { x: num(b.x - ahead * to.hw), y: b.y }, dir: { x: ahead, y: 0 } };
   };
 
-  interface RawEdge {
-    from: string;
-    to: string;
-    cls: EdgeClass;
-    a: Pt;
-    b: Pt;
-    channel: boolean;
-    tip: Pt | null;
-    dir: Pt | null;
-    label: string | null;
-  }
   const flow = flowOf(parsed, unitId, handlers);
   const raw: RawEdge[] = [];
   for (const edge of flow.drawn) {
@@ -539,6 +529,9 @@ export function layoutPlate(
       }
     }
   }
+
+  // Spread channel edges sharing a unit across distinct centre offsets.
+  spreadChannelEnds(raw, rankByName);
 
   // One channel per channel edge, in from/to order, stacked above the flow.
   raw.sort((a, b) =>

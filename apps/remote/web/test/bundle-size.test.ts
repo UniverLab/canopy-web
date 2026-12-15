@@ -237,6 +237,14 @@ const ROUTER_BUDGET = 1_024;
  * colophon renders inside the remote's main bundle.
  */
 const COLOPHON_SEAL_BUDGET = 1_536;
+/**
+ * Allowance for the channel-offset spec (channel edges sharing a unit leave
+ * and enter at distinct offsets of the centre line): measured +70 B gzip
+ * over the allowed total (main 184 524 vs 184 454), JS only. Added in the
+ * fix commit like ARC_BOUNDS_BUDGET: the shared plate code rides the main
+ * bundle.
+ */
+const CHANNEL_OFFSET_BUDGET = 256;
 /** The budget the lazy guest chunk is allowed, gzip bytes of JS. */
 const GUEST_BUDGET = 6_144;
 /**
@@ -374,7 +382,8 @@ describe("the remote's bundle", () => {
         DIR_PICKER_BUDGET +
         WALK_TIMELINE_BUDGET +
         ROUTER_BUDGET +
-        COLOPHON_SEAL_BUDGET,
+        COLOPHON_SEAL_BUDGET +
+        CHANNEL_OFFSET_BUDGET,
     );
     expect(guestJs, JSON.stringify(report)).toBeLessThanOrEqual(GUEST_BUDGET + GUEST_INVITE_BUDGET + TAIL_PIN_BUDGET);
     expect(editorJs, JSON.stringify(report)).toBeLessThanOrEqual(EDITOR_BUDGET);
