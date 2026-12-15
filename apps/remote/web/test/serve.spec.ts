@@ -262,11 +262,35 @@ test("sign-in wears the header banner and a one-row colophon at 1280x900", async
   expect(inks[0]).toBe("rgb(82, 255, 246)");
   expect(inks[10]).toBe("rgb(0, 102, 97)");
   expect(refused.filter((text) => text.includes("Content Security Policy"))).toEqual([]);
-  const tops = await page
-    .locator("footer.look-colophon nav a")
-    .evaluateAll((links) => links.map((link) => (link as HTMLElement).offsetTop));
-  expect(tops).toHaveLength(5);
-  expect(new Set(tops).size).toBe(1);
+  const footerReport = await page.evaluate(() => {
+    const rootSize = parseFloat(getComputedStyle(document.documentElement).fontSize);
+    const nav = document.querySelector<HTMLElement>("footer.look-colophon .colophon-col");
+    const links = [...document.querySelectorAll<HTMLElement>("footer.look-colophon nav a")];
+    const seal = document.querySelector<HTMLElement>("footer.look-colophon a.seal");
+    const sealBox = seal?.getBoundingClientRect();
+    return {
+      rootSize,
+      columnGap: nav ? parseFloat(getComputedStyle(nav).columnGap) : 0,
+      tops: links.map((link) => link.offsetTop),
+      heights: links.map((link) => link.getBoundingClientRect().height),
+      generated: links.flatMap((link) =>
+        ["::before", "::after"].map((pseudo) => getComputedStyle(link, pseudo).content),
+      ),
+      sealHref: seal?.getAttribute("href") ?? null,
+      sealHeight: sealBox?.height ?? 0,
+    };
+  });
+  expect(footerReport.tops).toHaveLength(5);
+  expect(new Set(footerReport.tops).size).toBe(1);
+  expect(footerReport.columnGap).toBeCloseTo(1.275 * footerReport.rootSize, 1);
+  expect(footerReport.sealHref).toBe("https://github.com/UniverLab/univerlab");
+  expect(footerReport.sealHeight).toBeGreaterThanOrEqual(32);
+  for (const height of footerReport.heights) {
+    expect(height).toBeGreaterThanOrEqual(32);
+  }
+  for (const content of footerReport.generated) {
+    expect(content).not.toContain("·");
+  }
 });
 
 test("sign-in never scrolls sideways at 390x844", async ({ page }) => {
@@ -278,13 +302,14 @@ test("sign-in never scrolls sideways at 390x844", async ({ page }) => {
     .evaluateAll((links) =>
       links.map((link) => {
         const box = link.getBoundingClientRect();
-        return { left: box.left, right: box.right };
+        return { left: box.left, right: box.right, height: box.height };
       }),
     );
   expect(boxes).toHaveLength(5);
   for (const box of boxes) {
     expect(box.left).toBeGreaterThanOrEqual(-1);
     expect(box.right).toBeLessThanOrEqual(391);
+    expect(box.height).toBeGreaterThanOrEqual(32);
   }
   const width = await page.evaluate(() => ({
     scroll: document.documentElement.scrollWidth,

@@ -50,7 +50,7 @@ test("touch_targets_meet_44px", async ({ page }) => {
   const univerlab = page.locator('.colophon-credits a[href="https://univerlab.org"]');
   await univerlab.scrollIntoViewIfNeeded();
   const colophonLinks = page.locator(
-    "#app > footer.look-colophon .colophon-col a, #app > footer.look-colophon .colophon-credits a",
+    "#app > footer.look-colophon .seal, #app > footer.look-colophon .colophon-col a, #app > footer.look-colophon .colophon-credits a",
   );
   await expect(colophonLinks.first()).toBeVisible();
 

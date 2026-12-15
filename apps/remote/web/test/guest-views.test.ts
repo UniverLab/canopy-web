@@ -140,6 +140,15 @@ describe("guest entry screens", () => {
       expect(footer).not.toBeNull();
       expect(footer?.previousElementSibling?.tagName).toBe("MAIN");
       expect(footer?.textContent).toContain("Canopy remote");
+      const html = footer?.innerHTML ?? "";
+      expect(html).toContain("/look/colophon/frieze-1920.avif");
+      expect(html).toContain('class="seal" href="https://github.com/UniverLab/univerlab"');
+      expect(html).not.toContain("sello-lacre");
+      expect(html).toContain('href="https://univerlab.org/canopy/"');
+      expect(html).toContain('href="https://univerlab.org/"');
+      expect(html).toContain('href="https://github.com/UniverLab/canopy-web"');
+      expect(html).toContain('href="https://univerlab.org/privacy/"');
+      expect(html).toContain('href="https://univerlab.org/terms/"');
     };
     view.showSignIn();
     footerAfterMain();

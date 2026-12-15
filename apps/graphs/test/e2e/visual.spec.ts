@@ -449,18 +449,53 @@ test("the header banner resolves to the app home", async ({ page }) => {
   );
 });
 
-test("the colophon links share one row at 1280x900", async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await page.goto("/", { waitUntil: "load" });
-  // The middot between links is decoration, never part of a link's name.
-  await expect(page.getByRole("link", { name: "univerlab.org", exact: true })).toHaveCount(1);
-  await expect(page.getByRole("link", { name: "Terms", exact: true })).toHaveCount(1);
-  await expect(page.locator("footer.look-colophon nav a[href='/transparency']")).toHaveText("Transparency");
-  const tops = await page
-    .locator("footer.look-colophon nav a")
-    .evaluateAll((links) => links.map((link) => (link as HTMLElement).offsetTop));
-  expect(tops).toHaveLength(6);
-  expect(new Set(tops).size).toBe(1);
+test("the colophon links share one row at 1280x800 and 1280x900", async ({ page }, testInfo) => {
+  for (const height of [800, 900]) {
+    await page.setViewportSize({ width: 1280, height });
+    await page.goto("/", { waitUntil: "load" });
+    // The middot between links is decoration, never part of a link's name.
+    await expect(page.getByRole("link", { name: "univerlab.org", exact: true })).toHaveCount(1);
+    await expect(page.getByRole("link", { name: "Terms", exact: true })).toHaveCount(1);
+    await expect(page.locator("footer.look-colophon nav a[href='/transparency']")).toHaveText("Transparency");
+    const metrics = await page.evaluate(() => {
+      const rootSize = parseFloat(getComputedStyle(document.documentElement).fontSize);
+      const links = [...document.querySelectorAll<HTMLElement>("footer.look-colophon nav a")];
+      const head = document.querySelector<HTMLElement>("footer.look-colophon .foot-head");
+      const credits = document.querySelector<HTMLElement>("footer.look-colophon .colophon-credits");
+      const seal = document.querySelector<HTMLElement>("footer.look-colophon a.seal");
+      const sealBox = seal?.getBoundingClientRect();
+      return {
+        rootSize,
+        tops: links.map((link) => link.offsetTop),
+        heights: links.map((link) => link.getBoundingClientRect().height),
+        linkFontSize: links[0] ? parseFloat(getComputedStyle(links[0]).fontSize) : 0,
+        headFontSize: head ? parseFloat(getComputedStyle(head).fontSize) : 0,
+        creditsFontSize: credits ? parseFloat(getComputedStyle(credits).fontSize) : 0,
+        sealHref: seal?.getAttribute("href") ?? null,
+        sealWidth: sealBox?.width ?? 0,
+        sealHeight: sealBox?.height ?? 0,
+      };
+    });
+    expect(metrics.tops).toHaveLength(6);
+    expect(new Set(metrics.tops).size).toBe(1);
+    for (const linkHeight of metrics.heights) {
+      expect(linkHeight).toBeGreaterThanOrEqual(32);
+    }
+    expect(metrics.linkFontSize).toBeCloseTo(0.85 * metrics.rootSize, 1);
+    expect(metrics.headFontSize).toBeCloseTo(0.6 * metrics.rootSize, 1);
+    expect(metrics.creditsFontSize).toBeCloseTo(0.62 * metrics.rootSize, 1);
+    expect(metrics.sealHref).toBe("https://github.com/UniverLab/univerlab");
+    expect(metrics.sealWidth).toBeGreaterThanOrEqual(48);
+    expect(metrics.sealHeight).toBeGreaterThanOrEqual(48);
+    if (height === 800) {
+      const colophon = page.locator("footer.look-colophon");
+      await colophon.scrollIntoViewIfNeeded();
+      const shot = await colophon.screenshot({
+        path: testInfo.outputPath("colophon-1280x800.png"),
+      });
+      await testInfo.attach("colophon-1280x800", { body: shot, contentType: "image/png" });
+    }
+  }
 });
 
 test("the home lists sit on dark panels with the search in the page at 1280x900", async ({ page }) => {
@@ -634,7 +669,7 @@ test("the header stacks the banner over a centred nav row at 1280x900", async ({
   expect(layout.navTop).toBeGreaterThanOrEqual(layout.bannerBottom);
 });
 
-test("the colophon wraps without sideways scroll at 390x844", async ({ page }) => {
+test("the colophon wraps without sideways scroll at 390x844", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/", { waitUntil: "load" });
   await expect(page.locator("footer.look-colophon nav a[href='/transparency']")).toHaveText("Transparency");
@@ -643,19 +678,26 @@ test("the colophon wraps without sideways scroll at 390x844", async ({ page }) =
     .evaluateAll((links) =>
       links.map((link) => {
         const box = link.getBoundingClientRect();
-        return { left: box.left, right: box.right };
+        return { left: box.left, right: box.right, height: box.height };
       }),
     );
   expect(boxes).toHaveLength(6);
   for (const box of boxes) {
     expect(box.left).toBeGreaterThanOrEqual(-1);
     expect(box.right).toBeLessThanOrEqual(391);
+    expect(box.height).toBeGreaterThanOrEqual(32);
   }
   const width = await page.evaluate(() => ({
     scroll: document.documentElement.scrollWidth,
     view: window.innerWidth,
   }));
   expect(width.scroll).toBeLessThanOrEqual(width.view);
+  const colophon = page.locator("footer.look-colophon");
+  await colophon.scrollIntoViewIfNeeded();
+  const shot = await colophon.screenshot({
+    path: testInfo.outputPath("colophon-390x844.png"),
+  });
+  await testInfo.attach("colophon-390x844", { body: shot, contentType: "image/png" });
 });
 
 test("the verdict pill and row chips at 1280x900", async ({ page }, testInfo) => {

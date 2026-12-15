@@ -336,33 +336,39 @@ describe("createShell", () => {
   });
 
   it("ends every view in the same UniverLab footer, after the main", () => {
-    const footerHtml = (): string => {
+    const expectFooter = (): void => {
       const footer = root.querySelector("footer.look-colophon");
       expect(footer).not.toBeNull();
       // The footer is a sibling after </main>: at the end of the scroll,
       // never overlaying the view's own widgets.
       expect(footer?.previousElementSibling?.tagName).toBe("MAIN");
       expect(footer?.parentElement).toBe(root);
-      return footer?.innerHTML ?? "";
+      const html = footer?.innerHTML ?? "";
+      expect(footer?.textContent).toContain("Canopy remote");
+      expect(html).toContain("/look/colophon/frieze-1920.avif");
+      expect(html).toContain('class="seal" href="https://github.com/UniverLab/univerlab"');
+      expect(html).not.toContain("sello-lacre");
+      expect(html).toContain('href="https://univerlab.org/canopy/"');
+      expect(html).toContain('href="https://univerlab.org/"');
+      expect(html).toContain('href="https://github.com/UniverLab/canopy-web"');
+      expect(html).toContain('href="https://univerlab.org/privacy/"');
+      expect(html).toContain('href="https://univerlab.org/terms/"');
     };
     shell.showSignIn();
-    expect(root.querySelector("footer.look-colophon")?.textContent).toContain("Canopy remote");
-    expect(footerHtml()).toContain('href="https://univerlab.org/privacy/"');
-    expect(footerHtml()).toContain('href="https://univerlab.org/terms/"');
+    expectFooter();
     shell.showPair();
-    expect(footerHtml()).toContain('href="https://univerlab.org/privacy/"');
-    expect(footerHtml()).toContain('href="https://univerlab.org/terms/"');
+    expectFooter();
     shell.showHosts();
-    expect(footerHtml()).toContain("Canopy remote");
+    expectFooter();
     shell.showSessions();
-    expect(footerHtml()).toContain("Canopy remote");
+    expectFooter();
     // The graphs home tab shares the sessions route's template, footer kept.
     query<HTMLButtonElement>('[data-tab="graphs"]').click();
     expect(root.querySelector("#session-list")).not.toBeNull();
-    expect(footerHtml()).toContain("Canopy remote");
+    expectFooter();
     query<HTMLButtonElement>('[data-tab="sessions"]').click();
     shell.showSession("s1", "build");
-    expect(footerHtml()).toContain("Canopy remote");
+    expectFooter();
   });
 
   it("keeps the session view's terminal and key bar above the footer", () => {

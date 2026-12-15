@@ -95,12 +95,12 @@ main {
  * anchors and the space between them does the separating, so a wrapped
  * line can never start or end with a dangling glyph. The column gap is
  * the old whitespace rhythm around the middot (0.75em on each side of
- * the 1.15rem link face, 2 × 0.75 × 1.15rem = 1.725rem); the kit's
+ * the 0.85rem site link face, 2 × 0.75 × 0.85rem = 1.275rem); the kit's
  * a + a::before would draw a middot again now that the anchors are
  * adjacent, so this app turns that generated content off — the shared
  * kit file itself stays untouched. */
 #app > .look-colophon .colophon-col {
-  column-gap: 1.725rem;
+  column-gap: 1.275rem;
 }
 
 #app > .look-colophon .colophon-col a + a::before {

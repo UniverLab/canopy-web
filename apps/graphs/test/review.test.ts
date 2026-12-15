@@ -873,7 +873,12 @@ describe("the transparency page", () => {
     const header = html.slice(html.indexOf(`<header class="site-header">`), html.indexOf(`</header>`));
     expect(header).toMatch(/<a href="\/transparency" aria-label="Transparency" title="Transparency"><svg[\s\S]*?<\/svg><span>Transparency<\/span><\/a>/);
     const footer = html.slice(html.indexOf(`<footer class="look-colophon">`), html.indexOf(`</footer>`));
-    expect(footer).toContain(`<a href="/transparency">Transparency</a>`);
+    expect(footer).not.toContain("sello-lacre");
+    for (const token of [`/look/colophon/frieze-1920.avif`, `class="seal" href="https://github.com/UniverLab/univerlab"`, `href="https://github.com/UniverLab/canopy-web"`, `<a href="/transparency">Transparency</a>`, `href="https://univerlab.org/privacy/"`, `href="https://univerlab.org/terms/"`]) {
+      expect(footer).toContain(token);
+    }
+    const order = [`href="https://github.com/UniverLab/canopy-web"`, `href="/transparency"`, `href="https://univerlab.org/privacy/"`].map((s) => footer.indexOf(s));
+    expect(order).toEqual([...order].sort((a, b) => a - b));
   });
 });
 

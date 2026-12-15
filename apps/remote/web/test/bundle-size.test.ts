@@ -229,6 +229,14 @@ const WALK_TIMELINE_BUDGET = 1_024;
  * main bundle through the shared plate code.
  */
 const ROUTER_BUDGET = 1_024;
+/**
+ * Allowance for the univerlab.org colophon seal (the inline 24px UniverLab
+ * isometric cube Mark SVG replacing the external sello-lacre.svg image):
+ * measured +1 264 B gzip over the allowed total (limit 182 918 → main
+ * 184 182), JS only. Added in the feature commit like ROUTER_BUDGET: the
+ * colophon renders inside the remote's main bundle.
+ */
+const COLOPHON_SEAL_BUDGET = 1_536;
 /** The budget the lazy guest chunk is allowed, gzip bytes of JS. */
 const GUEST_BUDGET = 6_144;
 /**
@@ -357,7 +365,8 @@ describe("the remote's bundle", () => {
         RESUME_BUDGET +
         DIR_PICKER_BUDGET +
         WALK_TIMELINE_BUDGET +
-        ROUTER_BUDGET,
+        ROUTER_BUDGET +
+        COLOPHON_SEAL_BUDGET,
     );
     expect(guestJs, JSON.stringify(report)).toBeLessThanOrEqual(GUEST_BUDGET + GUEST_INVITE_BUDGET);
     expect(editorJs, JSON.stringify(report)).toBeLessThanOrEqual(EDITOR_BUDGET);

@@ -694,17 +694,20 @@ pre.prompt, pre.hash {
 <p>The lab's orchestration patterns: <a href="/patterns">Patterns</a></p>
 </main>
 <footer class="look-colophon">
-  <picture class="colophon-band" aria-hidden="true">
-    <source type="image/avif" srcset="/look/colophon/frieze-960.avif 960w, /look/colophon/frieze-1920.avif 1920w" sizes="100vw">
-    <img src="/look/colophon/frieze-1920.webp" srcset="/look/colophon/frieze-960.webp 960w, /look/colophon/frieze-1920.webp 1920w" sizes="100vw" width="1920" height="608" alt="" loading="lazy" decoding="async">
-  </picture>
-  <div class="colophon-content">
+  <div class="frieze">
+    <picture class="colophon-band" aria-hidden="true">
+      <source type="image/avif" srcset="/look/colophon/frieze-960.avif 960w, /look/colophon/frieze-1920.avif 1920w" sizes="100vw">
+      <img src="/look/colophon/frieze-1920.webp" srcset="/look/colophon/frieze-960.webp 960w, /look/colophon/frieze-1920.webp 1920w" sizes="100vw" width="1920" height="608" alt="" loading="lazy" decoding="async">
+    </picture>
+    <a class="seal" href="https://github.com/UniverLab/univerlab" target="_blank" rel="noopener noreferrer" aria-label="UniverLab website repository"><svg width="24" height="24" viewBox="0 0 500 500" fill="currentColor" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M 251.99455,1.0024578 C 233.6105,1.0205149 215.23298,4.77841 201.15461,12.27261 L 62.446773,86.109209 C 34.29001,101.0976 34.314707,125.18721 62.505125,140.12071 l 138.631495,73.43557 c 9.29363,4.92317 20.4529,8.21882 32.24743,9.88749 -0.0475,-0.50849 -0.0716,-1.02097 -0.072,-1.5414 l 4e-5,-100.44132 c 0,-9.63459 8.33359,-17.38979 18.68679,-17.38978 10.35319,0 18.6868,7.75518 18.6868,17.38978 v 100.44133 c 1e-5,0.50806 -0.0232,1.00708 -0.0675,1.50379 11.79086,-1.69165 22.94235,-5.00882 32.22497,-9.95013 l 138.71228,-73.83661 c 28.1568,-14.9884 28.12759,-39.078 -0.0627,-54.011492 L 302.86591,12.172357 C 288.77066,4.7056021 270.37854,0.98455048 251.99455,1.0024578 Z"/><path d="m 486.78573,382.52546 c 9.07431,-14.87871 14.65054,-31.60228 14.61208,-46.69548 L 501.0191,187.12405 c -0.0769,-30.18638 -22.58948,-42.07793 -50.47699,-26.65974 l -137.13946,75.82292 c -9.19371,5.08296 -17.78983,12.47976 -25.18046,21.19488 0.4985,0.21302 0.98911,0.44681 1.47531,0.70396 l 93.81469,49.66496 c 8.999,4.76402 12.12181,15.33945 7.00249,23.71378 -5.11933,8.37436 -16.48356,11.28048 -25.48246,6.51648 l -93.81476,-49.66496 c -0.47454,-0.25121 -0.92927,-0.51657 -1.37129,-0.79807 -4.25016,10.37372 -6.66586,21.03404 -6.64053,30.98573 l 0.37656,148.70958 c 0.077,30.18636 22.59161,42.07428 50.47907,26.65617 l 137.13722,-75.81929 c 13.94376,-7.7091 26.51366,-20.74594 35.58724,-35.62499 z"/><path d="M 15.46545,382.52546 C 6.3911449,367.64675 0.81490318,350.92318 0.85336934,335.82998 L 1.2320814,187.12405 C 1.309014,156.93767 23.82154,145.04612 51.70906,160.46431 l 137.13943,75.82292 c 9.19373,5.08296 17.78984,12.47976 25.18046,21.19488 -0.49849,0.21302 -0.98908,0.44681 -1.47528,0.70396 l -93.81469,49.66496 c -8.99901,4.76402 -12.12182,15.33945 -7.0025,23.71378 5.11933,8.37436 16.48354,11.28048 25.48248,6.51648 l 93.81471,-49.66496 c 0.47454,-0.25121 0.9293,-0.51657 1.37133,-0.79807 4.25014,10.37372 6.66582,21.03404 6.64051,30.98573 l -0.37656,148.70958 c -0.077,30.18636 -22.59161,42.07428 -50.47907,26.65617 L 51.05267,418.15045 C 37.10892,410.44135 24.539015,397.40451 15.46545,382.52546 Z"/></svg></a>
+  </div>
+  <div class="colophon-content colophon">
     <div class="colophon-brand">
       <p class="colophon-title">Canopy graphs</p>
       <p class="colophon-sub">Part of UniverLab · EXP-001 Canopy graphs</p>
     </div>
     <nav class="colophon-col" aria-label="UniverLab">
-      <p class="colophon-label">UniverLab</p>
+      <p class="colophon-label foot-head">UniverLab</p>
       <a href="https://univerlab.org/canopy/" target="_blank" rel="noopener noreferrer">Canopy</a>
       <a href="https://univerlab.org/" target="_blank" rel="noopener noreferrer">univerlab.org</a>
       <a href="https://github.com/UniverLab/canopy-web" target="_blank" rel="noopener noreferrer">Source</a>
@@ -712,8 +715,7 @@ pre.prompt, pre.hash {
       <a href="https://univerlab.org/privacy/" target="_blank" rel="noopener noreferrer">Privacy</a>
       <a href="https://univerlab.org/terms/" target="_blank" rel="noopener noreferrer">Terms</a>
     </nav>
-    <p class="colophon-credits">
-      <img src="/look/colophon/sello-lacre.svg" width="28" height="28" alt="" aria-hidden="true">
+    <p class="colophon-credits small">
       <span>Artifact conceived and forged at <a href="https://univerlab.org" target="_blank" rel="noopener noreferrer">UniverLab</a></span>
     </p>
   </div>
@@ -1440,17 +1442,20 @@ pre.prompt, pre.hash {
 </section>
 </main>
 <footer class="look-colophon">
-  <picture class="colophon-band" aria-hidden="true">
-    <source type="image/avif" srcset="/look/colophon/frieze-960.avif 960w, /look/colophon/frieze-1920.avif 1920w" sizes="100vw">
-    <img src="/look/colophon/frieze-1920.webp" srcset="/look/colophon/frieze-960.webp 960w, /look/colophon/frieze-1920.webp 1920w" sizes="100vw" width="1920" height="608" alt="" loading="lazy" decoding="async">
-  </picture>
-  <div class="colophon-content">
+  <div class="frieze">
+    <picture class="colophon-band" aria-hidden="true">
+      <source type="image/avif" srcset="/look/colophon/frieze-960.avif 960w, /look/colophon/frieze-1920.avif 1920w" sizes="100vw">
+      <img src="/look/colophon/frieze-1920.webp" srcset="/look/colophon/frieze-960.webp 960w, /look/colophon/frieze-1920.webp 1920w" sizes="100vw" width="1920" height="608" alt="" loading="lazy" decoding="async">
+    </picture>
+    <a class="seal" href="https://github.com/UniverLab/univerlab" target="_blank" rel="noopener noreferrer" aria-label="UniverLab website repository"><svg width="24" height="24" viewBox="0 0 500 500" fill="currentColor" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M 251.99455,1.0024578 C 233.6105,1.0205149 215.23298,4.77841 201.15461,12.27261 L 62.446773,86.109209 C 34.29001,101.0976 34.314707,125.18721 62.505125,140.12071 l 138.631495,73.43557 c 9.29363,4.92317 20.4529,8.21882 32.24743,9.88749 -0.0475,-0.50849 -0.0716,-1.02097 -0.072,-1.5414 l 4e-5,-100.44132 c 0,-9.63459 8.33359,-17.38979 18.68679,-17.38978 10.35319,0 18.6868,7.75518 18.6868,17.38978 v 100.44133 c 1e-5,0.50806 -0.0232,1.00708 -0.0675,1.50379 11.79086,-1.69165 22.94235,-5.00882 32.22497,-9.95013 l 138.71228,-73.83661 c 28.1568,-14.9884 28.12759,-39.078 -0.0627,-54.011492 L 302.86591,12.172357 C 288.77066,4.7056021 270.37854,0.98455048 251.99455,1.0024578 Z"/><path d="m 486.78573,382.52546 c 9.07431,-14.87871 14.65054,-31.60228 14.61208,-46.69548 L 501.0191,187.12405 c -0.0769,-30.18638 -22.58948,-42.07793 -50.47699,-26.65974 l -137.13946,75.82292 c -9.19371,5.08296 -17.78983,12.47976 -25.18046,21.19488 0.4985,0.21302 0.98911,0.44681 1.47531,0.70396 l 93.81469,49.66496 c 8.999,4.76402 12.12181,15.33945 7.00249,23.71378 -5.11933,8.37436 -16.48356,11.28048 -25.48246,6.51648 l -93.81476,-49.66496 c -0.47454,-0.25121 -0.92927,-0.51657 -1.37129,-0.79807 -4.25016,10.37372 -6.66586,21.03404 -6.64053,30.98573 l 0.37656,148.70958 c 0.077,30.18636 22.59161,42.07428 50.47907,26.65617 l 137.13722,-75.81929 c 13.94376,-7.7091 26.51366,-20.74594 35.58724,-35.62499 z"/><path d="M 15.46545,382.52546 C 6.3911449,367.64675 0.81490318,350.92318 0.85336934,335.82998 L 1.2320814,187.12405 C 1.309014,156.93767 23.82154,145.04612 51.70906,160.46431 l 137.13943,75.82292 c 9.19373,5.08296 17.78984,12.47976 25.18046,21.19488 -0.49849,0.21302 -0.98908,0.44681 -1.47528,0.70396 l -93.81469,49.66496 c -8.99901,4.76402 -12.12182,15.33945 -7.0025,23.71378 5.11933,8.37436 16.48354,11.28048 25.48248,6.51648 l 93.81471,-49.66496 c 0.47454,-0.25121 0.9293,-0.51657 1.37133,-0.79807 4.25014,10.37372 6.66582,21.03404 6.64051,30.98573 l -0.37656,148.70958 c -0.077,30.18636 -22.59161,42.07428 -50.47907,26.65617 L 51.05267,418.15045 C 37.10892,410.44135 24.539015,397.40451 15.46545,382.52546 Z"/></svg></a>
+  </div>
+  <div class="colophon-content colophon">
     <div class="colophon-brand">
       <p class="colophon-title">Canopy graphs</p>
       <p class="colophon-sub">Part of UniverLab · EXP-001 Canopy graphs</p>
     </div>
     <nav class="colophon-col" aria-label="UniverLab">
-      <p class="colophon-label">UniverLab</p>
+      <p class="colophon-label foot-head">UniverLab</p>
       <a href="https://univerlab.org/canopy/" target="_blank" rel="noopener noreferrer">Canopy</a>
       <a href="https://univerlab.org/" target="_blank" rel="noopener noreferrer">univerlab.org</a>
       <a href="https://github.com/UniverLab/canopy-web" target="_blank" rel="noopener noreferrer">Source</a>
@@ -1458,8 +1463,7 @@ pre.prompt, pre.hash {
       <a href="https://univerlab.org/privacy/" target="_blank" rel="noopener noreferrer">Privacy</a>
       <a href="https://univerlab.org/terms/" target="_blank" rel="noopener noreferrer">Terms</a>
     </nav>
-    <p class="colophon-credits">
-      <img src="/look/colophon/sello-lacre.svg" width="28" height="28" alt="" aria-hidden="true">
+    <p class="colophon-credits small">
       <span>Artifact conceived and forged at <a href="https://univerlab.org" target="_blank" rel="noopener noreferrer">UniverLab</a></span>
     </p>
   </div>
@@ -2186,17 +2190,20 @@ pre.prompt, pre.hash {
 </section>
 </main>
 <footer class="look-colophon">
-  <picture class="colophon-band" aria-hidden="true">
-    <source type="image/avif" srcset="/look/colophon/frieze-960.avif 960w, /look/colophon/frieze-1920.avif 1920w" sizes="100vw">
-    <img src="/look/colophon/frieze-1920.webp" srcset="/look/colophon/frieze-960.webp 960w, /look/colophon/frieze-1920.webp 1920w" sizes="100vw" width="1920" height="608" alt="" loading="lazy" decoding="async">
-  </picture>
-  <div class="colophon-content">
+  <div class="frieze">
+    <picture class="colophon-band" aria-hidden="true">
+      <source type="image/avif" srcset="/look/colophon/frieze-960.avif 960w, /look/colophon/frieze-1920.avif 1920w" sizes="100vw">
+      <img src="/look/colophon/frieze-1920.webp" srcset="/look/colophon/frieze-960.webp 960w, /look/colophon/frieze-1920.webp 1920w" sizes="100vw" width="1920" height="608" alt="" loading="lazy" decoding="async">
+    </picture>
+    <a class="seal" href="https://github.com/UniverLab/univerlab" target="_blank" rel="noopener noreferrer" aria-label="UniverLab website repository"><svg width="24" height="24" viewBox="0 0 500 500" fill="currentColor" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M 251.99455,1.0024578 C 233.6105,1.0205149 215.23298,4.77841 201.15461,12.27261 L 62.446773,86.109209 C 34.29001,101.0976 34.314707,125.18721 62.505125,140.12071 l 138.631495,73.43557 c 9.29363,4.92317 20.4529,8.21882 32.24743,9.88749 -0.0475,-0.50849 -0.0716,-1.02097 -0.072,-1.5414 l 4e-5,-100.44132 c 0,-9.63459 8.33359,-17.38979 18.68679,-17.38978 10.35319,0 18.6868,7.75518 18.6868,17.38978 v 100.44133 c 1e-5,0.50806 -0.0232,1.00708 -0.0675,1.50379 11.79086,-1.69165 22.94235,-5.00882 32.22497,-9.95013 l 138.71228,-73.83661 c 28.1568,-14.9884 28.12759,-39.078 -0.0627,-54.011492 L 302.86591,12.172357 C 288.77066,4.7056021 270.37854,0.98455048 251.99455,1.0024578 Z"/><path d="m 486.78573,382.52546 c 9.07431,-14.87871 14.65054,-31.60228 14.61208,-46.69548 L 501.0191,187.12405 c -0.0769,-30.18638 -22.58948,-42.07793 -50.47699,-26.65974 l -137.13946,75.82292 c -9.19371,5.08296 -17.78983,12.47976 -25.18046,21.19488 0.4985,0.21302 0.98911,0.44681 1.47531,0.70396 l 93.81469,49.66496 c 8.999,4.76402 12.12181,15.33945 7.00249,23.71378 -5.11933,8.37436 -16.48356,11.28048 -25.48246,6.51648 l -93.81476,-49.66496 c -0.47454,-0.25121 -0.92927,-0.51657 -1.37129,-0.79807 -4.25016,10.37372 -6.66586,21.03404 -6.64053,30.98573 l 0.37656,148.70958 c 0.077,30.18636 22.59161,42.07428 50.47907,26.65617 l 137.13722,-75.81929 c 13.94376,-7.7091 26.51366,-20.74594 35.58724,-35.62499 z"/><path d="M 15.46545,382.52546 C 6.3911449,367.64675 0.81490318,350.92318 0.85336934,335.82998 L 1.2320814,187.12405 C 1.309014,156.93767 23.82154,145.04612 51.70906,160.46431 l 137.13943,75.82292 c 9.19373,5.08296 17.78984,12.47976 25.18046,21.19488 -0.49849,0.21302 -0.98908,0.44681 -1.47528,0.70396 l -93.81469,49.66496 c -8.99901,4.76402 -12.12182,15.33945 -7.0025,23.71378 5.11933,8.37436 16.48354,11.28048 25.48248,6.51648 l 93.81471,-49.66496 c 0.47454,-0.25121 0.9293,-0.51657 1.37133,-0.79807 4.25014,10.37372 6.66582,21.03404 6.64051,30.98573 l -0.37656,148.70958 c -0.077,30.18636 -22.59161,42.07428 -50.47907,26.65617 L 51.05267,418.15045 C 37.10892,410.44135 24.539015,397.40451 15.46545,382.52546 Z"/></svg></a>
+  </div>
+  <div class="colophon-content colophon">
     <div class="colophon-brand">
       <p class="colophon-title">Canopy graphs</p>
       <p class="colophon-sub">Part of UniverLab · EXP-001 Canopy graphs</p>
     </div>
     <nav class="colophon-col" aria-label="UniverLab">
-      <p class="colophon-label">UniverLab</p>
+      <p class="colophon-label foot-head">UniverLab</p>
       <a href="https://univerlab.org/canopy/" target="_blank" rel="noopener noreferrer">Canopy</a>
       <a href="https://univerlab.org/" target="_blank" rel="noopener noreferrer">univerlab.org</a>
       <a href="https://github.com/UniverLab/canopy-web" target="_blank" rel="noopener noreferrer">Source</a>
@@ -2204,8 +2211,7 @@ pre.prompt, pre.hash {
       <a href="https://univerlab.org/privacy/" target="_blank" rel="noopener noreferrer">Privacy</a>
       <a href="https://univerlab.org/terms/" target="_blank" rel="noopener noreferrer">Terms</a>
     </nav>
-    <p class="colophon-credits">
-      <img src="/look/colophon/sello-lacre.svg" width="28" height="28" alt="" aria-hidden="true">
+    <p class="colophon-credits small">
       <span>Artifact conceived and forged at <a href="https://univerlab.org" target="_blank" rel="noopener noreferrer">UniverLab</a></span>
     </p>
   </div>
@@ -2943,17 +2949,20 @@ pre.prompt, pre.hash {
 </section>
 </main>
 <footer class="look-colophon">
-  <picture class="colophon-band" aria-hidden="true">
-    <source type="image/avif" srcset="/look/colophon/frieze-960.avif 960w, /look/colophon/frieze-1920.avif 1920w" sizes="100vw">
-    <img src="/look/colophon/frieze-1920.webp" srcset="/look/colophon/frieze-960.webp 960w, /look/colophon/frieze-1920.webp 1920w" sizes="100vw" width="1920" height="608" alt="" loading="lazy" decoding="async">
-  </picture>
-  <div class="colophon-content">
+  <div class="frieze">
+    <picture class="colophon-band" aria-hidden="true">
+      <source type="image/avif" srcset="/look/colophon/frieze-960.avif 960w, /look/colophon/frieze-1920.avif 1920w" sizes="100vw">
+      <img src="/look/colophon/frieze-1920.webp" srcset="/look/colophon/frieze-960.webp 960w, /look/colophon/frieze-1920.webp 1920w" sizes="100vw" width="1920" height="608" alt="" loading="lazy" decoding="async">
+    </picture>
+    <a class="seal" href="https://github.com/UniverLab/univerlab" target="_blank" rel="noopener noreferrer" aria-label="UniverLab website repository"><svg width="24" height="24" viewBox="0 0 500 500" fill="currentColor" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M 251.99455,1.0024578 C 233.6105,1.0205149 215.23298,4.77841 201.15461,12.27261 L 62.446773,86.109209 C 34.29001,101.0976 34.314707,125.18721 62.505125,140.12071 l 138.631495,73.43557 c 9.29363,4.92317 20.4529,8.21882 32.24743,9.88749 -0.0475,-0.50849 -0.0716,-1.02097 -0.072,-1.5414 l 4e-5,-100.44132 c 0,-9.63459 8.33359,-17.38979 18.68679,-17.38978 10.35319,0 18.6868,7.75518 18.6868,17.38978 v 100.44133 c 1e-5,0.50806 -0.0232,1.00708 -0.0675,1.50379 11.79086,-1.69165 22.94235,-5.00882 32.22497,-9.95013 l 138.71228,-73.83661 c 28.1568,-14.9884 28.12759,-39.078 -0.0627,-54.011492 L 302.86591,12.172357 C 288.77066,4.7056021 270.37854,0.98455048 251.99455,1.0024578 Z"/><path d="m 486.78573,382.52546 c 9.07431,-14.87871 14.65054,-31.60228 14.61208,-46.69548 L 501.0191,187.12405 c -0.0769,-30.18638 -22.58948,-42.07793 -50.47699,-26.65974 l -137.13946,75.82292 c -9.19371,5.08296 -17.78983,12.47976 -25.18046,21.19488 0.4985,0.21302 0.98911,0.44681 1.47531,0.70396 l 93.81469,49.66496 c 8.999,4.76402 12.12181,15.33945 7.00249,23.71378 -5.11933,8.37436 -16.48356,11.28048 -25.48246,6.51648 l -93.81476,-49.66496 c -0.47454,-0.25121 -0.92927,-0.51657 -1.37129,-0.79807 -4.25016,10.37372 -6.66586,21.03404 -6.64053,30.98573 l 0.37656,148.70958 c 0.077,30.18636 22.59161,42.07428 50.47907,26.65617 l 137.13722,-75.81929 c 13.94376,-7.7091 26.51366,-20.74594 35.58724,-35.62499 z"/><path d="M 15.46545,382.52546 C 6.3911449,367.64675 0.81490318,350.92318 0.85336934,335.82998 L 1.2320814,187.12405 C 1.309014,156.93767 23.82154,145.04612 51.70906,160.46431 l 137.13943,75.82292 c 9.19373,5.08296 17.78984,12.47976 25.18046,21.19488 -0.49849,0.21302 -0.98908,0.44681 -1.47528,0.70396 l -93.81469,49.66496 c -8.99901,4.76402 -12.12182,15.33945 -7.0025,23.71378 5.11933,8.37436 16.48354,11.28048 25.48248,6.51648 l 93.81471,-49.66496 c 0.47454,-0.25121 0.9293,-0.51657 1.37133,-0.79807 4.25014,10.37372 6.66582,21.03404 6.64051,30.98573 l -0.37656,148.70958 c -0.077,30.18636 -22.59161,42.07428 -50.47907,26.65617 L 51.05267,418.15045 C 37.10892,410.44135 24.539015,397.40451 15.46545,382.52546 Z"/></svg></a>
+  </div>
+  <div class="colophon-content colophon">
     <div class="colophon-brand">
       <p class="colophon-title">Canopy graphs</p>
       <p class="colophon-sub">Part of UniverLab · EXP-001 Canopy graphs</p>
     </div>
     <nav class="colophon-col" aria-label="UniverLab">
-      <p class="colophon-label">UniverLab</p>
+      <p class="colophon-label foot-head">UniverLab</p>
       <a href="https://univerlab.org/canopy/" target="_blank" rel="noopener noreferrer">Canopy</a>
       <a href="https://univerlab.org/" target="_blank" rel="noopener noreferrer">univerlab.org</a>
       <a href="https://github.com/UniverLab/canopy-web" target="_blank" rel="noopener noreferrer">Source</a>
@@ -2961,8 +2970,7 @@ pre.prompt, pre.hash {
       <a href="https://univerlab.org/privacy/" target="_blank" rel="noopener noreferrer">Privacy</a>
       <a href="https://univerlab.org/terms/" target="_blank" rel="noopener noreferrer">Terms</a>
     </nav>
-    <p class="colophon-credits">
-      <img src="/look/colophon/sello-lacre.svg" width="28" height="28" alt="" aria-hidden="true">
+    <p class="colophon-credits small">
       <span>Artifact conceived and forged at <a href="https://univerlab.org" target="_blank" rel="noopener noreferrer">UniverLab</a></span>
     </p>
   </div>
@@ -3675,17 +3683,20 @@ pre.prompt, pre.hash {
 <ol class="index"><li class="row"><a class="row-name" href="/g/acme/things/flow">hello-graph</a><span class="row-source">acme/things</span><span class="kind"><svg xmlns="http://www.w3.org/2000/svg" class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="8" height="8" x="3" y="3" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/><rect width="8" height="8" x="13" y="13" rx="2"/></svg><span>graph</span></span><span class="row-meta">4 nodes</span><span class="row-meta"><svg xmlns="http://www.w3.org/2000/svg" class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z"/></svg> 2 stars</span><span class="row-install"><code>canopy graph install acme/things/flow</code><button type="button" class="copy" data-copy="canopy graph install acme/things/flow" data-label="Copy" data-done="Copied" aria-label="Copy the install command to the clipboard"><span class="copy-icon" data-icon="copy"><svg xmlns="http://www.w3.org/2000/svg" class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg></span><span class="copy-text">Copy</span></button></span><span class="row-desc">Minimal example graph: implement, check, gate, and a router with two routes.</span></li></ol>
 </main>
 <footer class="look-colophon">
-  <picture class="colophon-band" aria-hidden="true">
-    <source type="image/avif" srcset="/look/colophon/frieze-960.avif 960w, /look/colophon/frieze-1920.avif 1920w" sizes="100vw">
-    <img src="/look/colophon/frieze-1920.webp" srcset="/look/colophon/frieze-960.webp 960w, /look/colophon/frieze-1920.webp 1920w" sizes="100vw" width="1920" height="608" alt="" loading="lazy" decoding="async">
-  </picture>
-  <div class="colophon-content">
+  <div class="frieze">
+    <picture class="colophon-band" aria-hidden="true">
+      <source type="image/avif" srcset="/look/colophon/frieze-960.avif 960w, /look/colophon/frieze-1920.avif 1920w" sizes="100vw">
+      <img src="/look/colophon/frieze-1920.webp" srcset="/look/colophon/frieze-960.webp 960w, /look/colophon/frieze-1920.webp 1920w" sizes="100vw" width="1920" height="608" alt="" loading="lazy" decoding="async">
+    </picture>
+    <a class="seal" href="https://github.com/UniverLab/univerlab" target="_blank" rel="noopener noreferrer" aria-label="UniverLab website repository"><svg width="24" height="24" viewBox="0 0 500 500" fill="currentColor" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M 251.99455,1.0024578 C 233.6105,1.0205149 215.23298,4.77841 201.15461,12.27261 L 62.446773,86.109209 C 34.29001,101.0976 34.314707,125.18721 62.505125,140.12071 l 138.631495,73.43557 c 9.29363,4.92317 20.4529,8.21882 32.24743,9.88749 -0.0475,-0.50849 -0.0716,-1.02097 -0.072,-1.5414 l 4e-5,-100.44132 c 0,-9.63459 8.33359,-17.38979 18.68679,-17.38978 10.35319,0 18.6868,7.75518 18.6868,17.38978 v 100.44133 c 1e-5,0.50806 -0.0232,1.00708 -0.0675,1.50379 11.79086,-1.69165 22.94235,-5.00882 32.22497,-9.95013 l 138.71228,-73.83661 c 28.1568,-14.9884 28.12759,-39.078 -0.0627,-54.011492 L 302.86591,12.172357 C 288.77066,4.7056021 270.37854,0.98455048 251.99455,1.0024578 Z"/><path d="m 486.78573,382.52546 c 9.07431,-14.87871 14.65054,-31.60228 14.61208,-46.69548 L 501.0191,187.12405 c -0.0769,-30.18638 -22.58948,-42.07793 -50.47699,-26.65974 l -137.13946,75.82292 c -9.19371,5.08296 -17.78983,12.47976 -25.18046,21.19488 0.4985,0.21302 0.98911,0.44681 1.47531,0.70396 l 93.81469,49.66496 c 8.999,4.76402 12.12181,15.33945 7.00249,23.71378 -5.11933,8.37436 -16.48356,11.28048 -25.48246,6.51648 l -93.81476,-49.66496 c -0.47454,-0.25121 -0.92927,-0.51657 -1.37129,-0.79807 -4.25016,10.37372 -6.66586,21.03404 -6.64053,30.98573 l 0.37656,148.70958 c 0.077,30.18636 22.59161,42.07428 50.47907,26.65617 l 137.13722,-75.81929 c 13.94376,-7.7091 26.51366,-20.74594 35.58724,-35.62499 z"/><path d="M 15.46545,382.52546 C 6.3911449,367.64675 0.81490318,350.92318 0.85336934,335.82998 L 1.2320814,187.12405 C 1.309014,156.93767 23.82154,145.04612 51.70906,160.46431 l 137.13943,75.82292 c 9.19373,5.08296 17.78984,12.47976 25.18046,21.19488 -0.49849,0.21302 -0.98908,0.44681 -1.47528,0.70396 l -93.81469,49.66496 c -8.99901,4.76402 -12.12182,15.33945 -7.0025,23.71378 5.11933,8.37436 16.48354,11.28048 25.48248,6.51648 l 93.81471,-49.66496 c 0.47454,-0.25121 0.9293,-0.51657 1.37133,-0.79807 4.25014,10.37372 6.66582,21.03404 6.64051,30.98573 l -0.37656,148.70958 c -0.077,30.18636 -22.59161,42.07428 -50.47907,26.65617 L 51.05267,418.15045 C 37.10892,410.44135 24.539015,397.40451 15.46545,382.52546 Z"/></svg></a>
+  </div>
+  <div class="colophon-content colophon">
     <div class="colophon-brand">
       <p class="colophon-title">Canopy graphs</p>
       <p class="colophon-sub">Part of UniverLab · EXP-001 Canopy graphs</p>
     </div>
     <nav class="colophon-col" aria-label="UniverLab">
-      <p class="colophon-label">UniverLab</p>
+      <p class="colophon-label foot-head">UniverLab</p>
       <a href="https://univerlab.org/canopy/" target="_blank" rel="noopener noreferrer">Canopy</a>
       <a href="https://univerlab.org/" target="_blank" rel="noopener noreferrer">univerlab.org</a>
       <a href="https://github.com/UniverLab/canopy-web" target="_blank" rel="noopener noreferrer">Source</a>
@@ -3693,8 +3704,7 @@ pre.prompt, pre.hash {
       <a href="https://univerlab.org/privacy/" target="_blank" rel="noopener noreferrer">Privacy</a>
       <a href="https://univerlab.org/terms/" target="_blank" rel="noopener noreferrer">Terms</a>
     </nav>
-    <p class="colophon-credits">
-      <img src="/look/colophon/sello-lacre.svg" width="28" height="28" alt="" aria-hidden="true">
+    <p class="colophon-credits small">
       <span>Artifact conceived and forged at <a href="https://univerlab.org" target="_blank" rel="noopener noreferrer">UniverLab</a></span>
     </p>
   </div>
@@ -4420,17 +4430,20 @@ pre.prompt, pre.hash {
 </section>
 </main>
 <footer class="look-colophon">
-  <picture class="colophon-band" aria-hidden="true">
-    <source type="image/avif" srcset="/look/colophon/frieze-960.avif 960w, /look/colophon/frieze-1920.avif 1920w" sizes="100vw">
-    <img src="/look/colophon/frieze-1920.webp" srcset="/look/colophon/frieze-960.webp 960w, /look/colophon/frieze-1920.webp 1920w" sizes="100vw" width="1920" height="608" alt="" loading="lazy" decoding="async">
-  </picture>
-  <div class="colophon-content">
+  <div class="frieze">
+    <picture class="colophon-band" aria-hidden="true">
+      <source type="image/avif" srcset="/look/colophon/frieze-960.avif 960w, /look/colophon/frieze-1920.avif 1920w" sizes="100vw">
+      <img src="/look/colophon/frieze-1920.webp" srcset="/look/colophon/frieze-960.webp 960w, /look/colophon/frieze-1920.webp 1920w" sizes="100vw" width="1920" height="608" alt="" loading="lazy" decoding="async">
+    </picture>
+    <a class="seal" href="https://github.com/UniverLab/univerlab" target="_blank" rel="noopener noreferrer" aria-label="UniverLab website repository"><svg width="24" height="24" viewBox="0 0 500 500" fill="currentColor" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M 251.99455,1.0024578 C 233.6105,1.0205149 215.23298,4.77841 201.15461,12.27261 L 62.446773,86.109209 C 34.29001,101.0976 34.314707,125.18721 62.505125,140.12071 l 138.631495,73.43557 c 9.29363,4.92317 20.4529,8.21882 32.24743,9.88749 -0.0475,-0.50849 -0.0716,-1.02097 -0.072,-1.5414 l 4e-5,-100.44132 c 0,-9.63459 8.33359,-17.38979 18.68679,-17.38978 10.35319,0 18.6868,7.75518 18.6868,17.38978 v 100.44133 c 1e-5,0.50806 -0.0232,1.00708 -0.0675,1.50379 11.79086,-1.69165 22.94235,-5.00882 32.22497,-9.95013 l 138.71228,-73.83661 c 28.1568,-14.9884 28.12759,-39.078 -0.0627,-54.011492 L 302.86591,12.172357 C 288.77066,4.7056021 270.37854,0.98455048 251.99455,1.0024578 Z"/><path d="m 486.78573,382.52546 c 9.07431,-14.87871 14.65054,-31.60228 14.61208,-46.69548 L 501.0191,187.12405 c -0.0769,-30.18638 -22.58948,-42.07793 -50.47699,-26.65974 l -137.13946,75.82292 c -9.19371,5.08296 -17.78983,12.47976 -25.18046,21.19488 0.4985,0.21302 0.98911,0.44681 1.47531,0.70396 l 93.81469,49.66496 c 8.999,4.76402 12.12181,15.33945 7.00249,23.71378 -5.11933,8.37436 -16.48356,11.28048 -25.48246,6.51648 l -93.81476,-49.66496 c -0.47454,-0.25121 -0.92927,-0.51657 -1.37129,-0.79807 -4.25016,10.37372 -6.66586,21.03404 -6.64053,30.98573 l 0.37656,148.70958 c 0.077,30.18636 22.59161,42.07428 50.47907,26.65617 l 137.13722,-75.81929 c 13.94376,-7.7091 26.51366,-20.74594 35.58724,-35.62499 z"/><path d="M 15.46545,382.52546 C 6.3911449,367.64675 0.81490318,350.92318 0.85336934,335.82998 L 1.2320814,187.12405 C 1.309014,156.93767 23.82154,145.04612 51.70906,160.46431 l 137.13943,75.82292 c 9.19373,5.08296 17.78984,12.47976 25.18046,21.19488 -0.49849,0.21302 -0.98908,0.44681 -1.47528,0.70396 l -93.81469,49.66496 c -8.99901,4.76402 -12.12182,15.33945 -7.0025,23.71378 5.11933,8.37436 16.48354,11.28048 25.48248,6.51648 l 93.81471,-49.66496 c 0.47454,-0.25121 0.9293,-0.51657 1.37133,-0.79807 4.25014,10.37372 6.66582,21.03404 6.64051,30.98573 l -0.37656,148.70958 c -0.077,30.18636 -22.59161,42.07428 -50.47907,26.65617 L 51.05267,418.15045 C 37.10892,410.44135 24.539015,397.40451 15.46545,382.52546 Z"/></svg></a>
+  </div>
+  <div class="colophon-content colophon">
     <div class="colophon-brand">
       <p class="colophon-title">Canopy graphs</p>
       <p class="colophon-sub">Part of UniverLab · EXP-001 Canopy graphs</p>
     </div>
     <nav class="colophon-col" aria-label="UniverLab">
-      <p class="colophon-label">UniverLab</p>
+      <p class="colophon-label foot-head">UniverLab</p>
       <a href="https://univerlab.org/canopy/" target="_blank" rel="noopener noreferrer">Canopy</a>
       <a href="https://univerlab.org/" target="_blank" rel="noopener noreferrer">univerlab.org</a>
       <a href="https://github.com/UniverLab/canopy-web" target="_blank" rel="noopener noreferrer">Source</a>
@@ -4438,8 +4451,7 @@ pre.prompt, pre.hash {
       <a href="https://univerlab.org/privacy/" target="_blank" rel="noopener noreferrer">Privacy</a>
       <a href="https://univerlab.org/terms/" target="_blank" rel="noopener noreferrer">Terms</a>
     </nav>
-    <p class="colophon-credits">
-      <img src="/look/colophon/sello-lacre.svg" width="28" height="28" alt="" aria-hidden="true">
+    <p class="colophon-credits small">
       <span>Artifact conceived and forged at <a href="https://univerlab.org" target="_blank" rel="noopener noreferrer">UniverLab</a></span>
     </p>
   </div>

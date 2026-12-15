@@ -7,7 +7,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { renderColophon } from "../packages/look/colophon/footer.js";
+import { COLOPHON_LINKS, renderColophon } from "../packages/look/colophon/footer.js";
 import {
   BANNER_GRADIENT,
   BANNER_LINES,
@@ -39,11 +39,53 @@ describe("renderColophon", () => {
     expect(html).toContain("Part of UniverLab · EXP-001 Canopy");
   });
 
-  it("bands the frieze across the footer and seals the credits", () => {
+  it("bands the frieze across the footer with the UniverLab mark seal", () => {
     const html = renderColophon({ product: "Canopy", exp: "EXP-001", links: LINKS });
+    expect(html).toContain('<div class="frieze">');
+    expect(html).toContain("/look/colophon/frieze-960.avif");
     expect(html).toContain("/look/colophon/frieze-1920.avif");
     expect(html).toContain("/look/colophon/frieze-960.webp");
-    expect(html).toContain('<img src="/look/colophon/sello-lacre.svg"');
+    expect(html).toContain(
+      '<a class="seal" href="https://github.com/UniverLab/univerlab" target="_blank" rel="noopener noreferrer" aria-label="UniverLab website repository"><svg width="24" height="24" viewBox="0 0 500 500"',
+    );
+    expect(html).not.toContain("sello-lacre");
+  });
+
+  it("shares the UniverLab link list and credits wording", () => {
+    expect(COLOPHON_LINKS).toEqual([
+      { label: "Canopy", href: "https://univerlab.org/canopy/" },
+      { label: "univerlab.org", href: "https://univerlab.org/" },
+      { label: "Source", href: "https://github.com/UniverLab/canopy-web" },
+    ]);
+    const html = renderColophon({ product: "Canopy", exp: "EXP-001", links: COLOPHON_LINKS });
+    expect(html).toContain(
+      'Artifact conceived and forged at <a href="https://univerlab.org" target="_blank" rel="noopener noreferrer">UniverLab</a>',
+    );
+  });
+
+  it("styles the colophon to match the univerlab.org footer", () => {
+    const css = readFileSync(path.join(KIT, "colophon", "colophon.css"), "utf8");
+    expect(css).toContain("color-scheme: dark;");
+    expect(css).toContain("height: clamp(6rem, 14vw, 11.875rem);");
+    expect(css).toContain("linear-gradient(#000 35%, transparent 96%)");
+    expect(css).toContain(".look-colophon .seal {");
+    expect(css).toContain("width: 48px;");
+    expect(css).toContain("height: 48px;");
+    expect(css).toContain(".look-colophon .foot-head");
+    expect(css).toContain("font-size: 0.6rem;");
+    expect(css).toContain("letter-spacing: 0.12em;");
+    expect(css).toContain("text-transform: uppercase;");
+    expect(css).toContain("font-size: 0.85rem;");
+    expect(css).toContain("min-height: 32px;");
+    expect(css).toContain("color: var(--f-ink-dim);");
+    expect(css).toContain("font-size: 0.62rem;");
+    expect(css).toContain("letter-spacing: 0.02em;");
+    expect(css).toContain("line-height: 2;");
+    expect(css).toContain(".look-colophon .colophon > *");
+    expect(css).toContain("@media (max-width: 40rem)");
+    expect(css).toContain("@media (prefers-reduced-motion: reduce)");
+    expect(css).not.toContain("sello-lacre");
+    expect(css).not.toContain("height: 16rem");
   });
 
   it("renders the links back to univerlab.org", () => {
@@ -349,7 +391,6 @@ describe("the look build", () => {
     "colophon/frieze-960.webp",
     "colophon/frieze-1920.avif",
     "colophon/frieze-1920.webp",
-    "colophon/sello-lacre.svg",
     "fondo/assets/celdas.json",
     "fondo/assets/celdas.png",
     "fondo/assets/panal.webp",
@@ -362,6 +403,7 @@ describe("the look build", () => {
         expect(existsSync(path.join(target, file)), `${target}/${file}`).toBe(true);
       }
       expect(existsSync(path.join(target, "colophon", "footer.ts"))).toBe(false);
+      expect(existsSync(path.join(target, "colophon", "sello-lacre.svg"))).toBe(false);
       expect(existsSync(path.join(target, "banner", "banner.ts"))).toBe(false);
     }
   });

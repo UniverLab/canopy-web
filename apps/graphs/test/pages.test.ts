@@ -367,12 +367,35 @@ describe("the page shell", () => {
     expect(html).toContain(`role="img" aria-label="Canopy graphs"`);
     const header = html.slice(html.indexOf(`<header class="site-header">`), html.indexOf(`</header>`));
     expect(header).not.toContain("univerlab.org/canopy");
-    expect(html).toContain(`<footer class="look-colophon">`);
-    expect(html).toContain("Part of UniverLab · EXP-001 Canopy graphs");
-    expect(html).toContain(`/look/colophon/frieze-1920.avif`);
-    // The colophon's UniverLab links carry the lab's privacy and terms.
-    expect(html).toContain(`href="https://univerlab.org/privacy/"`);
-    expect(html).toContain(`href="https://univerlab.org/terms/"`);
+    const footer = html.slice(html.indexOf(`<footer class="look-colophon">`), html.indexOf(`</footer>`));
+    expect(footer).toContain(`<div class="frieze">`);
+    expect(footer).toContain("Part of UniverLab · EXP-001 Canopy graphs");
+    expect(footer).toContain(`/look/colophon/frieze-960.avif`);
+    expect(footer).toContain(`/look/colophon/frieze-1920.avif`);
+    expect(footer).toContain(
+      `<a class="seal" href="https://github.com/UniverLab/univerlab" target="_blank" rel="noopener noreferrer" aria-label="UniverLab website repository"><svg width="24" height="24" viewBox="0 0 500 500"`,
+    );
+    expect(footer).not.toContain("sello-lacre");
+    expect(footer).toContain(`<p class="colophon-label foot-head">UniverLab</p>`);
+    expect(footer).toContain(`Artifact conceived and forged at <a href="https://univerlab.org"`);
+    // The colophon's UniverLab links carry the shared list with Transparency
+    // last before the lab's privacy and terms.
+    expect(footer).toContain(`href="https://univerlab.org/canopy/"`);
+    expect(footer).toContain(`href="https://univerlab.org/"`);
+    expect(footer).toContain(`href="https://github.com/UniverLab/canopy-web"`);
+    expect(footer).toContain(`href="/transparency">Transparency</a>`);
+    expect(footer).toContain(`href="https://univerlab.org/privacy/"`);
+    expect(footer).toContain(`href="https://univerlab.org/terms/"`);
+    const navOrder = [
+      `href="https://univerlab.org/canopy/"`,
+      `href="https://univerlab.org/"`,
+      `href="https://github.com/UniverLab/canopy-web"`,
+      `href="/transparency"`,
+      `href="https://univerlab.org/privacy/"`,
+      `href="https://univerlab.org/terms/"`,
+    ].map((href) => footer.indexOf(href));
+    expect(navOrder.every((idx) => idx > -1)).toBe(true);
+    expect(navOrder).toEqual([...navOrder].sort((a, b) => a - b));
     // The day/night toggle is gone: the Canopy page is a dark surface.
     expect(html).not.toContain("theme-toggle");
     expect(html).not.toContain("localStorage");

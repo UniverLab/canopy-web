@@ -10,6 +10,7 @@
 import type { DocumentKind } from "../../../../src/schema.js";
 import type { Doc } from "../documents.js";
 import { OFFICIAL_REPOSITORY } from "../lib.js";
+import { COLOPHON_LINKS as COLOPHON_SHARED_LINKS } from "../../../../packages/look/colophon/footer.js";
 
 /**
  * The repository the Worker and the JSON Schemas live in. The official
@@ -548,12 +549,12 @@ export const VERDICT_DATE_LABEL = "reviewed";
 /**
  * The UniverLab colophon: the product line, its experiment and its links.
  * Last in this module so the links can name the transparency page above.
+ * The UniverLab links come from the one shared colophon list; only the
+ * catalogue's own Transparency page is appended here.
  */
 export const COLOPHON_PRODUCT = "Canopy graphs";
 export const COLOPHON_EXP = "EXP-001";
 export const COLOPHON_LINKS: Array<{ label: string; href: string }> = [
-  { label: "Canopy", href: CANOPY_HREF },
-  { label: "univerlab.org", href: "https://univerlab.org/" },
-  { label: SOURCE_LABEL, href: SOURCE_HREF },
+  ...COLOPHON_SHARED_LINKS,
   { label: TRANSPARENCY_LABEL, href: TRANSPARENCY_HREF },
 ];
