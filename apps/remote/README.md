@@ -28,6 +28,16 @@ first tap arms a "Close?" confirm for a few seconds, the second sends
 closed" note. A host refusal shows its message beside the title and the
 button re-arms.
 
+**Size** controls the terminal width from this device: the size row below
+the key bar offers a "This device controls the size" switch. While it is
+on, a Size slider (40 to 180 columns, rows stay fitted to the panel) sets
+the width and the readout names the cols x rows in effect; **Fit** returns
+the width to the cols that fit the panel in one tap. Turning the switch
+off, leaving the session, or signing out while it is on sends the fitted
+size once, so the host terminal matches the panel instead of staying
+narrowed. The choice is remembered per session and re-applied on the
+next open.
+
 The **Prompt Builder** sends now or later: Schedule picks a date and time, and
 the sheet lists the session's pending schedules, each with a Cancel. The host
 delivers a schedule even with no browser open; it needs the session still
