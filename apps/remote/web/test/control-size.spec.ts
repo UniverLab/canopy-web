@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
-// The resize is disabled: the size row is not offered, so the web never
-// asserts a cols × rows of its own and stays a follower of the host's
-// frame. These tests pin that: no toggle, no slider, no resize out, and
-// a remembered toggle stays ignored after a reload.
+// "This device controls the size" against the fake host: turning it on
+// asserts the cols × rows that fit this phone's panel (never the host's
+// own 80 × 24) and renders them unfitted; turning it off leaves the
+// fitted size on the host, and leaving the view while owning does the
+// same. The slider narrows the width with a Fit button as the one-tap
+// way back. The host's resized frame then either moves a follower's
+// terminal in place or, for an owner whose size another device replaced,
+// turns the toggle off without fighting back.
 import { expect, test } from "@playwright/test";
 
 interface TermState {
@@ -54,12 +58,17 @@ test.beforeEach(async ({ page }) => {
   await expect(page.locator(".term-fit")).toHaveAttribute("data-row-height", /\d/);
 });
 
-test("offers no resize: no toggle, no slider, nothing asserted", async ({ page }) => {
+test("asserts the size that fits the phone's panel and renders it unfitted", async ({ page }) => {
   expect(await resizesSent(page)).toEqual([]);
-  await expect(page.locator("#term-control-size")).toHaveCount(0);
-  await expect(page.locator(".term-size-toggle")).toHaveCount(0);
-  await expect(page.locator("#term-size-scale")).toHaveCount(0);
-  await expect.poll(() => termState(page)).toEqual({ cols: 80, rows: 24, owner: false });
+  await page.locator(".term-size-toggle").click();
+  await expect.poll(() => resizesSent(page).then((sent) => sent.length)).toBe(1);
+  const [asserted] = await resizesSent(page);
+  // A 390 px phone holds far fewer than the host's 80 columns.
+  expect(asserted!.cols).toBeGreaterThanOrEqual(20);
+  expect(asserted!.cols).toBeLessThan(80);
+  expect(asserted!.rows).toBeGreaterThanOrEqual(5);
+  // The local terminal took that grid and owns it, and it fits the pane.
+  await expect.poll(() => termState(page)).toEqual({ ...asserted!, owner: true });
   const fits = await page.evaluate(() => {
     const pane = document.querySelector(".term-pane") as HTMLElement;
     const doc = document.scrollingElement ?? document.documentElement;
@@ -70,17 +79,17 @@ test("offers no resize: no toggle, no slider, nothing asserted", async ({ page }
   });
   expect(fits.paneOverflow).toBeLessThanOrEqual(1);
   expect(fits.pageOverflow).toBeLessThanOrEqual(1);
-  // Zooming still magnifies the rendering, and asserts nothing.
+  // Zooming in magnifies the rendering but never moves the asserted size.
   await page.locator("#term-zoom-in").click();
   await expect(page.locator(".term-fit")).not.toHaveAttribute("data-scale", "1");
   await page.waitForTimeout(400);
-  expect(await resizesSent(page)).toEqual([]);
-  // A reload keeps it that way: no toggle, no resize out.
+  expect(await resizesSent(page)).toHaveLength(1);
+  // The remembered toggle re-asserts after a reload.
   await page.reload();
   await page.locator('[data-session="smoke"]').click();
-  await expect.poll(() => termState(page)).toEqual({ cols: 80, rows: 24, owner: false });
-  await expect(page.locator("#term-control-size")).toHaveCount(0);
-  expect(await resizesSent(page)).toEqual([]);
+  await expect(page.locator("#term-control-size")).toBeChecked();
+  await expect.poll(() => resizesSent(page).then((sent) => sent.length)).toBeGreaterThan(0);
+  await expect.poll(() => termState(page).then((state) => state?.owner)).toBe(true);
 });
 
 test("follows a host resize in place while not the size owner", async ({ page }) => {
@@ -95,20 +104,87 @@ test("follows a host resize in place while not the size owner", async ({ page })
   expect(await resizesSent(page)).toEqual([]);
 });
 
-test("sends no release without a toggle to turn off", async ({ page }) => {
-  await expect(page.locator("#term-control-size")).toHaveCount(0);
-  await page.waitForTimeout(400);
+test("leaves the fitted size on the host when the toggle turns off", async ({ page }) => {
+  await page.locator(".term-size-toggle").click();
+  await expect.poll(() => resizesSent(page).then((sent) => sent.length)).toBe(1);
+  const [asserted] = await resizesSent(page);
+  // Move the width off the fitted cols first: turning the toggle off must
+  // still return the host to the panel's fitted cols × rows.
+  await page.evaluate(() => {
+    const input = document.querySelector("#term-size-scale") as HTMLInputElement;
+    input.value = "80";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await expect.poll(() => resizesSent(page).then((sent) => sent.length)).toBe(2);
+  await page.evaluate(() => window.__fake.clearSent());
+  await page.locator(".term-size-toggle").click();
+  await expect(page.locator("#term-control-size")).not.toBeChecked();
+  // One fitted resize goes out so the host matches the panel at once, and
+  // no release: the terminal keeps the fitted grid and stops owning it.
+  await expect.poll(() => resizesSent(page)).toEqual([asserted]);
   expect(await releasesSent(page)).toEqual([]);
-  expect(await resizesSent(page)).toEqual([]);
-  await expect.poll(() => termState(page)).toEqual({ cols: 80, rows: 24, owner: false });
+  await expect.poll(() => termState(page)).toEqual({ ...asserted!, owner: false });
 });
 
-test("follows another device's size without owning or fighting", async ({ page }) => {
+test("fit returns the slider-narrowed width to the fitted size", async ({ page }) => {
+  await page.locator(".term-size-toggle").click();
+  await expect.poll(() => resizesSent(page).then((sent) => sent.length)).toBe(1);
+  const [fitted] = await resizesSent(page);
+  const slider = page.locator("#term-size-scale");
+  await expect(slider).toBeVisible();
+  // Move the width off the fitted cols through the slider: a resize with
+  // the named width goes out.
+  const narrowed = fitted!.cols === 40 ? 60 : 40;
+  await page.evaluate((value) => {
+    const input = document.querySelector("#term-size-scale") as HTMLInputElement;
+    input.value = String(value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  }, narrowed);
+  await expect.poll(() => resizesSent(page).then((sent) => sent.length)).toBe(2);
+  expect(await resizesSent(page).then((sent) => sent.at(-1))).toEqual({ cols: narrowed, rows: fitted!.rows });
+  // Fit taps back to the cols that fit the panel (inside the slider range)
+  // and moves the slider there.
+  await page.locator("#term-size-fit").click();
+  const expected = { cols: Math.min(180, Math.max(40, fitted!.cols)), rows: fitted!.rows };
+  await expect.poll(() => resizesSent(page).then((sent) => sent.at(-1))).toEqual(expected);
+  await expect(slider).toHaveValue(String(expected.cols));
+  await expect(page.locator("#term-size-value")).toHaveText(`${expected.cols} × ${expected.rows}`);
+});
+
+test("sends the fitted size when leaving the session while owning", async ({ page }) => {
+  await page.locator(".term-size-toggle").click();
+  await expect.poll(() => resizesSent(page).then((sent) => sent.length)).toBe(1);
+  const [fitted] = await resizesSent(page);
+  await page.evaluate(() => {
+    const input = document.querySelector("#term-size-scale") as HTMLInputElement;
+    input.value = "80";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await expect.poll(() => resizesSent(page).then((sent) => sent.length)).toBe(2);
+  await page.evaluate(() => window.__fake.clearSent());
+  // Leaving the session view with the switch on sends the fitted size
+  // once before detaching, so the host keeps the panel's size; nothing is
+  // released.
+  await page.locator("#session-back").click();
+  await expect.poll(() => resizesSent(page)).toEqual([fitted]);
+  expect(await releasesSent(page)).toEqual([]);
+  const frameTypes = await page.evaluate(() =>
+    window.__fake.sent().map((frame) => (frame as { t?: string }).t),
+  );
+  expect(frameTypes.indexOf("resize")).toBeLessThan(frameTypes.indexOf("detach"));
+});
+
+test("lets another device take the size over without fighting", async ({ page }) => {
+  await page.locator(".term-size-toggle").click();
+  await expect.poll(() => resizesSent(page).then((sent) => sent.length)).toBe(1);
   await page.evaluate(() => window.__fake.resizeFromElsewhere?.(120, 40));
-  await expect(page.locator("#term-control-size")).toHaveCount(0);
+  await expect(page.locator("#term-control-size")).not.toBeChecked();
+  await expect(page.locator(".term-size-note")).toHaveText("Size taken over by another device.");
   await expect.poll(() => termState(page)).toEqual({ cols: 120, rows: 40, owner: false });
   // Nothing goes back: the other device keeps the size.
   await page.setViewportSize({ width: 360, height: 640 });
   await page.waitForTimeout(400);
-  expect(await resizesSent(page)).toEqual([]);
+  expect(await resizesSent(page)).toHaveLength(1);
+  // And the choice is remembered off.
+  expect(await page.evaluate(() => localStorage.getItem("canopy.remote.term.controlSize.smoke"))).toBe("0");
 });

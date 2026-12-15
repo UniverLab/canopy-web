@@ -19,7 +19,7 @@ import {
 } from "../src/term-controls.js";
 import type { TermControls, TermControlsDeps, TermControlsView } from "../src/term-controls.js";
 import type { TermSize } from "../src/terminal.js";
-import { readControlSize, readControlWidth, writeControlSize } from "../src/terminal-prefs.js";
+import { readControlSize, readControlWidth, writeControlSize, writeControlWidth } from "../src/terminal-prefs.js";
 
 /** The icon markup as the DOM serializes it (paths gain close tags). */
 function rendered(name: Parameters<typeof icon>[0]): string {
@@ -232,6 +232,14 @@ describe("control-size toggle", () => {
     el.dispatchEvent(new Event("input", { bubbles: true }));
   };
 
+  const fit = (): HTMLButtonElement => {
+    const el = root.querySelector<HTMLButtonElement>("#term-size-fit");
+    if (!el) {
+      throw new Error("missing #term-size-fit");
+    }
+    return el;
+  };
+
   const scaleValue = (): string =>
     root.querySelector("#term-size-value")?.textContent ?? "";
 
@@ -309,19 +317,24 @@ describe("control-size toggle", () => {
     expect(sent).toHaveLength(1);
   });
 
-  it("stops asserting and follows the host again when turned off", () => {
+  it("stops asserting and leaves the fitted size when turned off", () => {
     flip(true);
     flip(false);
     expect(readControlSize("s1")).toBe(false);
     expect(view?.owner).toEqual([true, false]);
-    // The user's own toggle gives the size back exactly once.
-    expect(released).toBe(1);
+    // The user's own toggle sends the fitted size once so the host
+    // matches the panel immediately; no release goes out.
+    expect(sent).toEqual([
+      { cols: 44, rows: 19 },
+      { cols: 44, rows: 19 },
+    ]);
+    expect(released).toBe(0);
     view!.fits = { cols: 90, rows: 30 };
     globalThis.dispatchEvent(new Event("resize"));
     controls.schedule();
     vi.advanceTimersByTime(SIZE_DEBOUNCE_MS * 2);
-    expect(sent).toHaveLength(1);
-    expect(released).toBe(1);
+    expect(sent).toHaveLength(2);
+    expect(released).toBe(0);
   });
 
   it("re-asserts a remembered toggle on mount, even an unchanged size", () => {
@@ -370,15 +383,32 @@ describe("control-size toggle", () => {
     expect(sent).toEqual([{ cols: 44, rows: 19 }]);
   });
 
-  it("stops watching the panel once disposed", () => {
+  it("sends the fitted size on dispose while owning, then stops watching", () => {
     flip(true);
+    drag(120);
+    vi.advanceTimersByTime(SIZE_DEBOUNCE_MS);
+    expect(sent).toEqual([
+      { cols: 44, rows: 19 },
+      { cols: 120, rows: 19 },
+    ]);
     controls.dispose();
+    // Leaving while owning sends the fitted size once, so the host is not
+    // stranded on a slider-narrowed grid; a follower sends nothing.
+    expect(sent).toEqual([
+      { cols: 44, rows: 19 },
+      { cols: 120, rows: 19 },
+      { cols: 44, rows: 19 },
+    ]);
+    expect(released).toBe(0);
     view!.fits = { cols: 90, rows: 30 };
     globalThis.dispatchEvent(new Event("resize"));
     vi.advanceTimersByTime(SIZE_DEBOUNCE_MS * 2);
-    expect(sent).toHaveLength(1);
-    // Tearing the view down never gives the size back: the host releases
-    // the sizes of a disconnecting device on its own.
+    expect(sent).toHaveLength(3);
+  });
+
+  it("sends nothing on dispose while off", () => {
+    controls.dispose();
+    expect(sent).toEqual([]);
     expect(released).toBe(0);
   });
 
@@ -450,6 +480,7 @@ describe("control-size toggle", () => {
 
   it("shows_the_slider_only_while_the_switch_is_on", () => {
     expect(root.querySelector("#term-size-scale")).toBeNull();
+    expect(root.querySelector("#term-size-fit")).toBeNull();
     flip(true);
     const input = slider();
     expect(input.type).toBe("range");
@@ -462,14 +493,56 @@ describe("control-size toggle", () => {
     // The whole label is the target, like the switch.
     expect(input.closest("label")?.classList.contains("term-size-scale")).toBe(true);
     expect(root.querySelector("#term-size-value")).not.toBeNull();
+    // The Fit button rides beside the slider, and goes with it.
+    expect(fit().textContent).toBe("Fit");
     // Turning the switch off keeps the stored cols for next time.
     drag(120);
     vi.advanceTimersByTime(SIZE_DEBOUNCE_MS);
     flip(false);
     expect(root.querySelector("#term-size-scale")).toBeNull();
+    expect(root.querySelector("#term-size-fit")).toBeNull();
     expect(readControlWidth("s1")).toBe(120);
     flip(true);
     expect(slider().value).toBe("120");
+  });
+
+  it("fit_returns_the_width_to_the_fitted_cols", () => {
+    flip(true);
+    expect(sent).toEqual([{ cols: 44, rows: 19 }]);
+    drag(120);
+    vi.advanceTimersByTime(SIZE_DEBOUNCE_MS);
+    expect(sent.at(-1)).toEqual({ cols: 120, rows: 19 });
+    expect(slider().value).toBe("120");
+    fit().click();
+    // The stored width is the fitted cols again, the thumb follows, and
+    // the fitted size goes out at once with the fitted rows.
+    expect(readControlWidth("s1")).toBe(44);
+    expect(slider().value).toBe("44");
+    expect(sent.at(-1)).toEqual({ cols: 44, rows: 19 });
+    expect(scaleValue()).toBe("44 × 19");
+  });
+
+  it("fit_sends_nothing_new_when_already_fitted", () => {
+    flip(true);
+    expect(sent).toHaveLength(1);
+    fit().click();
+    expect(sent).toHaveLength(1);
+    expect(slider().value).toBe("44");
+  });
+
+  it("wires_fit_when_mounted_with_a_remembered_toggle", () => {
+    controls.dispose();
+    document.body.innerHTML = "";
+    writeControlSize("s1", true);
+    writeControlWidth("s1", 120);
+    mount("s1");
+    controls.reassert();
+    expect(sent).toEqual([{ cols: 120, rows: 19 }]);
+    expect(slider().value).toBe("120");
+    fit().click();
+    expect(readControlWidth("s1")).toBe(44);
+    expect(slider().value).toBe("44");
+    expect(sent.at(-1)).toEqual({ cols: 44, rows: 19 });
   });
 
   it("slider_cols_prefers_stored_then_fitted_inside_the_range", () => {
@@ -523,10 +596,14 @@ describe("control-size toggle", () => {
     view!.fits = { cols: 90, rows: 30 };
     flip(false);
     // The local terminal takes the fitted size at once instead of waiting
-    // for a host echo that may never come; nothing is sent back.
+    // for a host echo that may never come, and the fitted size goes out
+    // once so the host matches the panel immediately.
     expect(local.at(-1)).toEqual({ cols: 90, rows: 30 });
-    expect(sent).toHaveLength(1);
-    expect(released).toBe(1);
+    expect(sent).toEqual([
+      { cols: 44, rows: 19 },
+      { cols: 90, rows: 30 },
+    ]);
+    expect(released).toBe(0);
   });
 
   it("remembers_the_width_per_session", () => {

@@ -143,9 +143,11 @@ export function termSizeHtml(sessionId: string | null, fittedCols: number | null
 // The slider that names the width in columns, present only while the
 // switch is on: 40 at its narrowest, 180 at its widest; rows always stay
 // fitted to the panel. The whole label is the 44 px target, like the
-// switch, and the output names the cols × rows in effect.
+// switch, and the output names the cols × rows in effect. The Fit button
+// beside it returns the width to the cols that fit the panel, so a
+// slider-narrowed terminal always has a one-tap way back.
 function sizeScaleHtml(sessionId: string, value: number): string {
-  return `<label class="term-size-scale"><span>Size</span><input type="range" id="term-size-scale" min="${CONTROL_WIDTH_MIN}" max="${CONTROL_WIDTH_MAX}" step="${CONTROL_WIDTH_STEP}" value="${value}" aria-label="Terminal size"><output id="term-size-value"></output></label>`;
+  return `<label class="term-size-scale"><span>Size</span><input type="range" id="term-size-scale" min="${CONTROL_WIDTH_MIN}" max="${CONTROL_WIDTH_MAX}" step="${CONTROL_WIDTH_STEP}" value="${value}" aria-label="Terminal size"><output id="term-size-value"></output></label><button type="button" id="term-size-fit">Fit</button>`;
 }
 
 /** The slice of the open TerminalView the controls drive. */
@@ -187,7 +189,11 @@ export interface TermControls {
    * toggle off, remembers that, and follows.
    */
   handleResized: (cols: number, rows: number) => void;
-  /** Stop watching the panel; the session view is going away. */
+  /**
+   * Stop watching the panel; the session view is going away. While owning,
+   * the fitted size goes out once so the host is not left on a narrowed
+   * grid; a follower sends nothing.
+   */
   dispose: () => void;
 }
 
@@ -318,12 +324,28 @@ export function wireTermControls(deps: TermControlsDeps): TermControls {
     });
   };
 
-  // The slider lives in the DOM only while the switch is on; turning the
-  // switch off keeps the stored cols for next time.
+  // One tap back to the width that fits the panel: remember the fitted
+  // cols and assert at once, so a slider-narrowed terminal fills the
+  // panel again without dragging the thumb back by hand.
+  const bindFit = (button: HTMLButtonElement): void => {
+    button.addEventListener("click", () => {
+      const id = deps.sessionId();
+      const fitted = deps.terminalView()?.ownedSize() ?? null;
+      if (id === null || fitted === null) {
+        return;
+      }
+      writeControlWidth(id, fitted.cols);
+      assertSize(false);
+    });
+  };
+
+  // The slider and its Fit button live in the DOM only while the switch
+  // is on; turning the switch off keeps the stored cols for next time.
   const setScaleVisible = (visible: boolean): void => {
     const existing = root.querySelector<HTMLElement>(".term-size-scale");
     if (!visible) {
       existing?.remove();
+      root.querySelector("#term-size-fit")?.remove();
       return;
     }
     const id = deps.sessionId();
@@ -341,11 +363,19 @@ export function wireTermControls(deps: TermControlsDeps): TermControls {
     if (input !== null) {
       bindScale(input);
     }
+    const fit = root.querySelector<HTMLButtonElement>("#term-size-fit");
+    if (fit !== null) {
+      bindFit(fit);
+    }
   };
 
   const initialScale = root.querySelector<HTMLInputElement>("#term-size-scale");
   if (initialScale !== null) {
     bindScale(initialScale);
+  }
+  const initialFit = root.querySelector<HTMLButtonElement>("#term-size-fit");
+  if (initialFit !== null) {
+    bindFit(initialFit);
   }
 
   // Measure and send: an unchanged size is not sent again unless forced
@@ -464,7 +494,7 @@ export function wireTermControls(deps: TermControlsDeps): TermControls {
     });
   };
 
-  const stopOwning = (): void => {
+  const stopOwning = (sendFitted: boolean): void => {
     owning = false;
     lastSent = null;
     asserted = [];
@@ -472,13 +502,21 @@ export function wireTermControls(deps: TermControlsDeps): TermControls {
     stopWatching();
     setScaleVisible(false);
     const view = deps.terminalView();
+    // Measure before dropping data-size-owner: dropping it switches .term-fit
+    // from its fixed 40dvh height to the scaled content height of whatever
+    // grid the slider left behind, which would skew the fitted rows.
+    const fitted = view?.ownedSize();
     view?.setSizeOwner(false);
     // Auto fit: the host keeps whatever size it has and may never echo, so
     // the local terminal takes the fitted size at once instead of staying
-    // frozen on the last asserted grid.
-    const fitted = view?.ownedSize();
+    // frozen on the last asserted grid. The user's own toggle also sends
+    // that fitted size once, so the host terminal matches the panel
+    // immediately; a takeover stays silent instead of fighting back.
     if (fitted) {
       deps.onLocalSize(fitted.cols, fitted.rows);
+      if (sendFitted) {
+        deps.onControlSize(fitted.cols, fitted.rows);
+      }
     }
   };
 
@@ -492,8 +530,7 @@ export function wireTermControls(deps: TermControlsDeps): TermControls {
     if (next) {
       startOwning();
     } else {
-      stopOwning();
-      deps.onReleaseSize();
+      stopOwning(true);
     }
   });
 
@@ -528,16 +565,24 @@ export function wireTermControls(deps: TermControlsDeps): TermControls {
         if (sizeToggle) {
           sizeToggle.checked = false;
         }
-        stopOwning();
+        stopOwning(false);
         setNote(SIZE_TAKEN_NOTE);
       }
       // A follower (or an owner yet to assert) takes the host's size.
       deps.onLocalSize(cols, rows);
     },
     dispose: () => {
+      // Leaving the view while owning: the host keeps the last asserted
+      // size, so send the fitted size once before going instead of
+      // stranding it on a slider-narrowed grid. A follower holds nothing
+      // to send back.
+      const fitted = owning ? (deps.terminalView()?.ownedSize() ?? null) : null;
       owning = false;
       generation += 1;
       stopWatching();
+      if (fitted !== null) {
+        deps.onControlSize(fitted.cols, fitted.rows);
+      }
     },
   };
 }

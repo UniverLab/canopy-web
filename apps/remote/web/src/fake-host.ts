@@ -524,8 +524,10 @@ function main(): void {
         controller.open(id);
       },
       onLeaveSession: () => {
-        controller.close();
+        // Leave the view before closing the controller so teardown's
+        // fitted resize goes out while the session is still attached.
         shell.showSessions();
+        controller.close();
       },
       onSignOut: () => void doFakeSignOut(),
       onForgetDevice: () => void doFakeSignOut(),
@@ -606,9 +608,11 @@ function main(): void {
       shell.setSignOutError(err instanceof Error ? err.message : "Could not sign out");
       return;
     }
-    controller.close();
+    // Leave the view before closing the controller so an owned session
+    // sends its fitted resize while the session is still attached.
     shell.setLogin(null);
     shell.showSignIn();
+    controller.close();
   }
 
   // The host greets first: hello.features is what turns the shelf UI on,
