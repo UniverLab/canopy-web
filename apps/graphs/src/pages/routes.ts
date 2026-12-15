@@ -78,7 +78,7 @@ import {
   INDEXING_MMD,
   INDEXING_MOBILE_SVG,
   INDEXING_SVG,
-  REVIEW_PROMPT_V2,
+  REVIEW_PROMPT_V3,
   REVIEW_PROMPT_VERSION,
 } from "../review-assets.generated.js";
 import { stripLeadingComments } from "../review-claude.js";
@@ -417,7 +417,7 @@ async function transparencyResponse(req: Request, env: PageEnv, deps: PageDeps):
     // The same stripped bytes the model saw: the template's leading
     // comments cost tokens and are not instructions, so the page shows
     // the prompt exactly as it was sent, placeholders aside.
-    prompt: stripLeadingComments(REVIEW_PROMPT_V2),
+    prompt: stripLeadingComments(REVIEW_PROMPT_V3),
     promptVersion: REVIEW_PROMPT_VERSION,
     reviews: reviews?.reviews ?? [],
     reviewProvider: env.REVIEW_PROVIDER,

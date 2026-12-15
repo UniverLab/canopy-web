@@ -27,6 +27,7 @@ import {
   INDEXING_MOBILE_SVG,
   INDEXING_SVG,
   REVIEW_PROMPT_V2,
+  REVIEW_PROMPT_V3,
   REVIEW_PROMPT_VERSION,
 } from "../src/review-assets.generated.js";
 import {
@@ -168,7 +169,7 @@ describe("the provider interface", () => {
       reasons: "",
       patterns: ["deterministic-gates"],
       hash,
-      prompt: "v2",
+      prompt: "v3",
       model: MODEL,
       reviewed_at: "2026-10-30T12:00:00.000Z",
     });
@@ -182,7 +183,7 @@ describe("the provider interface", () => {
       reasons: "",
       patterns: ["deterministic-gates"],
       hash,
-      prompt: "v2",
+      prompt: "v3",
       model: MODEL,
       reviewed_at: "2026-10-30T12:00:00.000Z",
     }]);
@@ -285,7 +286,7 @@ describe("the prompt gate", () => {
     const stats = await runReview({ index: kv, provider, patternSlugs: SLUGS, now: () => NOW + 1000 });
     expect(stats).toEqual({ candidates: 1, reviewed: 1, failed: 0, pruned: 0 });
     expect(provider.calls.length).toBe(2);
-    expect(parseStoredReview((await kv.get(review)) as string)?.prompt).toBe("v2");
+    expect(parseStoredReview((await kv.get(review)) as string)?.prompt).toBe("v3");
     // Now current: the next run excludes it — no call, no write.
     kv.putOptions.length = 0;
     const again = await runReview({ index: kv, provider, patternSlugs: SLUGS, now: () => NOW + 2000 });
@@ -758,9 +759,9 @@ describe("the transparency page", () => {
     expect(html).toContain("<svg");
     expect(html).toContain(">Cron</text>");
     expect(html).toContain("review newest unscanned docs");
-    // The stripped v2 prompt, exactly as the model saw it.
+    // The stripped v3 prompt, exactly as the model saw it.
     expect(html).toContain("&lt;review_prompt");
-    expect(html).toContain("version=&quot;v2&quot;");
+    expect(html).toContain("version=&quot;v3&quot;");
     expect(html).toContain("{{COMMANDS}}");
     expect(html).toContain(`Version ${REVIEW_PROMPT_VERSION}`);
     expect(html).toContain("install slot");
@@ -878,7 +879,18 @@ describe("the transparency page", () => {
 
 describe("the bundled review assets", () => {
   it("versions the prompt in XML with the install-review facts", () => {
-    expect(REVIEW_PROMPT_VERSION).toBe("v2");
+    expect(REVIEW_PROMPT_VERSION).toBe("v3");
+    expect(REVIEW_PROMPT_V3).toContain(`<review_prompt version="v3">`);
+    expect(REVIEW_PROMPT_V3).toContain("{{PATTERNS}}");
+    expect(REVIEW_PROMPT_V3).toContain("{{COMMANDS}}");
+    expect(REVIEW_PROMPT_V3).toContain("{{PROMPTS}}");
+    expect(REVIEW_PROMPT_V3).toContain("{{ATTENTION}}");
+    expect(REVIEW_PROMPT_V3).toContain("{{workdir}}");
+    expect(REVIEW_PROMPT_V3).toContain("{{spec_content}}");
+    expect(REVIEW_PROMPT_V3).toContain("looks-safe");
+    expect(REVIEW_PROMPT_V3).toContain("needs-look");
+    expect(REVIEW_PROMPT_V3).toContain("flagged");
+    // v2 stays bundled for verdicts written under it.
     expect(REVIEW_PROMPT_V2).toContain(`<review_prompt version="v2">`);
     expect(REVIEW_PROMPT_V2).toContain("{{PATTERNS}}");
     expect(REVIEW_PROMPT_V2).toContain("{{COMMANDS}}");
