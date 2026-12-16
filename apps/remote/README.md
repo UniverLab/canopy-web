@@ -113,7 +113,8 @@ and `?resume=error` refuses the request.
 The home screen switches between **Sessions** and **Graphs**. Graphs lists
 every graph running on the machine — name, status, `done/total` with a
 progress bar, the current spec and the workdir — refreshed when shown and
-every 10 seconds while visible.
+every 10 seconds while visible. Running graphs sort first, the rest by
+name; a row moves as its status changes, with no reload.
 
 Tapping a row opens the graph: the same plate the catalogue draws, with
 the running node lit, the passed and failed nodes badged, and the queue
