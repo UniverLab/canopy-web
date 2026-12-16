@@ -118,6 +118,12 @@ export async function buildLook() {
   for (const target of LOOK_TARGETS) {
     copyLook(target);
   }
+  // The graphs catalogue's warm neutral overrides, served beside the kit
+  // on graphs pages only — the remote app never loads them.
+  copyFileSync(
+    path.join(ROOT, "apps", "graphs", "src", "pages", "theme-warm.css"),
+    path.join(GRAPHS_LOOK, "theme-warm.css"),
+  );
   await bundleFondo(path.join(GRAPHS_LOOK, "fondo.js"));
   await bundleIcons(path.join(GRAPHS_LOOK, "icons.js"));
   await bundlePlate(path.join(GRAPHS_LOOK, "plate.js"));

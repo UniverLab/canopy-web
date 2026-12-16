@@ -58,9 +58,9 @@ export const TOP_TAB = "Top";
 export const NEW_TAB = "New";
 
 /** Home section headings: official lists always, community lists when indexed. */
-export const OFFICIAL_GRAPHS_HEADING = "Official graphs";
+export const OFFICIAL_GRAPHS_HEADING = "Official";
 export const OFFICIAL_NODES_HEADING = "Official nodes";
-export const COMMUNITY_GRAPHS_HEADING = "Community graphs";
+export const COMMUNITY_GRAPHS_HEADING = "Community";
 export const COMMUNITY_NODES_HEADING = "Community nodes";
 
 /** Heading over the search results list. */

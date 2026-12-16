@@ -159,3 +159,5 @@ apps/remote/web/public/look/
 # The shared look kit ships its stylesheets as source
 !packages/look/*.css
 !packages/look/*/*.css
+# The graphs catalogue's warm neutral overrides ship as source beside the pages
+!apps/graphs/src/pages/theme-warm.css

@@ -615,22 +615,16 @@ describe("the verdict pill and row chips", () => {
     expect(safeLines[safeReviewAt + 1]?.startsWith("  ") ?? false).toBe(false);
   });
 
-  it("shows one chip per reviewed row on home and search, beside the harness dots", async () => {
+  it("shows no chips or harness dots on the compact home and search rows", async () => {
     const kv = new FakeKV();
     await seedPair(kv);
+    // The compact rows carry the name, the summary, the node count and the
+    // install command only; reviewed standing lives on the document page.
     const home = await (await call("/", kv)).text();
-    expect(home.match(/class="review-chip review-/g) ?? []).toHaveLength(1);
-    expect(home).toContain(
-      `<a class="review-chip review-needs-look" href="/transparency" title="Verdict of ${PILL_MODEL}">`,
-    );
-    expect(home).toContain("<span>Needs a look</span>");
-    expect(home).not.toContain("Muse ·");
-    // The chip rides right after the row's harness dots.
-    expect(home.indexOf('class="dots"')).toBeGreaterThan(-1);
-    expect(home.indexOf('class="dots"')).toBeLessThan(home.indexOf('class="review-chip'));
+    expect(home).not.toContain('class="review-chip');
+    expect(home).not.toContain('class="dots"');
     const search = await (await call("/search?q=flow", kv)).text();
-    expect(search.match(/class="review-chip review-/g) ?? []).toHaveLength(1);
-    expect(search).toContain("<span>Needs a look</span>");
+    expect(search).not.toContain('class="review-chip');
     // The unreviewed row shows no chip anywhere.
     const unreviewed = await (await call("/search?q=draft", kv)).text();
     expect(unreviewed).not.toContain('class="review-chip');

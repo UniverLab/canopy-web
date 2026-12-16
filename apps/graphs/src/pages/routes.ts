@@ -71,7 +71,7 @@ import { escapeHtml } from "./md.js";
 import { publishPage } from "./publish.js";
 import { docRef, pageRef, type PageRef } from "./ref.js";
 import { documentPage } from "./document.js";
-import { docList, docListMarkdown } from "./rows.js";
+import { docList, docListMarkdown, graphList } from "./rows.js";
 import { patternPage, patternsIndexPage, type ImplementsRow } from "./patterns.js";
 import { transparencyPage } from "./transparency.js";
 import {
@@ -197,7 +197,7 @@ function homePage(
           ? []
           : [
             `<h2 class="kicker">${COMMUNITY_GRAPHS_HEADING}</h2>`,
-            docList(communityGraphs, "", reviews),
+            graphList(communityGraphs, ""),
           ]),
         ...(communityNodes.length === 0
           ? []
@@ -210,7 +210,7 @@ function homePage(
     `<h1 class="index-title">${escapeHtml(TAGLINE)}</h1>`,
     tabs("", null),
     `<h2 class="kicker">${OFFICIAL_GRAPHS_HEADING}</h2>`,
-    docList(graphs, EMPTY_OFFICIAL_GRAPHS, reviews),
+    graphList(graphs, EMPTY_OFFICIAL_GRAPHS),
     `<h2 class="kicker">${OFFICIAL_NODES_HEADING}</h2>`,
     docList(nodes, EMPTY_OFFICIAL_NODES, reviews),
     ...communityHtml,
@@ -260,17 +260,37 @@ function homePage(
 
 function searchPage(q: string, sort: SearchSort, items: Doc[], reviews: StoredReviews | null = null): Page {
   const heading = resultsFor(q);
+  const official = items.filter((doc) => doc.official);
+  const community = items.filter((doc) => !doc.official);
   const html = [
     `<h1 class="index-title">${escapeHtml(heading)}</h1>`,
     tabs(q, sort),
-    items.length === 0 ? `<p>${NO_RESULTS}</p>` : docList(items, NO_RESULTS, reviews),
+    ...(items.length === 0
+      ? [`<p>${NO_RESULTS}</p>`]
+      : [
+        ...(official.length === 0
+          ? []
+          : [`<h2 class="kicker">${OFFICIAL_GRAPHS_HEADING}</h2>`, graphList(official, "")]),
+        ...(community.length === 0
+          ? []
+          : [`<h2 class="kicker">${COMMUNITY_GRAPHS_HEADING}</h2>`, graphList(community, "")]),
+      ]),
   ].join("\n");
   const markdown = [
     `# ${heading}`,
     ``,
     `## ${TOP_TAB} / ${NEW_TAB}`,
     ``,
-    items.length === 0 ? `${NO_RESULTS}\n` : docListMarkdown(items, NO_RESULTS, reviews),
+    ...(items.length === 0
+      ? [`${NO_RESULTS}\n`]
+      : [
+        ...(official.length === 0
+          ? []
+          : [`## ${OFFICIAL_GRAPHS_HEADING}`, ``, docListMarkdown(official, "", reviews)]),
+        ...(community.length === 0
+          ? []
+          : [`## ${COMMUNITY_GRAPHS_HEADING}`, ``, docListMarkdown(community, "", reviews)]),
+      ]),
   ].join("\n");
   return { title: heading, description: TAGLINE, html, markdown };
 }

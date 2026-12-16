@@ -147,7 +147,9 @@ describe("the verdict inks", () => {
 });
 
 describe("the verdict rules never read red", () => {
-  const look = readFileSync(path.join(ROOT, "apps", "graphs", "src", "pages", "look.ts"), "utf8");
+  const look = ["look.ts", "look-css.ts"]
+    .map((file) => readFileSync(path.join(ROOT, "apps", "graphs", "src", "pages", file), "utf8"))
+    .join("\n");
 
   it("paints needs-look from the attention amber", () => {
     const rule = /\.review-needs-look\s*\{[^}]*\}/.exec(look)?.[0] ?? "";
@@ -184,7 +186,7 @@ describe("the Worker serves the look kit", () => {
       expect(existsSync(path.join(ROOT, "scripts", "build-look.mjs"))).toBe(true);
       return;
     }
-    for (const file of ["tokens.css", "fonts/fonts.css", "colophon/colophon.css", "fondo.js"]) {
+    for (const file of ["tokens.css", "theme-warm.css", "fonts/fonts.css", "colophon/colophon.css", "fondo.js"]) {
       expect(existsSync(path.join(look, file)), file).toBe(true);
     }
   });

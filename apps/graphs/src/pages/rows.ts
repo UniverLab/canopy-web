@@ -2,13 +2,15 @@
 /**
  * The catalogue's index row, shared by every listing.
  *
- * The home page, the search results and a pattern page's Implemented-by
- * section all render documents through this module: the name in the
- * display face, the kind badge, the node count for graphs, harness dots,
- * stars, last updated and the install box, with the description as the
- * row's second block. `docRowInner` is the row's contents without its
- * `<li>`, for rows that carry one more block — a pattern page appends a
- * graph's small plate.
+ * A pattern page's Implemented-by section renders documents through
+ * `docRowInner`: the name in the display face, the kind badge, the node
+ * count for graphs, harness dots, the verdict chip when reviewed, stars,
+ * last updated and the install box, with the description as the row's
+ * second block. `docRowInner` is the row's contents without its `<li>`,
+ * for rows that carry one more block — a pattern page appends a graph's
+ * small plate. The home and search pages list graphs through the compact
+ * `graphRowInner` instead: one row per graph with the name, the one-line
+ * summary, the node count and the install command.
  */
 import type { Doc } from "../documents.js";
 import { harnessColor } from "../../../../packages/plate/vocabulary.js";
@@ -87,6 +89,49 @@ export function docList(docs: Doc[], emptyLine: string, reviews: StoredReviews |
     return `<p>${emptyLine}</p>`;
   }
   return `<ol class="index">${docs.map((doc) => docItem(doc, reviewFor(reviews, doc))).join("")}</ol>`;
+}
+
+/**
+ * One compact graph row: the name as a link, the one-line summary, the
+ * node count for graphs, and the install command with its copy button at
+ * the end of the row. No per-row official badge — the section heading
+ * (`Official` or `Community`) says which list this is — and no kind,
+ * stars or harness dots: the install command names the kind. Community
+ * rows carry their source after the name.
+ */
+export function graphRowInner(doc: Doc): string {
+  const install = installCommand(doc.kind, docRef(doc).ref);
+  const source = doc.official
+    ? ""
+    : `<span class="row-source">${escapeHtml(doc.repo)}</span>`;
+  const nodes = doc.kind === "graph"
+    ? `<span class="graph-meta">${escapeHtml(countLine(NODES_LABEL, doc.nodeCount))}</span>`
+    : "";
+  const summary = doc.description === ""
+    ? ""
+    : `<span class="graph-summary">${escapeHtml(doc.description)}</span>`;
+  return (
+    `<span class="graph-row-top">` +
+    `<a class="graph-name" href="${docPath(doc)}">${escapeHtml(doc.name)}</a>` +
+    source +
+    summary +
+    nodes +
+    `</span>` +
+    `<span class="graph-install"><code>${escapeHtml(install)}</code>${copyButton(install)}</span>`
+  );
+}
+
+/** One compact graph row in its `<li>`. */
+export function graphItem(doc: Doc): string {
+  return `<li class="graph-row">${graphRowInner(doc)}</li>`;
+}
+
+/** The compact graph list: one row per graph under its section heading. */
+export function graphList(docs: Doc[], emptyLine: string): string {
+  if (docs.length === 0) {
+    return `<p>${emptyLine}</p>`;
+  }
+  return `<ol class="graph-list">${docs.map((doc) => graphItem(doc)).join("")}</ol>`;
 }
 
 export function docListMarkdown(

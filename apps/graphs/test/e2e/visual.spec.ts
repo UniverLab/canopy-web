@@ -11,7 +11,7 @@
  * the banner centred on its own row, the nav in one centred row below
  * (icon-only under 520 px; four fit at 360 px).
  * The datasheet INSTALL row shows its whole command wrapped in its box
- * while the home index rows keep their one-line command — the command a
+ * while the home graph rows keep their one-line command — the command a
  * raised field (command surface, visible outline, full ink) at the Copy
  * button's height.
  * Three pages (home, a graph, a node) at the two reference sizes, plus a
@@ -19,12 +19,13 @@
  * inside its block at 390 px, and a missing document; a screenshot per page
  * is attached to the report for the operator's review, never compared.
  * The stage and the meaning tints are asserted as computed colours: the
- * plate and the datasheet on black panels, the community warning and runs
- * summary in warn, the 404 block in error — no body banner anywhere, and
- * the colophon links share one row at desktop width.
- * Reviewed rows carry verdict chips, and a reviewed document's datasheet
- * carries the verdict pill in its Review field — the verdict ink in the
- * body face, a 44 px touch target on a phone.
+ * plate on the black stage, the datasheet and the lists on the warm raised
+ * panel, the community warning and runs summary in warn, the 404 block in
+ * error — no body banner anywhere, and the colophon links share one row
+ * at desktop width.
+ * A reviewed document's datasheet carries the verdict pill in its Review
+ * field — the verdict ink in the body face, a 44 px touch target on a
+ * phone; the compact rows carry no chips.
  */
 import { expect, test } from "@playwright/test";
 
@@ -56,8 +57,8 @@ const PAGES = [
   },
 ] as const;
 
-/** #011d1c, the shared page both apps paint. */
-const PAGE_BG = "rgb(1, 29, 28)";
+/** #0a0b0e, the warm neutral page the graphs catalogue paints (the remote app keeps the teal). */
+const PAGE_BG = "rgb(10, 11, 14)";
 
 for (const viewport of VIEWPORTS) {
   for (const target of PAGES) {
@@ -221,9 +222,12 @@ for (const viewport of VIEWPORTS) {
 
       // Listing pages render dense rows; document pages a plate beside a sheet.
       if (target.label === "home") {
-        await expect(page.locator("ol.index > li.row")).toHaveCount(3);
-        // The index rows keep their one-line command beside the Copy button.
-        const indexCode = page.locator("ol.index > li.row .row-install code").first();
+        // The two graph lists (Official and Community) hold one compact
+        // row per graph; the node list keeps its detailed rows.
+        await expect(page.locator("ol.graph-list > li.graph-row")).toHaveCount(2);
+        await expect(page.locator("ol.index > li.row")).toHaveCount(1);
+        // The graph rows keep their one-line command beside the Copy button.
+        const indexCode = page.locator("ol.graph-list > li.graph-row .graph-install code").first();
         await expect(indexCode).toBeVisible();
         const whiteSpace = await indexCode.evaluate((el) => getComputedStyle(el).whiteSpace);
         expect(whiteSpace).toBe("nowrap");
@@ -233,19 +237,19 @@ for (const viewport of VIEWPORTS) {
           const style = getComputedStyle(el);
           return { background: style.backgroundColor, border: style.borderColor, ink: style.color };
         });
-        expect(painted.background).toBe("rgb(69, 69, 69)");
-        expect(painted.border).toBe("rgb(120, 120, 120)");
-        expect(painted.ink).toBe("rgb(237, 255, 254)");
+        expect(painted.background).toBe("rgb(16, 18, 24)");
+        expect(painted.border).toBe("rgb(35, 37, 44)");
+        expect(painted.ink).toBe("rgb(232, 230, 225)");
         // The field and its Copy button line up at one height.
         const heights = await page.evaluate(() => {
-          const row = document.querySelector("ol.index > li.row .row-install");
+          const row = document.querySelector("ol.graph-list > li.graph-row .graph-install");
           const box = (selector: string): number =>
             row?.querySelector(selector)?.getBoundingClientRect().height ?? 0;
           return { code: box("code"), copy: box(".copy") };
         });
         expect(Math.abs(heights.code - heights.copy)).toBeLessThanOrEqual(1);
       } else {
-        // The plate is the black stage; the datasheet sits on the same panel.
+        // The plate is the black stage; the datasheet sits on the warm raised panel.
         const painted = await page.evaluate(() => ({
           plate: getComputedStyle(document.querySelector("figure.plate") as HTMLElement)
             .backgroundColor,
@@ -253,7 +257,7 @@ for (const viewport of VIEWPORTS) {
             .backgroundColor,
         }));
         expect(painted.plate).toBe("rgb(5, 5, 5)");
-        expect(painted.sheet).toBe("rgb(5, 5, 5)");
+        expect(painted.sheet).toBe("rgb(16, 18, 24)");
         const plate = page.locator("figure.plate");
         await expect(plate).toHaveCount(1);
         await expect(page.locator("dl.sheet")).toHaveCount(1);
@@ -326,14 +330,16 @@ for (const viewport of VIEWPORTS) {
       ),
     ).toBe(0);
 
-    // Every row's kind chip carries its icon, the official badge its own.
-    await expect(page.locator("ol.index .kind svg.icon")).toHaveCount(3);
-    await expect(page.locator("ol.index .badge-official svg.icon")).toHaveCount(2);
+    // The node row's kind chip carries its icon, the official badge its own;
+    // the compact graph rows carry neither.
+    await expect(page.locator("ol.index .kind svg.icon")).toHaveCount(1);
+    await expect(page.locator("ol.index .badge-official svg.icon")).toHaveCount(1);
+    await expect(page.locator("ol.graph-list .badge-official")).toHaveCount(0);
     await expect(page.locator("ol.index .row-meta svg.icon").first()).toBeVisible();
 
     // The Copy button: the icon becomes a check on a successful copy, then
     // goes back — and the icon's box never moves.
-    const button = page.locator("ol.index li.row .copy").first();
+    const button = page.locator("ol.graph-list li.graph-row .copy").first();
     const icon = button.locator(".copy-icon");
     await expect(icon).toHaveAttribute("data-icon", "copy");
     const before = await icon.boundingBox();
@@ -384,7 +390,7 @@ test("the copy morph jumps under prefers-reduced-motion", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/", { waitUntil: "load" });
-  const button = page.locator("ol.index li.row .copy").first();
+  const button = page.locator("ol.graph-list li.graph-row .copy").first();
   const icon = button.locator(".copy-icon");
   await button.click();
   await expect(icon).toHaveAttribute("data-icon", "check");
@@ -410,15 +416,15 @@ test("community runs section at 390x844", async ({ page }, testInfo) => {
   await expect(section.locator("pre.run-command code")).toContainText("curl https://example.com/");
   await expect(page.locator("aside.community-warning")).toBeVisible();
 
-  // The warning and the runs summary share the warn tint: rgb(38, 1, 14).
+  // The warning and the runs summary share the warn tint: rgb(23, 19, 16).
   const warned = await page.evaluate(() => ({
     warning: getComputedStyle(document.querySelector("aside.community-warning") as HTMLElement)
       .backgroundColor,
     summary: getComputedStyle(document.querySelector("p.runs-summary") as HTMLElement)
       .backgroundColor,
   }));
-  expect(warned.warning).toBe("rgb(38, 1, 14)");
-  expect(warned.summary).toBe("rgb(38, 1, 14)");
+  expect(warned.warning).toBe("rgb(23, 19, 16)");
+  expect(warned.summary).toBe("rgb(23, 19, 16)");
 
   // The 300-character command wraps or scrolls inside its block: the page
   // itself never scrolls sideways.
@@ -498,17 +504,17 @@ test("the colophon links share one row at 1280x800 and 1280x900", async ({ page 
   }
 });
 
-test("the home lists sit on dark panels with the search in the page at 1280x900", async ({ page }) => {
+test("the home lists sit on warm panels with the search in the page at 1280x900", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/", { waitUntil: "load" });
 
-  // The lists read on near-black panels over the green ground.
+  // The lists read on warm raised panels over the warm ground.
   const painted = await page.evaluate(() => ({
     body: getComputedStyle(document.body).backgroundColor,
-    panel: getComputedStyle(document.querySelector("ol.index") as HTMLElement).backgroundColor,
+    panel: getComputedStyle(document.querySelector("ol.graph-list") as HTMLElement).backgroundColor,
   }));
   expect(painted.body).toBe(PAGE_BG);
-  expect(painted.panel).toBe("rgb(5, 5, 5)");
+  expect(painted.panel).toBe("rgb(16, 18, 24)");
 
   // The search form renders in the page body, above the lists — and no
   // header descendant is a form.
@@ -522,10 +528,10 @@ test("the home lists sit on dark panels with the search in the page at 1280x900"
   expect(order.form).toBeGreaterThan(-1);
   expect(order.form).toBeLessThan(order.list);
 
-  // The sections name their standing and kind on both sides.
-  await expect(page.locator("main h2.kicker", { hasText: "Official graphs" })).toHaveCount(1);
+  // The graph sections name their standing alone; the node sections keep kind.
+  await expect(page.locator("main h2.kicker", { hasText: "Official" })).toHaveCount(2);
   await expect(page.locator("main h2.kicker", { hasText: "Official nodes" })).toHaveCount(1);
-  await expect(page.locator("main h2.kicker", { hasText: "Community graphs" })).toHaveCount(1);
+  await expect(page.locator("main h2.kicker", { hasText: "Community" })).toHaveCount(1);
 
   // The search results page carries the same form, in the body too.
   await page.goto("/search?q=evil", { waitUntil: "load" });
@@ -700,16 +706,13 @@ test("the colophon wraps without sideways scroll at 390x844", async ({ page }, t
   await testInfo.attach("colophon-390x844", { body: shot, contentType: "image/png" });
 });
 
-test("the verdict pill and row chips at 1280x900", async ({ page }, testInfo) => {
+test("the verdict pill at 1280x900", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/", { waitUntil: "load" });
 
-  // Two of the three rows are reviewed: safe and flagged chips, no reviewer prefix.
-  const chips = page.locator("ol.index .review-chip");
-  await expect(chips).toHaveCount(2);
-  await expect(chips.first()).toHaveText("Looks safe");
-  await expect(chips.first()).toHaveAttribute("href", "/transparency");
-  await expect(chips.nth(1)).toHaveText("Flagged");
+  // The compact graph rows carry no verdict chips: reviewed standing lives
+  // on the document page's pill.
+  await expect(page.locator("ol.graph-list .review-chip")).toHaveCount(0);
 
   await page.goto("/g/hello-graph", { waitUntil: "load" });
   const pill = page.locator("dl.sheet .review-pill");
@@ -722,7 +725,7 @@ test("the verdict pill and row chips at 1280x900", async ({ page }, testInfo) =>
     const style = getComputedStyle(el);
     return { color: style.color, font: style.fontFamily };
   });
-  expect(painted.color).toBe("rgb(0, 169, 160)");
+  expect(painted.color).toBe("rgb(232, 230, 225)");
   expect(painted.font).toContain("EB Garamond");
   expect(painted.font).not.toContain("Sometype Mono");
   // A safe verdict carries no reasons.
@@ -753,13 +756,13 @@ test("missing document at 390x844", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/g/nope", { waitUntil: "load" });
 
-  // The calm 404 paints its error block in the error tint: rgb(38, 1, 3).
+  // The calm 404 paints its error block in the error tint: rgb(24, 16, 17).
   await expect(page.locator("section.busy-error h1")).toHaveText("Not found");
   const error = await page.evaluate(
     () =>
       getComputedStyle(document.querySelector("section.busy-error") as HTMLElement).backgroundColor,
   );
-  expect(error).toBe("rgb(38, 1, 3)");
+  expect(error).toBe("rgb(24, 16, 17)");
 
   const width = await page.evaluate(() => ({
     scroll: document.documentElement.scrollWidth,

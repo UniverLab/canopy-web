@@ -338,6 +338,10 @@ describe("the page shell", () => {
     // The Canopy surface and the kit's three stylesheets, from their folders.
     expect(html).toContain(`<html lang="en" data-surface="tui">`);
     expect(html).toContain(`<link rel="stylesheet" href="/look/tokens.css">`);
+    // The warm neutral overrides ride right after the kit's tokens, on
+    // every graphs page; the remote app never loads them.
+    const warm = html.indexOf(`<link rel="stylesheet" href="/look/theme-warm.css">`);
+    expect(warm).toBeGreaterThan(html.indexOf(`<link rel="stylesheet" href="/look/tokens.css">`));
     expect(html).toContain(`<link rel="stylesheet" href="/look/fonts/fonts.css">`);
     expect(html).toContain(`<link rel="stylesheet" href="/look/colophon/colophon.css">`);
     // The honeycomb: a hidden host and the kit's bundle behind the content.
@@ -476,29 +480,41 @@ describe("the page shell", () => {
 });
 
 describe("the technical index", () => {
-  it("renders rows, not cards, with kind, node count and the install box", async () => {
+  it("renders graphs as compact rows with the summary, node count and the install box", async () => {
     const html = await (await call("/")).text();
-    expect(html).toContain(`<ol class="index">`);
-    expect(html).toContain(`<li class="row">`);
+    expect(html).toContain(`<ol class="graph-list">`);
+    expect(html).toContain(`<li class="graph-row">`);
     expect(html).not.toContain(`doc-list`);
-    expect(html).toContain(`<a class="row-name" href="/g/hello-graph">hello-graph</a>`);
-    // The kind chip carries its icon and the word: graph flows, node is a box.
-    expect(html).toMatch(/<span class="kind"><svg[\s\S]*?<\/svg><span>graph<\/span><\/span>/);
-    expect(html).toMatch(/<span class="kind"><svg[\s\S]*?<\/svg><span>node<\/span><\/span>/);
-    expect(html).toContain(`<span class="row-meta">5 nodes</span>`);
-    expect(html).toMatch(/<span class="row-meta"><svg[\s\S]*?<\/svg> 7 stars<\/span>/);
+    expect(html).toContain(`<a class="graph-name" href="/g/hello-graph">hello-graph</a>`);
+    // One row per graph: the name, the one-line summary, the node count,
+    // and the install command with its copy button at the end of the row.
+    expect(html).toMatch(/<span class="graph-summary">[^<]*<\/span>/);
+    expect(html).toContain(`<span class="graph-meta">5 nodes</span>`);
     expect(html).toContain(`<code>canopy graph install hello-graph</code>`);
-    expect(html).toContain(`<code>canopy node install hello-node</code>`);
+    expect(html).toMatch(/<span class="graph-install"><code>canopy graph install hello-graph<\/code><button type="button" class="copy"/);
+    // No per-row official badge: the section heading says which list this is.
+    const graphRows = [...html.matchAll(/<li class="graph-row">([\s\S]*?)<\/li>/g)];
+    expect(graphRows.length).toBeGreaterThan(0);
+    for (const row of graphRows) {
+      expect(row[1]).not.toContain("badge-official");
+    }
+    // The summary truncates to a single line with an ellipsis.
+    expect(html).toMatch(/\.graph-summary \{[^}]*white-space: nowrap;[^}]*text-overflow: ellipsis;/);
     // Rows are separated by a rule, with no card background.
-    expect(html).toMatch(/li\.row \{[^}]*border-bottom: 1px solid var\(--surface-line\);/);
-    expect(html).not.toMatch(/li\.row \{[^}]*background:/);
+    expect(html).toMatch(/li\.graph-row \{[^}]*border-bottom: 1px solid var\(--surface-line\);/);
+    expect(html).not.toMatch(/li\.graph-row \{[^}]*background:/);
+    // Nodes keep their detailed rows beside the compact graph lists.
+    expect(html).toContain(`<ol class="index">`);
+    expect(html).toContain(`<a class="row-name" href="/n/hello-node">hello-node</a>`);
+    expect(html).toContain(`<code>canopy node install hello-node</code>`);
   });
 
-  it("heads the home lists Official graphs and Official nodes, as mono uppercase kickers", async () => {
+  it("heads the home graph lists Official and Community, as mono uppercase kickers", async () => {
     const html = await (await call("/")).text();
     expect(html).toContain(`<h2 class="kicker">${OFFICIAL_GRAPHS_HEADING}</h2>`);
     expect(html).toContain(`<h2 class="kicker">${OFFICIAL_NODES_HEADING}</h2>`);
-    expect(html).not.toContain(`<h2 class="kicker">Official</h2>`);
+    expect(html).toContain(`<h2 class="kicker">Official</h2>`);
+    expect(html).not.toContain(`<h2 class="kicker">Official graphs</h2>`);
     expect(html).toMatch(/\.kicker \{[^}]*text-transform: uppercase;/);
   });
 
@@ -525,7 +541,7 @@ describe("the technical index", () => {
     const html = await (await call("/", { stubs })).text();
     expect(html).toContain(`<h2 class="kicker">${COMMUNITY_GRAPHS_HEADING}</h2>`);
     expect(html).toContain(`<h2 class="kicker">${COMMUNITY_NODES_HEADING}</h2>`);
-    expect(html).toContain(`<a class="row-name" href="/g/acme/things/flow">hello-graph</a>`);
+    expect(html).toContain(`<a class="graph-name" href="/g/acme/things/flow">hello-graph</a>`);
     expect(html).toContain(`<a class="row-name" href="/n/acme/things/cool-node">cool-node</a>`);
     // Community sections follow the official lists, in kind order.
     const order = [OFFICIAL_GRAPHS_HEADING, OFFICIAL_NODES_HEADING, COMMUNITY_GRAPHS_HEADING, COMMUNITY_NODES_HEADING]
@@ -538,11 +554,11 @@ describe("the technical index", () => {
 
   it("shows no community section when nothing community is indexed", async () => {
     const html = await (await call("/")).text();
-    expect(html).not.toContain(COMMUNITY_GRAPHS_HEADING);
-    expect(html).not.toContain(COMMUNITY_NODES_HEADING);
+    expect(html).not.toContain(`<h2 class="kicker">${COMMUNITY_GRAPHS_HEADING}</h2>`);
+    expect(html).not.toContain(`<h2 class="kicker">${COMMUNITY_NODES_HEADING}</h2>`);
     const twin = await (await call("/", { accept: "text/markdown" })).text();
-    expect(twin).not.toContain(COMMUNITY_GRAPHS_HEADING);
-    expect(twin).not.toContain(COMMUNITY_NODES_HEADING);
+    expect(twin).not.toContain(`## ${COMMUNITY_GRAPHS_HEADING}\n`);
+    expect(twin).not.toContain(`## ${COMMUNITY_NODES_HEADING}`);
   });
 
   it("marks the active tab underlined, with aria-current", async () => {
@@ -565,7 +581,7 @@ describe("the technical index", () => {
     expect(twin).toContain(`- Ref: main`);
   });
 
-  it("dots the harnesses a document runs on, in rows and plates", async () => {
+  it("dots the harnesses a document runs on, on the page and the plate", async () => {
     const harnessed = JSON.stringify({
       ...JSON.parse(FIVE_NODE_GRAPH_TEXT),
       nodes: [
@@ -582,9 +598,8 @@ describe("the technical index", () => {
         : stub,
     );
     const home = await (await call("/", { stubs })).text();
-    expect(home).toContain(`aria-label="harnesses: claude, codex"`);
-    expect(home).toContain(`<span class="dot" style="--nc:#d97757" title="claude"></span>`);
-    expect(home).toContain(`<span class="dot" style="--nc:#57c7c3" title="codex"></span>`);
+    // The compact graph rows carry no harness dots; the document page does.
+    expect(home).not.toContain(`aria-label="harnesses: claude, codex"`);
     const doc = await (await call("/g/hello-graph", { stubs })).text();
     expect(doc).toContain(`style="--nc:#d97757"`);
     expect(doc).toContain(`>claude</text>`);
@@ -1180,16 +1195,17 @@ describe("the meaning tints", () => {
 });
 
 describe("official standing", () => {
-  it("badges official rows and pages, sourcing community rows", async () => {
+  it("badges official node rows and pages, sourcing community rows", async () => {
     const home = await (await call("/")).text();
-    expect(home).toMatch(
-      /<a class="row-name" href="\/g\/hello-graph">hello-graph<\/a><span class="badge-official"><svg[\s\S]*?<\/svg><span>Official<\/span><\/span>/,
-    );
+    // The compact graph rows carry no badge: the Official heading says
+    // which list they are in. Node rows keep theirs.
+    expect(home).toContain(`<a class="graph-name" href="/g/hello-graph">hello-graph</a>`);
+    expect(home).not.toMatch(/graph-name" href="\/g\/hello-graph">hello-graph<\/a><span class="badge-official"/);
     expect(home).toMatch(
       /<a class="row-name" href="\/n\/hello-node">hello-node<\/a><span class="badge-official"><svg[\s\S]*?<\/svg><span>Official<\/span><\/span>/,
     );
-    expect(home).not.toContain(`<span class="row-source">`);
     const search = await (await call("/search?q=flow&sort=top", { stubs: searchStubs() })).text();
+    expect(search).toContain(`<h2 class="kicker">${COMMUNITY_GRAPHS_HEADING}</h2>`);
     expect(search).toContain(`<span class="row-source">acme/things</span>`);
     const doc = await (await call("/g/hello-graph")).text();
     expect(doc).toMatch(

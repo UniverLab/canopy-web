@@ -9,6 +9,7 @@ exports[`route snapshots > renders / with the official listing first 1`] = `
 <title>Canopy graphs · graphs.univerlab.org</title>
 <meta name="description" content="A catalogue of Canopy graphs and nodes.">
 <link rel="stylesheet" href="/look/tokens.css">
+<link rel="stylesheet" href="/look/theme-warm.css">
 <link rel="stylesheet" href="/look/fonts/fonts.css">
 <link rel="stylesheet" href="/look/colophon/colophon.css">
 <link rel="stylesheet" href="/look/banner/banner.css">
@@ -85,7 +86,7 @@ a:hover { text-decoration-thickness: 2px; }
   font-size: 0.82rem;
 }
 .site-nav a { color: var(--surface-ink-dim); text-decoration: none; }
-.site-nav a:hover { color: var(--surface-ink); text-decoration: underline; text-decoration-color: var(--teal); }
+.site-nav a:hover { color: var(--surface-ink); text-decoration: underline; text-decoration-color: var(--surface-ink-dim); }
 
 .search { display: flex; gap: 0.5rem; margin: 0; }
 main .search { margin: 0 0 1.5rem; }
@@ -219,7 +220,7 @@ li.row:last-child { border-bottom: 0; }
   width: 0.55rem;
   height: 0.55rem;
   border-radius: 50%;
-  background: var(--nc, var(--canopy));
+  background: var(--nc, var(--surface-ink-dim));
 }
 /* The command field and its Copy button share one height: each stretches
  * to the other's, so the pair reads as a single control on every host
@@ -245,6 +246,76 @@ li.row:last-child { border-bottom: 0; }
   font-family: var(--font-body);
   font-size: 1rem;
   color: var(--surface-ink-dim);
+}
+
+/* The compact graph list: one row per graph — the name as a link, the
+ * one-line summary, the node count, and the install command with its copy
+ * button at the end of the row. The summary truncates to a single line
+ * with an ellipsis; under 640 px the row wraps into two lines, name and
+ * summary on top, the install command with its copy button below. */
+ol.graph-list {
+  list-style: none;
+  margin: 0 0 1.5rem;
+  padding: 0 1rem;
+  background: var(--surface-panel);
+  border: 1px solid var(--surface-line);
+  border-radius: var(--radius-card);
+}
+li.graph-row {
+  display: flex;
+  align-items: baseline;
+  gap: 0.35rem 0.75rem;
+  padding: 0.7rem 0;
+  border-bottom: 1px solid var(--surface-line);
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+}
+li.graph-row:last-child { border-bottom: 0; }
+.graph-row-top {
+  display: flex;
+  align-items: baseline;
+  gap: 0.35rem 0.75rem;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.graph-name {
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  color: var(--surface-ink);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.graph-name:hover { text-decoration: underline; text-decoration-color: var(--teal); }
+.graph-summary {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: var(--font-body);
+  font-size: 1rem;
+  color: var(--surface-ink-dim);
+}
+.graph-meta { color: var(--surface-ink-dim); white-space: nowrap; }
+.graph-install { display: inline-flex; gap: 0.5rem; align-items: stretch; margin-left: auto; flex: none; }
+.graph-install code {
+  display: flex;
+  align-items: center;
+  padding: 0.35rem 0.6rem;
+  background: var(--command-bg);
+  border: 1px solid var(--command-line);
+  border-radius: var(--radius-ctl);
+  color: var(--surface-ink);
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  line-height: 1.5;
+  white-space: nowrap;
+  overflow-x: auto;
+}
+@media (max-width: 639px) {
+  li.graph-row { flex-direction: column; align-items: stretch; }
+  .graph-install { margin-left: 0; }
+  .graph-install code { flex: 1; }
 }
 
 ol.cards {
@@ -329,7 +400,7 @@ ul.sources li { margin: 0 0 0.35rem; }
   font-size: 0.78rem;
   cursor: pointer;
 }
-.copy:hover { border-color: var(--teal); }
+.copy:hover { border-color: var(--surface-ink-dim); }
 /* The word swaps between Copy and Copied without resizing the button, so
  * neither the icon nor the row moves while the icon morphs. */
 .copy-text { display: inline-block; min-width: 3.4rem; }
@@ -423,7 +494,7 @@ figure.plate.is-live {
   font-size: 1rem;
   cursor: pointer;
 }
-.plate-controls button:hover { border-color: var(--teal); }
+.plate-controls button:hover { border-color: var(--surface-ink-dim); }
 .plate-options { margin: 0 0 0.75rem; }
 .plate-error-toggle {
   display: inline-flex;
@@ -435,7 +506,7 @@ figure.plate.is-live {
   color: var(--surface-ink-dim);
   cursor: pointer;
 }
-.plate-error-toggle input { width: 1rem; height: 1rem; accent-color: var(--teal); }
+.plate-error-toggle input { width: 1rem; height: 1rem; accent-color: var(--surface-ink-dim); }
 
 .readme { font-family: var(--font-body); font-size: 1.05rem; line-height: 1.6; }
 .readme h1, .readme h2, .readme h3 {
@@ -460,7 +531,7 @@ figure.plate.is-live {
 }
 .readme code { font-family: var(--font-mono); font-size: 0.9em; }
 .readme img { max-width: 100%; height: auto; }
-.busy { padding: 0.25rem 0 0.25rem 1rem; border-left: 3px solid var(--teal); }
+.busy { padding: 0.25rem 0 0.25rem 1rem; border-left: 3px solid var(--surface-line); }
 .busy-error {
   background: var(--tint-error);
   border: 1px solid var(--tint-line);
@@ -566,7 +637,7 @@ pre.run-command code, pre.run-prompt-text code { font-family: inherit; overflow-
 }
 .review-pill { padding: 0.35rem 0.8rem; font-size: 1rem; }
 .review-chip { padding: 0.1rem 0.5rem; font-size: 0.78rem; }
-.review-looks-safe { --verdict: var(--canopy); }
+.review-looks-safe { --verdict: var(--surface-ink); }
 .review-needs-look { --verdict: var(--attention); }
 .review-flagged { --verdict: var(--err-label); }
 .review-reasons { font-family: var(--font-body); font-size: 1rem; color: var(--surface-ink-dim); }
@@ -686,8 +757,8 @@ pre.prompt, pre.hash {
 <form class="search" action="/search" method="get" role="search"><label class="sr-only" for="q">Search graphs and nodes</label><input id="q" name="q" type="search" value="" placeholder="hello-graph" autocomplete="off"><button type="submit"><svg xmlns="http://www.w3.org/2000/svg" class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg><span>Search</span></button></form>
 <h1 class="index-title">A catalogue of Canopy graphs and nodes.</h1>
 <nav class="tabs"><a href="/search?sort=top">Top</a><a href="/search?sort=new">New</a></nav>
-<h2 class="kicker">Official graphs</h2>
-<ol class="index"><li class="row"><a class="row-name" href="/g/hello-graph">hello-graph</a><span class="badge-official"><svg xmlns="http://www.w3.org/2000/svg" class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76Z"/><path d="m9 12 2 2 4-4"/></svg><span>Official</span></span><span class="kind"><svg xmlns="http://www.w3.org/2000/svg" class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="8" height="8" x="3" y="3" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/><rect width="8" height="8" x="13" y="13" rx="2"/></svg><span>graph</span></span><span class="row-meta">5 nodes</span><span class="row-meta"><svg xmlns="http://www.w3.org/2000/svg" class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z"/></svg> 7 stars</span><span class="row-install"><code>canopy graph install hello-graph</code><button type="button" class="copy" data-copy="canopy graph install hello-graph" data-label="Copy" data-done="Copied" aria-label="Copy the install command to the clipboard"><span class="copy-icon" data-icon="copy"><svg xmlns="http://www.w3.org/2000/svg" class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg></span><span class="copy-text">Copy</span></button></span><span class="row-desc">Five nodes with one fail edge, for the drawing test.</span></li></ol>
+<h2 class="kicker">Official</h2>
+<ol class="graph-list"><li class="graph-row"><span class="graph-row-top"><a class="graph-name" href="/g/hello-graph">hello-graph</a><span class="graph-summary">Five nodes with one fail edge, for the drawing test.</span><span class="graph-meta">5 nodes</span></span><span class="graph-install"><code>canopy graph install hello-graph</code><button type="button" class="copy" data-copy="canopy graph install hello-graph" data-label="Copy" data-done="Copied" aria-label="Copy the install command to the clipboard"><span class="copy-icon" data-icon="copy"><svg xmlns="http://www.w3.org/2000/svg" class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg></span><span class="copy-text">Copy</span></button></span></li></ol>
 <h2 class="kicker">Official nodes</h2>
 <ol class="index"><li class="row"><a class="row-name" href="/n/hello-node">hello-node</a><span class="badge-official"><svg xmlns="http://www.w3.org/2000/svg" class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76Z"/><path d="m9 12 2 2 4-4"/></svg><span>Official</span></span><span class="kind"><svg xmlns="http://www.w3.org/2000/svg" class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg><span>node</span></span><span class="row-meta"><svg xmlns="http://www.w3.org/2000/svg" class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z"/></svg> 7 stars</span><span class="row-install"><code>canopy node install hello-node</code><button type="button" class="copy" data-copy="canopy node install hello-node" data-label="Copy" data-done="Copied" aria-label="Copy the install command to the clipboard"><span class="copy-icon" data-icon="copy"><svg xmlns="http://www.w3.org/2000/svg" class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg></span><span class="copy-text">Copy</span></button></span><span class="row-desc">Example catalogue node: drafts an implementation plan.</span></li></ol>
 <h2 class="kicker">Patterns</h2>
@@ -747,6 +818,7 @@ exports[`route snapshots > renders /g/<owner>/<repo>/<slug> with the community r
 <title>hello-graph · graphs.univerlab.org</title>
 <meta name="description" content="Minimal example graph: implement, check, gate, and a router with two routes.">
 <link rel="stylesheet" href="/look/tokens.css">
+<link rel="stylesheet" href="/look/theme-warm.css">
 <link rel="stylesheet" href="/look/fonts/fonts.css">
 <link rel="stylesheet" href="/look/colophon/colophon.css">
 <link rel="stylesheet" href="/look/banner/banner.css">
@@ -823,7 +895,7 @@ a:hover { text-decoration-thickness: 2px; }
   font-size: 0.82rem;
 }
 .site-nav a { color: var(--surface-ink-dim); text-decoration: none; }
-.site-nav a:hover { color: var(--surface-ink); text-decoration: underline; text-decoration-color: var(--teal); }
+.site-nav a:hover { color: var(--surface-ink); text-decoration: underline; text-decoration-color: var(--surface-ink-dim); }
 
 .search { display: flex; gap: 0.5rem; margin: 0; }
 main .search { margin: 0 0 1.5rem; }
@@ -957,7 +1029,7 @@ li.row:last-child { border-bottom: 0; }
   width: 0.55rem;
   height: 0.55rem;
   border-radius: 50%;
-  background: var(--nc, var(--canopy));
+  background: var(--nc, var(--surface-ink-dim));
 }
 /* The command field and its Copy button share one height: each stretches
  * to the other's, so the pair reads as a single control on every host
@@ -983,6 +1055,76 @@ li.row:last-child { border-bottom: 0; }
   font-family: var(--font-body);
   font-size: 1rem;
   color: var(--surface-ink-dim);
+}
+
+/* The compact graph list: one row per graph — the name as a link, the
+ * one-line summary, the node count, and the install command with its copy
+ * button at the end of the row. The summary truncates to a single line
+ * with an ellipsis; under 640 px the row wraps into two lines, name and
+ * summary on top, the install command with its copy button below. */
+ol.graph-list {
+  list-style: none;
+  margin: 0 0 1.5rem;
+  padding: 0 1rem;
+  background: var(--surface-panel);
+  border: 1px solid var(--surface-line);
+  border-radius: var(--radius-card);
+}
+li.graph-row {
+  display: flex;
+  align-items: baseline;
+  gap: 0.35rem 0.75rem;
+  padding: 0.7rem 0;
+  border-bottom: 1px solid var(--surface-line);
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+}
+li.graph-row:last-child { border-bottom: 0; }
+.graph-row-top {
+  display: flex;
+  align-items: baseline;
+  gap: 0.35rem 0.75rem;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.graph-name {
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  color: var(--surface-ink);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.graph-name:hover { text-decoration: underline; text-decoration-color: var(--teal); }
+.graph-summary {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: var(--font-body);
+  font-size: 1rem;
+  color: var(--surface-ink-dim);
+}
+.graph-meta { color: var(--surface-ink-dim); white-space: nowrap; }
+.graph-install { display: inline-flex; gap: 0.5rem; align-items: stretch; margin-left: auto; flex: none; }
+.graph-install code {
+  display: flex;
+  align-items: center;
+  padding: 0.35rem 0.6rem;
+  background: var(--command-bg);
+  border: 1px solid var(--command-line);
+  border-radius: var(--radius-ctl);
+  color: var(--surface-ink);
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  line-height: 1.5;
+  white-space: nowrap;
+  overflow-x: auto;
+}
+@media (max-width: 639px) {
+  li.graph-row { flex-direction: column; align-items: stretch; }
+  .graph-install { margin-left: 0; }
+  .graph-install code { flex: 1; }
 }
 
 ol.cards {
@@ -1067,7 +1209,7 @@ ul.sources li { margin: 0 0 0.35rem; }
   font-size: 0.78rem;
   cursor: pointer;
 }
-.copy:hover { border-color: var(--teal); }
+.copy:hover { border-color: var(--surface-ink-dim); }
 /* The word swaps between Copy and Copied without resizing the button, so
  * neither the icon nor the row moves while the icon morphs. */
 .copy-text { display: inline-block; min-width: 3.4rem; }
@@ -1161,7 +1303,7 @@ figure.plate.is-live {
   font-size: 1rem;
   cursor: pointer;
 }
-.plate-controls button:hover { border-color: var(--teal); }
+.plate-controls button:hover { border-color: var(--surface-ink-dim); }
 .plate-options { margin: 0 0 0.75rem; }
 .plate-error-toggle {
   display: inline-flex;
@@ -1173,7 +1315,7 @@ figure.plate.is-live {
   color: var(--surface-ink-dim);
   cursor: pointer;
 }
-.plate-error-toggle input { width: 1rem; height: 1rem; accent-color: var(--teal); }
+.plate-error-toggle input { width: 1rem; height: 1rem; accent-color: var(--surface-ink-dim); }
 
 .readme { font-family: var(--font-body); font-size: 1.05rem; line-height: 1.6; }
 .readme h1, .readme h2, .readme h3 {
@@ -1198,7 +1340,7 @@ figure.plate.is-live {
 }
 .readme code { font-family: var(--font-mono); font-size: 0.9em; }
 .readme img { max-width: 100%; height: auto; }
-.busy { padding: 0.25rem 0 0.25rem 1rem; border-left: 3px solid var(--teal); }
+.busy { padding: 0.25rem 0 0.25rem 1rem; border-left: 3px solid var(--surface-line); }
 .busy-error {
   background: var(--tint-error);
   border: 1px solid var(--tint-line);
@@ -1304,7 +1446,7 @@ pre.run-command code, pre.run-prompt-text code { font-family: inherit; overflow-
 }
 .review-pill { padding: 0.35rem 0.8rem; font-size: 1rem; }
 .review-chip { padding: 0.1rem 0.5rem; font-size: 0.78rem; }
-.review-looks-safe { --verdict: var(--canopy); }
+.review-looks-safe { --verdict: var(--surface-ink); }
 .review-needs-look { --verdict: var(--attention); }
 .review-flagged { --verdict: var(--err-label); }
 .review-reasons { font-family: var(--font-body); font-size: 1rem; color: var(--surface-ink-dim); }
@@ -1496,6 +1638,7 @@ exports[`route snapshots > renders /g/<slug> with the drawing and the install co
 <title>hello-graph · graphs.univerlab.org</title>
 <meta name="description" content="Five nodes with one fail edge, for the drawing test.">
 <link rel="stylesheet" href="/look/tokens.css">
+<link rel="stylesheet" href="/look/theme-warm.css">
 <link rel="stylesheet" href="/look/fonts/fonts.css">
 <link rel="stylesheet" href="/look/colophon/colophon.css">
 <link rel="stylesheet" href="/look/banner/banner.css">
@@ -1572,7 +1715,7 @@ a:hover { text-decoration-thickness: 2px; }
   font-size: 0.82rem;
 }
 .site-nav a { color: var(--surface-ink-dim); text-decoration: none; }
-.site-nav a:hover { color: var(--surface-ink); text-decoration: underline; text-decoration-color: var(--teal); }
+.site-nav a:hover { color: var(--surface-ink); text-decoration: underline; text-decoration-color: var(--surface-ink-dim); }
 
 .search { display: flex; gap: 0.5rem; margin: 0; }
 main .search { margin: 0 0 1.5rem; }
@@ -1706,7 +1849,7 @@ li.row:last-child { border-bottom: 0; }
   width: 0.55rem;
   height: 0.55rem;
   border-radius: 50%;
-  background: var(--nc, var(--canopy));
+  background: var(--nc, var(--surface-ink-dim));
 }
 /* The command field and its Copy button share one height: each stretches
  * to the other's, so the pair reads as a single control on every host
@@ -1732,6 +1875,76 @@ li.row:last-child { border-bottom: 0; }
   font-family: var(--font-body);
   font-size: 1rem;
   color: var(--surface-ink-dim);
+}
+
+/* The compact graph list: one row per graph — the name as a link, the
+ * one-line summary, the node count, and the install command with its copy
+ * button at the end of the row. The summary truncates to a single line
+ * with an ellipsis; under 640 px the row wraps into two lines, name and
+ * summary on top, the install command with its copy button below. */
+ol.graph-list {
+  list-style: none;
+  margin: 0 0 1.5rem;
+  padding: 0 1rem;
+  background: var(--surface-panel);
+  border: 1px solid var(--surface-line);
+  border-radius: var(--radius-card);
+}
+li.graph-row {
+  display: flex;
+  align-items: baseline;
+  gap: 0.35rem 0.75rem;
+  padding: 0.7rem 0;
+  border-bottom: 1px solid var(--surface-line);
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+}
+li.graph-row:last-child { border-bottom: 0; }
+.graph-row-top {
+  display: flex;
+  align-items: baseline;
+  gap: 0.35rem 0.75rem;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.graph-name {
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  color: var(--surface-ink);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.graph-name:hover { text-decoration: underline; text-decoration-color: var(--teal); }
+.graph-summary {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: var(--font-body);
+  font-size: 1rem;
+  color: var(--surface-ink-dim);
+}
+.graph-meta { color: var(--surface-ink-dim); white-space: nowrap; }
+.graph-install { display: inline-flex; gap: 0.5rem; align-items: stretch; margin-left: auto; flex: none; }
+.graph-install code {
+  display: flex;
+  align-items: center;
+  padding: 0.35rem 0.6rem;
+  background: var(--command-bg);
+  border: 1px solid var(--command-line);
+  border-radius: var(--radius-ctl);
+  color: var(--surface-ink);
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  line-height: 1.5;
+  white-space: nowrap;
+  overflow-x: auto;
+}
+@media (max-width: 639px) {
+  li.graph-row { flex-direction: column; align-items: stretch; }
+  .graph-install { margin-left: 0; }
+  .graph-install code { flex: 1; }
 }
 
 ol.cards {
@@ -1816,7 +2029,7 @@ ul.sources li { margin: 0 0 0.35rem; }
   font-size: 0.78rem;
   cursor: pointer;
 }
-.copy:hover { border-color: var(--teal); }
+.copy:hover { border-color: var(--surface-ink-dim); }
 /* The word swaps between Copy and Copied without resizing the button, so
  * neither the icon nor the row moves while the icon morphs. */
 .copy-text { display: inline-block; min-width: 3.4rem; }
@@ -1910,7 +2123,7 @@ figure.plate.is-live {
   font-size: 1rem;
   cursor: pointer;
 }
-.plate-controls button:hover { border-color: var(--teal); }
+.plate-controls button:hover { border-color: var(--surface-ink-dim); }
 .plate-options { margin: 0 0 0.75rem; }
 .plate-error-toggle {
   display: inline-flex;
@@ -1922,7 +2135,7 @@ figure.plate.is-live {
   color: var(--surface-ink-dim);
   cursor: pointer;
 }
-.plate-error-toggle input { width: 1rem; height: 1rem; accent-color: var(--teal); }
+.plate-error-toggle input { width: 1rem; height: 1rem; accent-color: var(--surface-ink-dim); }
 
 .readme { font-family: var(--font-body); font-size: 1.05rem; line-height: 1.6; }
 .readme h1, .readme h2, .readme h3 {
@@ -1947,7 +2160,7 @@ figure.plate.is-live {
 }
 .readme code { font-family: var(--font-mono); font-size: 0.9em; }
 .readme img { max-width: 100%; height: auto; }
-.busy { padding: 0.25rem 0 0.25rem 1rem; border-left: 3px solid var(--teal); }
+.busy { padding: 0.25rem 0 0.25rem 1rem; border-left: 3px solid var(--surface-line); }
 .busy-error {
   background: var(--tint-error);
   border: 1px solid var(--tint-line);
@@ -2053,7 +2266,7 @@ pre.run-command code, pre.run-prompt-text code { font-family: inherit; overflow-
 }
 .review-pill { padding: 0.35rem 0.8rem; font-size: 1rem; }
 .review-chip { padding: 0.1rem 0.5rem; font-size: 0.78rem; }
-.review-looks-safe { --verdict: var(--canopy); }
+.review-looks-safe { --verdict: var(--surface-ink); }
 .review-needs-look { --verdict: var(--attention); }
 .review-flagged { --verdict: var(--err-label); }
 .review-reasons { font-family: var(--font-body); font-size: 1rem; color: var(--surface-ink-dim); }
@@ -2261,6 +2474,7 @@ exports[`route snapshots > renders /n/<slug> with the one node 1`] = `
 <title>hello-node · graphs.univerlab.org</title>
 <meta name="description" content="Example catalogue node: drafts an implementation plan.">
 <link rel="stylesheet" href="/look/tokens.css">
+<link rel="stylesheet" href="/look/theme-warm.css">
 <link rel="stylesheet" href="/look/fonts/fonts.css">
 <link rel="stylesheet" href="/look/colophon/colophon.css">
 <link rel="stylesheet" href="/look/banner/banner.css">
@@ -2337,7 +2551,7 @@ a:hover { text-decoration-thickness: 2px; }
   font-size: 0.82rem;
 }
 .site-nav a { color: var(--surface-ink-dim); text-decoration: none; }
-.site-nav a:hover { color: var(--surface-ink); text-decoration: underline; text-decoration-color: var(--teal); }
+.site-nav a:hover { color: var(--surface-ink); text-decoration: underline; text-decoration-color: var(--surface-ink-dim); }
 
 .search { display: flex; gap: 0.5rem; margin: 0; }
 main .search { margin: 0 0 1.5rem; }
@@ -2471,7 +2685,7 @@ li.row:last-child { border-bottom: 0; }
   width: 0.55rem;
   height: 0.55rem;
   border-radius: 50%;
-  background: var(--nc, var(--canopy));
+  background: var(--nc, var(--surface-ink-dim));
 }
 /* The command field and its Copy button share one height: each stretches
  * to the other's, so the pair reads as a single control on every host
@@ -2497,6 +2711,76 @@ li.row:last-child { border-bottom: 0; }
   font-family: var(--font-body);
   font-size: 1rem;
   color: var(--surface-ink-dim);
+}
+
+/* The compact graph list: one row per graph — the name as a link, the
+ * one-line summary, the node count, and the install command with its copy
+ * button at the end of the row. The summary truncates to a single line
+ * with an ellipsis; under 640 px the row wraps into two lines, name and
+ * summary on top, the install command with its copy button below. */
+ol.graph-list {
+  list-style: none;
+  margin: 0 0 1.5rem;
+  padding: 0 1rem;
+  background: var(--surface-panel);
+  border: 1px solid var(--surface-line);
+  border-radius: var(--radius-card);
+}
+li.graph-row {
+  display: flex;
+  align-items: baseline;
+  gap: 0.35rem 0.75rem;
+  padding: 0.7rem 0;
+  border-bottom: 1px solid var(--surface-line);
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+}
+li.graph-row:last-child { border-bottom: 0; }
+.graph-row-top {
+  display: flex;
+  align-items: baseline;
+  gap: 0.35rem 0.75rem;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.graph-name {
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  color: var(--surface-ink);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.graph-name:hover { text-decoration: underline; text-decoration-color: var(--teal); }
+.graph-summary {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: var(--font-body);
+  font-size: 1rem;
+  color: var(--surface-ink-dim);
+}
+.graph-meta { color: var(--surface-ink-dim); white-space: nowrap; }
+.graph-install { display: inline-flex; gap: 0.5rem; align-items: stretch; margin-left: auto; flex: none; }
+.graph-install code {
+  display: flex;
+  align-items: center;
+  padding: 0.35rem 0.6rem;
+  background: var(--command-bg);
+  border: 1px solid var(--command-line);
+  border-radius: var(--radius-ctl);
+  color: var(--surface-ink);
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  line-height: 1.5;
+  white-space: nowrap;
+  overflow-x: auto;
+}
+@media (max-width: 639px) {
+  li.graph-row { flex-direction: column; align-items: stretch; }
+  .graph-install { margin-left: 0; }
+  .graph-install code { flex: 1; }
 }
 
 ol.cards {
@@ -2581,7 +2865,7 @@ ul.sources li { margin: 0 0 0.35rem; }
   font-size: 0.78rem;
   cursor: pointer;
 }
-.copy:hover { border-color: var(--teal); }
+.copy:hover { border-color: var(--surface-ink-dim); }
 /* The word swaps between Copy and Copied without resizing the button, so
  * neither the icon nor the row moves while the icon morphs. */
 .copy-text { display: inline-block; min-width: 3.4rem; }
@@ -2675,7 +2959,7 @@ figure.plate.is-live {
   font-size: 1rem;
   cursor: pointer;
 }
-.plate-controls button:hover { border-color: var(--teal); }
+.plate-controls button:hover { border-color: var(--surface-ink-dim); }
 .plate-options { margin: 0 0 0.75rem; }
 .plate-error-toggle {
   display: inline-flex;
@@ -2687,7 +2971,7 @@ figure.plate.is-live {
   color: var(--surface-ink-dim);
   cursor: pointer;
 }
-.plate-error-toggle input { width: 1rem; height: 1rem; accent-color: var(--teal); }
+.plate-error-toggle input { width: 1rem; height: 1rem; accent-color: var(--surface-ink-dim); }
 
 .readme { font-family: var(--font-body); font-size: 1.05rem; line-height: 1.6; }
 .readme h1, .readme h2, .readme h3 {
@@ -2712,7 +2996,7 @@ figure.plate.is-live {
 }
 .readme code { font-family: var(--font-mono); font-size: 0.9em; }
 .readme img { max-width: 100%; height: auto; }
-.busy { padding: 0.25rem 0 0.25rem 1rem; border-left: 3px solid var(--teal); }
+.busy { padding: 0.25rem 0 0.25rem 1rem; border-left: 3px solid var(--surface-line); }
 .busy-error {
   background: var(--tint-error);
   border: 1px solid var(--tint-line);
@@ -2818,7 +3102,7 @@ pre.run-command code, pre.run-prompt-text code { font-family: inherit; overflow-
 }
 .review-pill { padding: 0.35rem 0.8rem; font-size: 1rem; }
 .review-chip { padding: 0.1rem 0.5rem; font-size: 0.78rem; }
-.review-looks-safe { --verdict: var(--canopy); }
+.review-looks-safe { --verdict: var(--surface-ink); }
 .review-needs-look { --verdict: var(--attention); }
 .review-flagged { --verdict: var(--err-label); }
 .review-reasons { font-family: var(--font-body); font-size: 1rem; color: var(--surface-ink-dim); }
@@ -3003,6 +3287,7 @@ exports[`route snapshots > renders /search with community results 1`] = `
 <title>Results for “flow” · graphs.univerlab.org</title>
 <meta name="description" content="A catalogue of Canopy graphs and nodes.">
 <link rel="stylesheet" href="/look/tokens.css">
+<link rel="stylesheet" href="/look/theme-warm.css">
 <link rel="stylesheet" href="/look/fonts/fonts.css">
 <link rel="stylesheet" href="/look/colophon/colophon.css">
 <link rel="stylesheet" href="/look/banner/banner.css">
@@ -3079,7 +3364,7 @@ a:hover { text-decoration-thickness: 2px; }
   font-size: 0.82rem;
 }
 .site-nav a { color: var(--surface-ink-dim); text-decoration: none; }
-.site-nav a:hover { color: var(--surface-ink); text-decoration: underline; text-decoration-color: var(--teal); }
+.site-nav a:hover { color: var(--surface-ink); text-decoration: underline; text-decoration-color: var(--surface-ink-dim); }
 
 .search { display: flex; gap: 0.5rem; margin: 0; }
 main .search { margin: 0 0 1.5rem; }
@@ -3213,7 +3498,7 @@ li.row:last-child { border-bottom: 0; }
   width: 0.55rem;
   height: 0.55rem;
   border-radius: 50%;
-  background: var(--nc, var(--canopy));
+  background: var(--nc, var(--surface-ink-dim));
 }
 /* The command field and its Copy button share one height: each stretches
  * to the other's, so the pair reads as a single control on every host
@@ -3239,6 +3524,76 @@ li.row:last-child { border-bottom: 0; }
   font-family: var(--font-body);
   font-size: 1rem;
   color: var(--surface-ink-dim);
+}
+
+/* The compact graph list: one row per graph — the name as a link, the
+ * one-line summary, the node count, and the install command with its copy
+ * button at the end of the row. The summary truncates to a single line
+ * with an ellipsis; under 640 px the row wraps into two lines, name and
+ * summary on top, the install command with its copy button below. */
+ol.graph-list {
+  list-style: none;
+  margin: 0 0 1.5rem;
+  padding: 0 1rem;
+  background: var(--surface-panel);
+  border: 1px solid var(--surface-line);
+  border-radius: var(--radius-card);
+}
+li.graph-row {
+  display: flex;
+  align-items: baseline;
+  gap: 0.35rem 0.75rem;
+  padding: 0.7rem 0;
+  border-bottom: 1px solid var(--surface-line);
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+}
+li.graph-row:last-child { border-bottom: 0; }
+.graph-row-top {
+  display: flex;
+  align-items: baseline;
+  gap: 0.35rem 0.75rem;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.graph-name {
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  color: var(--surface-ink);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.graph-name:hover { text-decoration: underline; text-decoration-color: var(--teal); }
+.graph-summary {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: var(--font-body);
+  font-size: 1rem;
+  color: var(--surface-ink-dim);
+}
+.graph-meta { color: var(--surface-ink-dim); white-space: nowrap; }
+.graph-install { display: inline-flex; gap: 0.5rem; align-items: stretch; margin-left: auto; flex: none; }
+.graph-install code {
+  display: flex;
+  align-items: center;
+  padding: 0.35rem 0.6rem;
+  background: var(--command-bg);
+  border: 1px solid var(--command-line);
+  border-radius: var(--radius-ctl);
+  color: var(--surface-ink);
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  line-height: 1.5;
+  white-space: nowrap;
+  overflow-x: auto;
+}
+@media (max-width: 639px) {
+  li.graph-row { flex-direction: column; align-items: stretch; }
+  .graph-install { margin-left: 0; }
+  .graph-install code { flex: 1; }
 }
 
 ol.cards {
@@ -3323,7 +3678,7 @@ ul.sources li { margin: 0 0 0.35rem; }
   font-size: 0.78rem;
   cursor: pointer;
 }
-.copy:hover { border-color: var(--teal); }
+.copy:hover { border-color: var(--surface-ink-dim); }
 /* The word swaps between Copy and Copied without resizing the button, so
  * neither the icon nor the row moves while the icon morphs. */
 .copy-text { display: inline-block; min-width: 3.4rem; }
@@ -3417,7 +3772,7 @@ figure.plate.is-live {
   font-size: 1rem;
   cursor: pointer;
 }
-.plate-controls button:hover { border-color: var(--teal); }
+.plate-controls button:hover { border-color: var(--surface-ink-dim); }
 .plate-options { margin: 0 0 0.75rem; }
 .plate-error-toggle {
   display: inline-flex;
@@ -3429,7 +3784,7 @@ figure.plate.is-live {
   color: var(--surface-ink-dim);
   cursor: pointer;
 }
-.plate-error-toggle input { width: 1rem; height: 1rem; accent-color: var(--teal); }
+.plate-error-toggle input { width: 1rem; height: 1rem; accent-color: var(--surface-ink-dim); }
 
 .readme { font-family: var(--font-body); font-size: 1.05rem; line-height: 1.6; }
 .readme h1, .readme h2, .readme h3 {
@@ -3454,7 +3809,7 @@ figure.plate.is-live {
 }
 .readme code { font-family: var(--font-mono); font-size: 0.9em; }
 .readme img { max-width: 100%; height: auto; }
-.busy { padding: 0.25rem 0 0.25rem 1rem; border-left: 3px solid var(--teal); }
+.busy { padding: 0.25rem 0 0.25rem 1rem; border-left: 3px solid var(--surface-line); }
 .busy-error {
   background: var(--tint-error);
   border: 1px solid var(--tint-line);
@@ -3560,7 +3915,7 @@ pre.run-command code, pre.run-prompt-text code { font-family: inherit; overflow-
 }
 .review-pill { padding: 0.35rem 0.8rem; font-size: 1rem; }
 .review-chip { padding: 0.1rem 0.5rem; font-size: 0.78rem; }
-.review-looks-safe { --verdict: var(--canopy); }
+.review-looks-safe { --verdict: var(--surface-ink); }
 .review-needs-look { --verdict: var(--attention); }
 .review-flagged { --verdict: var(--err-label); }
 .review-reasons { font-family: var(--font-body); font-size: 1rem; color: var(--surface-ink-dim); }
@@ -3680,7 +4035,8 @@ pre.prompt, pre.hash {
 <form class="search" action="/search" method="get" role="search"><label class="sr-only" for="q">Search graphs and nodes</label><input id="q" name="q" type="search" value="flow" placeholder="hello-graph" autocomplete="off"><button type="submit"><svg xmlns="http://www.w3.org/2000/svg" class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg><span>Search</span></button></form>
 <h1 class="index-title">Results for “flow”</h1>
 <nav class="tabs"><a href="/search?q=flow&sort=top" aria-current="page">Top</a><a href="/search?q=flow&sort=new">New</a></nav>
-<ol class="index"><li class="row"><a class="row-name" href="/g/acme/things/flow">hello-graph</a><span class="row-source">acme/things</span><span class="kind"><svg xmlns="http://www.w3.org/2000/svg" class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="8" height="8" x="3" y="3" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/><rect width="8" height="8" x="13" y="13" rx="2"/></svg><span>graph</span></span><span class="row-meta">4 nodes</span><span class="row-meta"><svg xmlns="http://www.w3.org/2000/svg" class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z"/></svg> 2 stars</span><span class="row-install"><code>canopy graph install acme/things/flow</code><button type="button" class="copy" data-copy="canopy graph install acme/things/flow" data-label="Copy" data-done="Copied" aria-label="Copy the install command to the clipboard"><span class="copy-icon" data-icon="copy"><svg xmlns="http://www.w3.org/2000/svg" class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg></span><span class="copy-text">Copy</span></button></span><span class="row-desc">Minimal example graph: implement, check, gate, and a router with two routes.</span></li></ol>
+<h2 class="kicker">Community</h2>
+<ol class="graph-list"><li class="graph-row"><span class="graph-row-top"><a class="graph-name" href="/g/acme/things/flow">hello-graph</a><span class="row-source">acme/things</span><span class="graph-summary">Minimal example graph: implement, check, gate, and a router with two routes.</span><span class="graph-meta">4 nodes</span></span><span class="graph-install"><code>canopy graph install acme/things/flow</code><button type="button" class="copy" data-copy="canopy graph install acme/things/flow" data-label="Copy" data-done="Copied" aria-label="Copy the install command to the clipboard"><span class="copy-icon" data-icon="copy"><svg xmlns="http://www.w3.org/2000/svg" class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg></span><span class="copy-text">Copy</span></button></span></li></ol>
 </main>
 <footer class="look-colophon">
   <div class="frieze">
@@ -3736,6 +4092,7 @@ exports[`the plate drawing > draws the five nodes as Canopy shapes in the viewpo
 <title>hello-graph · graphs.univerlab.org</title>
 <meta name="description" content="Five nodes with one fail edge, for the drawing test.">
 <link rel="stylesheet" href="/look/tokens.css">
+<link rel="stylesheet" href="/look/theme-warm.css">
 <link rel="stylesheet" href="/look/fonts/fonts.css">
 <link rel="stylesheet" href="/look/colophon/colophon.css">
 <link rel="stylesheet" href="/look/banner/banner.css">
@@ -3812,7 +4169,7 @@ a:hover { text-decoration-thickness: 2px; }
   font-size: 0.82rem;
 }
 .site-nav a { color: var(--surface-ink-dim); text-decoration: none; }
-.site-nav a:hover { color: var(--surface-ink); text-decoration: underline; text-decoration-color: var(--teal); }
+.site-nav a:hover { color: var(--surface-ink); text-decoration: underline; text-decoration-color: var(--surface-ink-dim); }
 
 .search { display: flex; gap: 0.5rem; margin: 0; }
 main .search { margin: 0 0 1.5rem; }
@@ -3946,7 +4303,7 @@ li.row:last-child { border-bottom: 0; }
   width: 0.55rem;
   height: 0.55rem;
   border-radius: 50%;
-  background: var(--nc, var(--canopy));
+  background: var(--nc, var(--surface-ink-dim));
 }
 /* The command field and its Copy button share one height: each stretches
  * to the other's, so the pair reads as a single control on every host
@@ -3972,6 +4329,76 @@ li.row:last-child { border-bottom: 0; }
   font-family: var(--font-body);
   font-size: 1rem;
   color: var(--surface-ink-dim);
+}
+
+/* The compact graph list: one row per graph — the name as a link, the
+ * one-line summary, the node count, and the install command with its copy
+ * button at the end of the row. The summary truncates to a single line
+ * with an ellipsis; under 640 px the row wraps into two lines, name and
+ * summary on top, the install command with its copy button below. */
+ol.graph-list {
+  list-style: none;
+  margin: 0 0 1.5rem;
+  padding: 0 1rem;
+  background: var(--surface-panel);
+  border: 1px solid var(--surface-line);
+  border-radius: var(--radius-card);
+}
+li.graph-row {
+  display: flex;
+  align-items: baseline;
+  gap: 0.35rem 0.75rem;
+  padding: 0.7rem 0;
+  border-bottom: 1px solid var(--surface-line);
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+}
+li.graph-row:last-child { border-bottom: 0; }
+.graph-row-top {
+  display: flex;
+  align-items: baseline;
+  gap: 0.35rem 0.75rem;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.graph-name {
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  color: var(--surface-ink);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.graph-name:hover { text-decoration: underline; text-decoration-color: var(--teal); }
+.graph-summary {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: var(--font-body);
+  font-size: 1rem;
+  color: var(--surface-ink-dim);
+}
+.graph-meta { color: var(--surface-ink-dim); white-space: nowrap; }
+.graph-install { display: inline-flex; gap: 0.5rem; align-items: stretch; margin-left: auto; flex: none; }
+.graph-install code {
+  display: flex;
+  align-items: center;
+  padding: 0.35rem 0.6rem;
+  background: var(--command-bg);
+  border: 1px solid var(--command-line);
+  border-radius: var(--radius-ctl);
+  color: var(--surface-ink);
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  line-height: 1.5;
+  white-space: nowrap;
+  overflow-x: auto;
+}
+@media (max-width: 639px) {
+  li.graph-row { flex-direction: column; align-items: stretch; }
+  .graph-install { margin-left: 0; }
+  .graph-install code { flex: 1; }
 }
 
 ol.cards {
@@ -4056,7 +4483,7 @@ ul.sources li { margin: 0 0 0.35rem; }
   font-size: 0.78rem;
   cursor: pointer;
 }
-.copy:hover { border-color: var(--teal); }
+.copy:hover { border-color: var(--surface-ink-dim); }
 /* The word swaps between Copy and Copied without resizing the button, so
  * neither the icon nor the row moves while the icon morphs. */
 .copy-text { display: inline-block; min-width: 3.4rem; }
@@ -4150,7 +4577,7 @@ figure.plate.is-live {
   font-size: 1rem;
   cursor: pointer;
 }
-.plate-controls button:hover { border-color: var(--teal); }
+.plate-controls button:hover { border-color: var(--surface-ink-dim); }
 .plate-options { margin: 0 0 0.75rem; }
 .plate-error-toggle {
   display: inline-flex;
@@ -4162,7 +4589,7 @@ figure.plate.is-live {
   color: var(--surface-ink-dim);
   cursor: pointer;
 }
-.plate-error-toggle input { width: 1rem; height: 1rem; accent-color: var(--teal); }
+.plate-error-toggle input { width: 1rem; height: 1rem; accent-color: var(--surface-ink-dim); }
 
 .readme { font-family: var(--font-body); font-size: 1.05rem; line-height: 1.6; }
 .readme h1, .readme h2, .readme h3 {
@@ -4187,7 +4614,7 @@ figure.plate.is-live {
 }
 .readme code { font-family: var(--font-mono); font-size: 0.9em; }
 .readme img { max-width: 100%; height: auto; }
-.busy { padding: 0.25rem 0 0.25rem 1rem; border-left: 3px solid var(--teal); }
+.busy { padding: 0.25rem 0 0.25rem 1rem; border-left: 3px solid var(--surface-line); }
 .busy-error {
   background: var(--tint-error);
   border: 1px solid var(--tint-line);
@@ -4293,7 +4720,7 @@ pre.run-command code, pre.run-prompt-text code { font-family: inherit; overflow-
 }
 .review-pill { padding: 0.35rem 0.8rem; font-size: 1rem; }
 .review-chip { padding: 0.1rem 0.5rem; font-size: 0.78rem; }
-.review-looks-safe { --verdict: var(--canopy); }
+.review-looks-safe { --verdict: var(--surface-ink); }
 .review-needs-look { --verdict: var(--attention); }
 .review-flagged { --verdict: var(--err-label); }
 .review-reasons { font-family: var(--font-body); font-size: 1rem; color: var(--surface-ink-dim); }
