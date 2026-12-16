@@ -754,3 +754,125 @@ describe("live room", () => {
     expect(await closed).toBe(4009);
   });
 });
+
+describe("host sign-in expiry", () => {
+  const rejectedUrl = (hostId: string, label: string, at: number): string =>
+    `https://user-room/internal/host-rejected?${new URLSearchParams({ host_id: hostId, label, rejected_at: String(at) })}`;
+  const seenUrl = (hostId: string, uid: number, label: string): string =>
+    `https://user-room/internal/host-seen?${new URLSearchParams({ host_id: hostId, uid: String(uid), label })}`;
+
+  it("shows a rejected host as needs_login", async () => {
+    const { room } = await setup();
+    const device = clientOf(room.fetch(upgradeRequest("device")));
+    device.accept();
+    expect(JSON.parse(await nextMessage(device))).toEqual({
+      from: "relay",
+      body: { t: "hosts", items: [] },
+    });
+    const pushed = nextMessage(device);
+    const recorded = room.fetch(new Request(rejectedUrl(HOST_ID, "devbox", 1700000000), { method: "POST" }));
+    expect(recorded.status).toBe(200);
+    expect(JSON.parse(await pushed)).toEqual({
+      from: "relay",
+      body: { t: "hosts", items: [{ host_id: HOST_ID, label: "devbox", state: "needs_login" }] },
+    });
+  });
+
+  it("lists live hosts first, then expired hosts sorted by id", async () => {
+    const { room } = await setup();
+    room.fetch(upgradeRequest("host", { "x-relay-host-id": OTHER_HOST_ID, "x-relay-label": "live" }));
+    expect(room.fetch(new Request(rejectedUrl(OTHER_HOST_ID, "live", 1700000001), { method: "POST" })).status).toBe(
+      200,
+    );
+    expect(room.fetch(new Request(rejectedUrl(HOST_ID, "devbox", 1700000000), { method: "POST" })).status).toBe(
+      200,
+    );
+    const device = clientOf(room.fetch(upgradeRequest("device")));
+    device.accept();
+    expect(JSON.parse(await nextMessage(device))).toEqual({
+      from: "relay",
+      body: {
+        t: "hosts",
+        items: [
+          { host_id: OTHER_HOST_ID, label: "live" },
+          { host_id: HOST_ID, label: "devbox", state: "needs_login" },
+        ],
+      },
+    });
+  });
+
+  it("clears the rejection when the host connects and keeps live items stateless", async () => {
+    const shared = new Map<string, unknown>();
+    const firstState = new FakeRoomState(shared);
+    const first = new UserRoom(firstState);
+    await first.ready;
+    const device = clientOf(first.fetch(upgradeRequest("device")));
+    device.accept();
+    await nextMessage(device);
+    expect(first.fetch(new Request(rejectedUrl(HOST_ID, "devbox", 1700000000), { method: "POST" })).status).toBe(
+      200,
+    );
+    expect(JSON.parse(await nextMessage(device)).body.items).toEqual([
+      { host_id: HOST_ID, label: "devbox", state: "needs_login" },
+    ]);
+    const cleared = nextMessage(device);
+    first.fetch(upgradeRequest("host", { "x-relay-host-id": HOST_ID, "x-relay-label": "devbox" }));
+    const frame = JSON.parse(await cleared);
+    expect(frame).toEqual({
+      from: "relay",
+      body: { t: "hosts", items: [{ host_id: HOST_ID, label: "devbox" }] },
+    });
+    expect("state" in frame.body.items[0]).toBe(false);
+    expect(first.rejected).toEqual({});
+    await firstState.drainWrites();
+    const second = new UserRoom(new FakeRoomState(shared));
+    await second.ready;
+    expect(second.rejected).toEqual({});
+  });
+
+  it("persists rejections and the directory over a shared-map eviction", async () => {
+    const shared = new Map<string, unknown>();
+    const firstState = new FakeRoomState(shared);
+    const first = new UserRoom(firstState);
+    await first.ready;
+    expect(first.fetch(new Request(seenUrl(HOST_ID, 456, "devbox"), { method: "POST" })).status).toBe(200);
+    expect(first.fetch(new Request(rejectedUrl(HOST_ID, "devbox", 1700000000), { method: "POST" })).status).toBe(
+      200,
+    );
+    await firstState.drainWrites();
+    const second = new UserRoom(new FakeRoomState(shared));
+    await second.ready;
+    expect(second.rejected).toEqual({ [HOST_ID]: { rejected_at: 1700000000, label: "devbox" } });
+    expect(second.directory[HOST_ID]).toMatchObject({ uid: 456, label: "devbox" });
+    const lookup = second.fetch(new Request(`https://user-room/internal/host-lookup?host_id=${HOST_ID}`));
+    expect(lookup.status).toBe(200);
+    expect(await lookup.json()).toEqual({ uid: 456, label: "devbox" });
+    const device = clientOf(second.fetch(upgradeRequest("device")));
+    device.accept();
+    expect(JSON.parse(await nextMessage(device))).toEqual({
+      from: "relay",
+      body: { t: "hosts", items: [{ host_id: HOST_ID, label: "devbox", state: "needs_login" }] },
+    });
+  });
+
+  it("answers the directory lookup and 404s unknown hosts", async () => {
+    const { room } = await setup();
+    expect(room.fetch(new Request(`https://user-room/internal/host-lookup?host_id=${HOST_ID}`)).status).toBe(404);
+    expect(room.fetch(new Request(seenUrl(HOST_ID, 456, "devbox"), { method: "POST" })).status).toBe(200);
+    const found = room.fetch(new Request(`https://user-room/internal/host-lookup?host_id=${HOST_ID}`));
+    expect(found.status).toBe(200);
+    expect(await found.json()).toEqual({ uid: 456, label: "devbox" });
+  });
+
+  it("caps rejections at 20, pruning the oldest", async () => {
+    const { room } = await setup();
+    for (let index = 0; index < 21; index += 1) {
+      const id = index.toString(16).padStart(16, "0");
+      const recorded = room.fetch(new Request(rejectedUrl(id, "h", 1700000000 + index), { method: "POST" }));
+      expect(recorded.status).toBe(200);
+    }
+    expect(Object.keys(room.rejected)).toHaveLength(20);
+    expect(room.rejected["0000000000000000"]).toBeUndefined();
+    expect(room.rejected["0000000000000014"]).toEqual({ rejected_at: 1700000020, label: "h" });
+  });
+});

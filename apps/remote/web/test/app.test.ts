@@ -422,6 +422,17 @@ describe("createShell", () => {
     expect(calls.pairs[0]?.hostId).toBe("h1");
   });
 
+  it("never pairs with a host whose sign-in expired", () => {
+    shell.setLogin("octo");
+    shell.setOnlineHosts([{ host_id: "h1", label: "Host one", state: "needs_login" }]);
+    shell.showPair("7K3QH-M9P2X");
+    query<HTMLFormElement>("#pair-form").dispatchEvent(
+      new Event("submit", { bubbles: true, cancelable: true }),
+    );
+    expect(calls.pairs).toHaveLength(0);
+    expect(query("#pair-error").textContent).toBe("No hosts online");
+  });
+
   it("shows the host picker with connect buttons", () => {
     shell.setLogin("octo");
     shell.setPairedHosts([

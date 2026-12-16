@@ -10,9 +10,13 @@
  */
 import { sha256Hex } from "./codec.js";
 import { sessionCookieValue, verifySession, type RevokedKV } from "./auth.js";
-import { verifyHostToken } from "./github.js";
+import { fetchUserStatus } from "./github.js";
 import { isOriginAllowed, parseAllowedOrigins } from "./origin.js";
 import {
+  HOST_DIRECTORY_ROOM_NAME,
+  HOST_LOOKUP_PATH,
+  HOST_REJECTED_PATH,
+  HOST_SEEN_PATH,
   RELAY_HOST_ID_HEADER,
   RELAY_INVITE_HASH_HEADER,
   RELAY_LABEL_HEADER,
@@ -162,7 +166,16 @@ export async function handleDeviceWs(req: Request, env: WsEnv): Promise<Response
   );
 }
 
-/** A host socket: GitHub token plus id and label, verified then forwarded. */
+/**
+ * A host socket: GitHub token plus id and label, verified then forwarded.
+ *
+ * A rejected token (401 at GitHub) records the host in its owner's room
+ * through the host directory — the 401 carries no uid, so the directory
+ * maps the host id to the owner first — and the device page shows the
+ * host as `needs_login`. An upstream failure answers 503 and touches no
+ * room. A verified host writes the directory, then the room clears any
+ * rejection when it accepts the socket.
+ */
 export async function handleHostWs(
   req: Request,
   env: WsEnv,
@@ -181,9 +194,68 @@ export async function handleHostWs(
   if (label === null || label.length < 1 || label.length > 64) {
     return json({ error: "bad_label" }, 400);
   }
-  const user = await verifyHostToken(bearer[1] as string, fetchImpl);
-  if (user === null) {
+  const status = await fetchUserStatus(bearer[1] as string, fetchImpl);
+  if (status.kind === "upstream") {
+    return json({ error: "upstream" }, 503);
+  }
+  if (status.kind === "unauth") {
+    await recordRejection(env, hostId, label);
     return json({ error: "unauthorized" }, 401);
   }
-  return forward(req, roomFor(env, user.id), "host", hostId, label);
+  await recordSeen(env, hostId, status.user.id, label);
+  return forward(req, roomFor(env, status.user.id), "host", hostId, label);
+}
+
+/** The directory room, keyed by its fixed name. */
+function directoryRoom(env: WsEnv): RoomStub {
+  return env.USER_ROOM.get(env.USER_ROOM.idFromName(HOST_DIRECTORY_ROOM_NAME));
+}
+
+/**
+ * Record a verified host in the directory. Failures never block the
+ * connection: the room still forwards below.
+ */
+async function recordSeen(env: WsEnv, hostId: string, uid: number, label: string): Promise<void> {
+  try {
+    const params = new URLSearchParams({ host_id: hostId, uid: String(uid), label });
+    await directoryRoom(env).fetch(new Request(`https://user-room${HOST_SEEN_PATH}?${params}`, { method: "POST" }));
+  } catch {
+    // The directory is a hint; the live connection is what matters.
+  }
+}
+
+/**
+ * Record a 401 rejection in the owner's room so the device page shows
+ * `needs_login`. Unknown host ids (never seen) record nothing; failures
+ * still answer 401.
+ */
+async function recordRejection(env: WsEnv, hostId: string, label: string): Promise<void> {
+  try {
+    const lookup = new URLSearchParams({ host_id: hostId });
+    const found = await directoryRoom(env).fetch(
+      new Request(`https://user-room${HOST_LOOKUP_PATH}?${lookup}`),
+    );
+    if (!found.ok) {
+      return;
+    }
+    let uid: unknown;
+    try {
+      uid = (await found.json() as Record<string, unknown>)["uid"];
+    } catch {
+      return;
+    }
+    if (typeof uid !== "number" || !Number.isSafeInteger(uid) || uid <= 0) {
+      return;
+    }
+    const params = new URLSearchParams({
+      host_id: hostId,
+      label,
+      rejected_at: String(Math.floor(Date.now() / 1000)),
+    });
+    await env.USER_ROOM.get(env.USER_ROOM.idFromName(String(uid))).fetch(
+      new Request(`https://user-room${HOST_REJECTED_PATH}?${params}`, { method: "POST" }),
+    );
+  } catch {
+    // A missing directory still answers 401 below.
+  }
 }

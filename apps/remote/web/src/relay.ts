@@ -10,6 +10,11 @@ export interface RelayFrame {
 export interface OnlineHost {
   host_id: string;
   label: string;
+  /**
+   * Present only when the host's sign-in expired: `needs_login`. Older
+   * relays never send it; anything else is dropped on parse.
+   */
+  state?: string;
 }
 
 export type WebSocketFactory = (url: string) => WebSocket;
@@ -75,7 +80,13 @@ export function parseHostsList(body: unknown): OnlineHost[] | null {
     }
     const row = item as Record<string, unknown>;
     if (typeof row.host_id === "string" && typeof row.label === "string") {
-      items.push({ host_id: row.host_id, label: row.label });
+      // Unknown or older relays send no state; only `needs_login` is
+      // kept, so a future or bogus value never changes the page.
+      if (row.state === "needs_login") {
+        items.push({ host_id: row.host_id, label: row.label, state: "needs_login" });
+      } else {
+        items.push({ host_id: row.host_id, label: row.label });
+      }
     }
   }
   return items;

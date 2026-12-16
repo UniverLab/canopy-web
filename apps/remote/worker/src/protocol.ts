@@ -98,7 +98,41 @@ export interface RoomAttachment {
 export interface HostItem {
   host_id: string;
   label: string;
+  /**
+   * Present only when the host's sign-in expired: `needs_login`. Omitted
+   * for online hosts; older clients ignore the field.
+   */
+  state?: string;
 }
+
+/**
+ * The fixed-name UserRoom holding the host directory: host_id to uid and
+ * label. A 401 carries no uid, so the Worker cannot address the owner's
+ * room; it reads this room first, then writes the rejection to the uid
+ * room. Success writes here.
+ */
+export const HOST_DIRECTORY_ROOM_NAME = "host-directory";
+
+/** The Worker records a verified host here: `{host_id, uid, label}`. */
+export const HOST_SEEN_PATH = "/internal/host-seen";
+
+/** The Worker records a rejected host here: `{host_id, label, rejected_at}`. */
+export const HOST_REJECTED_PATH = "/internal/host-rejected";
+
+/** The Worker looks a host id up here: `GET ?host_id=...` answers `{uid, label}` or 404. */
+export const HOST_LOOKUP_PATH = "/internal/host-lookup";
+
+/** Storage key holding the rejected hosts map in a uid room. */
+export const HOST_REJECTED_KEY = "hostRejected";
+
+/** Storage key holding the host directory map in the directory room. */
+export const HOST_DIRECTORY_KEY = "hostDirectory";
+
+/** Most rejected hosts one uid room keeps; older entries prune first. */
+export const MAX_REJECTED_HOSTS = 20;
+
+/** Most directory entries the directory room keeps; older entries prune first. */
+export const MAX_DIRECTORY_HOSTS = 500;
 
 /**
  * The security headers every response carries.

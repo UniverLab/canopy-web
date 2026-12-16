@@ -479,9 +479,11 @@ export function createShell(
       pairError = null;
       pairBusy = false;
       beginRoute();
+      // A host whose sign-in expired is never preselected for pairing.
+      const connectable = online.filter((host) => host.state !== "needs_login");
       draft = {
         code: prefillCode ?? draft.code,
-        hostId: online.length === 1 && online[0] ? online[0].host_id : draft.hostId,
+        hostId: connectable.length === 1 && connectable[0] ? connectable[0].host_id : draft.hostId,
         label: draft.label === "" ? defaultDeviceLabel() : draft.label,
       };
       render();
@@ -561,8 +563,9 @@ export function createShell(
       online = hosts;
       if (route === "pair") {
         snapshotDraft();
-        if (online.length === 1 && online[0] && draft.hostId === "") {
-          draft.hostId = online[0].host_id;
+        const connectable = online.filter((host) => host.state !== "needs_login");
+        if (connectable.length === 1 && connectable[0] && draft.hostId === "") {
+          draft.hostId = connectable[0].host_id;
         }
         render();
       }

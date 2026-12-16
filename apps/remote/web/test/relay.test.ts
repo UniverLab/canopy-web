@@ -115,3 +115,26 @@ describe("parseHostsList", () => {
     expect(parseHostsList({ t: "hosts" })).toBeNull();
   });
 });
+
+describe("parseHostsList host state", () => {
+  it("keeps needs_login so the page can name the fix", () => {
+    expect(
+      parseHostsList({ t: "hosts", items: [{ host_id: "a", label: "A", state: "needs_login" }] }),
+    ).toEqual([{ host_id: "a", label: "A", state: "needs_login" }]);
+  });
+
+  it("drops bogus, non-string or missing states", () => {
+    expect(parseHostsList({ t: "hosts", items: [{ host_id: "a", label: "A" }] })).toEqual([
+      { host_id: "a", label: "A" },
+    ]);
+    expect(parseHostsList({ t: "hosts", items: [{ host_id: "a", label: "A", state: "online" }] })).toEqual([
+      { host_id: "a", label: "A" },
+    ]);
+    expect(parseHostsList({ t: "hosts", items: [{ host_id: "a", label: "A", state: 42 }] })).toEqual([
+      { host_id: "a", label: "A" },
+    ]);
+    expect(parseHostsList({ t: "hosts", items: [{ host_id: "a", label: "A", state: null }] })).toEqual([
+      { host_id: "a", label: "A" },
+    ]);
+  });
+});

@@ -106,13 +106,16 @@ export function wireConnActions(
 }
 
 export function renderHostOptions(online: OnlineHost[], draftHostId: string): string {
-  if (online.length === 0) {
+  // A host whose sign-in expired is never offered for pairing or
+  // connecting: the page tells the user to sign in again instead.
+  const connectable = online.filter((host) => host.state !== "needs_login");
+  if (connectable.length === 0) {
     return `<option value="" selected>No hosts online</option>`;
   }
-  if (online.length === 1 && online[0]) {
-    return `<option value="${esc(online[0].host_id)}" selected>${esc(online[0].label)}</option>`;
+  if (connectable.length === 1 && connectable[0]) {
+    return `<option value="${esc(connectable[0].host_id)}" selected>${esc(connectable[0].label)}</option>`;
   }
-  const options = online.map(
+  const options = connectable.map(
     (host) =>
       `<option value="${esc(host.host_id)}"${host.host_id === draftHostId ? " selected" : ""}>${esc(host.label)}</option>`,
   );

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { renderPair } from "../src/entry-views.js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { renderHosts, renderPair } from "../src/entry-views.js";
 import type { EntryViewHooks } from "../src/entry-views.js";
 
 function entryHooks(overrides: Partial<EntryViewHooks> = {}): EntryViewHooks {
@@ -40,5 +40,111 @@ describe("entry views", () => {
     expect(hint?.querySelector("code")?.textContent).toBe("canopy remote pair");
     const codeLabel = root.querySelector("#pair-code")?.closest("label");
     expect(codeLabel?.nextElementSibling).toBe(hint);
+  });
+});
+
+describe("expired host sign-in", () => {
+  let root: HTMLDivElement;
+
+  beforeEach(() => {
+    root = document.createElement("div");
+    document.body.appendChild(root);
+  });
+
+  afterEach(() => {
+    root.remove();
+    document.body.innerHTML = "";
+  });
+
+  it("names the fix with a copy button and no Connect", () => {
+    renderHosts(
+      root,
+      entryHooks({
+        paired: () => [{ host_id: "h1", label: "demo host" }],
+        online: () => [{ host_id: "h1", label: "demo host", state: "needs_login" }],
+      }),
+    );
+    const row = root.querySelector("#host-list li");
+    expect(row?.querySelector("[data-connect]")).toBeNull();
+    expect(row?.textContent).toContain("This host's sign-in expired. On the host, run:");
+    expect(row?.querySelector("code")?.textContent).toBe("canopy remote login");
+    const copy = row?.querySelector<HTMLButtonElement>("[data-copy]");
+    expect(copy?.getAttribute("data-copy")).toBe("canopy remote login");
+    expect(copy?.querySelector("span")?.textContent).toBe("Copy");
+  });
+
+  it("copies the login command on tap", async () => {
+    const writeText = vi.fn(async (): Promise<void> => undefined);
+    Object.defineProperty(globalThis.navigator, "clipboard", { value: { writeText }, configurable: true });
+    try {
+      renderHosts(
+        root,
+        entryHooks({
+          paired: () => [{ host_id: "h1", label: "demo host" }],
+          online: () => [{ host_id: "h1", label: "demo host", state: "needs_login" }],
+        }),
+      );
+      const copy = root.querySelector<HTMLButtonElement>("[data-copy]");
+      copy?.click();
+      expect(writeText).toHaveBeenCalledWith("canopy remote login");
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(copy?.querySelector("span")?.textContent).toBe("Copied");
+    } finally {
+      delete (globalThis.navigator as unknown as Record<string, unknown>)["clipboard"];
+    }
+  });
+
+  it("offers no pairing target when only expired hosts remain", () => {
+    let error: string | null = null;
+    let paired = 0;
+    renderPair(
+      root,
+      entryHooks({
+        online: () => [{ host_id: "h1", label: "demo host", state: "needs_login" }],
+        draft: () => ({ code: "7K3QH-M9P2X", hostId: "", label: "" }),
+        setPairError: (message) => {
+          error = message;
+        },
+        onPair: () => {
+          paired += 1;
+        },
+      }),
+    );
+    const select = root.querySelector<HTMLSelectElement>("#pair-host");
+    expect(select?.disabled).toBe(true);
+    expect(select?.querySelector("option")?.textContent).toBe("No hosts online");
+    root
+      .querySelector<HTMLFormElement>("#pair-form")
+      ?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    expect(paired).toBe(0);
+    expect(error).toBe("No hosts online");
+  });
+
+  it("keeps offering healthy hosts for connection", () => {
+    const connected: string[] = [];
+    renderHosts(
+      root,
+      entryHooks({
+        paired: () => [
+          { host_id: "h1", label: "demo host" },
+          { host_id: "h2", label: "old host" },
+        ],
+        online: () => [
+          { host_id: "h1", label: "demo host" },
+          { host_id: "h2", label: "old host", state: "needs_login" },
+        ],
+        onConnect: (hostId) => {
+          connected.push(hostId);
+        },
+      }),
+    );
+    const rows = [...root.querySelectorAll("#host-list li")];
+    expect(rows).toHaveLength(2);
+    const connect = rows[0]?.querySelector<HTMLButtonElement>("[data-connect]");
+    expect(connect?.getAttribute("data-connect")).toBe("h1");
+    connect?.click();
+    expect(connected).toEqual(["h1"]);
+    expect(rows[1]?.querySelector("[data-connect]")).toBeNull();
+    expect(rows[1]?.textContent).toContain("This host's sign-in expired.");
   });
 });

@@ -71,6 +71,9 @@ Schedule while it is on.
 
 ## Starting or resuming a session
 
+When a host's GitHub sign-in expires, its row on the host list names the fix — run
+`canopy remote login` on the host — with a Copy button, instead of offering Connect.
+
 **New session** starts one on the host: pick Agent or Terminal, then the
 harness and directory (the host's last one is prefilled), optionally yolo, a
 name and a first prompt. Yolo stays disabled for a harness that cannot skip

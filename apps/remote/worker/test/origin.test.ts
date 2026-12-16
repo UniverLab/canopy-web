@@ -353,6 +353,7 @@ describe("untouched doors", () => {
       fake.fetchImpl,
     );
     expect(response.status).toBe(200);
-    expect(namespace.names).toEqual(["456"]);
+    // A verified host writes the host directory before the forward.
+    expect(namespace.names).toEqual(["host-directory", "456"]);
   });
 });

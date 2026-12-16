@@ -19,6 +19,8 @@
 import { decodeLabel } from "./codec.js";
 import {
   FRAME_MAX_BYTES,
+  HOST_DIRECTORY_KEY,
+  HOST_REJECTED_KEY,
   MAX_DEVICES,
   MAX_GUESTS,
   PAIR_INIT_MAX,
@@ -36,6 +38,14 @@ import {
   type RelayErrorCode,
   type RoomAttachment,
 } from "./protocol.js";
+import {
+  handleHostAuthRequest,
+  needsLoginItems,
+  parseStoredDirectory,
+  parseStoredRejected,
+  type DirectoryMap,
+  type RejectedMap,
+} from "./room-host-auth.js";
 
 /** A hibernating socket, narrowed to what the room uses. */
 export interface RoomSocket {
@@ -294,6 +304,10 @@ export class UserRoom {
   guestAllow: number[] = [];
   /** Live invites the host published; a guest needs one bound to its uid. Set via `guest_allow`. */
   guestInvites: GuestInvite[] = [];
+  /** Offline hosts last rejected with a 401, cleared on connect. */
+  rejected: RejectedMap = {};
+  /** Host ids to owners, kept only in the `host-directory` room. */
+  directory: DirectoryMap = {};
   /** Resolves once the stored guest lists and pair counters have loaded. */
   readonly ready: Promise<void>;
 
@@ -306,16 +320,34 @@ export class UserRoom {
     // reload here, gated before the first event, so a fresh instance over
     // warm storage behaves exactly like the evicted one.
     this.ready = this.state.blockConcurrencyWhile(async () => {
-      const stored = await this.state.storage.get([GUEST_ALLOW_KEY, GUEST_INVITES_KEY, PAIR_INIT_KEY]);
+      const stored = await this.state.storage.get([
+        GUEST_ALLOW_KEY,
+        GUEST_INVITES_KEY,
+        PAIR_INIT_KEY,
+        HOST_REJECTED_KEY,
+        HOST_DIRECTORY_KEY,
+      ]);
       this.guestAllow = parseStoredUids(stored.get(GUEST_ALLOW_KEY));
       this.guestInvites = parseStoredInvites(stored.get(GUEST_INVITES_KEY));
       this.pairInit = parseStoredStamps(stored.get(PAIR_INIT_KEY));
+      this.rejected = parseStoredRejected(stored.get(HOST_REJECTED_KEY));
+      this.directory = parseStoredDirectory(stored.get(HOST_DIRECTORY_KEY));
     });
   }
 
   fetch(request: Request): Response {
     if (request.method === "GET" && new URL(request.url).pathname === HOSTS_PROBE_PATH) {
       return json({ hasHost: this.hasHost() }, 200);
+    }
+    // The host-auth endpoints live in room-host-auth.ts; this lends the maps.
+    const internal = handleHostAuthRequest(
+      request,
+      this,
+      () => this.save(),
+      () => this.broadcastHosts(),
+    );
+    if (internal !== null) {
+      return internal;
     }
     if ((request.headers.get("upgrade") ?? "").toLowerCase() !== "websocket") {
       return json({ error: "upgrade_required" }, 426);
@@ -377,6 +409,11 @@ export class UserRoom {
     if (role === "device") {
       server.send(hostsFrame(this.hostItems()));
     } else if (role === "host") {
+      // A verified connection clears the expired flag for its host id.
+      if (this.rejected[hostId as string] !== undefined) {
+        delete this.rejected[hostId as string];
+        this.save();
+      }
       this.broadcastHosts();
       // A host that (re)connected missed every earlier announcement: hand
       // it the guests it must already be authorizing.
@@ -563,6 +600,8 @@ export class UserRoom {
       [GUEST_ALLOW_KEY]: [...this.guestAllow],
       [GUEST_INVITES_KEY]: this.guestInvites.map((invite) => ({ ...invite })),
       [PAIR_INIT_KEY]: [...this.pairInit],
+      [HOST_REJECTED_KEY]: { ...this.rejected },
+      [HOST_DIRECTORY_KEY]: { ...this.directory },
     });
     this.state.waitUntil(write);
   }
@@ -668,17 +707,19 @@ export class UserRoom {
     return false;
   }
 
-  /** The current hosts, sorted by id. */
+  /** Live hosts sorted by id, then offline rejections as `needs_login`. */
   private hostItems(): HostItem[] {
     const items: HostItem[] = [];
+    const live = new Set<string>();
     for (const socket of this.state.getWebSockets()) {
       const attachment = socket.deserializeAttachment();
       if (attachment?.role === "host" && attachment.host_id !== undefined) {
         items.push({ host_id: attachment.host_id, label: attachment.label ?? "" });
+        live.add(attachment.host_id);
       }
     }
     items.sort((left, right) => (left.host_id < right.host_id ? -1 : left.host_id > right.host_id ? 1 : 0));
-    return items;
+    return [...items, ...needsLoginItems(this.rejected, live)];
   }
 
   /** Push the hosts list to every attached device. Guests never see it. */

@@ -69,11 +69,30 @@ export async function exchangeCode(
   return typeof token === "string" && token !== "" ? token : null;
 }
 
-/** Who a GitHub token belongs to, or null on any non-200. */
-export async function fetchUser(
+/** What a host token check found: verified, rejected, or upstream failure. */
+export type FetchUserStatus =
+  | { kind: "ok"; user: GitHubUser }
+  | { kind: "unauth" }
+  | { kind: "upstream" };
+
+/**
+ * Who a GitHub token belongs to: `ok` caches 5 minutes by SHA-256;
+ * `unauth` is a 401 (or any other 4xx) and records a rejection;
+ * `upstream` is a 5xx, a throw, or an unreadable 200 and never records.
+ */
+export async function fetchUserStatus(
   token: string,
   fetchImpl: typeof fetch = fetch,
-): Promise<GitHubUser | null> {
+): Promise<FetchUserStatus> {
+  const key = await sha256Hex(token);
+  const now = Date.now();
+  const cached = hostCache.get(key);
+  if (cached !== undefined && cached.expiresAt > now) {
+    return { kind: "ok", user: cached.user };
+  }
+  if (cached !== undefined) {
+    hostCache.delete(key);
+  }
   let response: Response;
   try {
     response = await fetchImpl("https://api.github.com/user", {
@@ -84,22 +103,43 @@ export async function fetchUser(
       },
     });
   } catch {
-    return null;
+    return { kind: "upstream" };
   }
   if (!response.ok) {
-    return null;
+    if (response.status >= 500) {
+      return { kind: "upstream" };
+    }
+    return { kind: "unauth" };
   }
   let parsed: unknown;
   try {
     parsed = await response.json();
   } catch {
-    return null;
+    return { kind: "upstream" };
   }
   const record = parsed as Record<string, unknown>;
   if (typeof record?.["id"] !== "number" || typeof record?.["login"] !== "string") {
-    return null;
+    return { kind: "upstream" };
   }
-  return { id: record["id"] as number, login: record["login"] as string };
+  const user = { id: record["id"] as number, login: record["login"] as string };
+  if (hostCache.size > 1000) {
+    for (const [entryKey, entry] of hostCache) {
+      if (entry.expiresAt <= now) {
+        hostCache.delete(entryKey);
+      }
+    }
+  }
+  hostCache.set(key, { user, expiresAt: now + HOST_CACHE_TTL_S * 1000 });
+  return { kind: "ok", user };
+}
+
+/** Who a GitHub token belongs to, or null on any non-200. */
+export async function fetchUser(
+  token: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<GitHubUser | null> {
+  const status = await fetchUserStatus(token, fetchImpl);
+  return status.kind === "ok" ? status.user : null;
 }
 
 /**
@@ -110,26 +150,6 @@ export async function verifyHostToken(
   token: string,
   fetchImpl: typeof fetch = fetch,
 ): Promise<GitHubUser | null> {
-  const key = await sha256Hex(token);
-  const now = Date.now();
-  const cached = hostCache.get(key);
-  if (cached !== undefined && cached.expiresAt > now) {
-    return cached.user;
-  }
-  if (cached !== undefined) {
-    hostCache.delete(key);
-  }
-  const user = await fetchUser(token, fetchImpl);
-  if (user === null) {
-    return null;
-  }
-  if (hostCache.size > 1000) {
-    for (const [entryKey, entry] of hostCache) {
-      if (entry.expiresAt <= now) {
-        hostCache.delete(entryKey);
-      }
-    }
-  }
-  hostCache.set(key, { user, expiresAt: now + HOST_CACHE_TTL_S * 1000 });
-  return user;
+  const status = await fetchUserStatus(token, fetchImpl);
+  return status.kind === "ok" ? status.user : null;
 }
