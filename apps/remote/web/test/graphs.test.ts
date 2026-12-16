@@ -362,6 +362,80 @@ describe("GraphStore", () => {
     expect(store.lastReceivedAt()).toBeNull();
   });
 
+  it("lists running graphs first, keeping today's order inside each group", () => {
+    const { store } = setup();
+    store.handleGraphs([
+      summary({ id: "g1", name: "a-first", status: "paused" }),
+      summary({ id: "g2", name: "b-second", status: "running" }),
+      summary({ id: "g3", name: "c-third", status: "paused" }),
+    ]);
+    // The second graph runs, so it leads; the rest keep their order.
+    expect(store.list().map((row) => row.id)).toEqual(["g2", "g1", "g3"]);
+  });
+
+  it("renders the running graph's row first", () => {
+    const { store } = setup();
+    store.handleGraphs([
+      summary({ id: "g1", name: "a-first", status: "paused" }),
+      summary({ id: "g2", name: "b-second", status: "running" }),
+      summary({ id: "g3", name: "c-third", status: "paused" }),
+    ]);
+    const root = document.createElement("div");
+    renderGraphsList(root, store.list(), { onOpen: () => {}, onReload: () => {} }, true);
+    const rows = [...root.querySelectorAll(".graph-row")];
+    expect(rows.map((row) => row.getAttribute("data-graph"))).toEqual(["g2", "g1", "g3"]);
+  });
+
+  it("moves a row into the running group live on its push, with no new list request", () => {
+    const { store, sent } = setup();
+    store.handleGraphs([
+      summary({ id: "g1", name: "a-first", status: "paused" }),
+      summary({ id: "g2", name: "b-second", status: "running" }),
+      summary({ id: "g3", name: "c-third", status: "paused" }),
+    ]);
+    const seen: string[][] = [];
+    store.subscribe(() => seen.push(store.list().map((row) => row.id)));
+    // Watching the third graph is the open view, not a list reload.
+    store.watch("g3");
+    const requests = sent.length;
+    // Its push turns running: the row joins the running group live.
+    store.handleGraphState(graphState({ status: "running" }));
+    expect(sent).toHaveLength(requests);
+    expect(store.list().map((row) => row.id)).toEqual(["g2", "g3", "g1"]);
+    expect(seen.at(-1)).toEqual(["g2", "g3", "g1"]);
+  });
+
+  it("orders the fake host's list running-first, and follows its continue", () => {
+    const { store } = setup();
+    const delivered: unknown[] = [];
+    const fake = createFakeGraphs((frame) => delivered.push(frame));
+    expect(fake.handle({ t: "graphs", req: "r1" })).toBe(true);
+    const first = parseGraphs(delivered.find((frame) => (frame as { t: string }).t === "graphs"));
+    expect(first).not.toBeNull();
+    store.handleGraphs(first ?? []);
+    expect(store.list().map((row) => row.id)).toEqual([
+      "g-builder",
+      "g-loop",
+      "g-failed",
+      "g-paused",
+      "g-done",
+    ]);
+    // Continuing the paused fake turns it running on the next list.
+    expect(fake.handle({ t: "graph_control", req: "r2", id: "g-paused", action: "continue" })).toBe(true);
+    delivered.length = 0;
+    expect(fake.handle({ t: "graphs", req: "r3" })).toBe(true);
+    const second = parseGraphs(delivered.find((frame) => (frame as { t: string }).t === "graphs"));
+    expect(second).not.toBeNull();
+    store.handleGraphs(second ?? []);
+    expect(store.list().map((row) => row.id)).toEqual([
+      "g-builder",
+      "g-loop",
+      "g-paused",
+      "g-failed",
+      "g-done",
+    ]);
+  });
+
   it("paints the reply's initial state without waiting for a push", () => {
     const { store } = setup();
     store.watch("g1");

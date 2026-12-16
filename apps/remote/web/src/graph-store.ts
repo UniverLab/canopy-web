@@ -132,13 +132,36 @@ export class GraphStore {
     // push, so the view paints without waiting for the next one.
     this.state = reply.state;
     this.receivedAt = Date.now();
+    this.syncListStatus(reply.summary.id, reply.summary.status, reply.summary.blocked, reply.summary.updated_at);
     this.notify();
   }
 
   handleGraphState(state: GraphState): void {
     this.state = state;
     this.receivedAt = Date.now();
+    // The push names no graph (one watch per view): it belongs to the
+    // open one, so its list row follows the status live — the tab
+    // re-sorts on the notify below, with no new list request.
+    const id = this.open ?? this.watching;
+    if (id !== null) {
+      this.syncListStatus(id, state.status, state.blocked, state.updated_at);
+    }
     this.notify();
+  }
+
+  /**
+   * Follow a row's live status: the tab re-sorts on notify, so the
+   * order tracks pushes with no new list request. Rows the list never
+   * carried stay out — only the list reply adds rows.
+   */
+  private syncListStatus(id: string, status: string, blocked: boolean, updatedAt: number): void {
+    const item = this.items.find((row) => row.id === id);
+    if (item === undefined) {
+      return;
+    }
+    item.status = status;
+    item.blocked = blocked;
+    item.updated_at = updatedAt;
   }
 
   /** Leaving the host or pairing again: nothing of its graphs stays. */
@@ -158,8 +181,14 @@ export class GraphStore {
 
   // --- reads ----------------------------------------------------------
 
+  /**
+   * The Graphs tab order: running rows first, then the rest in the
+   * order they have today (by name). Stable inside each group, so a
+   * row joins or leaves the running group without disturbing the rest.
+   */
   list(): GraphSummary[] {
-    return [...this.items].sort((a, b) => a.name.localeCompare(b.name));
+    const rank = (row: GraphSummary): number => (row.status === "running" ? 0 : 1);
+    return [...this.items].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
   }
 
   /** Whether a list reply has arrived since the last reset. */
