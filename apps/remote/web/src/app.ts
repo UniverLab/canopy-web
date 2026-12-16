@@ -18,6 +18,7 @@ import { mountMorphSlot, type RemoteIconName, type MorphSlot } from "./icons-dom
 import { MetricsRoute } from "./metrics-route.js";
 import type { MetricsStore } from "./metrics-store.js";
 import { NewDialog } from "./new-dialog.js";
+import { SessionMenu } from "./session-menu.js";
 import { defaultDeviceLabel } from "./pairing.js";
 import type {
   GraphControlAction,
@@ -210,10 +211,22 @@ export function createShell(
     onScheduledCancel: (scheduleId, req) => callbacks.onScheduledCancel(scheduleId, req),
   });
   const termCopy = new TermCopySheet();
+  // The New dialog opens from the sessions home and from the session
+  // menu alike: no route guard, so it works while a session is open.
+  const openNew = () => {
+    builder.close();
+    newDialog.open(root);
+  };
+  const sessionMenu = new SessionMenu(store, {
+    onOpenSession: (id) => callbacks.onOpenSession(id),
+    onLeaveSession: () => callbacks.onLeaveSession(),
+    onNew: () => openNew(),
+  });
   const closeSheets = () => {
     newDialog.close();
     builder.close();
     termCopy.close();
+    sessionMenu.close();
     shelf?.close();
   };
 
@@ -268,14 +281,6 @@ export function createShell(
     },
     onConnect: (hostId) => callbacks.onConnect(hostId),
     onPairAgain: () => callbacks.onPairAgain(),
-  };
-
-  const openNew = () => {
-    if (route !== "sessions") {
-      return;
-    }
-    builder.close();
-    newDialog.open(root);
   };
 
   // The host chip's link icon: mounted after every render that carries the
@@ -337,7 +342,10 @@ export function createShell(
     } else if (route === "metrics") {
       metricsRoute.mount();
     } else {
+      // Full screen: the session view carries no header, so the hamburger
+      // the route rendered wires to the menu here.
       sessionRoute.render();
+      sessionMenu.attach(root, sessionRoute.openId);
     }
     mountHeaderIcon();
     // Every route above repainted the header with innerHTML, detaching the

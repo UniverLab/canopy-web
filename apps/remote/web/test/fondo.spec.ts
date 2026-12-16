@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-// The header-band honeycomb: every remote screen paints the flat deep body
-// with the honeycomb confined to the sticky header band — no fixed
-// full-page canvas anywhere, logged out (sign-in, pair, hosts) or signed
-// in (sessions, session, graphs, graph, metrics, guest list, guest
-// session) alike.
+// The header-band honeycomb: every remote screen with a header paints the
+// flat deep body with the honeycomb confined to the sticky header band —
+// no fixed full-page canvas anywhere, logged out (sign-in, pair, hosts) or
+// signed in (sessions, graphs, graph, metrics, guest list, guest session)
+// alike. The full-screen session paints no header, so no honeycomb either.
 import { expect, test, type Page } from "@playwright/test";
 
 /** #011d1c, the flat deep surface every body paints. */
@@ -77,7 +77,11 @@ test("confines the honeycomb on the owner screens", async ({ page }) => {
 
   await page.locator('[data-session="smoke"]').click();
   await expect(page.locator("main.session-view")).toBeVisible();
-  await expectHeaderBand(page);
+  // Full screen: the session view paints no header and no honeycomb, only
+  // the flat deep body.
+  await expect(page.locator(".topbar")).toHaveCount(0);
+  await expect(page.locator("#fondo")).toHaveCount(0);
+  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe(FLAT_BODY);
 
   await page.locator("#session-back").click();
   await expect(page.locator('[data-session="smoke"]')).toBeVisible();
@@ -109,8 +113,9 @@ test("confines the honeycomb on the guest screens", async ({ page }) => {
 test("keeps the honeycomb in the sticky band while scrolling", async ({ page }) => {
   await page.goto("/fake.html");
   await expect(page.locator('[data-session="smoke"]')).toBeVisible();
-  await page.locator('[data-session="smoke"]').click();
-  await expect(page.locator("main.session-view")).toBeVisible();
+  // The session view is full screen (no header): the sticky band lives on
+  // the sessions home behind it.
+  await expect(page.locator("main.sessions")).toBeVisible();
   await expectHeaderBand(page);
   await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
   const band = await headerBand(page);
@@ -162,7 +167,11 @@ for (const viewport of [
 
     await page.locator('[data-session="smoke"]').click();
     await expect(page.locator("main.session-view")).toBeVisible();
-    await expectHeaderBand(page);
+    // Full screen: the session view paints no header and no honeycomb,
+    // only the flat deep body.
+    await expect(page.locator(".topbar")).toHaveCount(0);
+    await expect(page.locator("#fondo")).toHaveCount(0);
+    expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe(FLAT_BODY);
     const sessionShot = await page.screenshot({
       path: testInfo.outputPath(`fondo-session-${viewport.label}.png`),
     });

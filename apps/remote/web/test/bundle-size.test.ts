@@ -270,6 +270,16 @@ const SESSION_VISIBILITY_BUDGET = 64;
  * CHANNEL_OFFSET_BUDGET: the sign-out path rides the main bundle.
  */
 const SESSION_EXPIRY_BUDGET = 256;
+/**
+ * Allowance for the full-screen session spec (the hamburger with its
+ * session menu — rows, New and Home entries — the topbar/footer removal,
+ * the left-anchored sheet with its backdrop close and focus return, and
+ * the 100dvh session view): measured +722 B gzip over the allowed total
+ * (limit 187 078 → main 187 800), JS and CSS. Added in the feature commit
+ * like SESSION_EXPIRY_BUDGET: the menu, its styles and the sheet changes
+ * all ride the main bundle.
+ */
+const SESSION_MENU_BUDGET = 1_024;
 /** The budget the lazy guest chunk is allowed, gzip bytes of JS. */
 const GUEST_BUDGET = 6_144;
 /**
@@ -411,7 +421,8 @@ describe("the remote's bundle", () => {
         CHANNEL_OFFSET_BUDGET +
         TYPED_PASTE_BUDGET +
         SESSION_VISIBILITY_BUDGET +
-        SESSION_EXPIRY_BUDGET,
+        SESSION_EXPIRY_BUDGET +
+        SESSION_MENU_BUDGET,
     );
     expect(guestJs, JSON.stringify(report)).toBeLessThanOrEqual(GUEST_BUDGET + GUEST_INVITE_BUDGET + TAIL_PIN_BUDGET);
     expect(editorJs, JSON.stringify(report)).toBeLessThanOrEqual(EDITOR_BUDGET);

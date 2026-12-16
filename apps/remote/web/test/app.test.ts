@@ -255,13 +255,12 @@ describe("createShell", () => {
     expect(button.classList.contains("primary")).toBe(true);
   });
 
-  it("wears the header banner home link on every route, never a body banner", () => {
+  it("wears the header banner home link on every route but the session, never a body banner", () => {
     const routes: Array<() => void> = [
       () => shell.showSignIn(),
       () => shell.showPair(),
       () => shell.showHosts(),
       () => shell.showSessions(),
-      () => shell.showSession("s1", "build"),
     ];
     for (const show of routes) {
       show();
@@ -271,6 +270,11 @@ describe("createShell", () => {
       expect(home?.querySelector(".look-banner-header")?.getAttribute("role")).toBe("img");
       expect(root.querySelector(".look-banner")).toBeNull();
     }
+    // The session view is full screen: no header, so no banner home there.
+    shell.showSession("s1", "build");
+    expect(root.querySelector(".topbar")).toBeNull();
+    expect(root.querySelector("#brand-home")).toBeNull();
+    expect(root.querySelector(".look-banner")).toBeNull();
     // The sign-in screen carries the header too, above its heading.
     shell.showSignIn();
     expect(root.querySelector(".topbar")).not.toBeNull();
@@ -279,7 +283,10 @@ describe("createShell", () => {
 
   it("goes home through onLeaveSession, never before pairing", () => {
     shell.showSession("s1", "build");
-    query<HTMLButtonElement>("#brand-home").click();
+    query<HTMLButtonElement>("#session-menu").click();
+    expect(root.querySelector('[data-sheet="session-menu"]')).not.toBeNull();
+    query<HTMLButtonElement>("#session-menu-home").click();
+    expect(root.querySelector('[data-sheet="session-menu"]')).toBeNull();
     expect(signal().left).toBe(1);
     shell.showSessions();
     query<HTMLButtonElement>("#brand-home").click();
@@ -292,6 +299,14 @@ describe("createShell", () => {
     shell.showHosts();
     query<HTMLButtonElement>("#brand-home").click();
     expect(signal().left).toBe(2);
+  });
+
+  it("opens the New dialog from the session menu while a session is open", () => {
+    shell.showSession("s1", "build");
+    query<HTMLButtonElement>("#session-menu").click();
+    query<HTMLButtonElement>("#session-menu-new").click();
+    expect(root.querySelector('[data-sheet="session-menu"]')).toBeNull();
+    expect(root.querySelector('[data-sheet="new"]')).not.toBeNull();
   });
 
   it("marks the topbar with the connection state for the host chip", () => {
@@ -368,11 +383,13 @@ describe("createShell", () => {
     expect(root.querySelector("#session-list")).not.toBeNull();
     expectFooter();
     query<HTMLButtonElement>('[data-tab="sessions"]').click();
+    // The session view is full screen: no footer while it shows.
     shell.showSession("s1", "build");
-    expectFooter();
+    expect(root.querySelector("footer.look-colophon")).toBeNull();
+    expect(root.querySelector("main.session-view")).not.toBeNull();
   });
 
-  it("keeps the session view's terminal and key bar above the footer", () => {
+  it("fills the session view with the terminal and key bar, no chrome", () => {
     shell.showSession("s1", "build");
     const main = query("main.session-view");
     expect(main.querySelector("#term-pane")).not.toBeNull();
@@ -380,12 +397,11 @@ describe("createShell", () => {
     expect(main.querySelector("#term-builder")).not.toBeNull();
     // The terminal is the only text input: no textarea below it.
     expect(main.querySelector("textarea")).toBeNull();
-    // The terminal and key bar live inside the main; the footer follows
-    // it, so nothing scrolls the terminal out or covers it.
-    expect(root.querySelector("main.session-view footer.look-colophon")).toBeNull();
-    const footer = root.querySelector("footer.look-colophon");
-    expect(footer).not.toBeNull();
-    expect(footer?.previousElementSibling).toBe(main);
+    // Full screen: the header and the footer stay out while a session is
+    // open, and the hamburger opens the session menu.
+    expect(root.querySelector(".topbar")).toBeNull();
+    expect(root.querySelector("footer.look-colophon")).toBeNull();
+    expect(main.querySelector("#session-menu")?.getAttribute("aria-label")).toBe("Open session menu");
   });
 
   it("says what signing in shares before the click", () => {

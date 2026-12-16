@@ -621,6 +621,9 @@ label > textarea {
   gap: var(--gap);
   flex: 1;
   min-height: 0;
+  /* Full screen while a session is open: the header and footer are gone,
+   * so the conversation takes the viewport, key bar included. */
+  height: 100dvh;
 }
 
 .session-bar {
@@ -631,6 +634,17 @@ label > textarea {
 
 .session-bar #session-back {
   min-width: 2.75rem;
+}
+
+/* The session menu's hamburger: icon-only at the bar's top-left, with the
+ * same 44 px touch target the audit asks of every phone control. */
+#session-menu {
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
 }
 
 .session-title {
@@ -1488,6 +1502,40 @@ label > textarea {
   padding: 0.25rem 0.6rem;
   font-size: 1.25rem;
   line-height: 1;
+}
+
+/* The session menu's sheet: a left-anchored side sheet instead of the
+ * bottom sheet every other dialog wears — the hamburger sits top-left,
+ * so the menu opens beside it. Same on desktop: no separate layout. */
+.sheet-overlay[data-sheet="session-menu"] {
+  align-items: stretch;
+  justify-content: flex-start;
+}
+
+.sheet-overlay[data-sheet="session-menu"] .sheet {
+  max-width: 22rem;
+  height: 100%;
+  max-height: none;
+  border-radius: 0 var(--radius-card) var(--radius-card) 0;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+/* The menu's rows wear the sessions list's own row dressing; the current
+ * session carries the accent border, and New/Home sit below the list. */
+.session-menu-list {
+  margin-top: 0.75rem;
+}
+
+.session-menu-list .session-row[aria-current="true"] {
+  border-color: var(--accent);
+}
+
+.session-menu-actions {
+  justify-content: stretch;
+}
+
+.session-menu-actions button {
+  flex: 1;
 }
 
 .sheet-actions {

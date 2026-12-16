@@ -5,7 +5,6 @@
 // module owns everything else the open session needs, through hooks the
 // shell provides. Split out of app.ts to keep the shell a readable size.
 
-import { REMOTE_FOOTER } from "./footer.js";
 import { icon, mountMorphSlot, type RemoteIconName, type MorphSlot } from "./icons-dom.js";
 import { renderKeyBar, updateKeyBarLatches } from "./keys.js";
 import {
@@ -217,12 +216,16 @@ export class SessionRoute {
     this.latches.release();
     const flash = this.spawnFlash;
     this.spawnFlash = null;
+    // Full screen while a session is open: no topbar, no footer — only the
+    // conversation. Other routes keep their chrome, so leaving the session
+    // brings it back. A failed or retrying connection still shows, as the
+    // one-line strip the banner paints above the session bar.
     this.root.innerHTML = `
-    ${this.hooks.header()}
     <main class="session-view">
-      ${flash === null ? "" : `<p class="flash-ok" role="status">${icon("check")}<span>${esc(flash)}</span></p>`}
       ${this.hooks.banner()}
+      ${flash === null ? "" : `<p class="flash-ok" role="status">${icon("check")}<span>${esc(flash)}</span></p>`}
       <div class="session-bar">
+        <button type="button" id="session-menu" aria-label="Open session menu" aria-haspopup="dialog">${icon("menu")}</button>
         <button type="button" id="session-back" aria-label="Back to sessions">${icon("chevronLeft")}</button>
         <span class="session-title">${esc(this.sessionName)}</span>
         <span class="session-exit" id="session-exit" hidden></span>
@@ -242,8 +245,7 @@ export class SessionRoute {
       <div class="upload-tray" id="upload-tray" hidden></div>
       <div class="keybar" id="keybar"></div>
       ${termSizeHtml(this.sessionId, this.terminalView?.ownedSize()?.cols ?? null)}
-    </main>
-    ${REMOTE_FOOTER}`;
+    </main>`;
     this.hooks.wireBanner();
     // A tap on any control button is not typing either: it drops an idle
     // focus so the phone keyboard stays closed. One delegated listener
@@ -452,7 +454,15 @@ export class SessionRoute {
     // keyboard — the first tap on the pane focuses instead.
     if (pointerIsFine()) {
       void view.ready().then(() => {
-        if (this.terminalView === view) {
+        // Never yank focus out of a control the user claimed since attach
+        // (the session menu, a sheet, the hamburger): the late ready can
+        // land after the menu opened and would steal Escape's return
+        // focus. Focus only from the body or from inside the pane itself.
+        if (this.terminalView !== view) {
+          return;
+        }
+        const active = document.activeElement;
+        if (active === null || active === document.body || pane.contains(active)) {
           view.focus();
         }
       });

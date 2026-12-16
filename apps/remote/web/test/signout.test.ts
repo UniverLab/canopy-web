@@ -124,10 +124,18 @@ describe("sign out", () => {
     expect(signedOut).toBe(1);
   });
 
-  it("reaches sign out through the header menu on the session view, never a button", () => {
+  it("reaches sign out from the session through Home, never a button", () => {
     shell.showSession("s1", "smoke");
+    // Full screen: no header menu in the session, and no button either.
+    expect(root.querySelector("#account")).toBeNull();
     expect(root.querySelector("#signout")).toBeNull();
     expect(root.querySelector("#signout-error")).toBeNull();
+    // Home returns to the sessions list, where the header menu signs out.
+    query<HTMLButtonElement>("#session-menu").click();
+    query<HTMLButtonElement>("#session-menu-home").click();
+    // The spy's onLeaveSession is a noop; the real shell shows sessions.
+    shell.showSessions();
+    expect(root.querySelector("main.sessions")).not.toBeNull();
     const menu = query("#account");
     expect(menu.querySelector("summary.login")?.textContent).toBe("octo");
     query<HTMLButtonElement>("#signout-menu").click();
@@ -148,19 +156,27 @@ describe("sign out", () => {
 
   it("keeps every signed-in shell view free of bottom controls", () => {
     shell.setPairedHosts([{ host_id: "h1", label: "demo host" }]);
-    const walk: { show: () => void; disconnect: boolean }[] = [
-      { show: () => shell.showPair(), disconnect: false },
-      { show: () => shell.showHosts(), disconnect: false },
-      { show: () => shell.showSessions(), disconnect: true },
-      { show: () => shell.showSession("s1", "smoke"), disconnect: false },
+    const walk: { show: () => void; disconnect: boolean; menu: boolean }[] = [
+      { show: () => shell.showPair(), disconnect: false, menu: true },
+      { show: () => shell.showHosts(), disconnect: false, menu: true },
+      { show: () => shell.showSessions(), disconnect: true, menu: true },
+      // Full screen: the session carries no header, so the header menu
+      // cannot sign out there — the hamburger is its way Home.
+      { show: () => shell.showSession("s1", "smoke"), disconnect: false, menu: false },
     ];
     for (const step of walk) {
       step.show();
-      // The old bottom ids render nowhere; the menu signs out everywhere.
+      // The old bottom ids render nowhere; the menu signs out everywhere
+      // it renders.
       expect(root.querySelector("#signout")).toBeNull();
       expect(root.querySelector("#signout-error")).toBeNull();
       expect(root.querySelector("main #conn-disconnect")).toBeNull();
-      expect(root.querySelector(".topbar #signout-menu")).not.toBeNull();
+      if (step.menu) {
+        expect(root.querySelector(".topbar #signout-menu")).not.toBeNull();
+      } else {
+        expect(root.querySelector(".topbar")).toBeNull();
+        expect(root.querySelector("#session-menu")).not.toBeNull();
+      }
       // Disconnect rides the header on the sessions route alone — no view
       // gains or loses it.
       expect(root.querySelector(".topbar #conn-disconnect") !== null).toBe(step.disconnect);
@@ -197,12 +213,19 @@ describe("sign out", () => {
     const pane = query<HTMLElement>("#term-pane");
     const mounted = pane.children.length;
     shell.setSignOutError("Could not reach the relay");
-    // Same node, same content: a failure must not repaint the view away.
+    // Same node, same content: a failure must not repaint the view away —
+    // and the full-screen session shows no sign-out control at all.
     expect(root.contains(pane)).toBe(true);
     expect(query("#term-pane")).toBe(pane);
     expect(pane.children).toHaveLength(mounted);
-    // The header menu holds the only sign-out control on every view, so
-    // the error and the menu both show, with no space lost to a button.
+    expect(root.querySelector("#signout")).toBeNull();
+    expect(root.querySelector("#signout-error-menu")).toBeNull();
+    // Home surfaces the failure in the header menu, opened on the error.
+    query<HTMLButtonElement>("#session-menu").click();
+    query<HTMLButtonElement>("#session-menu-home").click();
+    // The spy's onLeaveSession is a noop; the real shell shows sessions.
+    shell.showSessions();
+    shell.setSignOutError("Could not reach the relay");
     expect(query("#signout-error-menu").textContent).toBe("Could not reach the relay");
     expect(query("#account").hasAttribute("open")).toBe(true);
     expect(root.querySelector("#signout")).toBeNull();
