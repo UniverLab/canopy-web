@@ -18,7 +18,8 @@ import {
 } from "../src/metrics.js";
 import { METRICS_HISTORY, MetricsStore } from "../src/metrics-store.js";
 import type { HostMetricsFrame } from "../src/metrics.js";
-import { metricsStripHtml } from "../src/metrics-view.js";
+import { metricsStripHtml, renderMetricsView } from "../src/metrics-view.js";
+import type { MetricsViewArgs } from "../src/metrics-view.js";
 
 const fullFrame = (): unknown => ({
   t: "host.metrics",
@@ -232,6 +233,54 @@ describe("metricsStripHtml", () => {
       frameWith({ cpu_usage: 11, cpu_temperature_c: 45, memory_used_mb: 3200, memory_total_mb: 8192 }),
     );
     expect(present).toContain('<span class="m-seg">CPU <b data-level="ok">11%</b> <b data-level="ok">45°</b>');
+  });
+});
+
+describe("renderMetricsView CPU temperature", () => {
+  function cpuLabels(frame: HostMetricsFrame): { labels: (string | null)[]; hint: string | null } {
+    const root = document.createElement("div");
+    document.body.appendChild(root);
+    try {
+      const args: MetricsViewArgs = {
+        header: "",
+        banner: "",
+        frame,
+        history: null,
+        receivedAt: null,
+        connected: true,
+        onBack: () => {},
+      };
+      renderMetricsView(root, args);
+      const labels = Array.from(
+        root.querySelectorAll(".metric-section[aria-label='CPU'] .metric-label"),
+        (el) => el.textContent,
+      );
+      return { labels, hint: root.querySelector(".metrics-hint")?.textContent ?? null };
+    } finally {
+      root.remove();
+    }
+  }
+
+  it("hides the Temp row and shows the hint when the host reports no temperature", () => {
+    const { labels, hint } = cpuLabels(frameWith({ cpu_temperature_c: null, cpu_temp_source: null }));
+    expect(labels).not.toContain("Temp");
+    expect(hint).toBe("This host exposes no CPU temperature sensor.");
+  });
+
+  it("shows the Temp row with no hint when a temperature exists", () => {
+    const metrics = (fullFrame() as { metrics: Record<string, unknown> }).metrics;
+    const { labels, hint } = cpuLabels(frameWith(metrics));
+    expect(labels).toContain("Temp");
+    expect(hint).toBeNull();
+  });
+
+  it("hides the Temp row with no hint when the source exists but the reading is null", () => {
+    const { labels, hint } = cpuLabels(
+      frameWith({ cpu_temperature_c: null, cpu_temp_source: "coretemp" }),
+    );
+    expect(labels).not.toContain("Temp");
+    expect(labels).toContain("Source");
+    expect(hint).toBeNull();
   });
 });
 
