@@ -15,7 +15,12 @@ import {
   verifySessionDetailed,
   type RevokedKV,
 } from "./auth.js";
-import { verifyHostStatus } from "./github.js";
+import { UpstreamError, verifyHostStatus } from "./github.js";
+import {
+  rateLimited,
+  recordFailure,
+  type HostRateLimitNamespace,
+} from "./host-rate-limit.js";
 import { isOriginAllowed, parseAllowedOrigins } from "./origin.js";
 import {
   HOST_DIRECTORY_ROOM_NAME,
@@ -52,15 +57,19 @@ export interface WsEnv {
   SESSION_REVOKED?: RevokedKV;
   GITHUB_CLIENT_ID?: string;
   GITHUB_CLIENT_SECRET?: string;
+  HOST_RATE_LIMIT?: HostRateLimitNamespace;
 }
 
 const BEARER_PATTERN = /^Bearer (.+)$/;
 const HOST_ID_PATTERN = /^[0-9a-f]{16}$/;
 
-function json(body: unknown, status: number): Response {
+function json(body: unknown, status: number, retryAfter?: number): Response {
   const headers = applySecurityHeaders(
     new Headers({ "content-type": "application/json; charset=utf-8" }),
   );
+  if (retryAfter !== undefined) {
+    headers.set("retry-after", String(retryAfter));
+  }
   return new Response(JSON.stringify(body), { status, headers });
 }
 
@@ -204,12 +213,15 @@ export async function handleDeviceWs(req: Request, env: WsEnv): Promise<Response
 /**
  * A host socket: GitHub token plus id and label, verified then forwarded.
  *
- * A rejected token (401 at GitHub) records the host in its owner's room
- * through the host directory — the 401 carries no uid, so the directory
- * maps the host id to the owner first — and the device page shows the
- * host as `needs_login`. An upstream failure answers 503 and touches no
- * room. A verified host writes the directory, then the room clears any
- * rejection when it accepts the socket.
+ * A rejected token (401 at GitHub, or not this app's token) counts one
+ * failure against the client address and records the host in its owner's
+ * room through the host directory — the 401 carries no uid, so the
+ * directory maps the host id to the owner first — and the device page
+ * shows the host as `needs_login`. Ten rejections in ten minutes from one
+ * address answer 429 without asking GitHub. A GitHub outage answers 503
+ * and touches no room. A verified host writes the directory, then the
+ * room clears any rejection when it accepts the socket; a pass never
+ * clears the address's failure count.
  */
 export async function handleHostWs(
   req: Request,
@@ -229,11 +241,28 @@ export async function handleHostWs(
   if (label === null || label.length < 1 || label.length > 64) {
     return json({ error: "bad_label" }, 400);
   }
-  const status = await verifyHostStatus(bearer[1] as string, env, fetchImpl);
-  if (status.kind === "upstream") {
-    return json({ error: "upstream" }, 503);
+  // Malformed credentials never reach the limiter or GitHub; without an
+  // address there is nothing to count against, so the limiter is skipped.
+  const ip = req.headers.get("CF-Connecting-IP");
+  if (ip !== null && env.HOST_RATE_LIMIT !== undefined) {
+    const brake = await rateLimited(env.HOST_RATE_LIMIT, ip);
+    if (brake.limited) {
+      return json({ error: "rate_limited" }, 429, brake.retryAfter);
+    }
+  }
+  let status;
+  try {
+    status = await verifyHostStatus(bearer[1] as string, env, fetchImpl);
+  } catch (error) {
+    if (error instanceof UpstreamError) {
+      return json({ error: "upstream" }, 503, 30);
+    }
+    throw error;
   }
   if (status.kind === "unauth") {
+    if (ip !== null && env.HOST_RATE_LIMIT !== undefined) {
+      await recordFailure(env.HOST_RATE_LIMIT, ip);
+    }
     await recordRejection(env, hostId, label);
     return json({ error: "unauthorized" }, 401);
   }

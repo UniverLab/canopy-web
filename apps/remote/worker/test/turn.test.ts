@@ -4,12 +4,14 @@ import { signSession } from "../src/auth.js";
 import { __clearHostCache } from "../src/github.js";
 import { TURN_GRANT_PATH, TURN_PROBE_PATH } from "../src/room.js";
 import { handleTurn, type TurnEnv } from "../src/turn.js";
-import { FakeTurnNamespace, fakeFetch, type FakeFetch } from "./fakes.js";
+import { FakeTurnNamespace, fakeFetch, FakeHostRateLimitNamespace, type FakeFetch } from "./fakes.js";
 
 const ORIGIN = "https://remote.univerlab.org";
 const SECRET = "test-session-secret-that-is-long-enough";
+const TEST_IP = "203.0.113.7";
+const OTHER_IP = "198.51.100.9";
 
-function turnEnv(rooms: FakeTurnNamespace): TurnEnv {
+function turnEnv(rooms: FakeTurnNamespace, limit = new FakeHostRateLimitNamespace()): TurnEnv {
   return {
     SESSION_SECRET: SECRET,
     TURN_KEY_ID: "turn-key-id",
@@ -17,6 +19,7 @@ function turnEnv(rooms: FakeTurnNamespace): TurnEnv {
     USER_ROOM: rooms,
     GITHUB_CLIENT_ID: "test-client-id",
     GITHUB_CLIENT_SECRET: "test-client-secret",
+    HOST_RATE_LIMIT: limit,
   };
 }
 
@@ -332,5 +335,138 @@ describe("GET /turn", () => {
     expect(await response.json()).toEqual({
       iceServers: [...UPSTREAM.iceServers, { urls: "stun:stun.cloudflare.com:3478" }],
     });
+  });
+});
+
+describe("GET /turn bearer checks", () => {
+  const withIp = { "CF-Connecting-IP": TEST_IP };
+
+  function bearerRooms(): FakeTurnNamespace {
+    return new FakeTurnNamespace(false, { "456": { devices: [{ uid: 456, login: "host-user" }] } });
+  }
+
+  function rejectedFetch() {
+    return fakeFetch([{ url: "api.github.com/user", status: 401, body: { message: "Bad" } }]);
+  }
+
+  it("answers 401 for a rejected bearer", async () => {
+    const rooms = bearerRooms();
+    const fake = rejectedFetch();
+    const response = await handleTurn(
+      request(undefined, "gho_bad", ORIGIN, withIp),
+      turnEnv(rooms),
+      fake.fetchImpl,
+    );
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error: "unauthorized" });
+    expect(rooms.names).toEqual([]);
+  });
+
+  it("answers 401 for a token issued to another app", async () => {
+    const rooms = bearerRooms();
+    const fake = fakeFetch([
+      { url: "api.github.com/user", status: 200, body: { id: 456, login: "host-user" } },
+      { url: "applications/", status: 404, body: { message: "Not Found" } },
+    ]);
+    const response = await handleTurn(
+      request(undefined, "gho_foreign", ORIGIN, withIp),
+      turnEnv(rooms),
+      fake.fetchImpl,
+    );
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error: "unauthorized" });
+    expect(rooms.names).toEqual([]);
+  });
+
+  it("answers 503 with Retry-After 30 when GitHub cannot be asked", async () => {
+    const forbidden = fakeFetch([{ url: "api.github.com/user", status: 403, body: {} }]);
+    const failing = fakeFetch([{ url: "api.github.com/user", status: 500, body: {} }]);
+    const throwing = (async (): Promise<Response> => {
+      throw new Error("network down");
+    }) as unknown as typeof fetch;
+    for (const fetchImpl of [forbidden.fetchImpl, failing.fetchImpl, throwing]) {
+      const rooms = bearerRooms();
+      const response = await handleTurn(
+        request(undefined, "gho_flaky", ORIGIN, withIp),
+        turnEnv(rooms),
+        fetchImpl,
+      );
+      expect(response.status).toBe(503);
+      expect(await response.json()).toEqual({ error: "upstream" });
+      expect(response.headers.get("retry-after")).toBe("30");
+      expect(rooms.names).toEqual([]);
+    }
+  });
+
+  it("answers 429 on the 11th rejection without asking GitHub", async () => {
+    const rooms = bearerRooms();
+    const limit = new FakeHostRateLimitNamespace();
+    const env = turnEnv(rooms, limit);
+    const fake = rejectedFetch();
+    for (let index = 0; index < 10; index += 1) {
+      const response = await handleTurn(
+        request(undefined, "gho_bad", ORIGIN, withIp),
+        env,
+        fake.fetchImpl,
+      );
+      expect(response.status).toBe(401);
+    }
+    const before = fake.calls.length;
+    const limited = await handleTurn(request(undefined, "gho_bad", ORIGIN, withIp), env, fake.fetchImpl);
+    expect(limited.status).toBe(429);
+    expect(await limited.json()).toEqual({ error: "rate_limited" });
+    const retryAfter = Number(limited.headers.get("retry-after"));
+    expect(retryAfter).toBeGreaterThan(0);
+    expect(retryAfter).toBeLessThanOrEqual(600);
+    expect(fake.calls).toHaveLength(before);
+    expect(rooms.names).toEqual([]);
+    expect(limit.names.length).toBeGreaterThan(0);
+  });
+
+  it("leaves a different address unaffected", async () => {
+    const rooms = bearerRooms();
+    const env = turnEnv(rooms);
+    const fake = rejectedFetch();
+    for (let index = 0; index < 10; index += 1) {
+      await handleTurn(request(undefined, "gho_bad", ORIGIN, withIp), env, fake.fetchImpl);
+    }
+    const before = fake.calls.length;
+    const other = await handleTurn(
+      request(undefined, "gho_bad", ORIGIN, { "CF-Connecting-IP": OTHER_IP }),
+      env,
+      fake.fetchImpl,
+    );
+    expect(other.status).toBe(401);
+    expect(fake.calls).toHaveLength(before + 1);
+    const spent = await handleTurn(request(undefined, "gho_bad", ORIGIN, withIp), env, fake.fetchImpl);
+    expect(spent.status).toBe(429);
+    expect(fake.calls).toHaveLength(before + 1);
+  });
+
+  it("counts a pass as nothing: the window slides past a success", async () => {
+    const rooms = bearerRooms();
+    const env = turnEnv(rooms);
+    const rejected = rejectedFetch();
+    const valid = githubStubs({ id: 456, login: "host-user" });
+    for (let index = 0; index < 9; index += 1) {
+      expect(
+        (await handleTurn(request(undefined, "gho_bad", ORIGIN, withIp), env, rejected.fetchImpl))
+          .status,
+      ).toBe(401);
+    }
+    expect(
+      (await handleTurn(request(undefined, "gho_valid", ORIGIN, withIp), env, valid.fetchImpl)).status,
+    ).toBe(200);
+    expect(
+      (await handleTurn(request(undefined, "gho_bad", ORIGIN, withIp), env, rejected.fetchImpl))
+        .status,
+    ).toBe(401);
+    const limited = await handleTurn(
+      request(undefined, "gho_bad", ORIGIN, withIp),
+      env,
+      rejected.fetchImpl,
+    );
+    expect(limited.status).toBe(429);
+    expect(await limited.json()).toEqual({ error: "rate_limited" });
   });
 });

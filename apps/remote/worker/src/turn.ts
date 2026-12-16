@@ -14,7 +14,12 @@ import {
   verifySessionDetailed,
   type RevokedKV,
 } from "./auth.js";
-import { verifyHostToken } from "./github.js";
+import { UpstreamError, verifyHostToken } from "./github.js";
+import {
+  rateLimited,
+  recordFailure,
+  type HostRateLimitNamespace,
+} from "./host-rate-limit.js";
 import { TURN_GRANT_PATH, TURN_PROBE_PATH } from "./room.js";
 import type { RoomNamespace, RoomStub } from "./ws.js";
 import { isOriginAllowed, parseAllowedOrigins } from "./origin.js";
@@ -30,6 +35,7 @@ export interface TurnEnv {
   SESSION_REVOKED?: RevokedKV;
   GITHUB_CLIENT_ID?: string;
   GITHUB_CLIENT_SECRET?: string;
+  HOST_RATE_LIMIT?: HostRateLimitNamespace;
 }
 
 /** Credential lifetime requested from Cloudflare, in seconds. */
@@ -37,10 +43,13 @@ const TURN_TTL_S = 900;
 
 const BEARER_PATTERN = /^Bearer (.+)$/;
 
-function json(body: unknown, status: number): Response {
+function json(body: unknown, status: number, retryAfter?: number): Response {
   const headers = applySecurityHeaders(
     new Headers({ "content-type": "application/json; charset=utf-8" }),
   );
+  if (retryAfter !== undefined) {
+    headers.set("retry-after", String(retryAfter));
+  }
   return new Response(JSON.stringify(body), { status, headers });
 }
 
@@ -99,16 +108,25 @@ async function recordTurnGrant(stub: RoomStub, uid: number): Promise<void> {
   }
 }
 
+/** What the bearer half of the caller check found; the session path only ever yields a caller. */
+type CallerResult =
+  | { kind: "ok"; caller: TurnCaller }
+  | { kind: "unauth" }
+  | { kind: "upstream" }
+  | { kind: "limited"; retryAfter: number };
+
 /**
  * Either a valid session cookie or a verified host token names a caller.
- * Null means no valid credential. The session wins when both verify: a
- * browser carrying both is still a browser, and must prove its origin.
+ * The session wins when both verify: a browser carrying both is still a
+ * browser, and must prove its origin. The bearer half mirrors the host
+ * door: a spent address answers limited without asking GitHub, a GitHub
+ * outage answers upstream, and only a rejection counts one failure.
  */
 async function verifiedCaller(
   req: Request,
   env: TurnEnv,
   fetchImpl: typeof fetch,
-): Promise<TurnCaller | null> {
+): Promise<CallerResult> {
   const sessionSecret = env.SESSION_SECRET;
   if (sessionSecret) {
     const value = sessionCookieValue(req);
@@ -122,20 +140,38 @@ async function verifiedCaller(
         env.SESSION_REVOKED,
       );
       if (session !== null) {
-        return { uid: session.uid, login: session.login, via: "session" };
+        return { kind: "ok", caller: { uid: session.uid, login: session.login, via: "session" } };
       }
     }
   }
   const authorization = req.headers.get("authorization");
   const bearer = authorization === null ? null : BEARER_PATTERN.exec(authorization);
   if (bearer === null) {
-    return null;
+    return { kind: "unauth" };
   }
-  const user = await verifyHostToken(bearer[1] as string, env, fetchImpl);
+  const ip = req.headers.get("CF-Connecting-IP");
+  if (ip !== null && env.HOST_RATE_LIMIT !== undefined) {
+    const brake = await rateLimited(env.HOST_RATE_LIMIT, ip);
+    if (brake.limited) {
+      return { kind: "limited", retryAfter: brake.retryAfter };
+    }
+  }
+  let user;
+  try {
+    user = await verifyHostToken(bearer[1] as string, env, fetchImpl);
+  } catch (error) {
+    if (error instanceof UpstreamError) {
+      return { kind: "upstream" };
+    }
+    throw error;
+  }
   if (user === null) {
-    return null;
+    if (ip !== null && env.HOST_RATE_LIMIT !== undefined) {
+      await recordFailure(env.HOST_RATE_LIMIT, ip);
+    }
+    return { kind: "unauth" };
   }
-  return { uid: user.id, login: user.login, via: "bearer" };
+  return { kind: "ok", caller: { uid: user.id, login: user.login, via: "bearer" } };
 }
 
 /** Mint TURN credentials: upstream entries plus Cloudflare STUN. */
@@ -149,18 +185,25 @@ export async function handleTurn(
   if (!env.SESSION_SECRET || !keyId || !apiToken || !env.USER_ROOM) {
     return json({ error: "misconfigured" }, 500);
   }
-  let caller;
+  let outcome;
   try {
-    caller = await verifiedCaller(req, env, fetchImpl);
+    outcome = await verifiedCaller(req, env, fetchImpl);
   } catch (error) {
     if (error instanceof RevocationUnavailableError) {
       return json({ error: "revocation_unavailable" }, 503);
     }
     throw error;
   }
-  if (caller === null) {
+  if (outcome.kind === "limited") {
+    return json({ error: "rate_limited" }, 429, outcome.retryAfter);
+  }
+  if (outcome.kind === "upstream") {
+    return json({ error: "upstream" }, 503, 30);
+  }
+  if (outcome.kind === "unauth") {
     return json({ error: "unauthorized" }, 401);
   }
+  const caller = outcome.caller;
   const origin = req.headers.get("origin");
   // Browsers never send Origin on a same-origin GET, so a missing Origin
   // with Sec-Fetch-Site: same-origin is the browser itself — a forbidden

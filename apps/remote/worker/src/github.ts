@@ -14,6 +14,19 @@ export interface GitHubUser {
   login: string;
 }
 
+/**
+ * GitHub could not be asked: any user-lookup or app-token outcome that is
+ * not a pass and not one of the two rejections (a 401 naming nobody, or a
+ * 404/wrong-user from the app check). The doors answer 503 on this, so a
+ * GitHub outage never reads as a rejected token.
+ */
+export class UpstreamError extends Error {
+  constructor(message = "github upstream unavailable") {
+    super(message);
+    this.name = "UpstreamError";
+  }
+}
+
 /** The OAuth app credentials the code exchange needs. */
 export interface GitHubOAuthEnv {
   GITHUB_CLIENT_ID: string;
@@ -69,16 +82,14 @@ export async function exchangeCode(
   return typeof token === "string" && token !== "" ? token : null;
 }
 
-/** What a host token check found: verified, rejected, or upstream failure. */
-export type FetchUserStatus =
-  | { kind: "ok"; user: GitHubUser }
-  | { kind: "unauth" }
-  | { kind: "upstream" };
+/** What a host token check found: verified or rejected. Anything else throws `UpstreamError`. */
+export type FetchUserStatus = { kind: "ok"; user: GitHubUser } | { kind: "unauth" };
 
 /**
  * Who a GitHub token belongs to: `ok` is a 200 naming a numeric id and a
- * login; `unauth` is any 4xx; `upstream` is a 5xx, a throw, or an
- * unreadable 200. Pure: no caching — the caller decides what to remember.
+ * login; `unauth` is exactly a 401. Any other status (including 403, 422
+ * and 5xx), a throw, or an unreadable 200 throws `UpstreamError`. Pure:
+ * no caching — the caller decides what to remember.
  */
 export async function fetchUserStatus(
   token: string,
@@ -93,24 +104,24 @@ export async function fetchUserStatus(
         "user-agent": "canopy-remote",
       },
     });
-  } catch {
-    return { kind: "upstream" };
+  } catch (error) {
+    throw new UpstreamError(`user lookup failed: ${(error as Error)?.message ?? error}`);
+  }
+  if (response.status === 401) {
+    return { kind: "unauth" };
   }
   if (!response.ok) {
-    if (response.status >= 500) {
-      return { kind: "upstream" };
-    }
-    return { kind: "unauth" };
+    throw new UpstreamError(`user lookup answered ${response.status}`);
   }
   let parsed: unknown;
   try {
     parsed = await response.json();
-  } catch {
-    return { kind: "upstream" };
+  } catch (error) {
+    throw new UpstreamError(`user lookup unreadable: ${(error as Error)?.message ?? error}`);
   }
   const record = parsed as Record<string, unknown>;
   if (typeof record?.["id"] !== "number" || typeof record?.["login"] !== "string") {
-    return { kind: "upstream" };
+    throw new UpstreamError("user lookup named nobody");
   }
   return { kind: "ok", user: { id: record["id"] as number, login: record["login"] as string } };
 }
@@ -124,20 +135,21 @@ export interface HostVerifyEnv {
 /**
  * Whether `token` was issued to this app: ask GitHub's check-token
  * endpoint with HTTP Basic client credentials. A 200 whose `user.id`
- * matches `userId` is `ok`; a 200 naming another user, or any 4xx
- * (GitHub answers 404 when the token is not this app's), is `unauth`;
- * any other status, a throw, or an unreadable 200 is `upstream`.
+ * matches `userId` is `ok`; a 404 (GitHub answers 404 when the token is
+ * not this app's), or a 200 naming another user, is `unauth`. Missing
+ * credentials, any other status, a throw, or an unreadable 200 throws
+ * `UpstreamError`.
  */
 export async function checkAppToken(
   token: string,
   userId: number,
   env: HostVerifyEnv,
   fetchImpl: typeof fetch = fetch,
-): Promise<"ok" | "unauth" | "upstream"> {
+): Promise<"ok" | "unauth"> {
   const clientId = env.GITHUB_CLIENT_ID;
   const clientSecret = env.GITHUB_CLIENT_SECRET;
   if (!clientId || !clientSecret) {
-    return "upstream";
+    throw new UpstreamError("app check misconfigured");
   }
   let response: Response;
   try {
@@ -154,26 +166,26 @@ export async function checkAppToken(
         body: JSON.stringify({ access_token: token }),
       },
     );
-  } catch {
-    return "upstream";
+  } catch (error) {
+    throw new UpstreamError(`app check failed: ${(error as Error)?.message ?? error}`);
+  }
+  if (response.status === 404) {
+    return "unauth";
   }
   if (!response.ok) {
-    if (response.status >= 500) {
-      return "upstream";
-    }
-    return "unauth";
+    throw new UpstreamError(`app check answered ${response.status}`);
   }
   let parsed: unknown;
   try {
     parsed = await response.json();
-  } catch {
-    return "upstream";
+  } catch (error) {
+    throw new UpstreamError(`app check unreadable: ${(error as Error)?.message ?? error}`);
   }
   const appUser = (parsed as Record<string, unknown>)?.["user"] as
     | Record<string, unknown>
     | undefined;
   if (typeof appUser?.["id"] !== "number") {
-    return "upstream";
+    throw new UpstreamError("app check named nobody");
   }
   return appUser["id"] === userId ? "ok" : "unauth";
 }
@@ -207,14 +219,13 @@ export async function verifyHostStatus(
     }
     hostCache.delete(key);
   }
+  // Either GitHub call may throw UpstreamError: it propagates, so a
+  // GitHub outage never reads as a rejected token.
   const userStatus = await fetchUserStatus(token, fetchImpl);
   if (userStatus.kind !== "ok") {
     return userStatus;
   }
   const appCheck = await checkAppToken(token, userStatus.user.id, env, fetchImpl);
-  if (appCheck === "upstream") {
-    return { kind: "upstream" };
-  }
   if (appCheck === "unauth") {
     return { kind: "unauth" };
   }
@@ -231,7 +242,9 @@ export async function verifyHostStatus(
 
 /**
  * Verify a host bearer token, caching passes 5 minutes by SHA-256 of the
- * token. Failures are never cached.
+ * token. Failures are never cached. Null means GitHub rejected the token
+ * (a 401 user lookup, or a 404/wrong-user app check); anything else that
+ * is not a pass throws `UpstreamError`.
  */
 export async function verifyHostToken(
   token: string,

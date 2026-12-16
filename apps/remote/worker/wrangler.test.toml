@@ -16,6 +16,14 @@ id = "test-revoked"
 name = "USER_ROOM"
 class_name = "UserRoom"
 
+[[durable_objects.bindings]]
+name = "HOST_RATE_LIMIT"
+class_name = "HostRateLimit"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["UserRoom"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["HostRateLimit"]

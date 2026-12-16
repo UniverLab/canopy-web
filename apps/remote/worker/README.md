@@ -13,8 +13,8 @@ same GitHub account, and forward opaque signaling messages between them.
 | `POST /auth/logout` | revokes the session server-side, closes that session's live sockets (`4401 logged_out`), clears the cookie, 303 to `/` |
 | `GET /auth/me` | `{login, uid}` for the session cookie, else 401 (`503 revocation_unavailable` when the revocation store cannot be read, as at `/ws/device` and `/turn`) |
 | `GET /ws/device` | upgrades a browser socket into the user's room (cookie) |
-| `GET /ws/host` | upgrades a host socket into the user's room (GitHub token issued to this app + id + label) |
-| `GET /turn` | `{iceServers}`: Cloudflare TURN credentials plus STUN — a session cookie mints only for a paired device or an admitted guest of its room (`not_in_room` else), a host bearer only while its room holds a paired device (`no_paired_device` else); at most 20 grants per uid per hour (`rate_limited`) |
+| `GET /ws/host` | upgrades a host socket into the user's room (GitHub token issued to this app + id + label); a rejected token answers 401, ten rejections in ten minutes from one address answer 429 (`rate_limited`), and a GitHub outage answers 503 (`upstream`) |
+| `GET /turn` | `{iceServers}`: Cloudflare TURN credentials plus STUN — a session cookie mints only for a paired device or an admitted guest of its room (`not_in_room` else), a host bearer only while its room holds a paired device (`no_paired_device` else); at most 20 grants per uid per hour (`rate_limited`). The bearer half mirrors the host door: rejected tokens count per address toward the same 429, a GitHub outage answers 503 (`upstream`) |
 
 Anything else is the discovery files or the SPA fallback: `/llms.txt`,
 `/sitemap.xml` and the well-known catalogue, ARD manifest and skills are

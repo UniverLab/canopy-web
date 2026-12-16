@@ -10,6 +10,11 @@
  * webSocketClose.
  */
 import type { RevokedKV } from "../src/auth.js";
+import {
+  HostRateLimit,
+  type HostRateLimitNamespace,
+  type HostRateLimitStub,
+} from "../src/host-rate-limit.js";
 import type { AssetsFetcher } from "../src/index.js";
 import type { RoomAttachment } from "../src/protocol.js";
 import {
@@ -337,6 +342,37 @@ export class FakeTurnNamespace implements RoomNamespace {
     fresh.push(now);
     this.grants.set(uid, fresh);
     return { limited: false };
+  }
+}
+
+/**
+ * A host rate-limit binding for tests: one real `HostRateLimit` per
+ * address over throwaway in-memory storage, so the doors exercise the
+ * real sliding window through the real fetch protocol. Fresh per test —
+ * never share one across tests, or counts leak between them.
+ */
+export class FakeHostRateLimitNamespace implements HostRateLimitNamespace {
+  private readonly instances = new Map<string, HostRateLimit>();
+
+  /** Every address the doors named, in order. */
+  names: string[] = [];
+
+  idFromName(name: string): unknown {
+    this.names.push(name);
+    return name;
+  }
+
+  get(id: unknown): HostRateLimitStub {
+    const name = String(id);
+    let instance = this.instances.get(name);
+    if (instance === undefined) {
+      instance = new HostRateLimit(new FakeRoomState());
+      this.instances.set(name, instance);
+    }
+    const room = instance;
+    return {
+      fetch: (request: Request): Promise<Response> => room.fetch(request),
+    };
   }
 }
 
