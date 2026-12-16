@@ -76,6 +76,8 @@ export interface ShellCallbacks {
   onDirList?: (path: string | undefined, req: string) => boolean;
   onCompose: (draft: PromptDraft, req: string) => boolean;
   onSendDraft: (draft: PromptDraft, req: string) => boolean;
+  /** One line exactly as typed, through the input frame (no req lands). */
+  onSendTyped: (text: string, req: string) => boolean;
   onSchedule: (draft: PromptDraft, fireAt: string, req: string) => boolean;
   onScheduledList: (req: string) => boolean;
   onScheduledCancel: (scheduleId: string, req: string) => boolean;
@@ -198,6 +200,7 @@ export function createShell(
   const builder = new Builder(catalog, {
     onCompose: (draft, req) => callbacks.onCompose(draft, req),
     onSend: (draft, req) => callbacks.onSendDraft(draft, req),
+    onSendTyped: (text, req) => callbacks.onSendTyped(text, req),
     onSchedule: (draft, fireAt, req) => callbacks.onSchedule(draft, fireAt, req),
     onScheduledList: (req) => callbacks.onScheduledList(req),
     onScheduledCancel: (scheduleId, req) => callbacks.onScheduledCancel(scheduleId, req),

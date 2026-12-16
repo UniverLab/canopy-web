@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// The key bar under the terminal: the ten keys a phone keyboard lacks.
+// The key bar under the terminal: the keys a phone keyboard lacks.
 // Esc, Tab, the arrows, Backspace and Enter send their bytes; Ctrl and
 // Shift are one-shot latching modifiers (see modifiers.ts) with no bytes
 // of their own. Esc, Ctrl and Shift stay words — a phone reader knows
@@ -33,6 +33,10 @@ export const KEY_DEFS: readonly KeyDef[] = [
   { id: "right", label: "", ariaLabel: "Arrow right", bytes: [0x1b, 0x5b, 0x43], icon: "arrowRight" },
   { id: "backspace", label: "", ariaLabel: "Backspace", bytes: [0x7f], icon: "deleteLeft" },
   { id: "enter", label: "", ariaLabel: "Enter", bytes: [0x0d], icon: "cornerDownLeft" },
+  // Paste reads the clipboard and types it through the input frame with no
+  // carriage return; a plain word key, never a latch, with no bytes of its
+  // own — the shell pastes instead of sending.
+  { id: "paste", label: "Paste text", ariaLabel: "Paste text", bytes: [], icon: "clipboardPaste" },
 ];
 
 export function isLatchKey(id: string): boolean {

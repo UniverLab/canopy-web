@@ -631,6 +631,18 @@ describe("createGuestSession", () => {
     expect(root.querySelector("#guest-notice")?.textContent).toBe("“build” is not shared with you.");
   });
 
+  it("drops a live session to watch-only on a forbidden input", () => {
+    const { root, sent, handles, session } = setupSession();
+    joinSession(session);
+    const before = sent.length;
+    session.push(JSON.stringify({ t: "error", code: "forbidden", id: "s1", message: "watch only" }));
+    // Still on the session, but the key bar is gone and typing is dropped.
+    expect(root.querySelector(".session-title")?.textContent).toBe("build");
+    expect(root.querySelector<HTMLElement>("#keybar")?.hidden).toBe(true);
+    handles[0]?.emitInput("ls");
+    expect(sent).toHaveLength(before);
+  });
+
   it("mounts the terminal on snapshot and streams output into it", () => {
     const { root, handles, session } = setupSession();
     joinSession(session);

@@ -170,7 +170,7 @@ describe("guest entry screens", () => {
     // it, so nothing scrolls the terminal out or covers it.
     const main = root.querySelector("main.session-view");
     expect(main?.querySelector("#term-pane")).not.toBeNull();
-    expect(main?.querySelectorAll("#keybar .key").length).toBe(10);
+    expect(main?.querySelectorAll("#keybar .key").length).toBe(11);
     expect(main?.querySelector("textarea")).toBeNull();
     expect(root.querySelector("main.session-view footer.look-colophon")).toBeNull();
   });
@@ -240,7 +240,7 @@ describe("guest session view", () => {
     view.showSession("s1", "build");
     expect(root.querySelector(".session-title")?.textContent).toBe("build");
     expect(root.querySelector("#term-pane .term-placeholder")?.textContent).toBe("Attaching…");
-    expect(root.querySelectorAll("#keybar button.key").length).toBe(10);
+    expect(root.querySelectorAll("#keybar button.key").length).toBe(11);
     // The terminal is the only text input; no builder, no Files either.
     expect(root.querySelector("textarea")).toBeNull();
     expect(root.querySelector("#term-builder")).toBeNull();
@@ -308,6 +308,57 @@ describe("guest session view", () => {
       Array.from(new TextEncoder().encode("ls")),
       [0x0d],
     ]);
+  });
+
+  it("hides the key bar and drops input once read-only", () => {
+    const { root, view, handles, inputs } = setup();
+    view.showSession("s1", "build");
+    view.ensureTerminal("s1", 80, 24);
+    expect(root.querySelector<HTMLElement>("#keybar")?.hidden).toBe(false);
+    view.setReadOnly(true);
+    expect(root.querySelector<HTMLElement>("#keybar")?.hidden).toBe(true);
+    // Typed keys and bar keys go nowhere; the focus report still does.
+    handles[0]?.emitInput("ls");
+    root.querySelector<HTMLButtonElement>('#keybar button[data-key="enter"]')?.click();
+    expect(inputs).toHaveLength(0);
+    handles[0]?.emitInput("\x1b[I");
+    expect(inputs).toHaveLength(1);
+    // A newly opened session starts writable again.
+    view.showSession("s2", "other");
+    expect(root.querySelector<HTMLElement>("#keybar")?.hidden).toBe(false);
+  });
+
+  it("pastes the clipboard as input while writable, and drops it once read-only", async () => {
+    const { root, view, inputs } = setup();
+    view.showSession("s1", "build");
+    view.ensureTerminal("s1", 80, 24);
+    const holder = navigator as unknown as Record<string, unknown>;
+    const prev = holder["clipboard"];
+    const had = "clipboard" in navigator;
+    Object.defineProperty(navigator, "clipboard", {
+      value: { readText: async (): Promise<string> => "from keys" },
+      configurable: true,
+      writable: true,
+    });
+    try {
+      root.querySelector<HTMLButtonElement>('#keybar button[data-key="paste"]')?.click();
+      for (let i = 0; i < 10; i += 1) {
+        await Promise.resolve();
+      }
+      expect(textOf(inputs)).toBe("from keys");
+      view.setReadOnly(true);
+      root.querySelector<HTMLButtonElement>('#keybar button[data-key="paste"]')?.click();
+      for (let i = 0; i < 10; i += 1) {
+        await Promise.resolve();
+      }
+      expect(textOf(inputs)).toBe("from keys");
+    } finally {
+      if (had) {
+        Object.defineProperty(navigator, "clipboard", { value: prev, configurable: true, writable: true });
+      } else {
+        delete holder["clipboard"];
+      }
+    }
   });
 
   it("applies the one-shot Ctrl latch to typed text, then releases it", () => {

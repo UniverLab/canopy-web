@@ -7,6 +7,7 @@
 // upload shows. The state itself lives in the controller's UploadQueue.
 
 import { icon } from "./icons-dom.js";
+import { confirmPasteLines, insertPaste, readClipboardText } from "./paste-text.js";
 import type { ShelfHandle } from "./shelf-controller.js";
 import { attachmentText } from "./upload.js";
 import type { UploadTaskView } from "./upload.js";
@@ -18,6 +19,8 @@ export interface UploadViewOptions {
   sessionId: () => string | null;
   /** Type text into the terminal through the key-byte path. */
   typeText: (text: string) => void;
+  /** True while the session has bracketed paste on; read at paste time. */
+  bracketedPasteOn?: () => boolean;
 }
 
 export interface UploadView {
@@ -201,26 +204,75 @@ export function mountUploads(opts: UploadViewOptions): UploadView {
     ev.preventDefault();
     start(filesFrom(ev.dataTransfer?.files));
   });
-  pane.addEventListener("paste", (ev) => {
-    if (!shelf.uploadEnabled()) {
+  // Text pastes ride the capture phase: xterm's own paste listener sits on
+  // a descendant and stops propagation, so a bubble listener here would
+  // never fire for pastes into the terminal — and would double-send the
+  // ones it did see. Capturing first makes this the single path, under the
+  // one insert rule every paste shares.
+  const pasteText = (text: string): void => {
+    if (text === "") {
       return;
     }
-    const items = Array.from(ev.clipboardData?.items ?? []);
-    const files: File[] = [];
-    for (const item of items) {
-      if (item.kind !== "file" || !item.type.startsWith("image/")) {
-        continue;
+    insertPaste(
+      text,
+      opts.bracketedPasteOn?.() ?? false,
+      () => confirmPasteLines(text),
+      (typed) => opts.typeText(typed),
+    );
+  };
+  pane.addEventListener(
+    "paste",
+    (ev) => {
+      const items = Array.from(ev.clipboardData?.items ?? []);
+      const files: File[] = [];
+      if (shelf.uploadEnabled()) {
+        for (const item of items) {
+          if (item.kind !== "file" || !item.type.startsWith("image/")) {
+            continue;
+          }
+          const file = item.getAsFile();
+          if (file) {
+            files.push(file);
+          }
+        }
+        if (files.length > 0) {
+          ev.preventDefault();
+          start(files);
+          return;
+        }
       }
-      const file = item.getAsFile();
-      if (file) {
-        files.push(file);
+      const text = ev.clipboardData?.getData("text/plain") ?? ev.clipboardData?.getData("text") ?? "";
+      if (text !== "") {
+        ev.preventDefault();
+        ev.stopPropagation();
+        pasteText(text);
       }
-    }
-    if (files.length > 0) {
+    },
+    true,
+  );
+  // Ctrl+V (or Cmd+V) with a hardware keyboard: pre-empt xterm before its
+  // own keydown turns it into a control byte, then read the clipboard and
+  // run the same rule. Anything with Alt rides through (AltGr typing), and
+  // the Copy shortcut — C, never V — is untouched.
+  pane.addEventListener(
+    "keydown",
+    (ev) => {
+      if (ev.altKey || (!ev.ctrlKey && !ev.metaKey)) {
+        return;
+      }
+      if (ev.key !== "v" && ev.key !== "V") {
+        return;
+      }
       ev.preventDefault();
-      start(files);
-    }
-  });
+      ev.stopPropagation();
+      void readClipboardText().then((text) => {
+        if (text !== null) {
+          pasteText(text);
+        }
+      });
+    },
+    true,
+  );
 
   render();
   return { render };

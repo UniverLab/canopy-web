@@ -31,7 +31,7 @@ describe("key bar bytes", () => {
     expect(isLatchKey("tab")).toBe(false);
   });
 
-  it("defines ten keys in bar order", () => {
+  it("defines eleven keys in bar order", () => {
     expect(KEY_DEFS.map((def) => def.id)).toEqual([
       "esc",
       "ctrl",
@@ -43,11 +43,21 @@ describe("key bar bytes", () => {
       "right",
       "backspace",
       "enter",
+      "paste",
     ]);
     expect(keyById("nope")).toBeNull();
     expect(keyById("ctrl-c")).toBeNull();
     expect(keyById("y")).toBeNull();
     expect(keyById("n")).toBeNull();
+  });
+
+  it("gives the paste key no bytes and a plain word label", () => {
+    expect(bytesOf("paste")).toEqual([]);
+    expect(isLatchKey("paste")).toBe(false);
+    const def = keyById("paste");
+    expect(def?.label).toBe("Paste text");
+    expect(def?.ariaLabel).toBe("Paste text");
+    expect(def?.icon).toBe("clipboardPaste");
   });
 });
 
@@ -62,11 +72,22 @@ describe("renderKeyBar", () => {
     const pressed: KeyDef[] = [];
     renderKeyBar(bar, (def) => pressed.push(def));
     const buttons = [...bar.querySelectorAll<HTMLButtonElement>("button.key")];
-    expect(buttons).toHaveLength(10);
+    expect(buttons).toHaveLength(11);
     expect(buttons[0]?.textContent).toBe("Esc");
     buttons[4]?.click();
     expect(pressed.map((def) => def.id)).toEqual(["left"]);
     expect(bar.getAttribute("role")).toBe("toolbar");
+  });
+
+  it("draws the paste key with its icon and words, and no latch state", () => {
+    const bar = document.createElement("div");
+    document.body.appendChild(bar);
+    renderKeyBar(bar, () => {});
+    const button = bar.querySelector<HTMLButtonElement>('button.key[data-key="paste"]');
+    expect(button?.querySelector("svg")).not.toBeNull();
+    expect(button?.textContent).toContain("Paste text");
+    expect(button?.getAttribute("aria-label")).toBe("Paste text");
+    expect(button?.hasAttribute("aria-pressed")).toBe(false);
   });
 
   it("draws Tab, the arrows, Backspace and Enter as icons", () => {

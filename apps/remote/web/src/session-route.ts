@@ -9,6 +9,12 @@ import { REMOTE_FOOTER } from "./footer.js";
 import { icon, mountMorphSlot, type RemoteIconName, type MorphSlot } from "./icons-dom.js";
 import { renderKeyBar, updateKeyBarLatches } from "./keys.js";
 import {
+  confirmPasteLines,
+  insertPaste,
+  openPasteBox,
+  readClipboardText,
+} from "./paste-text.js";
+import {
   isTerminalReport,
   keyBytesWithModifiers,
   ModifierLatches,
@@ -224,11 +230,19 @@ export class SessionRoute {
           shelf: this.shelf,
           sessionId: () => this.sessionId,
           typeText: (text) => this.callbacks.onKeyPress(new TextEncoder().encode(text)),
+          bracketedPasteOn: () => this.terminalView?.bracketedPasteOn() ?? false,
         })
       : null;
     const bar = this.root.querySelector<HTMLElement>("#keybar");
     if (bar) {
       renderKeyBar(bar, (def) => {
+        // Paste is outside the latch path: the latches stay as they are
+        // and the clipboard goes out through the input frame with no
+        // carriage return, so the user reviews it before submitting.
+        if (def.id === "paste") {
+          void this.pasteFromClipboard();
+          return;
+        }
         // A latch toggles and shows pressed; a second tap releases it
         // without sending. Arming also focuses the terminal, in the same
         // tap, so the phone keyboard opens. Any other key goes out with
@@ -506,6 +520,23 @@ export class SessionRoute {
       return;
     }
     this.hooks.openCopy((maxLines) => this.terminalView?.bufferText(maxLines) ?? "");
+  }
+
+  // The key bar's Paste key: the clipboard through the input frame with no
+  // carriage return. A refused clipboard opens the one-field box, whose
+  // Insert runs the same rule.
+  private async pasteFromClipboard(): Promise<void> {
+    const bracketed = (): boolean => this.terminalView?.bracketedPasteOn() ?? false;
+    const write = (text: string): void => {
+      this.callbacks.onKeyPress(new TextEncoder().encode(text));
+    };
+    const text = await readClipboardText();
+    if (text === null) {
+      // The hand paste into the box is the confirmation itself.
+      openPasteBox(this.root, { bracketed, confirm: () => true, write });
+      return;
+    }
+    insertPaste(text, bracketed(), () => confirmPasteLines(text), write);
   }
 
   // The Files badge lives in the session bar; every shelf change either

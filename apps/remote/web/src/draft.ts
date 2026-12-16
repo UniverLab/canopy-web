@@ -147,6 +147,58 @@ export function isBlankSection(section: PromptDraftSection): boolean {
   return section.content.trim() === "";
 }
 
+// Send-as-typed eligibility: one non-blank single-line section and nothing
+// the host must compose — no preset, skills or project, and no reference
+// the prompt rules would resolve (an `@` mention or a typed `Attachment:`
+// chip). The line goes out verbatim, so anything else needs the normal send.
+export function typedLine(draft: PromptDraft): string | null {
+  if (
+    (draft.preset !== undefined && draft.preset !== "") ||
+    draft.skills.some((name) => name !== "") ||
+    (draft.project !== undefined && draft.project !== "")
+  ) {
+    return null;
+  }
+  const filled = draft.sections.filter((section) => !isBlankSection(section));
+  if (filled.length !== 1) {
+    return null;
+  }
+  const content = filled[0]?.content ?? "";
+  if (content === "" || /[\r\n]/.test(content)) {
+    return null;
+  }
+  if (content.includes("@") || content.includes("Attachment:")) {
+    return null;
+  }
+  return content;
+}
+
+// Why Send-as-typed is unavailable for this draft; "" when it is eligible.
+export function typedReason(draft: PromptDraft): string {
+  const filled = draft.sections.filter((section) => !isBlankSection(section));
+  if (filled.length === 0) {
+    return "Write one line first.";
+  }
+  if (filled.length > 1) {
+    return "Send as typed takes a single section.";
+  }
+  const content = filled[0]?.content ?? "";
+  if (/[\r\n]/.test(content)) {
+    return "Send as typed takes a single line.";
+  }
+  if (
+    (draft.preset !== undefined && draft.preset !== "") ||
+    draft.skills.some((name) => name !== "") ||
+    (draft.project !== undefined && draft.project !== "")
+  ) {
+    return "Presets, skills and projects need the normal send.";
+  }
+  if (content.includes("@") || content.includes("Attachment:")) {
+    return "References and attachments need the normal send.";
+  }
+  return "";
+}
+
 // The wire form: sections with no content are dropped (the host would drop
 // their empty content anyway), the survivors take titles numbered per kind
 // — the first keeps the bare kind, later ones take `_2`, `_3`, … — skills

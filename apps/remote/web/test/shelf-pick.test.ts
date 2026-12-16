@@ -55,6 +55,7 @@ const CALLBACKS: ShellCallbacks = {
   onSpawn: () => true,
   onCompose: () => true,
   onSendDraft: () => true,
+  onSendTyped: () => true,
   onSchedule: () => true,
   onScheduledList: () => true,
   onScheduledCancel: () => true,

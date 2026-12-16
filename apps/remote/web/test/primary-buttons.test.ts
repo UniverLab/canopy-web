@@ -83,6 +83,7 @@ describe("primary buttons", () => {
       {
         onCompose: () => true,
         onSend: () => true,
+        onSendTyped: () => true,
         onSchedule: () => true,
         onScheduledList: () => true,
         onScheduledCancel: () => true,

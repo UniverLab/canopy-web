@@ -209,6 +209,7 @@ describe("createShell", () => {
         draftSends.push({ draft, req });
         return sendable;
       },
+      onSendTyped: () => sendable,
       onSchedule: () => sendable,
       onScheduledList: () => sendable,
       onScheduledCancel: () => sendable,
@@ -375,7 +376,7 @@ describe("createShell", () => {
     shell.showSession("s1", "build");
     const main = query("main.session-view");
     expect(main.querySelector("#term-pane")).not.toBeNull();
-    expect(main.querySelectorAll("#keybar .key").length).toBe(10);
+    expect(main.querySelectorAll("#keybar .key").length).toBe(11);
     expect(main.querySelector("#term-builder")).not.toBeNull();
     // The terminal is the only text input: no textarea below it.
     expect(main.querySelector("textarea")).toBeNull();
@@ -488,7 +489,7 @@ describe("createShell", () => {
     shell.showSession("s1", "build");
     expect(query(".session-title").textContent).toBe("build");
     const keys = [...root.querySelectorAll<HTMLButtonElement>("#keybar .key")];
-    expect(keys).toHaveLength(10);
+    expect(keys).toHaveLength(11);
     keys[0]?.click();
     expect(calls.keys.map((bytes) => [...bytes])).toEqual([[0x1b]]);
 
@@ -503,6 +504,59 @@ describe("createShell", () => {
     query<HTMLButtonElement>("#builder-close").click();
     query<HTMLButtonElement>("#session-back").click();
     expect(signal().left).toBe(1);
+  });
+
+  it("pastes the clipboard through the input frame with no carriage return", async () => {
+    shell.showSession("s1", "build");
+    shell.ensureTerminal("s1", 80, 24);
+    const holder = navigator as unknown as Record<string, unknown>;
+    const prev = holder["clipboard"];
+    const had = "clipboard" in navigator;
+    Object.defineProperty(navigator, "clipboard", {
+      value: { readText: async (): Promise<string> => "/resume abc123" },
+      configurable: true,
+      writable: true,
+    });
+    try {
+      query<HTMLButtonElement>('#keybar .key[data-key="paste"]').click();
+      for (let i = 0; i < 10; i += 1) {
+        await Promise.resolve();
+      }
+      expect(calls.keys.map((bytes) => new TextDecoder().decode(bytes))).toEqual(["/resume abc123"]);
+    } finally {
+      if (had) {
+        Object.defineProperty(navigator, "clipboard", { value: prev, configurable: true, writable: true });
+      } else {
+        delete holder["clipboard"];
+      }
+    }
+  });
+
+  it("opens the hand-paste box when the browser refuses the clipboard", async () => {
+    shell.showSession("s1", "build");
+    shell.ensureTerminal("s1", 80, 24);
+    const holder = navigator as unknown as Record<string, unknown>;
+    const prev = holder["clipboard"];
+    const had = "clipboard" in navigator;
+    Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true, writable: true });
+    try {
+      query<HTMLButtonElement>('#keybar .key[data-key="paste"]').click();
+      for (let i = 0; i < 10; i += 1) {
+        await Promise.resolve();
+      }
+      const area = root.querySelector<HTMLTextAreaElement>("#paste-text");
+      expect(area).not.toBeNull();
+      area!.value = "hand pasted";
+      root.querySelector<HTMLFormElement>("#paste-form")!.requestSubmit();
+      expect(calls.keys.map((bytes) => new TextDecoder().decode(bytes))).toEqual(["hand pasted"]);
+      expect(root.querySelector("#paste-form")).toBeNull();
+    } finally {
+      if (had) {
+        Object.defineProperty(navigator, "clipboard", { value: prev, configurable: true, writable: true });
+      } else {
+        delete holder["clipboard"];
+      }
+    }
   });
 
   it("latches Ctrl and Shift for exactly one key", () => {

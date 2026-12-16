@@ -23,6 +23,12 @@ import {
 } from "./modifiers.js";
 import { SessionStore, renderSessions } from "./sessions.js";
 import { dropIdleFocus, followKeyboard, openPhoneKeyboard } from "./phone-keyboard.js";
+import {
+  confirmPasteLines,
+  insertPaste,
+  openPasteBox,
+  readClipboardText,
+} from "./paste-text.js";
 import { TermCopySheet, termCopyFloatHtml, wireCopyFloat } from "./term-copy.js";
 import { TerminalView, createXtermHandle } from "./terminal.js";
 import type { TerminalFactory } from "./terminal.js";
@@ -43,6 +49,8 @@ export interface GuestViewCallbacks {
 
 export interface GuestView {
   showSignIn: () => void;
+  /** A watch-only guest: no key bar, and typed input is dropped. */
+  setReadOnly: (readOnly: boolean) => void;
   showInvalidLink: () => void;
   /**
    * Ask for the invite code: `notice` says why (a refused or malformed
@@ -98,6 +106,9 @@ export function createGuestView(
   let sessionName = "";
   let sessionCols = 0;
   let sessionRows = 0;
+  // Watch-only once the hub refuses input: the key bar hides and every
+  // input path drops. Reset on each newly opened session.
+  let readOnly = false;
   let terminalView: TerminalView | null = null;
   let copyFloatDispose: (() => void) | null = null;
   let dropFocusDispose: (() => void) | null = null;
@@ -324,6 +335,25 @@ export function createGuestView(
     });
   }
 
+  // The key bar's Paste key, like the owner's: clipboard text through
+  // the input frame with no carriage return, or the hand-paste box when
+  // the browser refuses. Watch-only guests never reach it (no key bar).
+  async function pasteFromClipboard(): Promise<void> {
+    const bracketed = (): boolean => terminalView?.bracketedPasteOn() ?? false;
+    const write = (text: string): void => {
+      if (!readOnly) {
+        callbacks.onInput(new TextEncoder().encode(text));
+      }
+    };
+    const text = await readClipboardText();
+    if (text === null) {
+      // The hand paste into the box is the confirmation itself.
+      openPasteBox(root, { bracketed, confirm: () => true, write });
+      return;
+    }
+    insertPaste(text, bracketed(), () => confirmPasteLines(text), write);
+  }
+
   function paintSession(): void {
     route = "session";
     document.title = sessionTitle(sessionName === "" ? sessionId : sessionName);
@@ -343,7 +373,7 @@ export function createGuestView(
           <p class="term-placeholder">Attaching…</p>
         </div>${termCopyFloatHtml()}
       </div>
-      <div class="keybar" id="keybar"></div>
+      <div class="keybar" id="keybar"${readOnly ? " hidden" : ""}></div>
     </main>
     ${REMOTE_FOOTER}`;
     wireChrome();
@@ -374,6 +404,16 @@ export function createGuestView(
     const bar = root.querySelector<HTMLElement>("#keybar");
     if (bar) {
       renderKeyBar(bar, (def) => {
+        if (readOnly) {
+          return;
+        }
+        // Paste is outside the latch path: the clipboard through the
+        // input frame with no carriage return. Refused access opens the
+        // one-field box instead.
+        if (def.id === "paste") {
+          void pasteFromClipboard();
+          return;
+        }
         if (def.id === "ctrl") {
           const armed = latches.toggleCtrl();
           updateKeyBarLatches(bar, latches.snapshot());
@@ -451,6 +491,17 @@ export function createGuestView(
 
   return {
     showSignIn: () => paintSignIn(false),
+    setReadOnly: (next: boolean) => {
+      readOnly = next;
+      // On the session route the terminal stays: only the key bar hides.
+      // Anywhere else the next paint carries it.
+      if (route === "session") {
+        const bar = root.querySelector<HTMLElement>("#keybar");
+        if (bar) {
+          bar.hidden = readOnly;
+        }
+      }
+    },
     showInvalidLink: () => paintSignIn(true),
     showInvite: (notice: string | null, code: string) => {
       inviteNotice = notice;
@@ -469,6 +520,8 @@ export function createGuestView(
     showSession: (id: string, name: string) => {
       sessionId = id;
       sessionName = name;
+      // A new session starts writable; the hub may still refuse later.
+      readOnly = false;
       paintSession();
     },
     sessionResized: (id: string, cols: number, rows: number) => {
@@ -509,6 +562,10 @@ export function createGuestView(
         onUserInput: (text) => {
           if (isTerminalReport(text)) {
             callbacks.onInput(new TextEncoder().encode(text));
+            return;
+          }
+          // A watch-only guest types nowhere: reports still go out.
+          if (readOnly) {
             return;
           }
           const bytes = textBytesWithModifiers(text, latches.snapshot());

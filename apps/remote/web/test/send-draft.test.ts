@@ -153,6 +153,7 @@ describe("Prompt Builder send through the shell", () => {
         onSpawn: () => true,
         onCompose: () => true,
         onSendDraft: (draft, req) => controller?.sendPromptDraft(draft, req) ?? false,
+        onSendTyped: (text) => controller?.sendInputText(text) ?? false,
         onSchedule: (draft, fireAt, req) => controller?.sendPromptSchedule(draft, fireAt, req) ?? false,
         onScheduledList: (req) => controller?.sendScheduledList(req) ?? false,
         onScheduledCancel: (scheduleId, req) => controller?.sendScheduledCancel(scheduleId, req) ?? false,

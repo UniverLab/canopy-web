@@ -41,6 +41,7 @@ describe("Builder", () => {
   let storage: FakeStorage;
   let composed: { draft: PromptDraft; req: string }[];
   let sends: { draft: PromptDraft; req: string }[];
+  let typed: { text: string; req: string }[];
   let schedules: { draft: PromptDraft; fireAt: string; req: string }[];
   let lists: string[];
   let cancels: { scheduleId: string; req: string }[];
@@ -110,6 +111,7 @@ describe("Builder", () => {
     storage = new FakeStorage();
     composed = [];
     sends = [];
+    typed = [];
     schedules = [];
     lists = [];
     cancels = [];
@@ -123,6 +125,10 @@ describe("Builder", () => {
         },
         onSend: (draft, req) => {
           sends.push({ draft, req });
+          return connected;
+        },
+        onSendTyped: (text, req) => {
+          typed.push({ text, req });
           return connected;
         },
         onSchedule: (draft, fireAt, req) => {
@@ -722,5 +728,179 @@ describe("Builder", () => {
     expect(query("#builder-schedule-status").textContent).toBe(
       `Scheduled for ${new Date(schedules[0]?.fireAt ?? "").toLocaleString()}`,
     );
+  });
+
+  describe("Send as typed", () => {
+    const typedBox = (): HTMLInputElement => query<HTMLInputElement>("#builder-typed");
+    const typedReason = (): HTMLElement => query<HTMLElement>("#builder-typed-reason");
+    const scheduleButton = (): HTMLButtonElement => query<HTMLButtonElement>("#builder-schedule");
+
+    const armTyped = (): void => {
+      const box = typedBox();
+      box.checked = true;
+      box.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+
+    // A fresh builder per case: the draft survives close and reopen, so a
+    // shared builder would leak one case's sections into the next.
+    const reopen = (): void => {
+      builder.close();
+      storage = new FakeStorage();
+      builder = new Builder(
+        catalog,
+        {
+          onCompose: (draft, req) => {
+            composed.push({ draft, req });
+            return connected;
+          },
+          onSend: (draft, req) => {
+            sends.push({ draft, req });
+            return connected;
+          },
+          onSendTyped: (text, req) => {
+            typed.push({ text, req });
+            return connected;
+          },
+          onSchedule: (draft, fireAt, req) => {
+            schedules.push({ draft, fireAt, req });
+            return connected;
+          },
+          onScheduledList: (req) => {
+            lists.push(req);
+            return connected;
+          },
+          onScheduledCancel: (scheduleId, req) => {
+            cancels.push({ scheduleId, req });
+            return connected;
+          },
+        },
+        storage,
+      );
+      open();
+    };
+
+    it("offers the choice for one plain line", () => {
+      open();
+      setContent(".section-content", "/resume abc123");
+      expect(typedBox().disabled).toBe(false);
+      expect(typedReason().hidden).toBe(true);
+    });
+
+    it("disables the choice with a reason for every ineligible draft", () => {
+      const cases: { name: string; setup: () => void; reason: string }[] = [
+        {
+          name: "empty draft",
+          setup: () => {},
+          reason: "Write one line first.",
+        },
+        {
+          name: "two sections",
+          setup: () => {
+            setContent(".section-content", "one");
+            addKind("goal");
+            setContent('.section-content[data-index="1"]', "two");
+          },
+          reason: "Send as typed takes a single section.",
+        },
+        {
+          name: "multiline section",
+          setup: () => setContent(".section-content", "one\ntwo"),
+          reason: "Send as typed takes a single line.",
+        },
+        {
+          name: "preset",
+          setup: () => {
+            setContent(".section-content", "one");
+            select("#builder-preset", "review");
+          },
+          reason: "Presets, skills and projects need the normal send.",
+        },
+        {
+          name: "skills",
+          setup: () => {
+            setContent(".section-content", "one");
+            toggle("tdd");
+          },
+          reason: "Presets, skills and projects need the normal send.",
+        },
+        {
+          name: "project",
+          setup: () => {
+            setContent(".section-content", "one");
+            select("#builder-project", "demo");
+          },
+          reason: "Presets, skills and projects need the normal send.",
+        },
+        {
+          name: "reference",
+          setup: () => setContent(".section-content", "see @alice"),
+          reason: "References and attachments need the normal send.",
+        },
+        {
+          name: "attachment chip",
+          setup: () => setContent(".section-content", "Attachment: /home/u/a.txt"),
+          reason: "References and attachments need the normal send.",
+        },
+      ];
+      for (const { name, setup, reason } of cases) {
+        reopen();
+        setup();
+        expect(typedBox().disabled, name).toBe(true);
+        expect(typedReason().hidden, name).toBe(false);
+        expect(typedReason().textContent, name).toBe(reason);
+      }
+    });
+
+    it("sends the line with a carriage return and drops back to normal", () => {
+      open();
+      setContent(".section-content", "/resume abc123");
+      armTyped();
+      expect(typedBox().checked).toBe(true);
+      expect(scheduleButton().disabled).toBe(true);
+      expect(scheduleButton().title).toBe("Send as typed cannot be scheduled.");
+      query<HTMLButtonElement>("#builder-send").click();
+      expect(typed).toEqual([{ text: "/resume abc123\r", req: typed[0]?.req ?? "" }]);
+      expect(sends).toHaveLength(0);
+      // One shot: the next send is the normal draft send again.
+      expect(typedBox().checked).toBe(false);
+      expect(scheduleButton().disabled).toBe(false);
+      expect(scheduleButton().title).toBe("");
+      expect(builder.isOpen).toBe(true);
+      query<HTMLButtonElement>("#builder-send").click();
+      expect(sends).toHaveLength(1);
+      expect(typed).toHaveLength(1);
+    });
+
+    it("keeps the draft when the typed send is not connected", () => {
+      connected = false;
+      open();
+      setContent(".section-content", "/resume abc123");
+      armTyped();
+      query<HTMLButtonElement>("#builder-send").click();
+      expect(typed).toHaveLength(1);
+      expect(query("#builder-error").textContent).toBe("Not connected");
+      expect(query<HTMLTextAreaElement>(".section-content").value).toBe("/resume abc123");
+      expect(typedBox().checked).toBe(false);
+    });
+
+    it("disarms when the draft stops qualifying mid-edit", () => {
+      open();
+      setContent(".section-content", "/resume abc123");
+      armTyped();
+      expect(typedBox().checked).toBe(true);
+      setContent(".section-content", "one\ntwo");
+      expect(typedBox().checked).toBe(false);
+      expect(typedBox().disabled).toBe(true);
+      expect(scheduleButton().disabled).toBe(false);
+    });
+
+    it("forgets the armed choice on close and reopen", () => {
+      open();
+      setContent(".section-content", "/resume abc123");
+      armTyped();
+      query<HTMLButtonElement>("#builder-close").click();
+      open();
+      expect(typedBox().checked).toBe(false);
+    });
   });
 });

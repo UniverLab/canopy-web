@@ -28,6 +28,7 @@
 // face at 14 CSS px) times the zoom instead of being fitted to the width.
 
 import { openPhoneKeyboard } from "./phone-keyboard.js";
+import { BracketedPasteTracker } from "./terminal-bracketed.js";
 import { terminalFontGate } from "./terminal-font.js";
 import type { TerminalFactory, TerminalHandle } from "./terminal-handle.js";
 import {
@@ -122,6 +123,7 @@ export class TerminalView {
   private sizeOwner = false;
   private following = true;
   private alternate = false;
+  private readonly pasteMode = new BracketedPasteTracker();
   private stopObserving: (() => void) | null = null;
   private paneClick: { parent: HTMLElement; handler: () => void } | null = null;
   private pinchStart: { distance: number; zoom: number } | null = null;
@@ -254,6 +256,7 @@ export class TerminalView {
   }
 
   write(data: Uint8Array): void {
+    this.pasteMode.track(data);
     if (this.handle) {
       this.handle.write(data);
       return;
@@ -261,6 +264,7 @@ export class TerminalView {
     this.pendingWrites.push(data);
   }
 
+  bracketedPasteOn(): boolean { return this.pasteMode.isOn(); }
   clear(): void {
     this.pendingWrites.length = 0;
     this.handle?.clear();

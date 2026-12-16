@@ -940,3 +940,35 @@ describe("TerminalView", () => {
     view.dispose();
   });
 });
+
+describe("bracketed paste tracking", () => {
+  const bytes = (text: string): Uint8Array => new TextEncoder().encode(text);
+
+  it("is unknown until the first mode report", () => {
+    const { view } = setup();
+    expect(view.bracketedPasteOn()).toBe(false);
+    view.write(bytes("hello"));
+    expect(view.bracketedPasteOn()).toBe(false);
+    view.dispose();
+  });
+
+  it("follows the host's DECSET and DECRST of mode 2004", () => {
+    const { view } = setup();
+    view.write(bytes("\x1b[?2004h"));
+    expect(view.bracketedPasteOn()).toBe(true);
+    view.write(bytes("some output"));
+    expect(view.bracketedPasteOn()).toBe(true);
+    view.write(bytes("\x1b[?2004l"));
+    expect(view.bracketedPasteOn()).toBe(false);
+    view.dispose();
+  });
+
+  it("takes the last report in one chunk", () => {
+    const { view } = setup();
+    view.write(bytes("\x1b[?2004h\x1b[?2004l"));
+    expect(view.bracketedPasteOn()).toBe(false);
+    view.write(bytes("\x1b[?2004l\x1b[?2004h"));
+    expect(view.bracketedPasteOn()).toBe(true);
+    view.dispose();
+  });
+});

@@ -27,10 +27,12 @@ import {
   setPreset,
   setProject,
   setSkill,
+  typedLine,
   updateSection,
   wireDraft,
 } from "./draft.js";
 import type { DraftStorage, SectionKind } from "./draft.js";
+import { TYPED_NO_SCHEDULE, syncTypedRow, typedRowHtml } from "./builder-typed.js";
 import { newReqId } from "./protocol.js";
 import type { PromptDraft, ScheduledItem } from "./protocol.js";
 import { Sheet, esc } from "./sheet.js";
@@ -39,6 +41,12 @@ export interface BuilderCallbacks {
   /** Returns false when the frame could not be sent (no connection). */
   onCompose: (draft: PromptDraft, req: string) => boolean;
   onSend: (draft: PromptDraft, req: string) => boolean;
+  /**
+   * Send one line exactly as typed: the text (with its carriage return)
+   * for the open session's input frame, no paste envelope. False when
+   * nothing went out (no connection).
+   */
+  onSendTyped: (text: string, req: string) => boolean;
   /** Schedule the draft for fireAt (RFC 3339 UTC) on the open session. */
   onSchedule: (draft: PromptDraft, fireAt: string, req: string) => boolean;
   /** List the open session's pending schedules; the shell knows the id. */
@@ -48,6 +56,8 @@ export interface BuilderCallbacks {
 
 interface BuilderState {
   draft: PromptDraft;
+  /** Send-as-typed armed for the next send; back to normal after one send. */
+  typed: boolean;
   preview: string | null;
   error: string | null;
   presetError: string | null;
@@ -67,6 +77,7 @@ interface BuilderState {
 function freshState(): BuilderState {
   return {
     draft: emptyDraft(),
+    typed: false,
     preview: null,
     error: null,
     presetError: null,
@@ -150,7 +161,9 @@ export class Builder {
   }
 
   // Closing keeps the draft: memory and sessionStorage both still hold it.
+  // The one-shot typed choice does not survive a close.
   close(): void {
+    this.state.typed = false;
     this.state.previewReq = null;
     this.state.sendReq = null;
     this.state.scheduleReq = null;
@@ -308,6 +321,7 @@ export class Builder {
         <p class="field-error" id="builder-project-error" role="alert"${this.errorAttr(this.state.projectError)}>${esc(this.state.projectError ?? "")}</p>
         <p class="sheet-error" id="builder-error" role="alert"${this.errorAttr(this.state.error)}>${esc(this.state.error ?? "")}</p>
         <pre class="builder-preview" id="builder-composed" aria-live="polite"${this.state.preview === null ? " hidden" : ""}>${esc(this.state.preview ?? "")}</pre>
+        ${typedRowHtml(this.state.typed, this.state.draft)}
         ${this.scheduleRowHtml()}
         <div class="sheet-actions">
           ${this.actionsHtml()}
@@ -389,12 +403,17 @@ export class Builder {
   }
 
   // While scheduling, the Send button is gone: the date field sits above
-  // the actions and the only primary button schedules the prompt.
+  // the actions and the only primary button schedules the prompt. While
+  // Send-as-typed is armed, Schedule is disabled: a typed line goes out
+  // now, never later.
   private actionsHtml(): string {
     if (!this.state.scheduleRow) {
+      const scheduleAttrs = this.state.typed
+        ? ` disabled title="${esc(TYPED_NO_SCHEDULE)}"`
+        : "";
       return `
           <button type="button" class="secondary" id="builder-preview">Preview</button>
-          <button type="button" class="secondary" id="builder-schedule">Schedule</button>
+          <button type="button" class="secondary" id="builder-schedule"${scheduleAttrs}>Schedule</button>
           <button type="button" class="primary" id="builder-send">Send</button>`;
     }
     return `
@@ -607,8 +626,20 @@ export class Builder {
     body.querySelector("#builder-send")?.addEventListener("click", () => this.send());
     body.querySelector("#builder-schedule")?.addEventListener("click", () => {
       this.state.scheduleRow = true;
+      // Scheduling and Send-as-typed exclude each other: opening the row
+      // disarms the one-shot choice.
+      this.state.typed = false;
       this.render();
       body.querySelector<HTMLInputElement>("#builder-schedule-at")?.focus();
+    });
+    body.querySelector("#builder-typed")?.addEventListener("change", () => {
+      const box = body.querySelector<HTMLInputElement>("#builder-typed");
+      const armed = box?.checked === true && typedLine(this.state.draft) !== null;
+      this.state.typed = armed;
+      if (armed) {
+        this.state.scheduleRow = false;
+      }
+      this.render();
     });
     body.querySelector("#builder-schedule-dismiss")?.addEventListener("click", () => {
       this.state.scheduleRow = false;
@@ -626,7 +657,8 @@ export class Builder {
 
   // The composed text describes the draft it came from; any edit makes it
   // stale, so drop it (and any compose still in flight) instead of showing
-  // the wrong prompt.
+  // the wrong prompt. Every edit path lands here, so the typed row stays
+  // truthful without a focus-dropping repaint.
   private invalidatePreview(): void {
     this.clearErrors();
     this.state.preview = null;
@@ -636,6 +668,7 @@ export class Builder {
       pre.textContent = "";
       pre.hidden = true;
     }
+    this.state.typed = syncTypedRow(this.body, this.state.draft, this.state.typed);
   }
 
   private preview(): void {
@@ -649,9 +682,27 @@ export class Builder {
     }
   }
 
+  // With Send-as-typed armed the line goes out through the input frame
+  // with one carriage return — no paste envelope, so a slash command runs.
+  // One shot either way: after the send the builder is back on the normal
+  // send, the draft kept (the input frame consumes no draft).
   private send(): void {
     this.clearErrors();
     const req = newReqId();
+    if (this.state.typed) {
+      const line = typedLine(this.state.draft);
+      this.state.typed = false;
+      if (line === null) {
+        this.render();
+        return;
+      }
+      if (!this.callbacks.onSendTyped(`${line}\r`, req)) {
+        this.state.error = "Not connected";
+        this.renderErrors();
+      }
+      this.render();
+      return;
+    }
     this.state.sendReq = req;
     if (!this.callbacks.onSend(wireDraft(this.state.draft), req)) {
       this.state.sendReq = null;

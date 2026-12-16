@@ -17,6 +17,14 @@ Shift, or a pane tap. While the keyboard is up the session view follows it:
 the terminal and the key bar stay above it and the pane keeps its last rows in
 view, with the session bar, terminal controls and size row stepping aside.
 
+**Paste text** reads the clipboard and types it into the session with nothing
+submitted, so you can review it before pressing Enter. Pasted text with line
+breaks goes out wrapped while the session has bracketed paste on, and asks
+first otherwise. When the browser refuses clipboard access the key opens a
+one-field box to paste into by hand. Pasting into the terminal with the
+system gesture or `Ctrl+V` works the same way, while image pastes still
+start an upload as before.
+
 **Copy** opens the terminal's text in a sheet where the phone's own long-press
 selection works, with Copy selection and Copy all. With a mouse, drag over the
 terminal and use the floating Copy button or `Ctrl+Shift+C`; plain `Ctrl+C`
@@ -53,6 +61,13 @@ nothing and the date field shows why. The sheet lists the session's pending
 schedules, each with a Cancel. The host delivers a schedule even with no
 browser open; it needs the session still running at that time. Terminals take
 no schedules, only agent sessions do.
+
+**Send as typed** sits next to the normal send for the one line the host
+must never wrap: with it on, the text goes to the open session exactly as
+typed, followed by Enter, so a slash command runs instead of arriving as
+pasted text. It takes a single line with no attachments — anything else
+disables the choice and says why — applies to one send, and disables
+Schedule while it is on.
 
 ## Starting or resuming a session
 

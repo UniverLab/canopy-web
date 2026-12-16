@@ -245,6 +245,17 @@ const COLOPHON_SEAL_BUDGET = 1_536;
  * bundle.
  */
 const CHANNEL_OFFSET_BUDGET = 256;
+/**
+ * Allowance for the send-as-typed and terminal paste spec (the builder's
+ * one-shot Send-as-typed row through the input frame, the key bar's Paste
+ * key with its hand-paste box, the pane's text paste and Ctrl+V, the
+ * bracketed-paste tracking, and the guest's watch-only drop): measured
+ * +1 613 B gzip over the pre-change main (184 524 → 186 137), JS and CSS.
+ * Added in the feature commit like CHANNEL_OFFSET_BUDGET: the tree sat
+ * 186 bytes under its allowed total and the whole paste path rides the
+ * main bundle.
+ */
+const TYPED_PASTE_BUDGET = 2_048;
 /** The budget the lazy guest chunk is allowed, gzip bytes of JS. */
 const GUEST_BUDGET = 6_144;
 /**
@@ -383,7 +394,8 @@ describe("the remote's bundle", () => {
         WALK_TIMELINE_BUDGET +
         ROUTER_BUDGET +
         COLOPHON_SEAL_BUDGET +
-        CHANNEL_OFFSET_BUDGET,
+        CHANNEL_OFFSET_BUDGET +
+        TYPED_PASTE_BUDGET,
     );
     expect(guestJs, JSON.stringify(report)).toBeLessThanOrEqual(GUEST_BUDGET + GUEST_INVITE_BUDGET + TAIL_PIN_BUDGET);
     expect(editorJs, JSON.stringify(report)).toBeLessThanOrEqual(EDITOR_BUDGET);

@@ -948,12 +948,13 @@ label > textarea {
   font-variant-numeric: tabular-nums;
 }
 
-/* Ten keys, all visible: two rows of five equal-width touch targets.
- * The bar is one info block; the keys inside stay flat so the tint
+/* Eleven keys, all visible: two full rows of equal-width touch targets —
+ * six columns, and the Paste key spans two so its words fit beside its
+ * icon. The bar is one info block; the keys inside stay flat so the tint
  * reads once. */
 .keybar {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: var(--gap);
   background: var(--tint-info);
   border: 1px solid var(--tint-line);
@@ -972,6 +973,18 @@ label > textarea {
   align-items: center;
   justify-content: center;
   gap: 0.3rem;
+}
+
+/* Paste is the eleventh key: it spans two columns so "Paste text" and its
+ * icon stay on one line, and both rows stay full. The tight inline padding
+ * and nowrap keep the words beside the icon at 360 px: wrapped words would
+ * stretch the whole second row past 44 px and push the size row off the
+ * viewport. */
+.keybar .key[data-key="paste"] {
+  grid-column: span 2;
+  white-space: nowrap;
+  padding-inline: 0.15rem;
+  gap: 0.25rem;
 }
 
 /* The Keys switch hides the bar without touching the zoom or the builder. */
@@ -1038,7 +1051,7 @@ label > textarea {
 }
 
 /* A 360x640 phone: the 96 px banner leaves no slack in the session column,
- * and the ten keys plus the size row must sit inside the viewport without
+ * and the eleven keys plus the size row must sit inside the viewport without
  * scrolling. The terminal keeps its 24 rows, so the chrome around it
  * tightens instead: topbar padding and row gap, the column gaps, the
  * keybar padding and gap. The size row holds two short lines, and the
