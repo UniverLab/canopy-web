@@ -88,6 +88,8 @@ function builderSummary(nowMs: number): GraphSummary {
     current_node: "Lock repo",
     done: 0,
     total: 3,
+    node_done: 1,
+    node_total: 6,
     blocked: false,
     updated_at: nowMs,
   };
@@ -140,6 +142,8 @@ function pausedSummary(nowMs: number): GraphSummary {
     current_node: "",
     done: 1,
     total: 2,
+    node_done: 1,
+    node_total: 2,
     blocked: false,
     updated_at: nowMs,
   };
@@ -175,6 +179,8 @@ function failedSummary(nowMs: number): GraphSummary {
     current_node: "gate",
     done: 2,
     total: 5,
+    node_done: 2,
+    node_total: 5,
     // Unblocked on the list, so the mix reads failed; the live state
     // still parks the open view on the gate's blocker.
     blocked: false,
@@ -189,6 +195,9 @@ const LOOP_STEPS = ["start", "implementer", "1·muse", "full-gates", "commit"];
 
 function loopSummary(nowMs: number, state: GraphState): GraphSummary {
   const spec = state.specs.find((row) => row.status === "running");
+  // The bar rides the running spec's node progress: passed overlay units
+  // over the drawn units, so it moves on every 2 s tick.
+  const nodeDone = LOOP_UNITS.filter((unit) => state.nodes[unit] === "pass").length;
   return {
     id: "g-loop",
     name: "palette-loop",
@@ -198,6 +207,8 @@ function loopSummary(nowMs: number, state: GraphState): GraphSummary {
     current_node: state.current_node ?? "",
     done: state.specs.filter((row) => row.status === "completed").length,
     total: state.specs.length,
+    node_done: nodeDone,
+    node_total: LOOP_UNITS.length,
     blocked: state.blocked,
     updated_at: nowMs,
   };
@@ -263,6 +274,8 @@ export function createFakeGraphs(deliver: (frame: unknown) => void): FakeGraphs 
     current_node: "",
     done: 3,
     total: 3,
+    node_done: 3,
+    node_total: 3,
     blocked: false,
     updated_at: settledAt,
   };

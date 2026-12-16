@@ -689,6 +689,38 @@ describe("graph frames", () => {
     expect(parseGraphs({ t: "graphs", graphs: [{ name: "nameless" }] })).toEqual([]);
   });
 
+  it("keeps valid node counters and drops invalid ones to absent", () => {
+    const parsed = parseGraphs({
+      t: "graphs",
+      req: "r1",
+      graphs: [summary({ node_done: 3, node_total: 6 })],
+    })?.[0];
+    expect(parsed?.node_done).toBe(3);
+    expect(parsed?.node_total).toBe(6);
+    // Zero is a real value, not a missing one.
+    const zeroed = parseGraphs({
+      t: "graphs",
+      req: "r1",
+      graphs: [summary({ node_done: 0, node_total: 0 })],
+    })?.[0];
+    expect(zeroed?.node_done).toBe(0);
+    expect(zeroed?.node_total).toBe(0);
+    // An old host sends neither field: both stay absent.
+    const absent = parseGraphs({ t: "graphs", req: "r1", graphs: [summary()] })?.[0];
+    expect(absent?.node_done).toBeUndefined();
+    expect(absent?.node_total).toBeUndefined();
+    // Invalid values read as absent, never as a bar fill.
+    for (const bad of [-1, 1.5, "x", Number.NaN, null, true]) {
+      const row = parseGraphs({
+        t: "graphs",
+        req: "r1",
+        graphs: [summary({ node_done: bad, node_total: bad })],
+      })?.[0];
+      expect(row?.node_done).toBeUndefined();
+      expect(row?.node_total).toBeUndefined();
+    }
+  });
+
   it("reads numeric updated_at as seconds or milliseconds", () => {
     expect(
       parseGraphs({ t: "graphs", graphs: [summary({ updated_at: 1793100000 })] })?.[0]?.updated_at,

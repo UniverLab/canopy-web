@@ -122,7 +122,8 @@ swiping or using the arrow keys steps through the files in list order.
 
 The home screen switches between **Sessions** and **Graphs**. Graphs lists
 every graph running on the machine — name, status, `done/total` with a
-progress bar, the current spec and the workdir — refreshed when shown and
+progress bar that follows the running spec through the graph's nodes,
+the current spec and the workdir — refreshed when shown and
 every 10 seconds while visible. Running graphs sort first, the rest by
 name; a row moves as its status changes, with no reload.
 

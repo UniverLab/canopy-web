@@ -193,6 +193,52 @@ describe("renderGraphsList", () => {
     ).toBe("25%");
   });
 
+  it("fills the bar from node progress while the count stays on specs", () => {
+    const root = document.createElement("div");
+    renderGraphsList(root, [summary({ node_done: 3, node_total: 6 })], {
+      onOpen: () => {},
+      onReload: () => {},
+    }, true);
+    const row = root.querySelector(".graph-row") as HTMLElement;
+    expect(row.querySelector(".graph-count")?.textContent).toBe("1/4");
+    expect((row.querySelector(".progress-fill") as HTMLElement)?.style.width).toBe("50%");
+  });
+
+  it("shows the spec count without a bar when the node total is zero", () => {
+    const root = document.createElement("div");
+    renderGraphsList(root, [summary({ node_done: 0, node_total: 0 })], {
+      onOpen: () => {},
+      onReload: () => {},
+    }, true);
+    const row = root.querySelector(".graph-row") as HTMLElement;
+    expect(row.querySelector(".graph-count")?.textContent).toBe("1/4");
+    expect(row.querySelector(".progress")).toBeNull();
+  });
+
+  it("falls back to done/total without node counters or with invalid ones", () => {
+    for (const overrides of [{}, { node_done: 5 }, { node_total: 6 }, { node_done: -1, node_total: 6 }]) {
+      const root = document.createElement("div");
+      renderGraphsList(root, [summary(overrides)], {
+        onOpen: () => {},
+        onReload: () => {},
+      }, true);
+      const row = root.querySelector(".graph-row") as HTMLElement;
+      expect(row.querySelector(".graph-count")?.textContent).toBe("1/4");
+      expect((row.querySelector(".progress-fill") as HTMLElement)?.style.width).toBe("25%");
+    }
+  });
+
+  it("clamps the node bar at 100% when done overshoots the total", () => {
+    const root = document.createElement("div");
+    renderGraphsList(root, [summary({ node_done: 9, node_total: 6 })], {
+      onOpen: () => {},
+      onReload: () => {},
+    }, true);
+    const row = root.querySelector(".graph-row") as HTMLElement;
+    expect(row.querySelector(".graph-count")?.textContent).toBe("1/4");
+    expect((row.querySelector(".progress-fill") as HTMLElement)?.style.width).toBe("100%");
+  });
+
   it("opens the tapped graph by id and name", () => {
     const root = document.createElement("div");
     const opened: Array<[string, string]> = [];

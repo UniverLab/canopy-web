@@ -27,6 +27,9 @@ export interface GraphSummary {
   current_node: string;
   done: number;
   total: number;
+  /** Nodes passed in the running spec over nodes in it; absent on old hosts. */
+  node_done?: number;
+  node_total?: number;
   blocked: boolean;
   updated_at: number;
 }
@@ -123,6 +126,13 @@ function asCount(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.floor(value) : 0;
 }
 
+// Node counters ride the same frame as done/total but stay optional: an
+// old host omits them, and a negative, fractional or non-numeric value
+// reads as absent rather than filling the bar with nonsense.
+function asNodeCount(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : undefined;
+}
+
 // One list row (graphs.rs:48-67): id, name, status, workdir, optional
 // current_spec/current_node, done/total, blocked, RFC3339 updated_at.
 export function parseGraphSummary(value: unknown): GraphSummary | null {
@@ -141,6 +151,8 @@ export function parseGraphSummary(value: unknown): GraphSummary | null {
     current_node: asString(value.current_node),
     done: asCount(value.done),
     total: asCount(value.total),
+    node_done: asNodeCount(value.node_done),
+    node_total: asNodeCount(value.node_total),
     blocked: value.blocked === true,
     updated_at: parseEpochMs(value.updated_at) ?? 0,
   };
