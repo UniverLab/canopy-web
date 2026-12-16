@@ -1,16 +1,23 @@
 // SPDX-License-Identifier: Apache-2.0
-// The full-screen file viewer behind a Files sheet cell: wheel/pinch zoom,
-// swipe or arrow keys to step through the shelf, a download link, a Delete
-// button and Esc. What it shows follows the host's sniffed mime
-// (preview.ts): images in <img src="blob:…">, text as text nodes,
-// everything else (HTML included) as a download card — and every download
-// carries a blob URL with download=, never a tab.
+// The full-screen file viewer behind a Files sheet cell: wheel/pinch zoom
+// on images, swipe or arrow keys to step through the shelf, a download
+// link, a Delete button and Esc. What it shows follows the effective mime
+// (preview.ts: the host's sniffed type, or the extension when the host
+// says nothing): images in <img src="blob:…">, video in <video controls
+// playsinline>, audio in <audio controls>, markdown as formatted text,
+// HTML inside a sandboxed <iframe> with an opaque origin and no scripts,
+// other text as text nodes, and everything else as a download card —
+// and every download carries a blob URL with download=, never a tab.
+// The HTML frame also carries a csp attribute blocking its network
+// (inline styles and data: images still work); a file the browser
+// cannot play or read falls back to the card through the error path.
 
 import type { ShelfItem } from "./protocol.js";
 import { icon } from "./icons-dom.js";
 import { formatBytes, previewKind } from "./preview.js";
 import type { PreviewKind } from "./preview.js";
 import { createViewerDelete, metaLine } from "./shelf-delete.js";
+import { renderMarkdown } from "./shelf-markdown.js";
 
 const MIN_ZOOM = 1;
 const MAX_ZOOM = 6;
@@ -35,6 +42,10 @@ export class ShelfViewer {
   private overlay: HTMLElement | null = null;
   private stage: HTMLElement | null = null;
   private img: HTMLImageElement | null = null;
+  private video: HTMLVideoElement | null = null;
+  private audio: HTMLAudioElement | null = null;
+  private md: HTMLElement | null = null;
+  private frame: HTMLIFrameElement | null = null;
   private text: HTMLElement | null = null;
   private card: HTMLElement | null = null;
   private note: HTMLElement | null = null;
@@ -84,6 +95,36 @@ export class ShelfViewer {
     img.className = "viewer-img";
     img.id = "shelf-viewer-img";
     img.alt = "";
+    const video = document.createElement("video");
+    video.className = "viewer-video";
+    video.id = "shelf-viewer-video";
+    video.controls = true;
+    (video as HTMLVideoElement & { playsInline: boolean }).playsInline = true;
+    video.preload = "metadata";
+    video.hidden = true;
+    const audio = document.createElement("audio");
+    audio.className = "viewer-audio";
+    audio.id = "shelf-viewer-audio";
+    audio.controls = true;
+    audio.preload = "metadata";
+    audio.hidden = true;
+    const md = document.createElement("div");
+    md.className = "viewer-md-wrap";
+    md.id = "shelf-viewer-md";
+    md.hidden = true;
+    const frame = document.createElement("iframe");
+    frame.className = "viewer-html";
+    frame.id = "shelf-viewer-html";
+    frame.setAttribute("sandbox", "");
+    // Belt and braces behind the sandbox: no scripts, no storage, no
+    // top navigation — and no network either, while inline styles and
+    // embedded data: images keep working.
+    frame.setAttribute(
+      "csp",
+      "default-src 'none'; img-src data:; style-src 'unsafe-inline'; " +
+        "style-src-attr 'unsafe-inline'; style-src-elem 'unsafe-inline'",
+    );
+    frame.hidden = true;
     const text = document.createElement("pre");
     text.className = "viewer-text";
     text.id = "shelf-viewer-text";
@@ -95,7 +136,7 @@ export class ShelfViewer {
     const note = document.createElement("p");
     note.className = "viewer-note";
     note.id = "shelf-viewer-note";
-    stage.append(img, text, card, note);
+    stage.append(img, video, audio, md, frame, text, card, note);
 
     const bar = document.createElement("div");
     bar.className = "viewer-bar";
@@ -140,6 +181,10 @@ export class ShelfViewer {
     this.overlay = overlay;
     this.stage = stage;
     this.img = img;
+    this.video = video;
+    this.audio = audio;
+    this.md = md;
+    this.frame = frame;
     this.text = text;
     this.card = card;
     this.note = note;
@@ -159,6 +204,9 @@ export class ShelfViewer {
     prev.addEventListener("click", () => this.go(-1));
     next.addEventListener("click", () => this.go(1));
     close.addEventListener("click", () => this.close());
+    img.addEventListener("error", () => this.onMediaError());
+    video.addEventListener("error", () => this.onMediaError());
+    audio.addEventListener("error", () => this.onMediaError());
 
     this.render();
     close.focus();
@@ -166,9 +214,14 @@ export class ShelfViewer {
 
   close(): void {
     const overlay = this.overlay;
+    this.clearMedia();
     this.overlay = null;
     this.stage = null;
     this.img = null;
+    this.video = null;
+    this.audio = null;
+    this.md = null;
+    this.frame = null;
     this.text = null;
     this.card = null;
     this.note = null;
@@ -227,42 +280,137 @@ export class ShelfViewer {
     }
   }
 
-  private render(): void {
+  /** A media element failed: fall back to the download card. */
+  private onMediaError(): void {
     const item = this.items[this.index];
-    if (!item || !this.overlay || !this.stage || !this.img || !this.text || !this.card || !this.note) {
+    const url = item ? this.deps.blobUrl(item.file_id) : null;
+    if (!item || url === null || !this.card) {
       return;
     }
-    const kind = previewKind(item.mime);
+    this.clearMedia();
+    if (this.img) {
+      this.img.removeAttribute("src");
+      this.img.hidden = true;
+    }
+    if (this.text) {
+      this.text.hidden = true;
+    }
+    if (this.md) {
+      this.md.hidden = true;
+    }
+    if (this.note) {
+      this.note.hidden = true;
+    }
+    this.kind = "card";
+    if (this.stage) {
+      this.stage.dataset.kind = "card";
+    }
+    this.fillCard(item, url);
+  }
+
+  /** Stop playback and drop iframe content before a switch or close. */
+  private clearMedia(): void {
+    if (this.video) {
+      this.video.pause();
+      this.video.removeAttribute("src");
+      this.video.load();
+    }
+    if (this.audio) {
+      this.audio.pause();
+      this.audio.removeAttribute("src");
+      this.audio.load();
+    }
+    if (this.frame) {
+      this.frame.removeAttribute("src");
+    }
+  }
+
+  private hideAll(): void {
+    this.clearMedia();
+    if (this.img) {
+      this.img.removeAttribute("src");
+      this.img.hidden = true;
+    }
+    if (this.video) {
+      this.video.hidden = true;
+    }
+    if (this.audio) {
+      this.audio.hidden = true;
+    }
+    if (this.md) {
+      this.md.hidden = true;
+    }
+    if (this.frame) {
+      this.frame.hidden = true;
+    }
+    if (this.text) {
+      this.text.hidden = true;
+    }
+    if (this.card) {
+      this.card.hidden = true;
+    }
+  }
+
+  private render(): void {
+    const item = this.items[this.index];
+    if (
+      !item ||
+      !this.overlay ||
+      !this.stage ||
+      !this.img ||
+      !this.video ||
+      !this.audio ||
+      !this.md ||
+      !this.frame ||
+      !this.text ||
+      !this.card ||
+      !this.note
+    ) {
+      return;
+    }
+    const kind = previewKind(item.mime, item.name);
     const url = this.deps.blobUrl(item.file_id);
     this.kind = kind;
     this.shownFileId = item.file_id;
     this.stage.dataset.kind = kind;
     this.img.alt = item.caption ?? item.name;
     if (url === null) {
-      this.img.removeAttribute("src");
-      this.img.hidden = true;
-      this.text.hidden = true;
-      this.card.hidden = true;
+      this.hideAll();
       this.note.hidden = false;
       this.note.textContent = "Loading…";
       this.deps.ensure(item);
     } else if (kind === "image") {
+      this.hideAll();
       this.img.src = url;
       this.img.hidden = false;
-      this.text.hidden = true;
-      this.card.hidden = true;
+      this.note.hidden = true;
+    } else if (kind === "video") {
+      this.hideAll();
+      this.video.src = url;
+      this.video.hidden = false;
+      this.note.hidden = true;
+    } else if (kind === "audio") {
+      this.hideAll();
+      this.audio.src = url;
+      this.audio.hidden = false;
+      this.note.hidden = true;
+    } else if (kind === "markdown") {
+      this.hideAll();
+      this.md.hidden = false;
+      this.note.hidden = true;
+      this.fillMarkdown(item);
+    } else if (kind === "html") {
+      this.hideAll();
+      this.frame.src = url;
+      this.frame.hidden = false;
       this.note.hidden = true;
     } else if (kind === "text") {
-      this.img.removeAttribute("src");
-      this.img.hidden = true;
+      this.hideAll();
       this.text.hidden = false;
-      this.card.hidden = true;
       this.note.hidden = true;
       this.fillText(item);
     } else {
-      this.img.removeAttribute("src");
-      this.img.hidden = true;
-      this.text.hidden = true;
+      this.hideAll();
       this.note.hidden = true;
       this.fillCard(item, url);
     }
@@ -312,6 +460,25 @@ export class ShelfViewer {
     void blob.text().then((value) => {
       if (this.text === text && this.shownFileId === fileId) {
         text.textContent = value;
+      }
+    });
+  }
+
+  /** Markdown as formatted text: safe nodes only, never raw HTML. */
+  private fillMarkdown(item: ShelfItem): void {
+    const md = this.md;
+    if (!md) {
+      return;
+    }
+    md.replaceChildren();
+    const blob = this.deps.blob(item.file_id);
+    if (!blob) {
+      return;
+    }
+    const fileId = item.file_id;
+    void blob.text().then((value) => {
+      if (this.md === md && this.shownFileId === fileId) {
+        md.replaceChildren(renderMarkdown(value));
       }
     });
   }

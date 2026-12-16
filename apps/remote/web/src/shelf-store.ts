@@ -9,6 +9,7 @@
 
 import { buildShelfGet, buildShelfList, newReqId } from "./protocol.js";
 import type { FilePart, ReplyError, ShelfItem, ShelfList } from "./protocol.js";
+import { resolveMime } from "./preview.js";
 
 /** A shelf to address: a session id, or null for the host's own shelf. */
 export type ShelfKey = string | null;
@@ -72,7 +73,7 @@ export class ShelfStore {
     this.notify();
   }
 
-  /** A shelf reply replaces that shelf wholesale, newest first. */
+  /** A shelf reply replaces that shelf wholesale. */
   replace(list: ShelfList): void {
     if (list.id === null) {
       this.hostItems = list.items;
@@ -142,8 +143,9 @@ export class ShelfStore {
 
   /**
    * Every shelf's items as one list, deduped by file_id (the host's copy
-   * wins, then the earliest session's) and newest first — the same merge
-   * rule parseShelf applies within one reply.
+   * wins, then the earliest session's) and oldest first, so the sheet
+   * reads like a chat and swipe/arrows step in list order — the same
+   * merge rule parseShelf applies within one reply.
    */
   unionItems(): ShelfItem[] {
     const seen = new Map<string, ShelfItem>();
@@ -159,7 +161,7 @@ export class ShelfStore {
         }
       }
     }
-    return [...seen.values()].sort((a, b) => b.created_at - a.created_at);
+    return [...seen.values()].sort((a, b) => a.created_at - b.created_at);
   }
 
   unseen(sessionId: string): number {
@@ -329,7 +331,11 @@ export class ShelfFetcher {
     this.inFlight.delete(part.req);
     this.wanted.delete(transfer.item.file_id);
     const bytes = joinParts(transfer.parts);
-    const url = this.deps.lru.put(transfer.item.file_id, bytes, transfer.item.mime);
+    // The blob carries the effective mime (preview.ts): a file the host
+    // left as application/octet-stream keeps the type its extension
+    // earned, so the viewer frame plays it instead of downloading it.
+    const mime = resolveMime(transfer.item.mime, transfer.item.name) || transfer.item.mime;
+    const url = this.deps.lru.put(transfer.item.file_id, bytes, mime);
     this.deps.onBlob(transfer.item.file_id, url, bytes);
     this.pump();
     return true;

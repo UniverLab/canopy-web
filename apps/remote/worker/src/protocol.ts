@@ -176,7 +176,8 @@ export const SECURITY_HEADERS: Record<string, string> = {
   "content-security-policy":
     "default-src 'self'; connect-src 'self' wss://remote.univerlab.org https://graphs.univerlab.org; " +
     "img-src 'self' data: blob:; style-src 'self'; style-src-attr 'unsafe-inline'; " +
-    "style-src-elem 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'",
+    "style-src-elem 'self' 'unsafe-inline'; script-src 'self'; media-src 'self' blob:; " +
+    "frame-src blob:; frame-ancestors 'none'",
   "referrer-policy": "no-referrer",
   "x-content-type-options": "nosniff",
 };

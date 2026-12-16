@@ -106,18 +106,18 @@ test("picks a shelved file and types its Attachment chip with no upload", async 
   const sheet = page.locator('[data-sheet="shelf"]');
   await expect(sheet).toBeVisible();
 
-  // The union is one flat list, newest first. The host's push lands two
+  // The union is one flat list, oldest first. The host's push lands two
   // seconds after attach; once it is here, the whole order is stable.
   await expect(page.locator('.shelf-cell[title="pushed.png"]')).toHaveCount(1);
   const titles = await page
     .locator('[data-sheet="shelf"] .shelf-cell')
     .evaluateAll((cells) => cells.map((cell) => cell.getAttribute("title")));
   expect(titles).toEqual([
-    "pushed.png",
-    "gradient.png",
-    "layout.svg",
-    "capture.jpg",
     "host-mark.png",
+    "capture.jpg",
+    "layout.svg",
+    "gradient.png",
+    "pushed.png",
   ]);
   // Nothing was downloaded to list the shelf: the pick attaches on metadata.
   expect(await frameTypes(page)).not.toContain("shelf_get");

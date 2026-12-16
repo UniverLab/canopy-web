@@ -1,38 +1,71 @@
 // SPDX-License-Identifier: Apache-2.0
-// The preview decision is the host's sniffed mime: images in <img>,
-// text-like types as text, everything else (HTML included) a card.
+// The preview decision is the host's sniffed mime, or the extension when
+// the host says nothing: images in <img>, video and audio with native
+// controls, markdown as formatted text, HTML in a sandboxed frame,
+// text-like types as text, everything else a card.
 
 import { describe, expect, it } from "vitest";
-import { extensionLabel, formatBytes, previewKind } from "../src/preview.js";
+import { extensionLabel, formatBytes, previewKind, resolveMime } from "../src/preview.js";
 
 describe("preview kind", () => {
-  it("renders images inside <img>", () => {
-    expect(previewKind("image/png")).toBe("image");
-    expect(previewKind("image/jpeg")).toBe("image");
-    expect(previewKind("image/svg+xml")).toBe("image");
-    expect(previewKind("IMAGE/PNG")).toBe("image");
+  it("renders images inside <img>, GIF included", () => {
+    expect(previewKind("image/png", "a.png")).toBe("image");
+    expect(previewKind("image/jpeg", "a.jpg")).toBe("image");
+    expect(previewKind("image/svg+xml", "a.svg")).toBe("image");
+    expect(previewKind("IMAGE/PNG", "a.png")).toBe("image");
+    expect(previewKind("image/gif", "a.gif")).toBe("image");
   });
 
-  it("renders text, code, json, markdown and csv as text", () => {
-    expect(previewKind("text/plain")).toBe("text");
-    expect(previewKind("text/markdown")).toBe("text");
-    expect(previewKind("text/csv")).toBe("text");
-    expect(previewKind("text/x-typescript")).toBe("text");
-    expect(previewKind("application/json")).toBe("text");
-    expect(previewKind("text/plain; charset=utf-8")).toBe("text");
+  it("plays video and audio with native controls", () => {
+    expect(previewKind("video/mp4", "clip.mp4")).toBe("video");
+    expect(previewKind("video/webm", "clip.webm")).toBe("video");
+    expect(previewKind("video/quicktime", "clip.mov")).toBe("video");
+    expect(previewKind("audio/mpeg", "song.mp3")).toBe("audio");
+    expect(previewKind("audio/wav", "song.wav")).toBe("audio");
+    expect(previewKind("audio/mp4", "song.m4a")).toBe("audio");
+    expect(previewKind("audio/ogg", "song.ogg")).toBe("audio");
   });
 
-  it("never renders HTML outside the card", () => {
-    expect(previewKind("text/html")).toBe("card");
-    expect(previewKind("text/html; charset=utf-8")).toBe("card");
-    expect(previewKind("application/xhtml+xml")).toBe("card");
+  it("renders markdown as formatted text and HTML in a frame", () => {
+    expect(previewKind("text/markdown", "notes.md")).toBe("markdown");
+    expect(previewKind("text/html", "page.html")).toBe("html");
+    expect(previewKind("text/html; charset=utf-8", "page.html")).toBe("html");
+    expect(previewKind("application/xhtml+xml", "page.xhtml")).toBe("html");
   });
 
-  it("renders pdf, zip and unknown types as a download card", () => {
-    expect(previewKind("application/pdf")).toBe("card");
-    expect(previewKind("application/zip")).toBe("card");
-    expect(previewKind("application/octet-stream")).toBe("card");
-    expect(previewKind("")).toBe("card");
+  it("renders text, code and json as text", () => {
+    expect(previewKind("text/plain", "a.txt")).toBe("text");
+    expect(previewKind("text/csv", "a.csv")).toBe("text");
+    expect(previewKind("text/x-typescript", "a.ts")).toBe("text");
+    expect(previewKind("application/json", "a.json")).toBe("text");
+    expect(previewKind("text/plain; charset=utf-8", "a.txt")).toBe("text");
+  });
+
+  it("falls back to a card for pdf, zip and unknown types", () => {
+    expect(previewKind("application/pdf", "a.pdf")).toBe("card");
+    expect(previewKind("application/zip", "a.zip")).toBe("card");
+    expect(previewKind("", "README")).toBe("card");
+    expect(previewKind("application/octet-stream", "blob")).toBe("card");
+  });
+
+  it("derives the type from the extension when the host is silent", () => {
+    expect(previewKind("", "clip.mp4")).toBe("video");
+    expect(previewKind("application/octet-stream", "clip.mov")).toBe("video");
+    expect(previewKind("", "song.mp3")).toBe("audio");
+    expect(previewKind("application/octet-stream", "song.ogg")).toBe("audio");
+    expect(previewKind("", "anim.gif")).toBe("image");
+    expect(previewKind("", "notes.md")).toBe("markdown");
+    expect(previewKind("application/octet-stream", "page.html")).toBe("html");
+    expect(previewKind("application/octet-stream", "page.htm")).toBe("html");
+  });
+
+  it("lets a specific host type win over the extension", () => {
+    expect(previewKind("image/png", "photo.mp4")).toBe("image");
+    expect(previewKind("text/plain", "notes.md")).toBe("text");
+    expect(previewKind("application/pdf", "page.html")).toBe("card");
+    expect(resolveMime("image/png", "photo.mp4")).toBe("image/png");
+    expect(resolveMime("", "clip.mp4")).toBe("video/mp4");
+    expect(resolveMime("application/octet-stream", "clip.mp4")).toBe("video/mp4");
   });
 });
 

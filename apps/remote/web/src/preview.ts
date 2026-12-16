@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
-// How a shelf file is shown, decided by the host-provided sniffed mime:
-// an image renders inside <img>, text-like types render as plain text,
-// and everything else is a download card. HTML never leaves the card
-// path, and SVG only ever renders inside <img> — never as markup.
+// How a shelf file is shown: the host's sniffed mime wins unless it is
+// empty or application/octet-stream, in which case the file extension
+// decides. Images (GIF included) render inside <img>, video and audio
+// play with native controls, markdown renders as formatted text
+// (shelf-markdown.ts), HTML renders inside a sandboxed <iframe> with an
+// opaque origin and no scripts, text-like types render as plain text,
+// and everything else is a download card. SVG only ever renders inside
+// <img> — never as markup.
 
-export type PreviewKind = "image" | "text" | "card";
+export type PreviewKind = "image" | "video" | "audio" | "markdown" | "html" | "text" | "card";
 
 const TEXT_APPLICATION = new Set([
   "application/json",
@@ -18,20 +22,68 @@ const TEXT_APPLICATION = new Set([
   "application/sql",
 ]);
 
-const CARD_MIMES = new Set(["text/html", "application/xhtml+xml", "application/xhtml"]);
+const HTML_MIMES = new Set(["text/html", "application/xhtml+xml", "application/xhtml"]);
+
+const EXT_MIME: Record<string, string> = {
+  mp4: "video/mp4",
+  webm: "video/webm",
+  mov: "video/quicktime",
+  mp3: "audio/mpeg",
+  wav: "audio/wav",
+  m4a: "audio/mp4",
+  ogg: "audio/ogg",
+  gif: "image/gif",
+  md: "text/markdown",
+  markdown: "text/markdown",
+  html: "text/html",
+  htm: "text/html",
+};
 
 function normalizeMime(mime: string): string {
   return mime.split(";")[0]?.trim().toLowerCase() ?? "";
 }
 
-/** The rendering a sniffed mime earns. An unknown or empty type is a card. */
-export function previewKind(mime: string): PreviewKind {
-  const type = normalizeMime(mime);
-  if (type === "" || CARD_MIMES.has(type)) {
+function extensionOf(name: string): string {
+  const dot = name.lastIndexOf(".");
+  if (dot < 0 || dot >= name.length - 1) {
+    return "";
+  }
+  return name.slice(dot + 1).toLowerCase();
+}
+
+/**
+ * The effective mime for a shelf file: the host's sniffed type wins
+ * unless it is empty or application/octet-stream, in which case the
+ * file extension decides. Unknown extensions stay unresolved ("").
+ */
+export function resolveMime(mime: string, name: string): string {
+  const host = normalizeMime(mime);
+  if (host !== "" && host !== "application/octet-stream") {
+    return host;
+  }
+  return EXT_MIME[extensionOf(name)] ?? "";
+}
+
+/** The rendering an effective mime earns. An unknown or empty type is a card. */
+export function previewKind(mime: string, name = ""): PreviewKind {
+  const type = resolveMime(mime, name);
+  if (type === "") {
     return "card";
+  }
+  if (HTML_MIMES.has(type)) {
+    return "html";
+  }
+  if (type === "text/markdown") {
+    return "markdown";
   }
   if (type.startsWith("image/")) {
     return "image";
+  }
+  if (type.startsWith("video/")) {
+    return "video";
+  }
+  if (type.startsWith("audio/")) {
+    return "audio";
   }
   if (type.startsWith("text/") || TEXT_APPLICATION.has(type)) {
     return "text";
@@ -41,8 +93,7 @@ export function previewKind(mime: string): PreviewKind {
 
 /** The extension shown in a cell before (or instead of) a thumbnail. */
 export function extensionLabel(name: string): string {
-  const dot = name.lastIndexOf(".");
-  const ext = dot >= 0 && dot < name.length - 1 ? name.slice(dot + 1).toLowerCase() : "";
+  const ext = extensionOf(name);
   return ext === "" ? "file" : ext;
 }
 

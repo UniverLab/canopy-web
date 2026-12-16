@@ -286,6 +286,16 @@ const SESSION_MENU_BUDGET = 1_024;
  * allowance. Added in the fix commit like SESSION_MENU_BUDGET.
  */
 const SIGNIN_BUTTON_BUDGET = 128;
+/**
+ * Allowance for the shelf inline-viewer spec (extension fallback when the
+ * host sniffs octet-stream, video/audio playback, the dependency-free
+ * markdown renderer, the sandboxed HTML frame, and the chat-ordered
+ * list): measured +2 106 B gzip over the allowed total
+ * (main 188 230 → 190 336), JS and CSS. Added in the feature commit like
+ * SESSION_MENU_BUDGET: the viewer, its styles and the markdown renderer
+ * all ride the main bundle.
+ */
+const SHELF_INLINE_BUDGET = 3_072;
 /** The budget the lazy guest chunk is allowed, gzip bytes of JS. */
 const GUEST_BUDGET = 6_144;
 /**
@@ -429,7 +439,8 @@ describe("the remote's bundle", () => {
         SESSION_VISIBILITY_BUDGET +
         SESSION_EXPIRY_BUDGET +
         SESSION_MENU_BUDGET +
-        SIGNIN_BUTTON_BUDGET,
+        SIGNIN_BUTTON_BUDGET +
+        SHELF_INLINE_BUDGET,
     );
     expect(guestJs, JSON.stringify(report)).toBeLessThanOrEqual(GUEST_BUDGET + GUEST_INVITE_BUDGET + TAIL_PIN_BUDGET);
     expect(editorJs, JSON.stringify(report)).toBeLessThanOrEqual(EDITOR_BUDGET);

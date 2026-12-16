@@ -156,6 +156,35 @@ describe("shelf transfers", () => {
     expect(sent).toHaveLength(1);
   });
 
+  it("types the blob with the extension's mime when the host is silent", () => {
+    const { sent, fetcher, lru } = transferHarness();
+    fetcher.ensure(
+      shelfItem({ file_id: "h", name: "page.html", mime: "application/octet-stream" }),
+    );
+    const req = (JSON.parse(sent[0] ?? "") as { req: string }).req;
+    fetcher.handlePart({
+      req,
+      file_id: "h",
+      part: 0,
+      data: new TextEncoder().encode("<b>hi</b>"),
+      last: true,
+    });
+    // The frame navigates the blob: an octet-stream blob would download.
+    expect(lru.blob("h")?.type).toBe("text/html");
+
+    // And a specific host type still wins over the extension.
+    fetcher.ensure(shelfItem({ file_id: "p", name: "photo.mp4", mime: "image/png" }));
+    const second = (JSON.parse(sent[1] ?? "") as { req: string }).req;
+    fetcher.handlePart({
+      req: second,
+      file_id: "p",
+      part: 0,
+      data: new Uint8Array([1, 2, 3]),
+      last: true,
+    });
+    expect(lru.blob("p")?.type).toBe("image/png");
+  });
+
   it("runs at most two transfers and finishes the queue behind them", () => {
     const { sent, fetcher } = transferHarness();
     const one = shelfItem({ file_id: "f1" });
@@ -298,7 +327,7 @@ describe("preview by sniffed mime", () => {
     });
   }
 
-  it("shows markdown as text nodes, never markup", async () => {
+  it("renders markdown as formatted text, never markup", async () => {
     const harness = shellHarness();
     openFile(
       harness,
@@ -306,32 +335,170 @@ describe("preview by sniffed mime", () => {
       new TextEncoder().encode("# Title\n<script>alert(1)</script>"),
     );
     await tick();
-    const text = document.querySelector<HTMLElement>("#shelf-viewer-text");
-    expect(text?.hidden).toBe(false);
-    expect(text?.textContent).toContain("# Title");
-    expect(text?.textContent).toContain("<script>alert(1)</script>");
+    const md = document.querySelector<HTMLElement>("#shelf-viewer-md");
+    expect(md?.hidden).toBe(false);
+    expect(md?.querySelector("h1")?.textContent).toBe("Title");
+    expect(md?.textContent).toContain("<script>alert(1)</script>");
     expect(document.querySelector("#shelf-viewer script")).toBeNull();
     expect(document.querySelector<HTMLElement>("#shelf-viewer-card")?.hidden).toBe(true);
+    expect(document.querySelector<HTMLElement>("#shelf-viewer-text")?.hidden).toBe(true);
+    // Download and Delete stay available for markdown.
+    expect(document.querySelector("#shelf-download")).not.toBeNull();
+    expect(document.querySelector("#shelf-delete")).not.toBeNull();
   });
 
-  it("shows html only as a download card with a blob link", async () => {
+  it("shows html inside a sandboxed frame with an opaque origin", async () => {
     const harness = shellHarness();
     openFile(
       harness,
       shelfItem({ file_id: "html", name: "page.html", mime: "text/html", caption: null }),
-      new TextEncoder().encode("<script>alert(1)</script>"),
+      new TextEncoder().encode("<b>hi</b><script>alert(1)</script>"),
     );
     await tick();
+    const frame = document.querySelector<HTMLIFrameElement>("#shelf-viewer-html");
+    expect(frame?.hidden).toBe(false);
+    expect(frame?.getAttribute("sandbox")).toBe("");
+    expect(frame?.getAttribute("src")).toMatch(/^blob:/);
+    // The frame's own policy blocks its network while inline styles
+    // and embedded data: images keep working.
+    const csp = frame?.getAttribute("csp") ?? "";
+    expect(csp).toContain("default-src 'none'");
+    expect(csp).toContain("img-src data:");
+    expect(csp).toContain("style-src 'unsafe-inline'");
+    expect(document.querySelector("#shelf-viewer script")).toBeNull();
+    expect(document.querySelector<HTMLElement>("#shelf-viewer-card")?.hidden).toBe(true);
+    expect(document.querySelector<HTMLElement>("#shelf-viewer-text")?.hidden).toBe(true);
+    // Download and Delete stay available for HTML.
+    expect(document.querySelector("#shelf-download")).not.toBeNull();
+    expect(document.querySelector("#shelf-delete")).not.toBeNull();
+  });
+
+  it("plays video inline with controls and no autoplay", async () => {
+    const harness = shellHarness();
+    openFile(
+      harness,
+      shelfItem({ file_id: "v", name: "clip.mp4", mime: "video/mp4", caption: null }),
+      new Uint8Array([0, 1, 2, 3]),
+    );
+    await tick();
+    const video = document.querySelector<HTMLVideoElement>("#shelf-viewer-video");
+    expect(video?.hidden).toBe(false);
+    expect(video?.controls).toBe(true);
+    expect(video?.playsInline).toBe(true);
+    expect(video?.autoplay).toBe(false);
+    expect(video?.getAttribute("preload")).toBe("metadata");
+    expect(video?.getAttribute("src")).toMatch(/^blob:/);
+    expect(document.querySelector("#shelf-download")).not.toBeNull();
+    expect(document.querySelector("#shelf-delete")).not.toBeNull();
+  });
+
+  it("plays audio with native controls", async () => {
+    const harness = shellHarness();
+    openFile(
+      harness,
+      shelfItem({ file_id: "a", name: "song.mp3", mime: "audio/mpeg", caption: null }),
+      new Uint8Array([0, 1, 2, 3]),
+    );
+    await tick();
+    const audio = document.querySelector<HTMLAudioElement>("#shelf-viewer-audio");
+    expect(audio?.hidden).toBe(false);
+    expect(audio?.controls).toBe(true);
+    expect(audio?.getAttribute("src")).toMatch(/^blob:/);
+    expect(document.querySelector("#shelf-download")).not.toBeNull();
+    expect(document.querySelector("#shelf-delete")).not.toBeNull();
+  });
+
+  it("falls back to the download card when an image cannot decode", async () => {
+    const harness = shellHarness();
+    openFile(
+      harness,
+      shelfItem({ file_id: "img", name: "photo.png", mime: "image/png", caption: null }),
+      new Uint8Array([0, 1, 2, 3]),
+    );
+    await tick();
+    const img = document.querySelector<HTMLImageElement>("#shelf-viewer-img");
+    expect(img?.hidden).toBe(false);
+    img?.dispatchEvent(new Event("error"));
     const card = document.querySelector<HTMLElement>("#shelf-viewer-card");
     expect(card?.hidden).toBe(false);
-    expect(card?.textContent).toContain("page.html");
+    expect(card?.textContent).toContain("photo.png");
     expect(card?.textContent).toContain("Download");
+  });
+
+  it("falls back to the download card when media cannot play", async () => {
+    const harness = shellHarness();
+    openFile(
+      harness,
+      shelfItem({ file_id: "v", name: "clip.mp4", mime: "video/mp4", caption: null }),
+      new Uint8Array([0, 1, 2, 3]),
+    );
+    await tick();
+    const video = document.querySelector<HTMLVideoElement>("#shelf-viewer-video");
+    expect(video?.hidden).toBe(false);
+    video?.dispatchEvent(new Event("error"));
+    const card = document.querySelector<HTMLElement>("#shelf-viewer-card");
+    expect(card?.hidden).toBe(false);
+    expect(card?.textContent).toContain("clip.mp4");
+    expect(card?.textContent).toContain("Download");
+  });
+
+  it("renders markdown links, lists, tables and code, safely", async () => {
+    const harness = shellHarness();
+    openFile(
+      harness,
+      shelfItem({ file_id: "md", name: "notes.md", mime: "text/markdown", caption: null }),
+      new TextEncoder().encode(
+        "# Title\n\n- **bold** and *italic* with `code`\n\n" +
+          "[safe](https://example.com) and [evil](javascript:alert(1))\n\n" +
+          "| a | b |\n|---|---|\n| 1 | 2 |\n\n```ts\nconst x = 1;\n```\n",
+      ),
+    );
+    await tick();
+    const md = document.querySelector<HTMLElement>("#shelf-viewer-md");
+    expect(md?.hidden).toBe(false);
+    expect(md?.querySelector("h1")?.textContent).toBe("Title");
+    expect(md?.querySelector("strong")?.textContent).toBe("bold");
+    expect(md?.querySelector("em")?.textContent).toBe("italic");
+    expect(md?.querySelector("ul li")?.textContent).toContain("bold");
+    const safe = md?.querySelector('a[href="https://example.com"]');
+    expect(safe?.getAttribute("target")).toBe("_blank");
+    expect(safe?.getAttribute("rel")).toBe("noopener");
+    const evil = [...(md?.querySelectorAll("a") ?? [])].find(
+      (a) => a.textContent === "evil",
+    );
+    expect(evil?.getAttribute("href")).toBeNull();
     expect(document.querySelector("#shelf-viewer script")).toBeNull();
-    expect(document.querySelector("#shelf-viewer iframe")).toBeNull();
-    const link = card?.querySelector<HTMLAnchorElement>(".viewer-download");
-    expect(link?.getAttribute("href")).toMatch(/^blob:/);
-    expect(link?.getAttribute("download")).toBe("page.html");
-    expect(document.querySelector<HTMLElement>("#shelf-viewer-text")?.hidden).toBe(true);
+    // Wide tables and code scroll inside their own box.
+    expect(md?.querySelector("table")).not.toBeNull();
+    expect(md?.querySelectorAll(".md-scroll")).toHaveLength(2);
+    expect(md?.querySelector("pre")?.textContent).toContain("const x = 1;");
+  });
+
+  it("derives the viewer from the extension when the host is silent", async () => {
+    const harness = shellHarness();
+    openFile(
+      harness,
+      shelfItem({ file_id: "v", name: "clip.mp4", mime: "application/octet-stream", caption: null }),
+      new Uint8Array([0, 1, 2, 3]),
+    );
+    await tick();
+    expect(document.querySelector<HTMLVideoElement>("#shelf-viewer-video")?.hidden).toBe(false);
+    expect(document.querySelector<HTMLElement>("#shelf-viewer-card")?.hidden).toBe(true);
+  });
+
+  it("frames the extension's html when the host is silent", async () => {
+    const harness = shellHarness();
+    openFile(
+      harness,
+      shelfItem({ file_id: "h", name: "page.html", mime: "application/octet-stream", caption: null }),
+      new TextEncoder().encode("<b>hi</b>"),
+    );
+    await tick();
+    const frame = document.querySelector<HTMLIFrameElement>("#shelf-viewer-html");
+    expect(frame?.hidden).toBe(false);
+    expect(frame?.getAttribute("sandbox")).toBe("");
+    expect(frame?.getAttribute("src")).toMatch(/^blob:/);
+    expect(document.querySelector<HTMLElement>("#shelf-viewer-card")?.hidden).toBe(true);
   });
 });
 
@@ -518,7 +685,7 @@ describe("union shelf", () => {
     }
   };
 
-  it("merges host and session shelves newest first, deduped by file_id", () => {
+  it("merges host and session shelves oldest first, deduped by file_id", () => {
     const { root, sessions, shelf, sent } = shellHarness();
     sessions.replace([session("s1", "build"), session("s2", "docs")]);
     shelf.handleHello(["shelf"]);
@@ -547,8 +714,47 @@ describe("union shelf", () => {
     const titles = [...root.querySelectorAll(".shelf-cell")].map((cell) =>
       cell.getAttribute("title"),
     );
-    // One row per file_id — the first shelf's copy wins — newest first.
-    expect(titles).toEqual(["s2-new.png", "dup-s1.png", "host.png", "s1-old.png"]);
+    // One row per file_id — the first shelf's copy wins — oldest first.
+    expect(titles).toEqual(["s1-old.png", "host.png", "dup-s1.png", "s2-new.png"]);
+    noDeleteTraffic(sent);
+  });
+
+  it("opens the sheet on the newest file and steps arrows in list order", () => {
+    const { root, sessions, shelf, sent } = shellHarness();
+    sessions.replace([session("s1", "build")]);
+    shelf.handleHello(["shelf"]);
+    shelf.handleList({
+      req: null,
+      id: "s1",
+      items: [
+        shelfItem({ file_id: "old", name: "old.png", created_at: 1793099940_000 }),
+        shelfItem({ file_id: "new", name: "new.png", created_at: 1793100180_000 }),
+      ],
+    });
+    // happy-dom does no layout, so every scrollHeight reads 0 and a
+    // scroll assertion would pass with the scroll lines deleted: stand
+    // in a 480 px overflow so opening has a newest file to show.
+    const scrollHeight = vi
+      .spyOn(Element.prototype, "scrollHeight", "get")
+      .mockReturnValue(480);
+    try {
+      shelf.open(root);
+    } finally {
+      scrollHeight.mockRestore();
+    }
+    const grid = root.querySelector<HTMLElement>(".shelf-sections");
+    expect(grid).not.toBeNull();
+    // Opening always shows the newest file.
+    expect(grid?.scrollTop).toBe(480);
+    const cells = [...root.querySelectorAll<HTMLButtonElement>(".shelf-cell")];
+    expect(cells.map((cell) => cell.getAttribute("title"))).toEqual(["old.png", "new.png"]);
+    // Arrow keys step through the same oldest-first order.
+    cells[0]?.click();
+    expect(document.querySelector<HTMLElement>("#shelf-count")?.textContent).toBe("1 / 2");
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    expect(document.querySelector<HTMLElement>("#shelf-count")?.textContent).toBe("2 / 2");
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+    expect(document.querySelector<HTMLElement>("#shelf-count")?.textContent).toBe("1 / 2");
     noDeleteTraffic(sent);
   });
 
