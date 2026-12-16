@@ -10,7 +10,7 @@
     "declaration": false,
     "sourceMap": false,
     "outDir": "dist",
-    "types": ["node", "@cloudflare/vitest-pool-workers"],
+    "types": ["node", "@cloudflare/vitest-pool-workers/types"],
     "lib": ["ES2022", "DOM", "DOM.Iterable"]
   },
   "include": [
