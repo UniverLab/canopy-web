@@ -14,7 +14,7 @@ same GitHub account, and forward opaque signaling messages between them.
 | `GET /auth/me` | `{login, uid}` for the session cookie, else 401 |
 | `GET /ws/device` | upgrades a browser socket into the user's room (cookie) |
 | `GET /ws/host` | upgrades a host socket into the user's room (GitHub token issued to this app + id + label) |
-| `GET /turn` | `{iceServers}`: Cloudflare TURN credentials plus STUN |
+| `GET /turn` | `{iceServers}`: Cloudflare TURN credentials plus STUN — a session cookie mints only for a paired device or an admitted guest of its room (`not_in_room` else), a host bearer only while its room holds a paired device (`no_paired_device` else); at most 20 grants per uid per hour (`rate_limited`) |
 
 Anything else is the discovery files or the SPA fallback: `/llms.txt`,
 `/sitemap.xml` and the well-known catalogue, ARD manifest and skills are
@@ -43,7 +43,8 @@ A replaced host socket closes with 4000 (`replaced`).
 One KV namespace, `SESSION_REVOKED`: logout writes the session's jti here
 (jti → exp, TTL 43200 like the session itself) and verification refuses
 revoked jtis. Nothing else persists — no D1, no R2. Room state is
-per-socket attachments plus the guest allowlist and pair-init counters in
+per-socket attachments plus the guest allowlist, pair-init counters and
+per-uid TURN grant stamps in
 Durable Object storage, so an evicted room wakes with its state intact;
 connection ids are random UUIDs, never reused. The GitHub token is
 discarded after `/user`, and host token verifications live at most 5
