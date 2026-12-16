@@ -7,7 +7,7 @@
  * and re-arms to the nearest expiry still open. Split out of room.ts;
  * room.ts owns the sockets and the alarm slot, this module owns the
  * session rules. Close codes stay apart on purpose: 4401 `logged_out` for
- * a revoked session, 4401 `expired` for a lapsed one, never by uid, so two
+ * a revoked session, 4401 `session_expired` for a lapsed one, never by uid, so two
  * sessions of one user stay independent.
  */
 import {
@@ -95,7 +95,7 @@ export function closeExpiredSessions(sockets: RoomSocket[], nowMs: number): numb
   for (const socket of sockets) {
     const exp = socket.deserializeAttachment()?.exp;
     if (exp !== undefined && exp * 1000 <= nowMs) {
-      socket.close(4401, "expired");
+      socket.close(4401, "session_expired");
       closed += 1;
     }
   }

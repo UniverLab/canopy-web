@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { renderHosts, renderPair } from "../src/entry-views.js";
+import { renderHosts, renderPair, renderSignIn } from "../src/entry-views.js";
 import type { EntryViewHooks } from "../src/entry-views.js";
+import { armSessionExpiredNotice } from "../src/auth.js";
 
 function entryHooks(overrides: Partial<EntryViewHooks> = {}): EntryViewHooks {
   return {
@@ -146,5 +147,43 @@ describe("expired host sign-in", () => {
     expect(connected).toEqual(["h1"]);
     expect(rows[1]?.querySelector("[data-connect]")).toBeNull();
     expect(rows[1]?.textContent).toContain("This host's sign-in expired.");
+  });
+});
+
+describe("session-expiry sign-in notice", () => {
+  let root: HTMLDivElement;
+
+  beforeEach(() => {
+    root = document.createElement("div");
+    document.body.appendChild(root);
+    sessionStorage.clear();
+  });
+
+  afterEach(() => {
+    root.remove();
+    document.body.innerHTML = "";
+    sessionStorage.clear();
+  });
+
+  it("shows no notice on a normal first visit", () => {
+    renderSignIn(root, entryHooks());
+    expect(root.querySelector(".session-expired")).toBeNull();
+    expect(root.querySelector("#signin-go")).not.toBeNull();
+  });
+
+  it("shows the notice above the button once when arriving from expiry", () => {
+    armSessionExpiredNotice();
+    renderSignIn(root, entryHooks());
+    const notice = root.querySelector(".session-expired");
+    const button = root.querySelector("#signin-go");
+    expect(notice?.textContent).toBe("Your session expired. Sign in again to continue.");
+    if (notice === null || button === null || notice.parentElement === null) {
+      throw new Error("missing sign-in notice or button");
+    }
+    const order = [...notice.parentElement.children];
+    expect(order.indexOf(notice)).toBeLessThan(order.indexOf(button));
+    // One-time: the next paint reads clean.
+    renderSignIn(root, entryHooks());
+    expect(root.querySelector(".session-expired")).toBeNull();
   });
 });

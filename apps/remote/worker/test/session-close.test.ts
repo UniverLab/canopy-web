@@ -279,7 +279,7 @@ describe("alarm closes expired sessions", () => {
     state.acceptWebSocket(legacy);
     legacy.serializeAttachment({ role: "device", conn: "legacy" });
     await room.alarm();
-    expect(past.closed).toEqual([{ code: 4401, reason: "expired" }]);
+    expect(past.closed).toEqual([{ code: 4401, reason: "session_expired" }]);
     expect(live.closed).toEqual([]);
     expect(legacy.closed).toEqual([]);
     expect(await state.storage.getAlarm()).toBe(liveExp * 1000);
@@ -391,6 +391,27 @@ describe("the device door forwards the session", () => {
     expect(legacyResponse.status).toBe(200);
     expect(namespace.forwarded[1]?.headers.get("x-relay-jti")).toBeNull();
     expect(namespace.forwarded[1]?.headers.get("x-relay-exp")).toBeNull();
+  });
+
+  it("answers 401 for a forged or expired cookie and forwards nothing", async () => {
+    const namespace = new RecordingNamespace();
+    const env: WsEnv = {
+      USER_ROOM: namespace,
+      SESSION_SECRET: SECRET,
+      SESSION_REVOKED: new FakeRevokedKV(),
+    };
+    const now = Math.floor(Date.now() / 1000);
+    const forged = await signSession(123, "octo", "wrong-secret", now);
+    const forgedResponse = await handleDeviceWs(deviceRequest(`__Host-cr_session=${forged}`), env);
+    expect(forgedResponse.status).toBe(401);
+    expect(await forgedResponse.json()).toEqual({ error: "unauthorized" });
+
+    const expired = await signSession(123, "octo", SECRET, now - 43200 - 60);
+    const expiredResponse = await handleDeviceWs(deviceRequest(`__Host-cr_session=${expired}`), env);
+    expect(expiredResponse.status).toBe(401);
+    expect(await expiredResponse.json()).toEqual({ error: "unauthorized" });
+
+    expect(namespace.forwarded).toHaveLength(0);
   });
 });
 

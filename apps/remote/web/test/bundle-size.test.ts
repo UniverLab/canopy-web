@@ -263,6 +263,13 @@ const TYPED_PASTE_BUDGET = 2_048;
  * CHANNEL_OFFSET_BUDGET: the attach lifecycle rides the main bundle.
  */
 const SESSION_VISIBILITY_BUDGET = 64;
+/**
+ * Allowance for the session-expiry sign-out path (relay 4401 handling, the
+ * one-time sign-in notice and the keepalive stop): measured +179 B gzip
+ * over the previous allowance. Added in the fix commit like
+ * CHANNEL_OFFSET_BUDGET: the sign-out path rides the main bundle.
+ */
+const SESSION_EXPIRY_BUDGET = 256;
 /** The budget the lazy guest chunk is allowed, gzip bytes of JS. */
 const GUEST_BUDGET = 6_144;
 /**
@@ -403,7 +410,8 @@ describe("the remote's bundle", () => {
         COLOPHON_SEAL_BUDGET +
         CHANNEL_OFFSET_BUDGET +
         TYPED_PASTE_BUDGET +
-        SESSION_VISIBILITY_BUDGET,
+        SESSION_VISIBILITY_BUDGET +
+        SESSION_EXPIRY_BUDGET,
     );
     expect(guestJs, JSON.stringify(report)).toBeLessThanOrEqual(GUEST_BUDGET + GUEST_INVITE_BUDGET + TAIL_PIN_BUDGET);
     expect(editorJs, JSON.stringify(report)).toBeLessThanOrEqual(EDITOR_BUDGET);

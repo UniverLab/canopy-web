@@ -19,6 +19,14 @@ export interface OnlineHost {
 
 export type WebSocketFactory = (url: string) => WebSocket;
 
+/**
+ * The relay closes a device socket with this code when the session behind
+ * it is gone (signed out or expired); the page signs out instead of
+ * retrying. A failed upgrade answers 401 where the socket only sees an
+ * error, so that half is detected through /auth/me.
+ */
+export const SESSION_EXPIRED_CLOSE_CODE = 4401;
+
 export function defaultRelayUrl(): string {
   const { protocol, host } = globalThis.location;
   return `${protocol === "https:" ? "wss:" : "ws:"}//${host}/ws/device`;
@@ -37,6 +45,9 @@ export function relayCloseMessage(code: number): string {
   }
   if (code === 4009) {
     return "Too many attempts, try again later";
+  }
+  if (code === SESSION_EXPIRED_CLOSE_CODE) {
+    return "Session expired";
   }
   if (code === 1013) {
     return "Relay is busy, try again";

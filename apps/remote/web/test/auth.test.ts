@@ -2,12 +2,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SESSION_HINT_COOKIE } from "../../worker/src/protocol.js";
 import {
+  armSessionExpiredNotice,
   armSessionHint,
   clearSessionHint,
   fetchIdentity,
   fetchLogin,
+  SESSION_EXPIRED_NOTICE_KEY,
   SESSION_HINT_KEY,
+  sessionHinted,
   signOut,
+  takeSessionExpiredNotice,
 } from "../src/auth.js";
 
 function stubFetch(responder: (url: string, init?: RequestInit) => Response | Promise<Response>): {
@@ -168,6 +172,48 @@ describe("session hint", () => {
     } finally {
       storage.restore();
     }
+  });
+});
+
+describe("session expiry notice", () => {
+  beforeEach(() => {
+    sessionStorage.clear();
+  });
+
+  it("reads false on a normal first visit", () => {
+    expect(takeSessionExpiredNotice()).toBe(false);
+    expect(sessionStorage.getItem(SESSION_EXPIRED_NOTICE_KEY)).toBeNull();
+  });
+
+  it("reads once after arming, then clears", () => {
+    armSessionExpiredNotice();
+    expect(sessionStorage.getItem(SESSION_EXPIRED_NOTICE_KEY)).toBe("1");
+    expect(takeSessionExpiredNotice()).toBe(true);
+    expect(takeSessionExpiredNotice()).toBe(false);
+    expect(sessionStorage.getItem(SESSION_EXPIRED_NOTICE_KEY)).toBeNull();
+  });
+});
+
+describe("sessionHinted", () => {
+  it("is false with no hint and no hint cookie", () => {
+    expect(sessionHinted()).toBe(false);
+  });
+
+  it("is true with the localStorage hint", () => {
+    armSessionHint();
+    expect(sessionHinted()).toBe(true);
+  });
+
+  it("is true with the hint cookie alone", () => {
+    document.cookie = `${SESSION_HINT_COOKIE}=1; path=/`;
+    expect(sessionHinted()).toBe(true);
+  });
+
+  it("is false after the hint is forgotten", () => {
+    armSessionHint();
+    document.cookie = `${SESSION_HINT_COOKIE}=1; path=/`;
+    clearSessionHint();
+    expect(sessionHinted()).toBe(false);
   });
 });
 

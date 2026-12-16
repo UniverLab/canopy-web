@@ -196,6 +196,20 @@ describe("RelayKeepalive", () => {
     setup.keepalive.stop();
   });
 
+  it("stops itself on a 4401 session-expiry close instead of reconnecting", async () => {
+    const setup = createSetup();
+    await openRelay(setup);
+    setup.harness.latest().receive("relay", { t: "hosts", items: [] });
+    await setup.advance(20000);
+    expect(pingsOf(setup)).toHaveLength(1);
+    // The relay closed the dead session: no fresh socket, no further pings.
+    setup.harness.latest().close(4401, "session_expired");
+    await setup.advance(60000);
+    expect(setup.harness.sockets).toHaveLength(1);
+    expect(pingsOf(setup)).toHaveLength(1);
+    setup.keepalive.stop();
+  });
+
   it("still reconnects after a close that is not a kick", async () => {
     const setup = createSetup();
     await openRelay(setup);

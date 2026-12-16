@@ -17,6 +17,9 @@ import { SESSION_HINT_COOKIE } from "../../worker/src/protocol.js";
 /** localStorage hint: "1" while a relay session likely exists. */
 export const SESSION_HINT_KEY = "canopy.remote.session";
 
+/** One-time sessionStorage flag: the next sign-in paint shows the expiry notice. */
+export const SESSION_EXPIRED_NOTICE_KEY = "canopy.remote.session-expired";
+
 function storage(): Storage | null {
   try {
     return globalThis.localStorage ?? null;
@@ -76,11 +79,56 @@ function sessionCookiePresent(): boolean {
   for (const part of cookies.split(";")) {
     const eq = part.indexOf("=");
     const name = (eq === -1 ? part : part.slice(0, eq)).trim();
-    if (name === SESSION_HINT_COOKIE) {
+    if (name !== SESSION_HINT_COOKIE) {
+      continue;
+    }
+    // A cleared hint lingers as an empty value where the delete did not
+    // take; only a value reads as a session.
+    if ((eq === -1 ? "" : part.slice(eq + 1)).trim() !== "") {
       return true;
     }
   }
   return false;
+}
+
+/** True while either session hint says a session likely exists. */
+export function sessionHinted(): boolean {
+  return hintArmed() || sessionCookiePresent();
+}
+
+function noticeStorage(): Storage | null {
+  try {
+    return globalThis.sessionStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Remember that the session ended by expiry; the sign-in screen reads it once. */
+export function armSessionExpiredNotice(): void {
+  try {
+    noticeStorage()?.setItem(SESSION_EXPIRED_NOTICE_KEY, "1");
+  } catch {
+    // A browser that cannot remember still signs out; it just lands quietly.
+  }
+}
+
+/**
+ * True once when arriving from an expired session; removes the flag, so a
+ * normal first visit (or a second paint) shows no notice.
+ */
+export function takeSessionExpiredNotice(): boolean {
+  try {
+    const store = noticeStorage();
+    if (store === null) {
+      return false;
+    }
+    const found = store.getItem(SESSION_EXPIRED_NOTICE_KEY) === "1";
+    store.removeItem(SESSION_EXPIRED_NOTICE_KEY);
+    return found;
+  } catch {
+    return false;
+  }
 }
 
 async function fetchMeBody(fetchImpl: typeof fetch = fetch): Promise<Record<string, unknown> | null> {

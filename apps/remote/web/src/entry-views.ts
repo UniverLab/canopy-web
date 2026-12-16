@@ -5,7 +5,7 @@
 // paint or change. A pairing complaint and a changed host list repaint
 // from the shell, so the views never render themselves.
 
-import { armSessionHint } from "./auth.js";
+import { armSessionHint, takeSessionExpiredNotice } from "./auth.js";
 import { renderHostOptions } from "./chrome.js";
 import { REMOTE_FOOTER } from "./footer.js";
 import type { OnlineHost } from "./relay.js";
@@ -48,11 +48,15 @@ function esc(text: string): string {
 }
 
 export function renderSignIn(root: HTMLElement, hooks: EntryViewHooks): void {
+  // One-time: an expired session arms it on the way out, the first paint
+  // after that shows it, and every later visit reads clean.
+  const expired = takeSessionExpiredNotice();
   root.innerHTML = `
     ${hooks.header()}
     <main class="signin">
       <h1>Canopy remote</h1>
       <p>Sign in with GitHub to reach your hosts.</p>
+      ${expired ? `<p class="session-expired">Your session expired. Sign in again to continue.</p>` : ""}
       <button type="button" class="primary" id="signin-go">Sign in with GitHub</button>
       <p>Signing in shares your GitHub username and numeric id with this relay, kept in a 12-hour session cookie. Your sessions travel encrypted between your browser and your machine. <a href="https://univerlab.org/privacy/">Privacy</a></p>
     </main>

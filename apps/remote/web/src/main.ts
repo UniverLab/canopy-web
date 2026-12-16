@@ -6,7 +6,13 @@
 
 import { createShell } from "./app.js";
 import type { Shell } from "./app.js";
-import { fetchLogin, signOut } from "./auth.js";
+import {
+  armSessionExpiredNotice,
+  clearSessionHint,
+  fetchLogin,
+  sessionHinted,
+  signOut,
+} from "./auth.js";
 import { CatalogStore } from "./catalog.js";
 import { createChannelHandler } from "./channel.js";
 import { generateDeviceKey } from "./crypto.js";
@@ -28,7 +34,7 @@ import {
 import { runPairing } from "./pairing.js";
 import { ConnectionManager } from "./reconnect.js";
 import { RelayKeepalive } from "./keepalive.js";
-import { RelaySocket, defaultRelayUrl, parseHostsList } from "./relay.js";
+import { RelaySocket, SESSION_EXPIRED_CLOSE_CODE, defaultRelayUrl, parseHostsList } from "./relay.js";
 import { createFrameRouter } from "./router.js";
 import type { OnlineHost } from "./relay.js";
 import { SessionController } from "./session.js";
@@ -79,6 +85,7 @@ async function main(): Promise<void> {
     return;
   }
   const prefill = consumePairFragment();
+  const hintBefore = sessionHinted();
   const login = await fetchLogin();
 
   const relay = new RelaySocket(defaultRelayUrl());
@@ -241,6 +248,12 @@ async function main(): Promise<void> {
       await relay.connect();
     } catch {
       shell.setPairBusy(false);
+      // The door answers 401 where the socket only sees an error: a dead
+      // session lands on the sign-in notice, anything else is the relay.
+      if (await sessionDied()) {
+        await handleSessionExpired();
+        return;
+      }
       shell.setPairError("Could not reach the relay");
       return;
     }
@@ -276,7 +289,49 @@ async function main(): Promise<void> {
     startSession(host);
   }
 
+  // Alive from the login check below until a sign-out ends it; a late
+  // relay close after that must not sign out twice.
+  let sessionAlive = true;
+
+  // The sign-out path for an expired session: like a manual sign-out but
+  // without the /auth/logout round trip (the cookie is already dead), and
+  // with the one-time notice armed for the sign-in paint.
+  async function handleSessionExpired(): Promise<void> {
+    if (!sessionAlive) {
+      return;
+    }
+    sessionAlive = false;
+    armSessionExpiredNotice();
+    clearSessionHint();
+    // Leave the view before closing the controller so an owned session
+    // sends its fitted resize while the session and connection are open.
+    shell.setLogin(null);
+    shell.showSignIn();
+    controller.close();
+    metrics.unwatch();
+    manager?.stop();
+    manager = null;
+    catalog.clear();
+    shelf.reset();
+    graphs.reset();
+    metrics.reset();
+    onlineHosts = [];
+    keepalive.stop();
+    relay.close();
+  }
+
+  // A 401 on /auth/me clears the hints; a hint armed before and gone after
+  // means the session died (a live session or a dead relay keeps them).
+  async function sessionDied(): Promise<boolean> {
+    if (!sessionHinted()) {
+      return false;
+    }
+    await fetchLogin();
+    return !sessionHinted();
+  }
+
   async function doSignOut(forget: boolean): Promise<void> {
+    sessionAlive = false;
     shell.setSignOutError(null);
     try {
       await signOut();
@@ -312,6 +367,7 @@ async function main(): Promise<void> {
   }
 
   async function doDisconnect(): Promise<void> {
+    sessionAlive = false;
     // Detach while the connection is still open so the host sees it.
     controller.close();
     metrics.unwatch();
@@ -341,7 +397,32 @@ async function main(): Promise<void> {
     }
   });
 
+  relay.onClose((ev) => {
+    if (!sessionAlive) {
+      return;
+    }
+    // The relay's 4401 names a dead session: sign out instead of retrying.
+    // A failed upgrade answers 401 where the socket only sees the close,
+    // so ask /auth/me whether the session died; anything else is the relay
+    // and keeps the disconnected state with its retries.
+    if (ev.code === SESSION_EXPIRED_CLOSE_CODE) {
+      void handleSessionExpired();
+      return;
+    }
+    void sessionDied().then((died) => {
+      if (died) {
+        void handleSessionExpired();
+      }
+    });
+  });
+
   if (login === null) {
+    // A 401 on /auth/me clears the hints: a hint armed before and gone
+    // after means the session died on the way in, so the sign-in paint
+    // carries the notice. A first visit never fetches and stays quiet.
+    if (hintBefore && !sessionHinted()) {
+      armSessionExpiredNotice();
+    }
     shell.showSignIn();
     return;
   }
