@@ -10,7 +10,7 @@
  */
 import { sha256Hex } from "./codec.js";
 import { sessionCookieValue, verifySession, type RevokedKV } from "./auth.js";
-import { fetchUserStatus } from "./github.js";
+import { verifyHostStatus } from "./github.js";
 import { isOriginAllowed, parseAllowedOrigins } from "./origin.js";
 import {
   HOST_DIRECTORY_ROOM_NAME,
@@ -43,6 +43,8 @@ export interface WsEnv {
   SESSION_SECRET?: string;
   ALLOWED_ORIGINS?: string;
   SESSION_REVOKED?: RevokedKV;
+  GITHUB_CLIENT_ID?: string;
+  GITHUB_CLIENT_SECRET?: string;
 }
 
 const BEARER_PATTERN = /^Bearer (.+)$/;
@@ -194,7 +196,7 @@ export async function handleHostWs(
   if (label === null || label.length < 1 || label.length > 64) {
     return json({ error: "bad_label" }, 400);
   }
-  const status = await fetchUserStatus(bearer[1] as string, fetchImpl);
+  const status = await verifyHostStatus(bearer[1] as string, env, fetchImpl);
   if (status.kind === "upstream") {
     return json({ error: "upstream" }, 503);
   }

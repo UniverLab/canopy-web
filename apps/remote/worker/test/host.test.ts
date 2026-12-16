@@ -60,7 +60,15 @@ class FakeNamespace implements RoomNamespace {
 
 function setup(): { namespace: FakeNamespace; env: WsEnv } {
   const namespace = new FakeNamespace();
-  return { namespace, env: { USER_ROOM: namespace, SESSION_SECRET: SECRET } };
+  return {
+    namespace,
+    env: {
+      USER_ROOM: namespace,
+      SESSION_SECRET: SECRET,
+      GITHUB_CLIENT_ID: "test-client-id",
+      GITHUB_CLIENT_SECRET: "test-client-secret",
+    },
+  };
 }
 
 function deviceRequest(cookie?: string, origin: string | null = ORIGIN): Request {
@@ -89,7 +97,10 @@ function hostRequest(options: { token?: string; hostId?: string; label?: string 
 }
 
 const githubUser = (id = 456, login = "host-user") =>
-  fakeFetch([{ url: "api.github.com/user", status: 200, body: { id, login } }]);
+  fakeFetch([
+    { url: "api.github.com/user", status: 200, body: { id, login } },
+    { url: "applications/", status: 200, body: { user: { id, login } } },
+  ]);
 
 beforeEach(() => {
   __clearHostCache();
@@ -249,6 +260,25 @@ describe("host sign-in expiry", () => {
     expect(row["host_id"]).toBe(HOST_ID);
     expect(row["label"]).toBe("devbox");
     expect(Number(row["rejected_at"])).toBeGreaterThan(0);
+  });
+
+  it("answers 401 and records a rejection for a token issued to another app", async () => {
+    const { namespace, env } = setup();
+    namespace.directory.set(HOST_ID, { uid: 456, label: "devbox" });
+    const fake = fakeFetch([
+      { url: "api.github.com/user", status: 200, body: { id: 456, login: "host-user" } },
+      { url: "applications/", status: 404, body: { message: "Not Found" } },
+    ]);
+    const response = await handleHostWs(
+      hostRequest({ token: "gho_foreign", hostId: HOST_ID, label: "devbox" }),
+      env,
+      fake.fetchImpl,
+    );
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error: "unauthorized" });
+    expect(fake.missing).toEqual([]);
+    expect(namespace.rejected).toHaveLength(1);
+    expect(namespace.seen).toEqual([]);
   });
 
   it("records nothing on 401 for an unknown host", async () => {

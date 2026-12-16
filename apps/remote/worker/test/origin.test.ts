@@ -82,6 +82,8 @@ function turnEnv(rooms: FakeTurnNamespace, allowedOrigins?: string): TurnEnv {
     TURN_KEY_API_TOKEN: "turn-api-token",
     USER_ROOM: rooms,
     ALLOWED_ORIGINS: allowedOrigins,
+    GITHUB_CLIENT_ID: "test-client-id",
+    GITHUB_CLIENT_SECRET: "test-client-secret",
   };
 }
 
@@ -108,6 +110,7 @@ function githubStub() {
   return fakeFetch([
     { url: "credentials/generate-ice-servers", status: 200, body: UPSTREAM },
     { url: "api.github.com/user", status: 200, body: { id: 456, login: "host-user" } },
+    { url: "applications/", status: 200, body: { user: { id: 456, login: "host-user" } } },
   ]);
 }
 
@@ -339,7 +342,10 @@ describe("GET /turn", () => {
 describe("untouched doors", () => {
   it("leaves /ws/host without an Origin gate", async () => {
     const namespace = new FakeNamespace();
-    const fake = fakeFetch([{ url: "api.github.com/user", status: 200, body: { id: 456, login: "host-user" } }]);
+    const fake = fakeFetch([
+      { url: "api.github.com/user", status: 200, body: { id: 456, login: "host-user" } },
+      { url: "applications/", status: 200, body: { user: { id: 456, login: "host-user" } } },
+    ]);
     const response = await handleHostWs(
       new Request(new URL("/ws/host", PROD), {
         headers: {
@@ -349,7 +355,12 @@ describe("untouched doors", () => {
           "x-canopy-host-label": "devbox",
         },
       }),
-      { USER_ROOM: namespace, SESSION_SECRET: SECRET },
+      {
+        USER_ROOM: namespace,
+        SESSION_SECRET: SECRET,
+        GITHUB_CLIENT_ID: "test-client-id",
+        GITHUB_CLIENT_SECRET: "test-client-secret",
+      },
       fake.fetchImpl,
     );
     expect(response.status).toBe(200);

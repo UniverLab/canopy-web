@@ -15,6 +15,8 @@ function turnEnv(rooms: FakeTurnNamespace): TurnEnv {
     TURN_KEY_ID: "turn-key-id",
     TURN_KEY_API_TOKEN: "turn-api-token",
     USER_ROOM: rooms,
+    GITHUB_CLIENT_ID: "test-client-id",
+    GITHUB_CLIENT_SECRET: "test-client-secret",
   };
 }
 
@@ -87,6 +89,7 @@ describe("GET /turn", () => {
     const fake = fakeFetch([
       { url: "credentials/generate-ice-servers", status: 200, body: UPSTREAM },
       { url: "api.github.com/user", status: 200, body: { id: 456, login: "host-user" } },
+      { url: "applications/", status: 200, body: { user: { id: 456, login: "host-user" } } },
     ]);
     const env = turnEnv(rooms);
     const first = await handleTurn(request(undefined, "gho_valid"), env, fake.fetchImpl);
@@ -125,6 +128,7 @@ describe("GET /turn", () => {
     const fake = fakeFetch([
       { url: "credentials/generate-ice-servers", status: 200, body: UPSTREAM },
       { url: "api.github.com/user", status: 200, body: { id: 456, login: "host-user" } },
+      { url: "applications/", status: 200, body: { user: { id: 456, login: "host-user" } } },
     ]);
     const response = await handleTurn(request(undefined, "gho_valid"), turnEnv(rooms), fake.fetchImpl);
     expect(response.status).toBe(403);
@@ -263,6 +267,7 @@ describe("GET /turn", () => {
     const fake = fakeFetch([
       { url: "credentials/generate-ice-servers", status: 200, body: UPSTREAM },
       { url: "api.github.com/user", status: 200, body: { id: 456, login: "host-user" } },
+      { url: "applications/", status: 200, body: { user: { id: 456, login: "host-user" } } },
     ]);
     const response = await handleTurn(
       request(undefined, "gho_valid", null),

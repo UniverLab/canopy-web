@@ -13,7 +13,7 @@ same GitHub account, and forward opaque signaling messages between them.
 | `POST /auth/logout` | revokes the session server-side, clears the cookie, 303 to `/` |
 | `GET /auth/me` | `{login, uid}` for the session cookie, else 401 |
 | `GET /ws/device` | upgrades a browser socket into the user's room (cookie) |
-| `GET /ws/host` | upgrades a host socket into the user's room (GitHub token + id + label) |
+| `GET /ws/host` | upgrades a host socket into the user's room (GitHub token issued to this app + id + label) |
 | `GET /turn` | `{iceServers}`: Cloudflare TURN credentials plus STUN |
 
 Anything else is the discovery files or the SPA fallback: `/llms.txt`,

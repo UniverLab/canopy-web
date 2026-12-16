@@ -21,6 +21,8 @@ export interface TurnEnv {
   USER_ROOM?: RoomNamespace;
   ALLOWED_ORIGINS?: string;
   SESSION_REVOKED?: RevokedKV;
+  GITHUB_CLIENT_ID?: string;
+  GITHUB_CLIENT_SECRET?: string;
 }
 
 /** Credential lifetime requested from Cloudflare, in seconds. */
@@ -100,7 +102,7 @@ async function verifiedCaller(
   if (bearer === null) {
     return null;
   }
-  const user = await verifyHostToken(bearer[1] as string, fetchImpl);
+  const user = await verifyHostToken(bearer[1] as string, env, fetchImpl);
   if (user === null) {
     return null;
   }

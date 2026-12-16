@@ -76,23 +76,14 @@ export type FetchUserStatus =
   | { kind: "upstream" };
 
 /**
- * Who a GitHub token belongs to: `ok` caches 5 minutes by SHA-256;
- * `unauth` is a 401 (or any other 4xx) and records a rejection;
- * `upstream` is a 5xx, a throw, or an unreadable 200 and never records.
+ * Who a GitHub token belongs to: `ok` is a 200 naming a numeric id and a
+ * login; `unauth` is any 4xx; `upstream` is a 5xx, a throw, or an
+ * unreadable 200. Pure: no caching — the caller decides what to remember.
  */
 export async function fetchUserStatus(
   token: string,
   fetchImpl: typeof fetch = fetch,
 ): Promise<FetchUserStatus> {
-  const key = await sha256Hex(token);
-  const now = Date.now();
-  const cached = hostCache.get(key);
-  if (cached !== undefined && cached.expiresAt > now) {
-    return { kind: "ok", user: cached.user };
-  }
-  if (cached !== undefined) {
-    hostCache.delete(key);
-  }
   let response: Response;
   try {
     response = await fetchImpl("https://api.github.com/user", {
@@ -121,16 +112,70 @@ export async function fetchUserStatus(
   if (typeof record?.["id"] !== "number" || typeof record?.["login"] !== "string") {
     return { kind: "upstream" };
   }
-  const user = { id: record["id"] as number, login: record["login"] as string };
-  if (hostCache.size > 1000) {
-    for (const [entryKey, entry] of hostCache) {
-      if (entry.expiresAt <= now) {
-        hostCache.delete(entryKey);
-      }
-    }
+  return { kind: "ok", user: { id: record["id"] as number, login: record["login"] as string } };
+}
+
+/** The OAuth app credentials the host check needs; absent fails closed. */
+export interface HostVerifyEnv {
+  GITHUB_CLIENT_ID?: string;
+  GITHUB_CLIENT_SECRET?: string;
+}
+
+/**
+ * Whether `token` was issued to this app: ask GitHub's check-token
+ * endpoint with HTTP Basic client credentials. A 200 whose `user.id`
+ * matches `userId` is `ok`; a 200 naming another user, or any 4xx
+ * (GitHub answers 404 when the token is not this app's), is `unauth`;
+ * any other status, a throw, or an unreadable 200 is `upstream`.
+ */
+export async function checkAppToken(
+  token: string,
+  userId: number,
+  env: HostVerifyEnv,
+  fetchImpl: typeof fetch = fetch,
+): Promise<"ok" | "unauth" | "upstream"> {
+  const clientId = env.GITHUB_CLIENT_ID;
+  const clientSecret = env.GITHUB_CLIENT_SECRET;
+  if (!clientId || !clientSecret) {
+    return "upstream";
   }
-  hostCache.set(key, { user, expiresAt: now + HOST_CACHE_TTL_S * 1000 });
-  return { kind: "ok", user };
+  let response: Response;
+  try {
+    response = await fetchImpl(
+      `https://api.github.com/applications/${encodeURIComponent(clientId)}/token`,
+      {
+        method: "POST",
+        headers: {
+          accept: "application/vnd.github+json",
+          authorization: `Basic ${btoa(`${clientId}:${clientSecret}`)}`,
+          "content-type": "application/json",
+          "user-agent": "canopy-remote",
+        },
+        body: JSON.stringify({ access_token: token }),
+      },
+    );
+  } catch {
+    return "upstream";
+  }
+  if (!response.ok) {
+    if (response.status >= 500) {
+      return "upstream";
+    }
+    return "unauth";
+  }
+  let parsed: unknown;
+  try {
+    parsed = await response.json();
+  } catch {
+    return "upstream";
+  }
+  const appUser = (parsed as Record<string, unknown>)?.["user"] as
+    | Record<string, unknown>
+    | undefined;
+  if (typeof appUser?.["id"] !== "number") {
+    return "upstream";
+  }
+  return appUser["id"] === userId ? "ok" : "unauth";
 }
 
 /** Who a GitHub token belongs to, or null on any non-200. */
@@ -143,13 +188,56 @@ export async function fetchUser(
 }
 
 /**
- * Verify a host bearer token, caching the answer 5 minutes by SHA-256 of
- * the token. Failures are never cached.
+ * Verify a host bearer token: a verified-cache hit answers at once,
+ * otherwise `/user` and then the app check-token endpoint run one after
+ * the other. Only a full pass is cached, 5 minutes by SHA-256 of the
+ * token; anything else is never cached.
+ */
+export async function verifyHostStatus(
+  token: string,
+  env: HostVerifyEnv,
+  fetchImpl: typeof fetch = fetch,
+): Promise<FetchUserStatus> {
+  const key = await sha256Hex(token);
+  const now = Date.now();
+  const cached = hostCache.get(key);
+  if (cached !== undefined) {
+    if (cached.expiresAt > now) {
+      return { kind: "ok", user: cached.user };
+    }
+    hostCache.delete(key);
+  }
+  const userStatus = await fetchUserStatus(token, fetchImpl);
+  if (userStatus.kind !== "ok") {
+    return userStatus;
+  }
+  const appCheck = await checkAppToken(token, userStatus.user.id, env, fetchImpl);
+  if (appCheck === "upstream") {
+    return { kind: "upstream" };
+  }
+  if (appCheck === "unauth") {
+    return { kind: "unauth" };
+  }
+  if (hostCache.size > 1000) {
+    for (const [entryKey, entry] of hostCache) {
+      if (entry.expiresAt <= now) {
+        hostCache.delete(entryKey);
+      }
+    }
+  }
+  hostCache.set(key, { user: userStatus.user, expiresAt: now + HOST_CACHE_TTL_S * 1000 });
+  return userStatus;
+}
+
+/**
+ * Verify a host bearer token, caching passes 5 minutes by SHA-256 of the
+ * token. Failures are never cached.
  */
 export async function verifyHostToken(
   token: string,
+  env: HostVerifyEnv,
   fetchImpl: typeof fetch = fetch,
 ): Promise<GitHubUser | null> {
-  const status = await fetchUserStatus(token, fetchImpl);
+  const status = await verifyHostStatus(token, env, fetchImpl);
   return status.kind === "ok" ? status.user : null;
 }
