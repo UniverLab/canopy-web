@@ -6,13 +6,12 @@
  * session alone mints nothing. The credentials come from Cloudflare's
  * TURN API and are never stored.
  */
-import { parseCookies } from "./codec.js";
-import { verifySession, type RevokedKV } from "./auth.js";
+import { sessionCookieValue, verifySession, type RevokedKV } from "./auth.js";
 import { verifyHostToken } from "./github.js";
 import { HOSTS_PROBE_PATH } from "./room.js";
 import type { RoomNamespace } from "./ws.js";
 import { isOriginAllowed, parseAllowedOrigins } from "./origin.js";
-import { SESSION_COOKIE, applySecurityHeaders } from "./protocol.js";
+import { applySecurityHeaders } from "./protocol.js";
 
 /** The secrets the TURN route needs; absent means 500, never a guess. */
 export interface TurnEnv {
@@ -83,8 +82,7 @@ async function verifiedCaller(
 ): Promise<TurnCaller | null> {
   const sessionSecret = env.SESSION_SECRET;
   if (sessionSecret) {
-    const cookies = parseCookies(req.headers.get("cookie"));
-    const value = cookies[SESSION_COOKIE];
+    const value = sessionCookieValue(req);
     if (value) {
       const session = await verifySession(
         value,

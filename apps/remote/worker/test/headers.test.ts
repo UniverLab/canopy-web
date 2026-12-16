@@ -91,7 +91,7 @@ describe("security headers", () => {
       },
     };
     const session = await signSession(123, "octo", env.SESSION_SECRET as string, Math.floor(Date.now() / 1000));
-    const response = await worker.fetch(request("/ws/device", { cookie: `cr_session=${session}` }), throwing);
+    const response = await worker.fetch(request("/ws/device", { cookie: `__Host-cr_session=${session}` }), throwing);
     expect(response.status).toBe(500);
     expect(await response.json()).toEqual({ error: "internal" });
     expectSecurityHeaders(response);

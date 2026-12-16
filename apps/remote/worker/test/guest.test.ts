@@ -154,7 +154,7 @@ async function guestRequest(guestOf: string | null, cookie?: string, invite?: st
   }
   const headers = new Headers({ upgrade: "websocket", origin: ORIGIN });
   const session = await signSession(GUEST_UID, GUEST_LOGIN, SECRET, Math.floor(Date.now() / 1000));
-  headers.set("cookie", cookie ?? `cr_session=${session}`);
+  headers.set("cookie", cookie ?? `__Host-cr_session=${session}`);
   return new Request(new URL(url, ORIGIN), { headers });
 }
 
@@ -190,7 +190,7 @@ describe("GET /ws/device?guest_of", () => {
 
   it("answers 401 without a session or with a forged one, even as a guest", async () => {
     const { namespace, env } = setupDoor();
-    for (const cookie of ["other=1", "cr_session=forged.value"]) {
+    for (const cookie of ["other=1", "__Host-cr_session=forged.value"]) {
       const response = await handleDeviceWs(await guestRequest(String(OWNER_UID), cookie, INVITE_CODE), env);
       expect(response.status).toBe(401);
       expect(await response.json()).toEqual({ error: "unauthorized" });
@@ -219,6 +219,29 @@ describe("GET /ws/device?guest_of", () => {
     expect(forwarded.headers.get("x-relay-role")).toBe("device");
     expect(forwarded.headers.get("x-relay-login")).toBe(GUEST_LOGIN);
     expect(forwarded.headers.get("x-relay-uid")).toBe(String(GUEST_UID));
+  });
+
+  it("strips forged relay headers so the room sees the trusted values only", async () => {
+    const { namespace, env } = setupDoor();
+    const session = await signSession(GUEST_UID, GUEST_LOGIN, SECRET, Math.floor(Date.now() / 1000));
+    const headers = new Headers({
+      upgrade: "websocket",
+      origin: ORIGIN,
+      cookie: `__Host-cr_session=${session}`,
+      "x-relay-role": "host",
+      "x-relay-login": "forged",
+      "x-relay-uid": "999",
+      "x-relay-invite-hash": "00".repeat(32),
+    });
+    const response = await handleDeviceWs(new Request(new URL("/ws/device", ORIGIN), { headers }), env);
+    expect(response.status).toBe(200);
+    expect(namespace.names).toEqual([String(GUEST_UID)]);
+    const forwarded = namespace.forwarded[0] as Request;
+    expect(forwarded.headers.get("x-relay-role")).toBe("device");
+    expect(forwarded.headers.get("x-relay-login")).toBe(GUEST_LOGIN);
+    expect(forwarded.headers.get("x-relay-uid")).toBe(String(GUEST_UID));
+    expect(forwarded.headers.get("x-relay-invite-hash")).toBeNull();
+    expect(forwarded.headers.get("x-relay-host-id")).toBeNull();
   });
 });
 

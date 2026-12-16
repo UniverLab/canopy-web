@@ -2,12 +2,12 @@
 /**
  * GitHub OAuth for browsers: login redirect, code exchange, signed session.
  * The GitHub token is discarded after `/user`; the browser keeps only the
- * `cr_session` cookie, an HMAC-signed {uid, login, exp, jti}. A readable
+ * `__Host-cr_session` cookie, an HMAC-signed {uid, login, exp, jti}. A readable
  * `cr_hint=1` cookie mirrors the session's presence so the page can decide
  * whether to probe `/auth/me` without seeing the HttpOnly session cookie.
  */
 import { b64urlDecode, b64urlEncode, parseCookies, serializeCookie, timingSafeEqual } from "./codec.js";
-import { SESSION_COOKIE, SESSION_HINT_COOKIE, STATE_COOKIE, applySecurityHeaders } from "./protocol.js";
+import { LEGACY_SESSION_COOKIE, SESSION_COOKIE, SESSION_HINT_COOKIE, STATE_COOKIE, applySecurityHeaders } from "./protocol.js";
 import { exchangeCode, fetchUser } from "./github.js";
 import { isOriginAllowed, parseAllowedOrigins } from "./origin.js";
 
@@ -175,6 +175,30 @@ export async function verifySession(
   return null;
 }
 
+/**
+ * The session cookie value for this request. Prefers `__Host-cr_session`;
+ * on plaintext `http:` only (local dev, where browsers cannot hold the
+ * `Secure` `__Host-` cookie) falls back to the legacy `cr_session` name.
+ * `https:` never accepts the legacy name.
+ */
+export function sessionCookieValue(req: Request): string | undefined {
+  const cookies = parseCookies(req.headers.get("cookie"));
+  const current = cookies[SESSION_COOKIE];
+  if (current) {
+    return current;
+  }
+  let protocol = "";
+  try {
+    protocol = new URL(req.url).protocol;
+  } catch {
+    return undefined;
+  }
+  if (protocol !== "http:") {
+    return undefined;
+  }
+  return cookies[LEGACY_SESSION_COOKIE];
+}
+
 /** Fresh OAuth state: 32 random bytes, base64url. */
 export function newState(): string {
   const bytes = new Uint8Array(32);
@@ -309,7 +333,7 @@ export async function handleLogout(req: Request, env: AuthEnv): Promise<Response
   const revoked = env.SESSION_REVOKED;
   const sessionSecret = env.SESSION_SECRET;
   if (revoked !== undefined && sessionSecret) {
-    const value = parseCookies(req.headers.get("cookie"))[SESSION_COOKIE];
+    const value = sessionCookieValue(req);
     if (value) {
       const payload = await verifySignature(value, sessionSecret, Math.floor(Date.now() / 1000));
       if (payload !== null && typeof payload.jti === "string" && payload.jti !== "") {
@@ -350,8 +374,7 @@ export async function handleMe(req: Request, env: AuthEnv): Promise<Response> {
   if (!sessionSecret) {
     return misconfigured();
   }
-  const cookies = parseCookies(req.headers.get("cookie"));
-  const value = cookies[SESSION_COOKIE];
+  const value = sessionCookieValue(req);
   if (!value) {
     return json({ error: "unauthorized" }, 401);
   }

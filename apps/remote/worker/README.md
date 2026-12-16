@@ -9,7 +9,7 @@ same GitHub account, and forward opaque signaling messages between them.
 | Route | Answer |
 |---|---|
 | `GET /auth/login` | 302 to GitHub's authorize page (identity only, no scope) |
-| `GET /auth/callback` | exchanges the code, sets the `cr_session` cookie, 302 to `/` |
+| `GET /auth/callback` | exchanges the code, sets the `__Host-cr_session` cookie, 302 to `/` |
 | `POST /auth/logout` | revokes the session server-side, clears the cookie, 303 to `/` |
 | `GET /auth/me` | `{login, uid}` for the session cookie, else 401 |
 | `GET /ws/device` | upgrades a browser socket into the user's room (cookie) |

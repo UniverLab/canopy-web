@@ -68,7 +68,7 @@ describe("GET /turn", () => {
     const fake = fakeFetch([{ url: "credentials/generate-ice-servers", status: 201, body: UPSTREAM }]);
     const { fetchImpl, seen } = recording(fake);
     const session = await signSession(123, "octo", SECRET, Math.floor(Date.now() / 1000));
-    const response = await handleTurn(request(`cr_session=${session}`), turnEnv(rooms), fetchImpl);
+    const response = await handleTurn(request(`__Host-cr_session=${session}`), turnEnv(rooms), fetchImpl);
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
       iceServers: [...UPSTREAM.iceServers, { urls: "stun:stun.cloudflare.com:3478" }],
@@ -101,10 +101,22 @@ describe("GET /turn", () => {
     const rooms = new FakeTurnNamespace(false);
     const fake = fakeFetch([{ url: "credentials/generate-ice-servers", status: 200, body: UPSTREAM }]);
     const session = await signSession(123, "stranger", SECRET, Math.floor(Date.now() / 1000));
-    const response = await handleTurn(request(`cr_session=${session}`), turnEnv(rooms), fake.fetchImpl);
+    const response = await handleTurn(request(`__Host-cr_session=${session}`), turnEnv(rooms), fake.fetchImpl);
     expect(response.status).toBe(403);
     expect(await response.json()).toEqual({ error: "no_host" });
     expect(fake.calls).toEqual([]);
+    expect(rooms.names).toEqual(["123"]);
+  });
+
+  it("accepts the legacy cr_session name on plaintext http", async () => {
+    const rooms = new FakeTurnNamespace(false);
+    const fake = fakeFetch([{ url: "credentials/generate-ice-servers", status: 200, body: UPSTREAM }]);
+    const session = await signSession(123, "stranger", SECRET, Math.floor(Date.now() / 1000));
+    const headers = new Headers({ cookie: `cr_session=${session}`, origin: ORIGIN });
+    const req = new Request(new URL("/turn", "http://127.0.0.1/"), { headers });
+    const response = await handleTurn(req, turnEnv(rooms), fake.fetchImpl);
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({ error: "no_host" });
     expect(rooms.names).toEqual(["123"]);
   });
 
@@ -125,7 +137,7 @@ describe("GET /turn", () => {
       const rooms = new FakeTurnNamespace(behavior);
       const fake = fakeFetch([{ url: "credentials/generate-ice-servers", status: 200, body: UPSTREAM }]);
       const session = await signSession(123, "octo", SECRET, Math.floor(Date.now() / 1000));
-      const response = await handleTurn(request(`cr_session=${session}`), turnEnv(rooms), fake.fetchImpl);
+      const response = await handleTurn(request(`__Host-cr_session=${session}`), turnEnv(rooms), fake.fetchImpl);
       expect(response.status).toBe(403);
       expect(await response.json()).toEqual({ error: "no_host" });
       expect(fake.calls).toEqual([]);
@@ -138,10 +150,10 @@ describe("GET /turn", () => {
     const env = turnEnv(rooms);
     const session = await signSession(123, "octo", SECRET, Math.floor(Date.now() / 1000));
     for (let index = 0; index < 20; index += 1) {
-      const response = await handleTurn(request(`cr_session=${session}`), env, fake.fetchImpl);
+      const response = await handleTurn(request(`__Host-cr_session=${session}`), env, fake.fetchImpl);
       expect(response.status).toBe(200);
     }
-    const limited = await handleTurn(request(`cr_session=${session}`), env, fake.fetchImpl);
+    const limited = await handleTurn(request(`__Host-cr_session=${session}`), env, fake.fetchImpl);
     expect(limited.status).toBe(429);
     expect(await limited.json()).toEqual({ error: "rate_limited" });
     expect(fake.calls).toHaveLength(20);
@@ -153,15 +165,15 @@ describe("GET /turn", () => {
     const env = turnEnv(rooms);
     const session = await signSession(123, "octo", SECRET, Math.floor(Date.now() / 1000));
     const failing = fakeFetch([{ url: "credentials/generate-ice-servers", status: 500, body: {} }]);
-    expect(await (await handleTurn(request(`cr_session=${session}`), env, failing.fetchImpl)).json()).toEqual({
+    expect(await (await handleTurn(request(`__Host-cr_session=${session}`), env, failing.fetchImpl)).json()).toEqual({
       error: "turn_unavailable",
     });
     const succeeding = fakeFetch([{ url: "credentials/generate-ice-servers", status: 200, body: UPSTREAM }]);
     for (let index = 0; index < 20; index += 1) {
-      const response = await handleTurn(request(`cr_session=${session}`), env, succeeding.fetchImpl);
+      const response = await handleTurn(request(`__Host-cr_session=${session}`), env, succeeding.fetchImpl);
       expect(response.status).toBe(200);
     }
-    const limited = await handleTurn(request(`cr_session=${session}`), env, succeeding.fetchImpl);
+    const limited = await handleTurn(request(`__Host-cr_session=${session}`), env, succeeding.fetchImpl);
     expect(limited.status).toBe(429);
   });
 
@@ -173,10 +185,10 @@ describe("GET /turn", () => {
     const first = await signSession(111, "first", SECRET, now);
     const second = await signSession(222, "second", SECRET, now);
     for (let index = 0; index < 20; index += 1) {
-      expect((await handleTurn(request(`cr_session=${first}`), env, fake.fetchImpl)).status).toBe(200);
+      expect((await handleTurn(request(`__Host-cr_session=${first}`), env, fake.fetchImpl)).status).toBe(200);
     }
-    expect((await handleTurn(request(`cr_session=${first}`), env, fake.fetchImpl)).status).toBe(429);
-    expect((await handleTurn(request(`cr_session=${second}`), env, fake.fetchImpl)).status).toBe(200);
+    expect((await handleTurn(request(`__Host-cr_session=${first}`), env, fake.fetchImpl)).status).toBe(429);
+    expect((await handleTurn(request(`__Host-cr_session=${second}`), env, fake.fetchImpl)).status).toBe(200);
   });
 
   it("answers 502 when the upstream fails, without forwarding its body", async () => {
@@ -185,7 +197,7 @@ describe("GET /turn", () => {
       { url: "credentials/generate-ice-servers", status: 500, body: { internal: "details" } },
     ]);
     const session = await signSession(123, "octo", SECRET, Math.floor(Date.now() / 1000));
-    const response = await handleTurn(request(`cr_session=${session}`), turnEnv(rooms), fake.fetchImpl);
+    const response = await handleTurn(request(`__Host-cr_session=${session}`), turnEnv(rooms), fake.fetchImpl);
     expect(response.status).toBe(502);
     expect(await response.json()).toEqual({ error: "turn_unavailable" });
   });
@@ -205,7 +217,7 @@ describe("GET /turn", () => {
     const fake = fakeFetch([{ url: "credentials/generate-ice-servers", status: 200, body: UPSTREAM }]);
     const session = await signSession(123, "octo", SECRET, Math.floor(Date.now() / 1000));
     const response = await handleTurn(
-      request(`cr_session=${session}`, undefined, null, { "sec-fetch-site": "same-origin" }),
+      request(`__Host-cr_session=${session}`, undefined, null, { "sec-fetch-site": "same-origin" }),
       turnEnv(rooms),
       fake.fetchImpl,
     );
@@ -221,7 +233,7 @@ describe("GET /turn", () => {
     const fake = fakeFetch([{ url: "credentials/generate-ice-servers", status: 200, body: UPSTREAM }]);
     const session = await signSession(123, "octo", SECRET, Math.floor(Date.now() / 1000));
     const response = await handleTurn(
-      request(`cr_session=${session}`, undefined, null),
+      request(`__Host-cr_session=${session}`, undefined, null),
       turnEnv(rooms),
       fake.fetchImpl,
     );
@@ -236,7 +248,7 @@ describe("GET /turn", () => {
     const fake = fakeFetch([{ url: "credentials/generate-ice-servers", status: 200, body: UPSTREAM }]);
     const session = await signSession(123, "octo", SECRET, Math.floor(Date.now() / 1000));
     const response = await handleTurn(
-      request(`cr_session=${session}`, undefined, null, { "sec-fetch-site": "cross-site" }),
+      request(`__Host-cr_session=${session}`, undefined, null, { "sec-fetch-site": "cross-site" }),
       turnEnv(rooms),
       fake.fetchImpl,
     );

@@ -71,7 +71,7 @@ describe("GET /ws/device", () => {
   it("forwards a valid session to its own room", async () => {
     const { namespace, env } = setup();
     const session = await signSession(789, "octo", SECRET, Math.floor(Date.now() / 1000));
-    const response = await handleDeviceWs(deviceRequest(`cr_session=${session}; other=1`), env);
+    const response = await handleDeviceWs(deviceRequest(`__Host-cr_session=${session}; other=1`), env);
     expect(response.status).toBe(200);
     expect(namespace.names).toEqual(["789"]);
     const forwarded = namespace.forwarded[0] as Request;
@@ -80,12 +80,25 @@ describe("GET /ws/device", () => {
     expect(forwarded.headers.get("authorization")).toBeNull();
   });
 
+  it("forwards a legacy cr_session cookie on plaintext http", async () => {
+    const { namespace, env } = setup();
+    const session = await signSession(789, "octo", SECRET, Math.floor(Date.now() / 1000));
+    const headers = new Headers({
+      upgrade: "websocket",
+      origin: ORIGIN,
+      cookie: `cr_session=${session}`,
+    });
+    const response = await handleDeviceWs(new Request(new URL("/ws/device", "http://127.0.0.1/"), { headers }), env);
+    expect(response.status).toBe(200);
+    expect(namespace.names).toEqual(["789"]);
+  });
+
   it("answers 401 without a session or with a forged or expired one", async () => {
     const { namespace, env } = setup();
     const now = Math.floor(Date.now() / 1000);
     const forged = await signSession(789, "octo", "wrong-secret", now);
     const expired = await signSession(789, "octo", SECRET, now - 50000);
-    for (const cookie of [undefined, "cr_session=forged.value", `cr_session=${forged}`, `cr_session=${expired}`]) {
+    for (const cookie of [undefined, "__Host-cr_session=forged.value", `__Host-cr_session=${forged}`, `__Host-cr_session=${expired}`]) {
       const response = await handleDeviceWs(deviceRequest(cookie), env);
       expect(response.status).toBe(401);
       expect(await response.json()).toEqual({ error: "unauthorized" });

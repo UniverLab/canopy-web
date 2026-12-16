@@ -5,8 +5,21 @@
  * other module, it belongs here instead.
  */
 
-/** Signed session cookie set by the OAuth callback. */
-export const SESSION_COOKIE = "cr_session";
+/**
+ * Signed session cookie set by the OAuth callback. The `__Host-` prefix
+ * binds the cookie to the host: browsers only send it over Secure with
+ * `Path=/` and no `Domain`, so a request carrying the old `cr_session`
+ * name arrives without a session and signs in again.
+ */
+export const SESSION_COOKIE = "__Host-cr_session";
+
+/**
+ * Previous session cookie name, accepted only on plaintext `http:` requests
+ * (local `wrangler dev` and the serve suite): browsers refuse to store the
+ * `Secure` `__Host-` cookie without TLS, so no real browser can present it
+ * there. Never accepted on `https:`, where `__Host-` is available.
+ */
+export const LEGACY_SESSION_COOKIE = "cr_session";
 
 /** Readable session-presence hint mirroring the session cookie (value "1"). */
 export const SESSION_HINT_COOKIE = "cr_hint";

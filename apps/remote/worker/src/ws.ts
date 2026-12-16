@@ -8,8 +8,8 @@
  * uid, one socket per login, and only trusts the X-Relay-* headers set
  * here; what an invited guest may do is the hub's call.
  */
-import { parseCookies, sha256Hex } from "./codec.js";
-import { verifySession, type RevokedKV } from "./auth.js";
+import { sha256Hex } from "./codec.js";
+import { sessionCookieValue, verifySession, type RevokedKV } from "./auth.js";
 import { verifyHostToken } from "./github.js";
 import { isOriginAllowed, parseAllowedOrigins } from "./origin.js";
 import {
@@ -19,7 +19,6 @@ import {
   RELAY_LOGIN_HEADER,
   RELAY_ROLE_HEADER,
   RELAY_UID_HEADER,
-  SESSION_COOKIE,
   applySecurityHeaders,
 } from "./protocol.js";
 
@@ -69,6 +68,14 @@ function forward(
   const headers = new Headers(req.headers);
   headers.delete("cookie");
   headers.delete("authorization");
+  // A client can send anything: drop every forged relay header before the
+  // door sets the trusted ones, so the room only ever sees door values.
+  // Snapshot the names first: deleting while iterating live headers skips entries.
+  for (const name of [...headers.keys()]) {
+    if (name.startsWith("x-relay-")) {
+      headers.delete(name);
+    }
+  }
   headers.set(RELAY_ROLE_HEADER, role);
   if (hostId !== undefined) {
     headers.set(RELAY_HOST_ID_HEADER, hostId);
@@ -110,8 +117,7 @@ export async function handleDeviceWs(req: Request, env: WsEnv): Promise<Response
   if (!isOriginAllowed(req.headers.get("origin"), parseAllowedOrigins(env.ALLOWED_ORIGINS))) {
     return json({ error: "forbidden_origin" }, 403);
   }
-  const cookies = parseCookies(req.headers.get("cookie"));
-  const value = cookies[SESSION_COOKIE];
+  const value = sessionCookieValue(req);
   if (!value) {
     return json({ error: "unauthorized" }, 401);
   }

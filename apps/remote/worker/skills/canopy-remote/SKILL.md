@@ -27,7 +27,7 @@ GitHub account and forwards opaque envelopes; it never reads them.
 ## How pairing works
 
 1. The browser opens `/auth/login` and signs in with GitHub (identity only,
-   no scope). It keeps an HMAC-signed `cr_session` cookie, 12 hours.
+   no scope). It keeps an HMAC-signed `__Host-cr_session` cookie, 12 hours.
 2. The host runs `canopy remote pair`, which prints a short pairing
    code. The browser opens `/pair#<code>`.
 3. Browser and host run the pairing handshake through the relay. The pairing
@@ -47,7 +47,7 @@ unlocks `/turn`; nothing here is anonymous after login.
 ## Endpoints
 
 - `GET /auth/login` — start the GitHub sign-in.
-- `GET /auth/callback` — the OAuth landing; sets `cr_session`.
+- `GET /auth/callback` — the OAuth landing; sets `__Host-cr_session`.
 - `POST /auth/logout` — clear the session.
 - `GET /auth/me` — the signed-in identity, or 401.
 - `GET /ws/device` — the browser's relay socket (session cookie).

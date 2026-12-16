@@ -101,7 +101,7 @@ function turnRequest(options: { cookie?: string; token?: string; origin?: string
 
 async function sessionCookie(): Promise<string> {
   const session = await signSession(789, "octo", SECRET, Math.floor(Date.now() / 1000));
-  return `cr_session=${session}`;
+  return `__Host-cr_session=${session}`;
 }
 
 function githubStub() {
@@ -196,7 +196,7 @@ describe("POST /auth/logout", () => {
   it("clears the session for the production origin", async () => {
     const response = await handleLogout(logoutRequest(PROD), logoutEnv());
     expect(response.status).toBe(303);
-    expect(response.headers.getSetCookie().some((header) => header.startsWith("cr_session="))).toBe(true);
+    expect(response.headers.getSetCookie().some((header) => header.startsWith("__Host-cr_session="))).toBe(true);
   });
 
   it("denies an evil or sibling origin with 403 and clears nothing", async () => {
