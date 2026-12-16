@@ -9,7 +9,12 @@
  * here; what an invited guest may do is the hub's call.
  */
 import { sha256Hex } from "./codec.js";
-import { sessionCookieValue, verifySession, type RevokedKV } from "./auth.js";
+import {
+  RevocationUnavailableError,
+  sessionCookieValue,
+  verifySessionDetailed,
+  type RevokedKV,
+} from "./auth.js";
 import { verifyHostStatus } from "./github.js";
 import { isOriginAllowed, parseAllowedOrigins } from "./origin.js";
 import {
@@ -18,7 +23,9 @@ import {
   HOST_REJECTED_PATH,
   HOST_SEEN_PATH,
   RELAY_HOST_ID_HEADER,
+  RELAY_EXP_HEADER,
   RELAY_INVITE_HASH_HEADER,
+  RELAY_JTI_HEADER,
   RELAY_LABEL_HEADER,
   RELAY_LOGIN_HEADER,
   RELAY_ROLE_HEADER,
@@ -70,6 +77,8 @@ function forward(
   login?: string,
   uid?: number,
   inviteHash?: string,
+  jti?: string,
+  exp?: number,
 ): Promise<Response> {
   const headers = new Headers(req.headers);
   headers.delete("cookie");
@@ -96,6 +105,10 @@ function forward(
   if (inviteHash !== undefined) {
     headers.set(RELAY_INVITE_HASH_HEADER, inviteHash);
   }
+  if (jti !== undefined && exp !== undefined) {
+    headers.set(RELAY_JTI_HEADER, jti);
+    headers.set(RELAY_EXP_HEADER, String(exp));
+  }
   return room.fetch(new Request("https://user-room/", { headers }));
 }
 
@@ -111,9 +124,10 @@ function roomFor(env: WsEnv, uid: number): RoomStub {
  * what it may do, from the identity headers forwarded here.
  *
  * Door errors: `misconfigured` (500, no secret), `forbidden_origin` (403,
- * foreign Origin), `unauthorized` (401, no or bad session), `bad_guest`
- * (400, malformed guest_of), `bad_invite` (403, missing invite here or no
- * live matching invite in the room).
+ * foreign Origin), `unauthorized` (401, no or bad session),
+ * `revocation_unavailable` (503, the revocation set cannot be read),
+ * `bad_guest` (400, malformed guest_of), `bad_invite` (403, missing invite
+ * here or no live matching invite in the room).
  */
 export async function handleDeviceWs(req: Request, env: WsEnv): Promise<Response> {
   const sessionSecret = env.SESSION_SECRET;
@@ -127,19 +141,38 @@ export async function handleDeviceWs(req: Request, env: WsEnv): Promise<Response
   if (!value) {
     return json({ error: "unauthorized" }, 401);
   }
-  const session = await verifySession(
-    value,
-    sessionSecret,
-    Math.floor(Date.now() / 1000),
-    env.SESSION_REVOKED,
-  );
+  let session;
+  try {
+    session = await verifySessionDetailed(
+      value,
+      sessionSecret,
+      Math.floor(Date.now() / 1000),
+      env.SESSION_REVOKED,
+    );
+  } catch (error) {
+    if (error instanceof RevocationUnavailableError) {
+      return json({ error: "revocation_unavailable" }, 503);
+    }
+    throw error;
+  }
   if (session === null) {
     return json({ error: "unauthorized" }, 401);
   }
   const params = new URL(req.url).searchParams;
   const guestOf = params.get("guest_of");
   if (guestOf === null || guestOf === String(session.uid)) {
-    return forward(req, roomFor(env, session.uid), "device", undefined, undefined, session.login, session.uid);
+    return forward(
+      req,
+      roomFor(env, session.uid),
+      "device",
+      undefined,
+      undefined,
+      session.login,
+      session.uid,
+      undefined,
+      session.jti,
+      session.exp,
+    );
   }
   if (!/^[1-9][0-9]*$/.test(guestOf)) {
     return json({ error: "bad_guest" }, 400);

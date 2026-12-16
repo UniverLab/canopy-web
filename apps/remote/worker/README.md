@@ -10,8 +10,8 @@ same GitHub account, and forward opaque signaling messages between them.
 |---|---|
 | `GET /auth/login` | 302 to GitHub's authorize page (identity only, no scope) |
 | `GET /auth/callback` | exchanges the code, sets the `__Host-cr_session` cookie, 302 to `/` |
-| `POST /auth/logout` | revokes the session server-side, clears the cookie, 303 to `/` |
-| `GET /auth/me` | `{login, uid}` for the session cookie, else 401 |
+| `POST /auth/logout` | revokes the session server-side, closes that session's live sockets (`4401 logged_out`), clears the cookie, 303 to `/` |
+| `GET /auth/me` | `{login, uid}` for the session cookie, else 401 (`503 revocation_unavailable` when the revocation store cannot be read, as at `/ws/device` and `/turn`) |
 | `GET /ws/device` | upgrades a browser socket into the user's room (cookie) |
 | `GET /ws/host` | upgrades a host socket into the user's room (GitHub token issued to this app + id + label) |
 | `GET /turn` | `{iceServers}`: Cloudflare TURN credentials plus STUN — a session cookie mints only for a paired device or an admitted guest of its room (`not_in_room` else), a host bearer only while its room holds a paired device (`no_paired_device` else); at most 20 grants per uid per hour (`rate_limited`) |
@@ -46,7 +46,9 @@ A replaced host socket closes with 4000 (`replaced`).
 
 One KV namespace, `SESSION_REVOKED`: logout writes the session's jti here
 (jti → exp, TTL 43200 like the session itself) and verification refuses
-revoked jtis. Nothing else persists — no D1, no R2. Room state is
+revoked jtis; a revocation read failure refuses instead of passing.
+The room closes sockets whose session expired on its alarm (`4401
+expired`) and re-arms to the nearest expiry still open. Nothing else persists — no D1, no R2. Room state is
 per-socket attachments plus the guest allowlist, pair-init counters and
 per-uid TURN grant stamps in
 Durable Object storage, so an evicted room wakes with its state intact;

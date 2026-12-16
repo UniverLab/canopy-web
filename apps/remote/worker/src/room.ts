@@ -49,6 +49,7 @@ import {
   type RejectedMap,
 } from "./room-host-auth.js";
 import { closeHost, hasHostId, hostCount } from "./room-hosts.js";
+import * as sessions from "./room-sessions.js";
 import {
   GUEST_ALLOW_KEY,
   GUEST_INVITES_KEY,
@@ -271,6 +272,10 @@ export class UserRoom {
     if (internal !== null) {
       return internal;
     }
+    const sessionLogout = sessions.handleSessionLogout(request, this.state);
+    if (sessionLogout !== null) {
+      return sessionLogout;
+    }
     if ((request.headers.get("upgrade") ?? "").toLowerCase() !== "websocket") {
       return json({ error: "upgrade_required" }, 426);
     }
@@ -334,9 +339,11 @@ export class UserRoom {
       attachment.login = login;
       attachment.uid = uid;
     }
+    sessions.recordSessionAttachment(role, request, attachment);
     server.serializeAttachment(attachment);
     if (role === "device") {
       server.send(hostsFrame(this.hostItems()));
+      sessions.scheduleSessionExpiry(this.state);
     } else if (role === "host") {
       // A verified connection clears the expired flag for its host id.
       if (this.rejected[hostId as string] !== undefined) {
@@ -693,26 +700,29 @@ export class UserRoom {
 
   /**
    * The Durable Object alarm: flush one coalesced hosts frame carrying the
-   * final list. This is the alarm dispatch point; a future expiry job hooks
-   * its own kind in here beside the hosts flush.
+   * final list, close the sessions whose expiry passed, and re-arm to the
+   * nearest expiry still open — an already-passed one fires again at once.
    */
   async alarm(): Promise<void> {
     await this.ready;
     await this.state.storage.deleteAlarm();
     this.broadcastHosts();
+    await sessions.closeExpiredAndRearm(this.state);
   }
 
   /**
-   * Queue one hosts push within the coalescing window instead of sending it
-   * now. The object holds a single alarm slot, so rapid connects and closes
-   * share one wakeup and the devices see one frame with the final list. A
-   * device that attaches still gets the current list immediately on attach.
+   * Point the alarm at the nearest session expiry, without disturbing a
+   * nearer hosts push: the hosts run re-arms the expiry afterwards. The
+   * object holds a single alarm slot, so rapid connects and closes share
+   * one wakeup and the devices see one frame with the final list. A device
+   * that attaches still gets the current list immediately on attach.
    */
   private scheduleHosts(): void {
     const run = (async () => {
+      const target = Date.now() + HOSTS_DELAY_MS;
       const current = await this.state.storage.getAlarm();
-      if (current === null || current <= Date.now()) {
-        await this.state.storage.setAlarm(Date.now() + HOSTS_DELAY_MS);
+      if (current === null || current > target) {
+        await this.state.storage.setAlarm(target);
       }
     })();
     this.state.waitUntil(run);

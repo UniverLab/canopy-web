@@ -36,6 +36,10 @@ export const RELAY_LOGIN_HEADER = "X-Relay-Login";
 export const RELAY_UID_HEADER = "X-Relay-Uid";
 /** SHA-256 hex of the guest's invite code; set only on guest forwards. */
 export const RELAY_INVITE_HASH_HEADER = "X-Relay-Invite-Hash";
+/** The session's jti, set on device forwards whose cookie carries one. */
+export const RELAY_JTI_HEADER = "X-Relay-Jti";
+/** The session's unix expiry, set beside the jti on device forwards. */
+export const RELAY_EXP_HEADER = "X-Relay-Exp";
 
 /** Largest accepted WebSocket frame, in bytes. */
 export const FRAME_MAX_BYTES = 65536;
@@ -96,6 +100,9 @@ export interface RoomAttachment {
   /** The browser's GitHub login and id; set on device and guest sockets. */
   login?: string;
   uid?: number;
+  /** The session jti and unix expiry; set on device sockets whose cookie carries them. */
+  jti?: string;
+  exp?: number;
   /** The frame budget, lazily set at the first frame: tokens left and when. */
   rate?: { tokens: number; at: number };
 }
@@ -124,6 +131,9 @@ export const HOST_SEEN_PATH = "/internal/host-seen";
 
 /** The Worker records a rejected host here: `{host_id, label, rejected_at}`. */
 export const HOST_REJECTED_PATH = "/internal/host-rejected";
+
+/** Logout tells the caller's room to close one session: `POST ?jti=...`. */
+export const SESSION_LOGOUT_PATH = "/internal/session-logout";
 
 /** The Worker looks a host id up here: `GET ?host_id=...` answers `{uid, label}` or 404. */
 export const HOST_LOOKUP_PATH = "/internal/host-lookup";

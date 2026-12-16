@@ -8,7 +8,12 @@
  * and fresh isolates share it. The credentials come from Cloudflare's
  * TURN API and are never stored.
  */
-import { sessionCookieValue, verifySession, type RevokedKV } from "./auth.js";
+import {
+  RevocationUnavailableError,
+  sessionCookieValue,
+  verifySessionDetailed,
+  type RevokedKV,
+} from "./auth.js";
 import { verifyHostToken } from "./github.js";
 import { TURN_GRANT_PATH, TURN_PROBE_PATH } from "./room.js";
 import type { RoomNamespace, RoomStub } from "./ws.js";
@@ -108,7 +113,9 @@ async function verifiedCaller(
   if (sessionSecret) {
     const value = sessionCookieValue(req);
     if (value) {
-      const session = await verifySession(
+      // A revocation read failure propagates: handleTurn answers 503
+      // instead of falling through to the bearer check.
+      const session = await verifySessionDetailed(
         value,
         sessionSecret,
         Math.floor(Date.now() / 1000),
@@ -142,7 +149,15 @@ export async function handleTurn(
   if (!env.SESSION_SECRET || !keyId || !apiToken || !env.USER_ROOM) {
     return json({ error: "misconfigured" }, 500);
   }
-  const caller = await verifiedCaller(req, env, fetchImpl);
+  let caller;
+  try {
+    caller = await verifiedCaller(req, env, fetchImpl);
+  } catch (error) {
+    if (error instanceof RevocationUnavailableError) {
+      return json({ error: "revocation_unavailable" }, 503);
+    }
+    throw error;
+  }
   if (caller === null) {
     return json({ error: "unauthorized" }, 401);
   }
