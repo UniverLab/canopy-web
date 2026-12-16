@@ -59,8 +59,8 @@ export interface DetailedSession extends Session {
   exp?: number;
 }
 
-/** Session lifetime: 12 hours, in seconds. */
-export const SESSION_TTL_S = 43200;
+/** Session lifetime: 30 days, in seconds. */
+export const SESSION_TTL_S = 2592000;
 
 /** OAuth state lifetime: 10 minutes, in seconds. */
 const STATE_TTL_S = 600;

@@ -172,7 +172,7 @@ export function createGuestView(
           ? `<p role="alert">This guest link is malformed. Ask the owner for a fresh one.</p>`
           : `<p>Sign in with GitHub to see the sessions shared with you.</p>
       <button type="button" class="primary" id="signin-go">Sign in with GitHub</button>
-      <p>Signing in shares your GitHub username and numeric id with this relay, kept in a 12-hour session cookie. <a href="https://univerlab.org/privacy/">Privacy</a></p>`
+      <p>Signing in shares your GitHub username and numeric id with this relay, kept in a 30-day session cookie. <a href="https://univerlab.org/privacy/">Privacy</a></p>`
       }
     </main>
     ${REMOTE_FOOTER}`;

@@ -154,7 +154,7 @@ describe("GET /ws/device", () => {
     const { namespace, env } = setup();
     const now = Math.floor(Date.now() / 1000);
     const forged = await signSession(789, "octo", "wrong-secret", now);
-    const expired = await signSession(789, "octo", SECRET, now - 50000);
+    const expired = await signSession(789, "octo", SECRET, now - 2592000 - 60);
     for (const cookie of [undefined, "__Host-cr_session=forged.value", `__Host-cr_session=${forged}`, `__Host-cr_session=${expired}`]) {
       const response = await handleDeviceWs(deviceRequest(cookie), env);
       expect(response.status).toBe(401);

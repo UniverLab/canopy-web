@@ -81,7 +81,7 @@ describe("session cookies", () => {
 
   it("rejects an expired session", async () => {
     const value = await signSession(123, "octo", SECRET, NOW);
-    expect(await verifySession(value, SECRET, NOW + 43201)).toBeNull();
+    expect(await verifySession(value, SECRET, NOW + 2592001)).toBeNull();
   });
 
   it("rejects a session signed with another secret", async () => {
@@ -149,14 +149,14 @@ describe("GET /auth/callback", () => {
       uid: 123,
       login: "octo",
     });
-    expect(hasAttribute(response, "__Host-cr_session", "Max-Age=43200")).toBe(true);
+    expect(hasAttribute(response, "__Host-cr_session", "Max-Age=2592000")).toBe(true);
     expect(hasAttribute(response, "__Host-cr_session", "Path=/")).toBe(true);
     expect(hasAttribute(response, "__Host-cr_session", "HttpOnly")).toBe(true);
     expect(hasAttribute(response, "__Host-cr_session", "Secure")).toBe(true);
     expect(hasAttribute(response, "__Host-cr_session", "SameSite=Strict")).toBe(true);
     expect(hasAttribute(response, "__Host-cr_session", "Domain=")).toBe(false);
     expect(setCookie(response, "cr_hint")).toBe("1");
-    expect(hasAttribute(response, "cr_hint", "Max-Age=43200")).toBe(true);
+    expect(hasAttribute(response, "cr_hint", "Max-Age=2592000")).toBe(true);
     expect(hasAttribute(response, "cr_hint", "Path=/")).toBe(true);
     expect(hasAttribute(response, "cr_hint", "HttpOnly")).toBe(false);
     expect(hasAttribute(response, "cr_hint", "Secure")).toBe(true);
@@ -284,7 +284,7 @@ describe("session revocation", () => {
       SESSION_REVOKED: revoked,
     });
     const payload = payloadOf(value);
-    expect(revoked.putOptions).toEqual([{ key: payload["jti"], expirationTtl: 43200 }]);
+    expect(revoked.putOptions).toEqual([{ key: payload["jti"], expirationTtl: 2592000 }]);
     expect(await revoked.get(payload["jti"] as string)).toBe(String(payload["exp"]));
   });
 

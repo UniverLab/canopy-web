@@ -81,7 +81,7 @@ Schedule while it is on.
 When a host's GitHub sign-in expires, its row on the host list names the fix — run
 `canopy remote login` on the host — with a Copy button, instead of offering Connect.
 
-Signing in keeps a 12-hour session cookie. When it expires, the page signs
+Signing in keeps a 30-day session cookie. When it expires, the page signs
 out on its own and the sign-in screen says the session expired — a host that
 reads as disconnected instead is still a host problem.
 

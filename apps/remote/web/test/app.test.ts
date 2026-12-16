@@ -410,7 +410,7 @@ describe("createShell", () => {
     const note = query<HTMLButtonElement>("#signin-go").nextElementSibling;
     expect(note?.tagName).toBe("P");
     expect(note?.textContent).toMatch(
-      /^Signing in shares your GitHub username and numeric id with this relay, kept in a 12-hour session cookie\./,
+      /^Signing in shares your GitHub username and numeric id with this relay, kept in a 30-day session cookie\./,
     );
     expect(note?.textContent).toContain("Your sessions travel encrypted between your browser and your machine.");
     expect(

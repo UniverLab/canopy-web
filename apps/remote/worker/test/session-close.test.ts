@@ -324,7 +324,7 @@ describe("revocation outage fails closed", () => {
     const detailed = await verifySessionDetailed(value, SECRET, now + 60, new FakeRevokedKV());
     expect(detailed?.uid).toBe(123);
     expect(typeof detailed?.jti).toBe("string");
-    expect(detailed?.exp).toBe(now + 43200);
+    expect(detailed?.exp).toBe(now + 2592000);
   });
 
   it("GET /auth/me answers 503", async () => {
@@ -406,7 +406,7 @@ describe("the device door forwards the session", () => {
     expect(forgedResponse.status).toBe(401);
     expect(await forgedResponse.json()).toEqual({ error: "unauthorized" });
 
-    const expired = await signSession(123, "octo", SECRET, now - 43200 - 60);
+    const expired = await signSession(123, "octo", SECRET, now - 2592000 - 60);
     const expiredResponse = await handleDeviceWs(deviceRequest(`__Host-cr_session=${expired}`), env);
     expect(expiredResponse.status).toBe(401);
     expect(await expiredResponse.json()).toEqual({ error: "unauthorized" });

@@ -64,7 +64,7 @@ export const REMOTE_ABOUT = [
   "## How pairing works",
   "",
   "- The browser opens `/auth/login` and signs in with GitHub: identity",
-  "  only, no scope. It keeps an HMAC-signed `__Host-cr_session` cookie (12 hours).",
+  "  only, no scope. It keeps an HMAC-signed `__Host-cr_session` cookie (30 days).",
   "- The host runs `canopy remote pair`, which prints a short pairing",
   "  code. The browser opens `/pair#<code>`.",
   "- Browser and host run the pairing handshake through the relay. The",

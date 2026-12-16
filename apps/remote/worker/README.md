@@ -45,7 +45,7 @@ A replaced host socket closes with 4000 (`replaced`).
 ## What it stores
 
 One KV namespace, `SESSION_REVOKED`: logout writes the session's jti here
-(jti → exp, TTL 43200 like the session itself) and verification refuses
+(jti → exp, TTL 2592000 like the session itself) and verification refuses
 revoked jtis; a revocation read failure refuses instead of passing.
 The room closes sockets whose session expired on its alarm (`4401
 session_expired`) and re-arms to the nearest expiry still open. Nothing else persists — no D1, no R2. Room state is

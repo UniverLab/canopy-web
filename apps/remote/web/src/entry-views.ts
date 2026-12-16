@@ -59,7 +59,7 @@ export function renderSignIn(root: HTMLElement, hooks: EntryViewHooks): void {
       <p>Sign in with GitHub to reach your hosts.</p>
       ${expired ? `<p class="session-expired">Your session expired. Sign in again to continue.</p>` : ""}
       <button type="button" class="signin-github" id="signin-go">${icon("github")}Sign in with GitHub</button>
-      <p>Signing in shares your GitHub username and numeric id with this relay, kept in a 12-hour session cookie. Your sessions travel encrypted between your browser and your machine. <a href="https://univerlab.org/privacy/">Privacy</a></p>
+      <p>Signing in shares your GitHub username and numeric id with this relay, kept in a 30-day session cookie. Your sessions travel encrypted between your browser and your machine. <a href="https://univerlab.org/privacy/">Privacy</a></p>
     </main>
     ${REMOTE_FOOTER}`;
   root.querySelector("#signin-go")?.addEventListener("click", () => {
