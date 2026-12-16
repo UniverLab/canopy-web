@@ -44,10 +44,15 @@ shrinks narrower than the panel. While following output, resizing, zooming,
 reconnecting, or opening and closing the phone keyboard keeps the terminal's
 last row in view.
 
-The **Prompt Builder** sends now or later: Schedule picks a date and time, and
-the sheet lists the session's pending schedules, each with a Cancel. The host
-delivers a schedule even with no browser open; it needs the session still
-running at that time. Terminals take no schedules, only agent sessions do.
+The **Prompt Builder** sends now or later: Schedule enters a scheduling mode
+where Send is gone and the date field sits above the actions; the primary
+button names the delivery time in this device's time (preset to one hour from
+now) and updates as the date changes, and Enter schedules too. Back leaves the
+mode and brings back Send with the draft kept; an empty or past date schedules
+nothing and the date field shows why. The sheet lists the session's pending
+schedules, each with a Cancel. The host delivers a schedule even with no
+browser open; it needs the session still running at that time. Terminals take
+no schedules, only agent sessions do.
 
 ## Starting or resuming a session
 
