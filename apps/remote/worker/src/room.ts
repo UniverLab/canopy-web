@@ -21,8 +21,10 @@ import {
   FRAME_MAX_BYTES,
   HOST_DIRECTORY_KEY,
   HOST_REJECTED_KEY,
+  HOSTS_DELAY_MS,
   MAX_DEVICES,
   MAX_GUESTS,
+  MAX_HOSTS,
   PAIR_INIT_MAX,
   PAIR_INIT_WINDOW_MS,
   RELAY_HOST_ID_HEADER,
@@ -46,6 +48,7 @@ import {
   type DirectoryMap,
   type RejectedMap,
 } from "./room-host-auth.js";
+import { closeHost, hasHostId, hostCount } from "./room-hosts.js";
 import {
   GUEST_ALLOW_KEY,
   GUEST_INVITES_KEY,
@@ -89,10 +92,14 @@ export interface AutoResponsePair {
   readonly response: string;
 }
 
-/** The object's storage, narrowed to the two calls the room makes. */
+/** The object's storage, narrowed to the calls the room makes. */
 export interface RoomStorage {
   get(keys: string[]): Promise<Map<string, unknown>>;
   put(entries: Record<string, unknown>): Promise<void>;
+  /** The object's single alarm slot: hosts pushes coalesce through it. */
+  setAlarm(scheduledTime: number | Date): Promise<void>;
+  getAlarm(): Promise<number | null>;
+  deleteAlarm(): Promise<void>;
 }
 
 /** The hibernation state, narrowed to what the room uses. */
@@ -259,7 +266,7 @@ export class UserRoom {
       request,
       this,
       () => this.save(),
-      () => this.broadcastHosts(),
+      () => this.scheduleHosts(),
     );
     if (internal !== null) {
       return internal;
@@ -299,7 +306,14 @@ export class UserRoom {
       return this.refuse("too_many_guests", 429);
     }
     if (role === "host") {
-      this.closeHost(hostId as string);
+      // A reconnecting host replaces its old socket first, so it never
+      // counts twice; a new id past the cap is refused before the upgrade.
+      const sockets = this.state.getWebSockets();
+      closeHost(sockets, hostId as string);
+      const live = this.state.getWebSockets();
+      if (!hasHostId(live, hostId as string) && hostCount(live) >= MAX_HOSTS) {
+        return this.refuse("too_many_hosts", 429);
+      }
     }
     const pair = new WebSocketPair();
     const server = pair[1];
@@ -329,7 +343,7 @@ export class UserRoom {
         delete this.rejected[hostId as string];
         this.save();
       }
-      this.broadcastHosts();
+      this.scheduleHosts();
       // A host that (re)connected missed every earlier announcement: hand
       // it the guests it must already be authorizing.
       for (const guest of this.guestAttachments()) {
@@ -433,7 +447,7 @@ export class UserRoom {
   private onSocketGone(socket: RoomSocket): void {
     const attachment = socket.deserializeAttachment();
     if (attachment?.role === "host") {
-      this.broadcastHosts();
+      this.scheduleHosts();
     } else if (attachment?.role === "guest") {
       this.broadcastToHosts(identityFrame("device_left", attachment));
     }
@@ -652,16 +666,6 @@ export class UserRoom {
     return guests;
   }
 
-  /** Close the attached socket holding `hostId`, if any. */
-  private closeHost(hostId: string): void {
-    for (const socket of this.state.getWebSockets()) {
-      const attachment = socket.deserializeAttachment();
-      if (attachment?.role === "host" && attachment.host_id === hostId) {
-        socket.close(4000, "replaced");
-      }
-    }
-  }
-
   /** True when at least one host socket is attached. */
   private hasHost(): boolean {
     for (const socket of this.state.getWebSockets()) {
@@ -685,6 +689,33 @@ export class UserRoom {
     }
     items.sort((left, right) => (left.host_id < right.host_id ? -1 : left.host_id > right.host_id ? 1 : 0));
     return [...items, ...needsLoginItems(this.rejected, live)];
+  }
+
+  /**
+   * The Durable Object alarm: flush one coalesced hosts frame carrying the
+   * final list. This is the alarm dispatch point; a future expiry job hooks
+   * its own kind in here beside the hosts flush.
+   */
+  async alarm(): Promise<void> {
+    await this.ready;
+    await this.state.storage.deleteAlarm();
+    this.broadcastHosts();
+  }
+
+  /**
+   * Queue one hosts push within the coalescing window instead of sending it
+   * now. The object holds a single alarm slot, so rapid connects and closes
+   * share one wakeup and the devices see one frame with the final list. A
+   * device that attaches still gets the current list immediately on attach.
+   */
+  private scheduleHosts(): void {
+    const run = (async () => {
+      const current = await this.state.storage.getAlarm();
+      if (current === null || current <= Date.now()) {
+        await this.state.storage.setAlarm(Date.now() + HOSTS_DELAY_MS);
+      }
+    })();
+    this.state.waitUntil(run);
   }
 
   /** Push the hosts list to every attached device. Guests never see it. */

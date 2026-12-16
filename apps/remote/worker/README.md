@@ -28,9 +28,13 @@ the relay's security headers
 One Durable Object (`UserRoom`) per GitHub user id forwards envelopes
 between that user's devices and hosts: a device frame `{to:"h:<host_id>",
 body}` reaches the host as `{from:"d:<conn>", body}`, and back. Devices
-also get `{t:"hosts"}` whenever the host list changes. Caps per room:
+also get `{t:"hosts"}` whenever the host list changes: rapid changes
+coalesce into one frame within 250 ms, while an attaching device gets the
+current list at once. Caps per room:
 frames over 64 KiB are dropped, 8 device sockets at most, 8 guest sockets
-at most, 20 `pair_init` bodies per 10 minutes, and 30 frames per 10
+at most, 8 host ids at most (a ninth is refused; reconnecting an attached
+id replaces its socket and never counts twice), 20 `pair_init` bodies per
+10 minutes, and 30 frames per 10
 seconds per socket — past the budget the socket closes with 4009. Guests
 connect only when the host invited their uid (`{"t":"guest_allow",
 "uids":[...]}` over the host-to-room path, empty denies all), one socket

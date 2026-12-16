@@ -43,6 +43,12 @@ export const FRAME_MAX_BYTES = 65536;
 /** Most device sockets a room holds; the next one is refused. */
 export const MAX_DEVICES = 8;
 
+/** Most distinct host ids a room holds; the next one is refused. */
+export const MAX_HOSTS = 8;
+
+/** Coalescing window for the hosts broadcast, in milliseconds. */
+export const HOSTS_DELAY_MS = 250;
+
 /** Most guest sockets a room holds; counted apart from devices. */
 export const MAX_GUESTS = 8;
 
@@ -62,7 +68,7 @@ export const SOCKET_RATE_WINDOW_MS = 10000;
 export const HOST_CACHE_TTL_S = 300;
 
 /** Error codes the relay itself sends. */
-export type RelayErrorCode = "no_target" | "too_large" | "rate_limited" | "bad_frame" | "forbidden";
+export type RelayErrorCode = "no_target" | "too_large" | "rate_limited" | "bad_frame" | "forbidden" | "too_many_hosts";
 
 /** An envelope a client sends: a target plus an opaque body. */
 export interface IncomingFrame {

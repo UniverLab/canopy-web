@@ -1,0 +1,40 @@
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Host-socket queries for the room: counting distinct host ids, testing one
+ * id's presence, and closing the socket holding an id. Pure over the socket
+ * list, so the room passes what it already holds and keeps no extra state.
+ */
+import type { RoomSocket } from "./room.js";
+
+/** How many distinct host ids are currently attached. */
+export function hostCount(sockets: RoomSocket[]): number {
+  const ids = new Set<string>();
+  for (const socket of sockets) {
+    const attachment = socket.deserializeAttachment();
+    if (attachment?.role === "host" && attachment.host_id !== undefined) {
+      ids.add(attachment.host_id);
+    }
+  }
+  return ids.size;
+}
+
+/** True when a host socket holding `hostId` is attached. */
+export function hasHostId(sockets: RoomSocket[], hostId: string): boolean {
+  for (const socket of sockets) {
+    const attachment = socket.deserializeAttachment();
+    if (attachment?.role === "host" && attachment.host_id === hostId) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Close the attached socket holding `hostId`, if any. */
+export function closeHost(sockets: RoomSocket[], hostId: string): void {
+  for (const socket of sockets) {
+    const attachment = socket.deserializeAttachment();
+    if (attachment?.role === "host" && attachment.host_id === hostId) {
+      socket.close(4000, "replaced");
+    }
+  }
+}

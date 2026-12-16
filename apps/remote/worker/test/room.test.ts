@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/index.js";
 import { HOSTS_PROBE_PATH, TURN_GRANT_PATH, TURN_GRANTS_WINDOW_MS, TURN_PROBE_PATH, UserRoom, newConnId } from "../src/room.js";
 import type { RoomAttachment } from "../src/protocol.js";
+import { HOSTS_DELAY_MS } from "../src/protocol.js";
 import { FakeRoomState, FakeRoomSocket } from "./fakes.js";
 
 const HOST_ID = "0123456789abcdef";
@@ -49,6 +50,11 @@ function connOf(socket: FakeRoomSocket): string {
 function upgradeRequest(role: string, extra: Record<string, string> = {}): Request {
   const headers = new Headers({ upgrade: "websocket", "x-relay-role": role, ...extra });
   return new Request("https://user-room/", { headers });
+}
+
+/** A distinct 16-hex-char host id per index, like the room's directory keys. */
+function hostId(index: number): string {
+  return String(index).padStart(16, "0");
 }
 
 /** A real client socket, narrowed to what the tests drive. */
@@ -133,6 +139,7 @@ describe("room fetch", () => {
       upgradeRequest("host", { "x-relay-host-id": HOST_ID, "x-relay-label": "devbox" }),
     );
     expect(hostResponse.status).toBe(101);
+    await room.alarm();
     expect(JSON.parse(await nextMessage(first))).toEqual({
       from: "relay",
       body: { t: "hosts", items: [{ host_id: HOST_ID, label: "devbox" }] },
@@ -151,6 +158,7 @@ describe("room fetch", () => {
     device.accept();
     await nextMessage(device);
     room.fetch(upgradeRequest("host", { "x-relay-host-id": HOST_ID, "x-relay-label": "devbox" }));
+    await room.alarm();
     await nextMessage(device);
     const hostSocket = state.getWebSockets().find(
       (socket) => socket.deserializeAttachment()?.role === "host",
@@ -162,6 +170,7 @@ describe("room fetch", () => {
     hostSocket.close(1000, "gone");
     state.remove(hostSocket);
     room.webSocketClose(hostSocket);
+    await room.alarm();
     expect(JSON.parse(await nextMessage(device))).toEqual({
       from: "relay",
       body: { t: "hosts", items: [] },
@@ -208,6 +217,7 @@ describe("room fetch", () => {
       upgradeRequest("host", { "x-relay-host-id": HOST_ID, "x-relay-label": encodeURIComponent(label) }),
     );
     expect(hostResponse.status).toBe(101);
+    await room.alarm();
     expect(JSON.parse(await seen)).toEqual({
       from: "relay",
       body: { t: "hosts", items: [{ host_id: HOST_ID, label }] },
@@ -228,6 +238,7 @@ describe("room fetch", () => {
         upgradeRequest("host", { "x-relay-host-id": HOST_ID, "x-relay-label": label }),
       );
       expect(hostResponse.status).toBe(101);
+      await room.alarm();
       expect(JSON.parse(await seen)).toEqual({
         from: "relay",
         body: { t: "hosts", items: [{ host_id: HOST_ID, label }] },
@@ -249,6 +260,7 @@ describe("room fetch", () => {
         upgradeRequest("host", { "x-relay-host-id": HOST_ID, "x-relay-label": raw }),
       );
       expect(hostResponse.status).toBe(101);
+      await room.alarm();
       expect(JSON.parse(await seen)).toEqual({
         from: "relay",
         body: { t: "hosts", items: [{ host_id: HOST_ID, label: raw }] },
@@ -271,6 +283,119 @@ describe("room fetch", () => {
     // No 101, so no socket to open: the browser never sees an open event.
     expect((ninth as unknown as { webSocket?: unknown }).webSocket ?? null).toBeNull();
     expect(state.getWebSockets()).toHaveLength(8);
+  });
+
+  it("refuses the 9th host with 429 before the upgrade", async () => {
+    const { state, room } = await setup();
+    for (let index = 0; index < 8; index += 1) {
+      const response = room.fetch(
+        upgradeRequest("host", { "x-relay-host-id": hostId(index), "x-relay-label": `host-${index}` }),
+      );
+      expect(response.status).toBe(101);
+    }
+    expect(state.getWebSockets()).toHaveLength(8);
+    const ninth = room.fetch(
+      upgradeRequest("host", { "x-relay-host-id": hostId(8), "x-relay-label": "host-8" }),
+    );
+    expect(ninth.status).toBe(429);
+    expect(await ninth.json()).toEqual({ error: "too_many_hosts" });
+    // No 101, so no socket to open: the browser never sees an open event.
+    expect((ninth as unknown as { webSocket?: unknown }).webSocket ?? null).toBeNull();
+    expect(state.getWebSockets()).toHaveLength(8);
+  });
+
+  it("accepts a reconnecting host id at the cap and closes the old socket", async () => {
+    const { state, room } = await setup();
+    const old = attachFake(state, "host", { host_id: hostId(0), label: "devbox" });
+    for (let index = 1; index < 8; index += 1) {
+      const response = room.fetch(
+        upgradeRequest("host", { "x-relay-host-id": hostId(index), "x-relay-label": `host-${index}` }),
+      );
+      expect(response.status).toBe(101);
+    }
+    expect(state.getWebSockets()).toHaveLength(8);
+    const again = room.fetch(
+      upgradeRequest("host", { "x-relay-host-id": hostId(0), "x-relay-label": "devbox" }),
+    );
+    expect(again.status).toBe(101);
+    expect(old.closed).toEqual([{ code: 4000, reason: "replaced" }]);
+    expect(state.getWebSockets()).toHaveLength(8);
+  });
+});
+
+describe("hosts coalescing", () => {
+  /** Drop a real host socket the way the runtime does before its close lands. */
+  function dropHost(state: FakeRoomState, hostIdValue: string, room: UserRoom): void {
+    const socket = state.getWebSockets().find(
+      (candidate) => candidate.deserializeAttachment()?.host_id === hostIdValue,
+    );
+    if (socket === undefined) {
+      throw new Error(`expected host ${hostIdValue} to be attached`);
+    }
+    socket.close(1000, "gone");
+    state.remove(socket);
+    room.webSocketClose(socket);
+  }
+
+  it("coalesces ten rapid host events into one frame with the final list", async () => {
+    const { state, room } = await setup();
+    const device = attachFake(state, "device");
+    for (let index = 0; index < 8; index += 1) {
+      const response = room.fetch(
+        upgradeRequest("host", { "x-relay-host-id": hostId(index), "x-relay-label": `host-${index}` }),
+      );
+      expect(response.status).toBe(101);
+    }
+    dropHost(state, hostId(0), room);
+    dropHost(state, hostId(1), room);
+    // Nothing was pushed eagerly: all ten events are still coalescing.
+    expect(device.frames()).toEqual([]);
+    await state.drainWrites();
+    expect(await state.storage.getAlarm()).not.toBeNull();
+    await room.alarm();
+    // The slot is consumed, so a later change schedules a fresh wakeup.
+    expect(await state.storage.getAlarm()).toBeNull();
+    const remaining = [2, 3, 4, 5, 6, 7].map((index) => ({
+      host_id: hostId(index),
+      label: `host-${index}`,
+    }));
+    expect(device.frames()).toEqual([{ from: "relay", body: { t: "hosts", items: remaining } }]);
+  });
+
+  it("sends an attaching device the current list without waiting for the alarm", async () => {
+    const { state, room } = await setup();
+    room.fetch(upgradeRequest("host", { "x-relay-host-id": HOST_ID, "x-relay-label": "devbox" }));
+    room.fetch(upgradeRequest("host", { "x-relay-host-id": OTHER_HOST_ID, "x-relay-label": "live" }));
+    const device = clientOf(room.fetch(upgradeRequest("device")));
+    device.accept();
+    expect(JSON.parse(await nextMessage(device))).toEqual({
+      from: "relay",
+      body: {
+        t: "hosts",
+        items: [
+          { host_id: HOST_ID, label: "devbox" },
+          { host_id: OTHER_HOST_ID, label: "live" },
+        ],
+      },
+    });
+    // The coalesced push is still pending: the attach never waited for it.
+    await state.drainWrites();
+    expect(await state.storage.getAlarm()).not.toBeNull();
+  });
+
+  it("schedules the alarm one coalescing window out", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1700000000000);
+    const { state, room } = await setup();
+    const device = attachFake(state, "device");
+    const host = attachFake(state, "host", { host_id: HOST_ID, label: "devbox" });
+    host.close(1000, "gone");
+    state.remove(host);
+    room.webSocketClose(host, 1000, "gone");
+    await state.drainWrites();
+    expect(await state.storage.getAlarm()).toBe(1700000000000 + HOSTS_DELAY_MS);
+    await room.alarm();
+    expect(device.frames()).toEqual([{ from: "relay", body: { t: "hosts", items: [] } }]);
   });
 });
 
@@ -418,6 +543,7 @@ describe("close handshake", () => {
       throw new Error("expected the host socket to be attached");
     }
     room.webSocketClose(hostSocket, 1001, "away");
+    await room.alarm();
     expect(device.frames()).toEqual([{ from: "relay", body: { t: "hosts", items: [] } }]);
   });
 
@@ -430,6 +556,7 @@ describe("close handshake", () => {
       throw new Error("echo failed");
     };
     expect(() => room.webSocketClose(host, 1000, "gone")).toThrow("echo failed");
+    await room.alarm();
     expect(device.frames()).toEqual([{ from: "relay", body: { t: "hosts", items: [] } }]);
   });
 });
@@ -498,6 +625,7 @@ describe("routing", () => {
     expect(await nextMessage(device)).toBe(`{"from":"relay","body":{"t":"hosts","items":[]}}`);
     const seen = nextMessage(device);
     room.fetch(upgradeRequest("host", { "x-relay-host-id": HOST_ID, "x-relay-label": "devbox" }));
+    await room.alarm();
     expect(await seen).toBe(
       `{"from":"relay","body":{"t":"hosts","items":[{"host_id":"${HOST_ID}","label":"devbox"}]}}`,
     );
@@ -867,6 +995,7 @@ describe("host sign-in expiry", () => {
     const pushed = nextMessage(device);
     const recorded = room.fetch(new Request(rejectedUrl(HOST_ID, "devbox", 1700000000), { method: "POST" }));
     expect(recorded.status).toBe(200);
+    await room.alarm();
     expect(JSON.parse(await pushed)).toEqual({
       from: "relay",
       body: { t: "hosts", items: [{ host_id: HOST_ID, label: "devbox", state: "needs_login" }] },
@@ -907,11 +1036,13 @@ describe("host sign-in expiry", () => {
     expect(first.fetch(new Request(rejectedUrl(HOST_ID, "devbox", 1700000000), { method: "POST" })).status).toBe(
       200,
     );
+    await first.alarm();
     expect(JSON.parse(await nextMessage(device)).body.items).toEqual([
       { host_id: HOST_ID, label: "devbox", state: "needs_login" },
     ]);
     const cleared = nextMessage(device);
     first.fetch(upgradeRequest("host", { "x-relay-host-id": HOST_ID, "x-relay-label": "devbox" }));
+    await first.alarm();
     const frame = JSON.parse(await cleared);
     expect(frame).toEqual({
       from: "relay",

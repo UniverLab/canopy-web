@@ -323,6 +323,7 @@ describe("guest fetch", () => {
     const seenDevice = nextMessage(device);
     const seenGuest = collectMessages(guest);
     room.fetch(upgradeRequest("host", { "x-relay-host-id": HOST_ID, "x-relay-label": "devbox" }));
+    await room.alarm();
     expect(JSON.parse(await seenDevice)).toEqual({
       from: "relay",
       body: { t: "hosts", items: [{ host_id: HOST_ID, label: "devbox" }] },

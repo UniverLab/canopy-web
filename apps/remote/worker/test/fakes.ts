@@ -108,6 +108,8 @@ export class FakeRoomSocket implements RoomSocket {
  * states models an eviction: the second room loads what the first saved.
  */
 export class FakeStorage {
+  private alarmAt: number | null = null;
+
   constructor(private readonly entries: Map<string, unknown> = new Map()) {}
 
   get(keys: string[]): Promise<Map<string, unknown>> {
@@ -124,6 +126,21 @@ export class FakeStorage {
     for (const [key, value] of Object.entries(entries)) {
       this.entries.set(key, value);
     }
+    return Promise.resolve();
+  }
+
+  /** The single alarm slot, mirroring the object's own: one set wins. */
+  setAlarm(scheduledTime: number | Date): Promise<void> {
+    this.alarmAt = scheduledTime instanceof Date ? scheduledTime.getTime() : scheduledTime;
+    return Promise.resolve();
+  }
+
+  getAlarm(): Promise<number | null> {
+    return Promise.resolve(this.alarmAt);
+  }
+
+  deleteAlarm(): Promise<void> {
+    this.alarmAt = null;
     return Promise.resolve();
   }
 }
