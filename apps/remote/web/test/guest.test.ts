@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { b64decode, b64encode, generateDeviceKey, importSpkiVerifyKey } from "../src/crypto.js";
 import type { DeviceKey } from "../src/crypto.js";
 import { GuestPeer, createGuestSession, guestRelayUrl, mountGuest, parseGuestLink } from "../src/guest.js";
+import { GUEST_NO_ANSWER_MESSAGE } from "../src/guest-peer.js";
 import type { GuestMountDeps } from "../src/guest.js";
 import { INVITE_FORMAT_ERROR, INVITE_REFUSED_MESSAGE, INVITE_SPENT_MESSAGE, NEW_INVITE_MESSAGE } from "../src/guest-invite.js";
 import type { GuestHostRecord } from "../src/guest-store.js";
@@ -494,16 +495,14 @@ describe("GuestPeer", () => {
     expect(setup.pins.size).toBe(0);
   });
 
-  it("ignores an answer without a host key", async () => {
+  it("fails at once on an answer it cannot parse", async () => {
     const setup = await setupGuest();
     const pending = setup.peer.connect();
     await waitForSend(setup.ws);
     setup.ws.receive(`h:${setup.host.record.host_id}`, { t: "answer", sdp: ANSWER_SDP, sig: "bogus" });
-    await flush();
+    await expect(pending).rejects.toThrow(GUEST_NO_ANSWER_MESSAGE);
+    expect(setup.events).toEqual([{ type: "failed", reason: GUEST_NO_ANSWER_MESSAGE }]);
     expect(setup.peerHarness.latest().remoteDescription).toBeNull();
-    expect(setup.events).toEqual([]);
-    setup.peer.close();
-    await expect(pending).rejects.toThrow("Connection closed");
   });
 
   it("fails closed when the hub reports no grant", async () => {

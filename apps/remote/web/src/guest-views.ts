@@ -261,7 +261,7 @@ export function createGuestView(
     const banner =
       failed || retrying
         ? `<p class="conn-banner" role="status">${esc(connectionState)} ${
-            failed ? `<button type="button" id="guest-retry">Retry</button>` : ""
+            failed ? `<button type="button" id="guest-retry">Try again</button>` : ""
           }</p>`
         : "";
     root.innerHTML = `
