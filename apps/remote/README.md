@@ -155,10 +155,13 @@ The sessions home carries a **Notifications** row for a host that speaks
 key, subscribes, and hands the subscription to the host; turning it off
 unsubscribes and tells the host to forget this browser. Each host holds
 its own subscription, so one host never silences another. A tap on a
-graph notification opens the graph after sign-in and the connection.
+graph notification opens the graph after sign-in and the connection; a
+notification the page cannot read appears as a generic Canopy notification.
 On an iPhone or iPad the row instead explains that notifications need
 the app on the home screen, with the steps; where the browser offers
-installation the row carries an **Install app** button instead. Guests
+installation the row carries an **Install app** button instead, and once
+installed no install hint appears. When the browser blocked the permission
+the row says so and how to allow it. Guests
 see no row. Signing out removes every push subscription of the browser.
 
 ## Guests
