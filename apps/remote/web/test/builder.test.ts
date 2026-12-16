@@ -629,4 +629,98 @@ describe("Builder", () => {
     expect(schedules).toHaveLength(1);
     expect(query("#builder-error").textContent).toBe("Not connected");
   });
+
+  it("hides Send in scheduling mode and puts the date above the actions", () => {
+    open();
+    setContent(".section-content", "keep me");
+    openScheduleRow();
+    // No button sends immediately while scheduling.
+    expect(root.querySelector("#builder-send")).toBeNull();
+    expect(root.querySelector("#builder-schedule")).toBeNull();
+    const form = query("#builder-form");
+    const row = query("#builder-schedule-row");
+    const actions = query("#builder-form .sheet-actions");
+    expect(form.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(row.compareDocumentPosition(actions) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The only primary button schedules, naming the delivery time.
+    const primaries = [...actions.querySelectorAll("button.primary")];
+    expect(primaries.map((button) => button.id)).toEqual(["builder-schedule-confirm"]);
+    expect(query("#builder-schedule-confirm").textContent).toBe(
+      `Schedule for ${new Date(query<HTMLInputElement>("#builder-schedule-at").value).toLocaleString()}`,
+    );
+    // Leaving brings back Send with the draft untouched.
+    query<HTMLButtonElement>("#builder-schedule-dismiss").click();
+    expect(query<HTMLButtonElement>("#builder-send").textContent).toBe("Send");
+    expect(query<HTMLTextAreaElement>(".section-content").value).toBe("keep me");
+  });
+
+  it("updates the schedule label when the date changes", () => {
+    open();
+    openScheduleRow();
+    const input = query<HTMLInputElement>("#builder-schedule-at");
+    const value = localInputValue(new Date(Date.now() + 3 * 60 * 60 * 1000));
+    input.value = value;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(query("#builder-schedule-confirm").textContent).toBe(
+      `Schedule for ${new Date(value).toLocaleString()}`,
+    );
+    // A picker commit fires change without input; the label follows it too.
+    const picked = localInputValue(new Date(Date.now() + 4 * 60 * 60 * 1000));
+    input.value = picked;
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(query("#builder-schedule-confirm").textContent).toBe(
+      `Schedule for ${new Date(picked).toLocaleString()}`,
+    );
+  });
+
+  it("submits a schedule, never a send, from the keyboard while scheduling", () => {
+    open();
+    setContent(".section-content", "words");
+    openScheduleRow();
+    const value = localInputValue(new Date(Date.now() + 2 * 60 * 60 * 1000));
+    query<HTMLInputElement>("#builder-schedule-at").value = value;
+    query("#builder-form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    expect(schedules).toHaveLength(1);
+    expect(sends).toHaveLength(0);
+    expect(schedules[0]?.fireAt).toBe(new Date(value).toISOString());
+  });
+
+  it("shows empty and past times on the date field and sends nothing", () => {
+    open();
+    openScheduleRow();
+    query<HTMLInputElement>("#builder-schedule-at").value = "";
+    query<HTMLButtonElement>("#builder-schedule-confirm").click();
+    expect(schedules).toHaveLength(0);
+    expect(sends).toHaveLength(0);
+    const fieldError = query("#builder-schedule-error");
+    expect((fieldError as HTMLElement).hidden).toBe(false);
+    expect(fieldError.textContent).toBe("Choose a date and time first.");
+    query<HTMLInputElement>("#builder-schedule-at").value = localInputValue(
+      new Date(Date.now() - 60 * 60 * 1000),
+    );
+    query<HTMLButtonElement>("#builder-schedule-confirm").click();
+    expect(schedules).toHaveLength(0);
+    expect(sends).toHaveLength(0);
+    expect((fieldError as HTMLElement).hidden).toBe(false);
+    expect(query("#builder-schedule-error").textContent).toBe("Pick a time in the future.");
+  });
+
+  it("returns to normal mode with the confirmation after scheduling", () => {
+    open();
+    openScheduleRow();
+    confirmSchedule(localInputValue(new Date(Date.now() + 2 * 60 * 60 * 1000)));
+    const req = schedules[0]?.req ?? "";
+    expect(
+      builder.handleScheduled(req, {
+        id: "ss-7",
+        fireAt: schedules[0]?.fireAt ?? "",
+        preview: "words",
+      }),
+    ).toBe(true);
+    expect(root.querySelector("#builder-send")).not.toBeNull();
+    expect(root.querySelector("#builder-schedule-confirm")).toBeNull();
+    expect(query("#builder-schedule-status").textContent).toBe(
+      `Scheduled for ${new Date(schedules[0]?.fireAt ?? "").toLocaleString()}`,
+    );
+  });
 });

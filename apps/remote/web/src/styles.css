@@ -1625,24 +1625,15 @@ label > textarea {
   flex-wrap: wrap;
 }
 
-/* The inline scheduling row: the datetime field spans the width and the
- * two actions share the row below it, wrapping on the narrowest phones. */
+/* The inline scheduling row sits above the actions: the datetime field
+ * spans the width with its own error, and the actions live in
+ * .sheet-actions, which already wraps on the narrowest phones. */
 .builder-schedule-row {
   margin-top: 0.75rem;
 }
 
 .builder-schedule-row[hidden] {
   display: none;
-}
-
-.builder-schedule-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--gap);
-}
-
-.builder-schedule-actions button {
-  flex: 1 1 10rem;
 }
 
 /* The schedule confirmation: plain text, announced through role=status. */

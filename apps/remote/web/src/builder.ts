@@ -308,12 +308,10 @@ export class Builder {
         <p class="field-error" id="builder-project-error" role="alert"${this.errorAttr(this.state.projectError)}>${esc(this.state.projectError ?? "")}</p>
         <p class="sheet-error" id="builder-error" role="alert"${this.errorAttr(this.state.error)}>${esc(this.state.error ?? "")}</p>
         <pre class="builder-preview" id="builder-composed" aria-live="polite"${this.state.preview === null ? " hidden" : ""}>${esc(this.state.preview ?? "")}</pre>
-        <div class="sheet-actions">
-          <button type="button" class="secondary" id="builder-preview">Preview</button>
-          <button type="button" class="secondary" id="builder-schedule">Schedule</button>
-          <button type="button" class="primary" id="builder-send">Send</button>
-        </div>
         ${this.scheduleRowHtml()}
+        <div class="sheet-actions">
+          ${this.actionsHtml()}
+        </div>
         <p class="builder-status" id="builder-schedule-status" role="status"${this.state.scheduleStatus === null ? " hidden" : ""}>${esc(this.state.scheduleStatus ?? "")}</p>
       </form>`;
     this.wire();
@@ -390,8 +388,47 @@ export class Builder {
         </section>`;
   }
 
-  // The inline scheduling row: preset to one hour from now, never earlier
-  // than the current minute.
+  // While scheduling, the Send button is gone: the date field sits above
+  // the actions and the only primary button schedules the prompt.
+  private actionsHtml(): string {
+    if (!this.state.scheduleRow) {
+      return `
+          <button type="button" class="secondary" id="builder-preview">Preview</button>
+          <button type="button" class="secondary" id="builder-schedule">Schedule</button>
+          <button type="button" class="primary" id="builder-send">Send</button>`;
+    }
+    return `
+          <button type="button" class="secondary" id="builder-preview">Preview</button>
+          <button type="button" class="secondary" id="builder-schedule-dismiss">Back</button>
+          <button type="button" class="primary" id="builder-schedule-confirm">${esc(this.scheduleConfirmLabel())}</button>`;
+  }
+
+  // The confirm label names the delivery time in the device's own time
+  // zone, so what the button says is when the prompt goes out.
+  private scheduleConfirmLabel(value?: string): string {
+    const at = value === undefined ? toLocalInputValue(new Date(Date.now() + 60 * 60 * 1000)) : value;
+    if (at === "") {
+      return "Schedule";
+    }
+    const time = new Date(at).getTime();
+    if (Number.isNaN(time)) {
+      return "Schedule";
+    }
+    return `Schedule for ${new Date(at).toLocaleString()}`;
+  }
+
+  // The confirm label names the delivery time; re-read the row so a
+  // picker commit (change) and typing (input) both stay truthful.
+  private refreshScheduleConfirm(): void {
+    const input = this.body?.querySelector<HTMLInputElement>("#builder-schedule-at");
+    const confirm = this.body?.querySelector("#builder-schedule-confirm");
+    if (input && confirm) {
+      confirm.textContent = this.scheduleConfirmLabel(input.value);
+    }
+  }
+
+  // The inline scheduling date: preset to one hour from now, never earlier
+  // than the current minute. Rendered above the actions while scheduling.
   private scheduleRowHtml(): string {
     const now = new Date();
     const preset = toLocalInputValue(new Date(now.getTime() + 60 * 60 * 1000));
@@ -400,10 +437,7 @@ export class Builder {
           <label>When
             <input type="datetime-local" id="builder-schedule-at" value="${preset}" min="${toLocalInputValue(now)}">
           </label>
-          <div class="builder-schedule-actions">
-            <button type="button" class="primary" id="builder-schedule-confirm">Confirm schedule</button>
-            <button type="button" class="secondary" id="builder-schedule-dismiss">Cancel</button>
-          </div>
+          <p class="field-error" id="builder-schedule-error" role="alert"${this.errorAttr(this.state.error)}>${esc(this.state.error ?? "")}</p>
         </div>`;
   }
 
@@ -489,7 +523,12 @@ export class Builder {
     }
     body.querySelector("#builder-form")?.addEventListener("submit", (ev) => {
       ev.preventDefault();
-      this.send();
+      // While scheduling, the keyboard submits a schedule, never a send.
+      if (this.state.scheduleRow) {
+        this.confirmSchedule();
+      } else {
+        this.send();
+      }
     });
     // The Add menu is a picker like the preset's: choosing a kind appends
     // a section titled with that kind, and the re-render resets the menu.
@@ -576,6 +615,10 @@ export class Builder {
       this.render();
     });
     body.querySelector("#builder-schedule-confirm")?.addEventListener("click", () => this.confirmSchedule());
+    // The confirm label names the delivery time; keep it truthful while
+    // the date changes, whether typed (input) or picked (change).
+    body.querySelector<HTMLInputElement>("#builder-schedule-at")?.addEventListener("input", () => this.refreshScheduleConfirm());
+    body.querySelector<HTMLInputElement>("#builder-schedule-at")?.addEventListener("change", () => this.refreshScheduleConfirm());
     for (const button of body.querySelectorAll<HTMLButtonElement>("button[data-schedule-id]")) {
       button.addEventListener("click", () => this.cancelScheduled(button.dataset.scheduleId ?? ""));
     }
@@ -682,6 +725,9 @@ export class Builder {
     this.setError("builder-skills-error", this.state.skillsError);
     this.setError("builder-project-error", this.state.projectError);
     this.setError("builder-error", this.state.error);
+    // The date field carries the same message, so an empty or past time
+    // reads as an error where it was picked.
+    this.setError("builder-schedule-error", this.state.error);
   }
 
   private setError(id: string, message: string | null): void {

@@ -29,8 +29,10 @@ test("schedule a draft, see it listed, cancel it", async ({ page }) => {
 
   await page.locator("#builder-schedule").click();
   await expect(page.locator("#builder-schedule-row")).toBeVisible();
-  // Every new target clears 44 px.
-  for (const selector of ["#builder-schedule", "#builder-schedule-confirm", "#builder-schedule-dismiss"]) {
+  // In scheduling mode Send is gone; the date sits above the actions and
+  // the only primary button schedules. Every new target clears 44 px.
+  await expect(page.locator("#builder-send")).toHaveCount(0);
+  for (const selector of ["#builder-schedule-confirm", "#builder-schedule-dismiss"]) {
     const box = await page.locator(selector).boundingBox();
     expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
   }
