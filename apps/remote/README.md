@@ -108,6 +108,16 @@ Retry. A host without the feature shows no Resume control. Against the fake
 host, `?resume=off` greets like an older host, `?resume=empty` has no history
 and `?resume=error` refuses the request.
 
+## Files
+
+The **Files** sheet lists the session's files oldest first, like a chat,
+and opening it jumps to the newest file. The viewer plays videos and
+audio with the native controls, animates GIFs, renders markdown as
+formatted text (links open in a new tab), and shows HTML pages sandboxed
+with no scripts; a file the browser cannot play or read falls back to a
+download card. Download and Delete stay available for every file, and
+swiping or using the arrow keys steps through the files in list order.
+
 ## Watching graphs
 
 The home screen switches between **Sessions** and **Graphs**. Graphs lists
