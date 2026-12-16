@@ -44,6 +44,10 @@ export interface ShellCallbacks {
   onPairAgain: () => void;
   onOpenSession: (id: string, spawnName?: string) => void;
   onLeaveSession: () => void;
+  /** The session route mounted on a visible page: attach the session. */
+  onAttachSession?: (id: string) => void;
+  /** The session route unmounted or the page hid: detach the session. */
+  onDetachSession?: (id: string) => void;
   /** Sign out through POST /auth/logout, from the header account menu. */
   onSignOut: () => void;
   /** Forget this device (pairing keys go too) after the shell's confirm. */
@@ -414,6 +418,8 @@ export function createShell(
       onReleaseSize: () => callbacks.onReleaseSize(),
       onKill: (req) => callbacks.onKill(req),
       onLeaveSession: () => callbacks.onLeaveSession(),
+      onAttach: (id) => callbacks.onAttachSession?.(id),
+      onDetach: (id) => callbacks.onDetachSession?.(id),
     },
     {
       header: () => header(),

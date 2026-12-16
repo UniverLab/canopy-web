@@ -118,12 +118,20 @@ async function main(): Promise<void> {
       },
       onOpenSession: (id, spawnName) => {
         shell.showSession(id, openSessionName(id, store, spawnName));
-        controller.open(id);
       },
       onLeaveSession: () => {
         // Leave the view before closing the controller so teardown's
         // fitted resize goes out while the session is still attached.
         shell.showSessions();
+        controller.close();
+      },
+      // The route owns the attach lifecycle: it mounts on a visible
+      // page and drops on unmount or hide, and the host answers every
+      // attach with a fresh snapshot that repaints the terminal.
+      onAttachSession: (id) => {
+        controller.open(id);
+      },
+      onDetachSession: () => {
         controller.close();
       },
       onSignOut: () => void doSignOut(false),

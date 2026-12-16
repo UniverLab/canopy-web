@@ -521,12 +521,17 @@ function main(): void {
       onPairAgain: () => {},
       onOpenSession: (id, spawnName) => {
         shell.showSession(id, openSessionName(id, store, spawnName));
-        controller.open(id);
       },
       onLeaveSession: () => {
         // Leave the view before closing the controller so teardown's
         // fitted resize goes out while the session is still attached.
         shell.showSessions();
+        controller.close();
+      },
+      onAttachSession: (id) => {
+        controller.open(id);
+      },
+      onDetachSession: () => {
         controller.close();
       },
       onSignOut: () => void doFakeSignOut(),

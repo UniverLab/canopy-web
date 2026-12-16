@@ -21,7 +21,7 @@ import {
   textBytesWithModifiers,
 } from "./modifiers.js";
 import { newReqId } from "./protocol.js";
-import { convergeOpenSessionName, type SessionStore } from "./sessions.js";
+import { convergeOpenSessionName, pageVisible, type SessionStore } from "./sessions.js";
 import type { ShelfHandle } from "./shelf-controller.js";
 import { esc } from "./sheet.js";
 import { dropIdleFocus, followKeyboard, openPhoneKeyboard } from "./phone-keyboard.js";
@@ -61,6 +61,10 @@ export interface SessionRouteCallbacks {
    */
   onKill: (req: string) => boolean;
   onLeaveSession: () => void;
+  /** The route mounted on a visible page: send attach for the open session. */
+  onAttach: (id: string) => void;
+  /** The route unmounted or the page hid: send detach for the open session. */
+  onDetach: (id: string) => void;
 }
 
 export interface SessionRouteHooks {
@@ -110,7 +114,11 @@ export class SessionRoute {
   // killReq names the kill{req} in flight so its error can find it.
   private closeTimer: ReturnType<typeof setTimeout> | null = null;
   private killReq: string | null = null;
-
+  // Attached while the route is mounted on a visible page; a show
+  // re-attaches through one coalesced timer so quick hide/show toggles
+  // send a single attach.
+  private attached = false;
+  private attachTimer: ReturnType<typeof setTimeout> | null = null;
   constructor(
     root: HTMLElement,
     deps: SessionRouteDeps,
@@ -136,14 +144,72 @@ export class SessionRoute {
 
   /** Enter the route for one session; the shell paints after. */
   open(id: string, name: string): void {
+    // Switching sessions detaches the old one first. The first attach
+    // waits for render(): the snapshot must not arrive before the
+    // terminal exists. Hidden pages wait for the show instead.
+    this.detachNow();
     this.sessionId = id;
     this.sessionName = name;
+    globalThis.document.addEventListener("visibilitychange", this.onVisibility);
   }
 
   /** Leaving the route: the widgets go and no session stays open. */
   leave(): void {
     this.teardown();
+    // Teardown first: its fitted resize goes out while still attached.
+    this.detachNow();
+    globalThis.document.removeEventListener("visibilitychange", this.onVisibility);
     this.sessionId = null;
+  }
+
+  // Hiding the page detaches at once; showing it re-attaches through the
+  // coalesced timer, so two quick toggles send one attach.
+  private readonly onVisibility = (): void => {
+    if (this.sessionId === null) {
+      return;
+    }
+    if (pageVisible()) {
+      this.scheduleAttach();
+    } else {
+      this.detachNow();
+    }
+  };
+
+  private scheduleAttach(): void {
+    if (this.sessionId === null || this.attached || this.attachTimer !== null) {
+      return;
+    }
+    this.attachTimer = globalThis.setTimeout(() => {
+      this.attachTimer = null;
+      this.attachNow();
+    }, 0);
+  }
+
+  private attachNow(): void {
+    const id = this.sessionId;
+    if (id === null || this.attached) {
+      return;
+    }
+    this.cancelAttach();
+    this.attached = true;
+    this.callbacks.onAttach(id);
+  }
+
+  private detachNow(): void {
+    this.cancelAttach();
+    const id = this.sessionId;
+    if (id === null || !this.attached) {
+      return;
+    }
+    this.attached = false;
+    this.callbacks.onDetach(id);
+  }
+
+  private cancelAttach(): void {
+    if (this.attachTimer !== null) {
+      globalThis.clearTimeout(this.attachTimer);
+      this.attachTimer = null;
+    }
   }
 
   render(): void {
@@ -283,6 +349,11 @@ export class SessionRoute {
       main !== null && pane !== null
         ? followKeyboard(main, pane, () => this.terminalView?.pinToBottom())
         : null;
+    // The terminal and widgets exist now, so the snapshot has somewhere
+    // to paint. Idempotent through `attached`: re-renders are no-ops.
+    if (this.sessionId !== null && pageVisible()) {
+      this.attachNow();
+    }
   }
 
   teardown(): void {
@@ -311,6 +382,8 @@ export class SessionRoute {
 
   dispose(): void {
     this.teardown();
+    this.detachNow();
+    globalThis.document.removeEventListener("visibilitychange", this.onVisibility);
   }
 
   openBuilder(): void {
