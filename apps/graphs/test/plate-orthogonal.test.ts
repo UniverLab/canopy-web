@@ -119,7 +119,10 @@ function mainTopOf(layout: NonNullable<ReturnType<typeof layoutPlate>>): number 
 }
 
 describe("orthogonal edges", () => {
-  const layout = layoutPlate(DOC, () => 0);
+  // The full drawing, error channels included: without them the band
+  // re-routes (Resilience rises left of Designer instead of right of the
+  // flow), which is the engine's ordinary routing for an error-free graph.
+  const layout = layoutPlate(DOC, () => 0, { errorEdges: true });
   expect(layout).not.toBeNull();
   if (layout === null) {
     throw new Error("the fixture must lay out");

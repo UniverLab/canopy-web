@@ -5,14 +5,10 @@
 // colophon stays byte-identical everywhere; the colophon itself lives in
 // packages/look, and this app's styles.css dresses its link row (gap
 // spacing, the palette link teal).
-import { renderColophon } from "../../../../packages/look/colophon/footer.js";
+import { COLOPHON_LINKS, renderColophon } from "../../../../packages/look/colophon/footer.js";
 
 export const REMOTE_FOOTER = renderColophon({
   product: "Canopy remote",
   exp: "EXP-001",
-  links: [
-    { label: "Canopy", href: "https://univerlab.org/canopy/" },
-    { label: "univerlab.org", href: "https://univerlab.org/" },
-    { label: "Source", href: "https://github.com/UniverLab/canopy-web" },
-  ],
+  links: COLOPHON_LINKS,
 });

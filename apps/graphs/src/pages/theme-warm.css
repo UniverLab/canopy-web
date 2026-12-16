@@ -1,0 +1,37 @@
+/* The graphs catalogue in warm neutrals, over the shared kit tokens.
+
+   Loaded after `tokens.css` on every graphs page only (see `lookLinks`),
+   so the remote app keeps the kit's dark teal. Page and deep background
+   drop to near-black warm grey, raised surfaces one step up, lines to the
+   warm border, ink to warm white with warm dim and faint steps; the
+   meaning tints keep their hue but fall to the same lightness range as
+   the neutrals, so tinted blocks still read as blocks without going teal.
+ */
+:root {
+  --page: #0a0b0e;
+  --surface-ink: #e8e6e1;
+  --surface-ink-dim: #9a9890;
+  --surface-ink-faint: #7f7c76;
+  --surface-line: #23252c;
+  --command-bg: #101218;
+  --command-line: #23252c;
+  --tint-info: #0e1518;
+  --tint-ok: #10160f;
+  --tint-warn: #171310;
+  --tint-error: #181011;
+  --tint-line: #23252c;
+}
+html[data-surface="tui"] {
+  --bg-deep: #0a0b0e;
+  --surface-bg: #0a0b0e;
+  --surface-bg-raise: #101218;
+  --surface-panel: #101218;
+  --surface-ink: #e8e6e1;
+  --surface-ink-dim: #9a9890;
+  --surface-ink-faint: #7f7c76;
+  --surface-line: #23252c;
+  --ink-hi: #e8e6e1;
+}
+html[data-surface="tui"] {
+  --ink-dim: #9a9890;
+}

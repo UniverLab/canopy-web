@@ -28,12 +28,6 @@ import {
   termSizeHtml,
   wireTermControls,
 } from "./term-controls.js";
-
-// Temporary kill-switch: the web resize misbehaves on phones (the terminal
-// can end up small with no way back, and a resize pauses the graph), so the
-// size row is not offered until the resize is fixed properly. One flag to
-// flip back: the wiring underneath stays intact and tested.
-const RESIZE_ENABLED = false;
 import type { TermControls } from "./term-controls.js";
 import { pointerIsFine } from "./terminal-prefs.js";
 import { termCopyFloatHtml, wireCopyFloat } from "./term-copy.js";
@@ -175,7 +169,7 @@ export class SessionRoute {
       ${termControlsHtml()}
       <div class="upload-tray" id="upload-tray" hidden></div>
       <div class="keybar" id="keybar"></div>
-      ${RESIZE_ENABLED ? termSizeHtml(this.sessionId, this.terminalView?.ownedSize()?.cols ?? null) : ""}
+      ${termSizeHtml(this.sessionId, this.terminalView?.ownedSize()?.cols ?? null)}
     </main>
     ${REMOTE_FOOTER}`;
     this.hooks.wireBanner();
@@ -269,7 +263,12 @@ export class SessionRoute {
     // the terminal and the key bar stay above it while it is open.
     const main = this.root.querySelector<HTMLElement>("main.session-view");
     const pane = this.root.querySelector<HTMLElement>("#term-pane");
-    this.keyboardDispose = main !== null && pane !== null ? followKeyboard(main, pane) : null;
+    // The keyboard layout change reflows the panel: pin the tail with it,
+    // so the last row stays visible above the keyboard and after it closes.
+    this.keyboardDispose =
+      main !== null && pane !== null
+        ? followKeyboard(main, pane, () => this.terminalView?.pinToBottom())
+        : null;
   }
 
   teardown(): void {
@@ -312,6 +311,7 @@ export class SessionRoute {
       return;
     }
     if (this.terminalView && cols === this.sessionCols && rows === this.sessionRows) {
+      this.terminalView.pinToBottom();
       return;
     }
     this.teardownTerminal();
@@ -350,6 +350,9 @@ export class SessionRoute {
     });
     this.terminalView = view;
     view.mount(pane, cols, rows);
+    // A fresh mount (first open or reconnect) lands on the tail, even when
+    // the grid matches and no resize follows.
+    view.pinToBottom();
     // The selection float follows this mount: a remount rewires it.
     this.copyFloatDispose?.();
     this.copyFloatDispose = null;
@@ -369,11 +372,8 @@ export class SessionRoute {
     }
     // A remembered control-size toggle re-asserts on every (re)mount —
     // the size that fits this panel, never the snapshot's — so a
-    // reconnected session keeps the size this device asked for. Skipped
-    // while the resize is disabled: without the row nothing may assert.
-    if (RESIZE_ENABLED) {
-      this.termControls?.reassert();
-    }
+    // reconnected session keeps the size this device asked for.
+    this.termControls?.reassert();
   }
 
   sessionResized(id: string, cols: number, rows: number): void {
@@ -535,7 +535,8 @@ export class SessionRoute {
 
   // The local terminal takes a new grid in place (no remount, the
   // scrollback stays), and the route remembers it so a snapshot at that
-  // size later does not remount either.
+  // size later does not remount either. The tail pins with every resize —
+  // even a no-op one — so the last row stays visible after any size change.
   private resizeLocalTerminal(cols: number, rows: number): void {
     if (!this.terminalView) {
       return;
@@ -544,6 +545,7 @@ export class SessionRoute {
       this.sessionCols = cols;
       this.sessionRows = rows;
     }
+    this.terminalView.pinToBottom();
   }
 
   // Arming a latch focuses the terminal in the same tap: a phone only

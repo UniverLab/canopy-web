@@ -15,25 +15,23 @@ sources:
 
 ## The problem
 
-A model that wrote a change is a poor judge of it, and a model of the same family as the author tends to share its blind spots. A friendly review passes work that a hostile one would reject. On cheap models, where a single pass is unreliable, that gap costs real runs.
+A model that wrote a change is a poor judge of it, and a model of the same family as the author tends to share its blind spots. It learned the same habits, trips on the same cases, and reads the spec through the same lens as the author. A friendly review passes work that a hostile one would reject. On cheap models, where a single pass is unreliable, that gap costs real runs.
+
+It also shares the author's quota ceiling. When the vendor subscription runs out, the writer and the judge go dark together, and the graph stalls with work waiting.
 
 ## The pattern
 
-Put at least two reviewers behind the implementer. One reads constructively. The other is told to assume the diff is wrong until every line earns its trust. Both must pass.
+Put a single reviewer behind the implementer, and run it on a different platform or model than the author, so the two do not fail in the same way. One family writes, another family judges. Splitting the two also means one exhausted subscription does not stall the whole graph: the implementer keeps drafting on its platform while the reviewer keeps checking on another.
 
-Run the reviewers on models from different families, so they do not fail in the same way. Then put deterministic checks (formatter, linter, tests) in front of them, so no reviewer is asked to judge what a command can decide.
+Keep the review after the deterministic gates. The gate (formatter, linter, tests) decides by exit code first, so no reviewer is asked to judge what a command can decide, and only code that builds ever reaches review. One review at the end of the work replaces per-step reviewers: a single final check, after the gates, is the lab's practice since 2026-12.
 
-Anthropic describes the shape in its evaluator-optimizer workflow: "one LLM call generates a response while another provides evaluation and feedback in a loop." The lab's version adds a second, adversarial evaluator and mixes model families.
+The reviewer answers one question: is every single thing the spec asks for actually present in this change? It reports the first unmet requirement with its file and line, quoting the spec's words and saying where it looked. Keep the prompt narrow — the diff, the spec, and an instruction to find what is wrong. A reviewer invited to re-implement will re-implement, and then there are two authors and no reviewer.
 
-## The pair
+Finding nothing is a legitimate, unpunished outcome. A reviewer that believes an empty report reflects badly on it will produce findings, and will bounce every change forever.
 
-A reviewer asks "is this right?". An adversary asks "how do I break this?". Those are different jobs and they produce different findings.
+A failure routes back to the implementer, and the bounce is bounded: the per-node iteration budget (5 entries per node per spec) caps how many times the work can come back. When the budget runs out, the spec fails instead of bouncing forever.
 
-The figure shows the serial pair: implement, then the gate, then the adversary, then the review that commits. Note the inverted edges. The adversary reports fail when it succeeds at breaking the change, and that routes back to implement. It reports pass when it could not break it, and that routes on to the review.
-
-The adversary's prompt must demand a concrete reproduction: an input, a sequence, a race. Not an opinion, not a "this could be risky". An adversary that cannot produce one has not found anything, and saying so must be a legitimate, unpunished outcome, or it will invent findings to look useful.
-
-The pair fits work that arrives from outside. An issue filed by a stranger is exactly the case where something should try to falsify the fix before it lands.
+Anthropic describes the shape in its evaluator-optimizer workflow: "one LLM call generates a response while another provides evaluation and feedback in a loop." The lab's version adds the cross-family binding and the deterministic gates in front.
 
 ## What we saw
 
@@ -41,31 +39,28 @@ Early in Canopy, a bug defeated Opus 4.6. The operator spent many tokens on it w
 
 This is one anecdote, and it proves nothing about which model is better. The lesson the lab took from it is that the models are different: MiMo's training may have covered a problem that Opus's did not. A reviewer from another family may see what the author's family cannot.
 
-Since then, the lab's standard is adversarial review by models of different families, plus deterministic checks.
+Since then, the lab's standard is a single final review by a model of a different family, after deterministic checks.
 
 ## In Canopy
 
-A parallel ensemble holds the reviewers. Its `min_pass` is 2, so both members must pass. Member 1 uses the shared constructive prompt. Member 2 overrides it with the adversarial one. No member names a platform or model, so whoever installs the graph binds a different family to each.
-
-The shape you add, with the prompt fields left out:
+The figure shows the whole shape: implement, then the gate, then the one reviewer on another platform. The gate's fail edge and the reviewer's fail edge both route back to the implementer; the reviewer's pass ends the loop.
 
 ```json
 {
-  "name": "reviewers",
-  "kind": "parallel",
-  "commit_rights": false,
-  "entry_from_node": "gate",
-  "entry_condition": "pass",
-  "on_pass_to": "commit",
-  "on_fail_to": "implement",
-  "min_pass": 2,
-  "timeout_minutes": 30
+  "from_node": "Full gates",
+  "to_node": "Reviewer",
+  "condition": "pass"
+},
+{
+  "from_node": "Reviewer",
+  "to_node": "Implementer",
+  "condition": "fail"
 }
 ```
 
-The reviewers have no commit rights. A single committer lands the work only after both pass, and a failure routes back to the implementer.
+No node names a platform or model, so whoever installs the graph binds the reviewer to a different family than the implementer. The `adversarial-developer` graph is the baseline implementation of this shape: the reviewer fails bad diffs back to the implementer, and deterministic gates judge what a command can decide.
 
-The `adversarial-developer` graph is the baseline implementation of this pair: the reviewer fails bad diffs back, the auditor repairs what it finds, and deterministic gates judge what a command can decide. The standalone breaker agent — report FAIL with a concrete reproduction, or PASS — stays opt-in for work that arrives from outside, and is added to that loop as one more ensemble when it is wanted; the baseline ships no dedicated breaker.
+Use it for security-sensitive changes, and anywhere the fix looks overfit to one model's reading of the spec.
 
 ## Try it
 
@@ -73,4 +68,4 @@ The `adversarial-developer` graph is the baseline implementation of this pair: t
 canopy graph install canopy-builder
 ```
 
-Bind a different model family to each reviewer member of the pair you add.
+Bind the reviewer to a different platform or model than the implementer at install time, and keep the review prompt to diff plus spec plus "find what is wrong".

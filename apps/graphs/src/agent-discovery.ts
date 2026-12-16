@@ -50,8 +50,6 @@ export const AUTH_MD_BODY = [
   "- the JSON API — every `GET /api/*` route listed in",
   "  `/.well-known/api-catalog`;",
   "- the install redirects (`/i/...` answer 302 to the document on GitHub);",
-  "- drafts: `POST /api/drafts` is public (10 per minute per IP) and a",
-  "  draft installs once within 30 minutes, no account either way;",
   "- the WebMCP tools every page registers (`search_catalogue`, `get_graph`,",
   "  `get_node`) — they call the public `GET /api/*` routes only.",
   "",
@@ -146,7 +144,7 @@ function aiCatalogBody(): string {
             displayName: "Canopy graphs OpenAPI description",
             description:
               "The OpenAPI 3.1 description of the read-only catalogue API: official " +
-              "listing, search, single documents, index status and drafts.",
+              "listing, search, single documents and index status.",
             type: "application/openapi+json",
             url: `${origin()}/api/openapi.json`,
             representativeQueries: [

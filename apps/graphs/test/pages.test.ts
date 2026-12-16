@@ -8,6 +8,7 @@
  */
 import { describe, expect, it, vi } from "vitest";
 import { NOT_PAGE, handlePage } from "../src/pages/routes.js";
+import worker from "../src/index.js";
 import { linkAttrs } from "../src/pages/layout.js";
 import { BLOCKED_HEADING, INDEXING_BODY, INDEXING_HEADING, COMMUNITY_GRAPHS_HEADING, COMMUNITY_NODES_HEADING, COPY_BUTTON, EMPTY_OFFICIAL_GRAPHS, EMPTY_OFFICIAL_NODES, HOME_TITLE, OFFICIAL_GRAPHS_HEADING, OFFICIAL_NODES_HEADING, REPORT_LABEL, REPORT_REPO_LABEL, SEARCH_BUTTON, SEARCH_LABEL, SITE_NAME, TITLE_SEPARATOR } from "../src/pages/copy.js";
 import { REPORT_REPOSITORY_HREF, reportUrl } from "../src/pages/report.js";
@@ -117,6 +118,31 @@ describe("route snapshots", () => {
   });
 });
 
+describe("the error-edges toggle", () => {
+  it("offers the toggle with the embedded document on a graph page", async () => {
+    const html = await (await call("/g/hello-graph")).text();
+    expect(html).toContain(`<div class="plate-options">`);
+    expect(html).toContain(`<label class="plate-error-toggle">`);
+    expect(html).toContain(`<input type="checkbox" id="plate-error-edges">Show error edges</label>`);
+    // The toggle rides above the drawing's columns; the figure keeps its
+    // exact viewport hook.
+    expect(html.indexOf(`plate-options`)).toBeLessThan(html.indexOf(`<div class="doc-cols">`));
+    expect(html).toContain(`<figure class="plate" tabindex="0" data-plate>`);
+    const script = /<script type="application\/json" data-plate-doc data-seed="(\d+)" data-marker="([^"]+)">([\s\S]*?)<\/script>/.exec(html);
+    expect(script).not.toBeNull();
+    const embedded = JSON.parse(script?.[3] ?? "") as { nodes: unknown[]; edges: unknown[] };
+    expect(Array.isArray(embedded.nodes)).toBe(true);
+    expect(Array.isArray(embedded.edges)).toBe(true);
+    expect(embedded.nodes.length).toBeGreaterThan(0);
+  });
+
+  it("hides the toggle and the embedded document on a node page", async () => {
+    const html = await (await call("/n/hello-node")).text();
+    expect(html).not.toContain(`plate-error-edges`);
+    expect(html).not.toContain(`data-plate-doc`);
+  });
+});
+
 describe("the markdown twin", () => {
   it("answers Accept: text/markdown with the twin, README verbatim, no HTML", async () => {
     const response = await call("/g/hello-graph", { accept: "text/markdown" });
@@ -223,7 +249,7 @@ describe("the plate drawing", () => {
     expect(html).toMatch(/\.doc-cols figure\.plate\.is-live \{[^}]*height: auto;[^}]*aspect-ratio: var\(--plate-ratio, auto\);[^}]*min-height: 200px;[^}]*max-height: 60svh;/);
     expect(html).toMatch(/\.doc-cols figure\.plate\.is-live \{ aspect-ratio: auto; min-height: 420px; max-height: none; \}/);
     // One labelled shape per node: agents are circles, checks rounded
-    // squares, gates and routers diamonds — the router reads as a gate.
+    // squares, gates and routers diamonds — the router has its own shape.
     for (const label of ["build", "test", "gate", "triage", "docs"]) {
       expect(html).toContain(`>${label}</text>`);
     }
@@ -231,7 +257,7 @@ describe("the plate drawing", () => {
       `class="node shape-agent" data-name="build"`,
       `class="node shape-check" data-name="test"`,
       `class="node shape-gate" data-name="gate"`,
-      `class="node shape-gate" data-name="triage"`,
+      `class="node shape-router" data-name="triage"`,
       `class="node shape-agent" data-name="docs"`,
     ]) {
       expect(html).toContain(shape);
@@ -312,6 +338,10 @@ describe("the page shell", () => {
     // The Canopy surface and the kit's three stylesheets, from their folders.
     expect(html).toContain(`<html lang="en" data-surface="tui">`);
     expect(html).toContain(`<link rel="stylesheet" href="/look/tokens.css">`);
+    // The warm neutral overrides ride right after the kit's tokens, on
+    // every graphs page; the remote app never loads them.
+    const warm = html.indexOf(`<link rel="stylesheet" href="/look/theme-warm.css">`);
+    expect(warm).toBeGreaterThan(html.indexOf(`<link rel="stylesheet" href="/look/tokens.css">`));
     expect(html).toContain(`<link rel="stylesheet" href="/look/fonts/fonts.css">`);
     expect(html).toContain(`<link rel="stylesheet" href="/look/colophon/colophon.css">`);
     // The honeycomb: a hidden host and the kit's bundle behind the content.
@@ -341,12 +371,35 @@ describe("the page shell", () => {
     expect(html).toContain(`role="img" aria-label="Canopy graphs"`);
     const header = html.slice(html.indexOf(`<header class="site-header">`), html.indexOf(`</header>`));
     expect(header).not.toContain("univerlab.org/canopy");
-    expect(html).toContain(`<footer class="look-colophon">`);
-    expect(html).toContain("Part of UniverLab · EXP-001 Canopy graphs");
-    expect(html).toContain(`/look/colophon/frieze-1920.avif`);
-    // The colophon's UniverLab links carry the lab's privacy and terms.
-    expect(html).toContain(`href="https://univerlab.org/privacy/"`);
-    expect(html).toContain(`href="https://univerlab.org/terms/"`);
+    const footer = html.slice(html.indexOf(`<footer class="look-colophon">`), html.indexOf(`</footer>`));
+    expect(footer).toContain(`<div class="frieze">`);
+    expect(footer).toContain("Part of UniverLab · EXP-001 Canopy graphs");
+    expect(footer).toContain(`/look/colophon/frieze-960.avif`);
+    expect(footer).toContain(`/look/colophon/frieze-1920.avif`);
+    expect(footer).toContain(
+      `<a class="seal" href="https://github.com/UniverLab/univerlab" target="_blank" rel="noopener noreferrer" aria-label="UniverLab website repository"><svg width="24" height="24" viewBox="0 0 500 500"`,
+    );
+    expect(footer).not.toContain("sello-lacre");
+    expect(footer).toContain(`<p class="colophon-label foot-head">UniverLab</p>`);
+    expect(footer).toContain(`Artifact conceived and forged at <a href="https://univerlab.org"`);
+    // The colophon's UniverLab links carry the shared list with Transparency
+    // last before the lab's privacy and terms.
+    expect(footer).toContain(`href="https://univerlab.org/canopy/"`);
+    expect(footer).toContain(`href="https://univerlab.org/"`);
+    expect(footer).toContain(`href="https://github.com/UniverLab/canopy-web"`);
+    expect(footer).toContain(`href="/transparency">Transparency</a>`);
+    expect(footer).toContain(`href="https://univerlab.org/privacy/"`);
+    expect(footer).toContain(`href="https://univerlab.org/terms/"`);
+    const navOrder = [
+      `href="https://univerlab.org/canopy/"`,
+      `href="https://univerlab.org/"`,
+      `href="https://github.com/UniverLab/canopy-web"`,
+      `href="/transparency"`,
+      `href="https://univerlab.org/privacy/"`,
+      `href="https://univerlab.org/terms/"`,
+    ].map((href) => footer.indexOf(href));
+    expect(navOrder.every((idx) => idx > -1)).toBe(true);
+    expect(navOrder).toEqual([...navOrder].sort((a, b) => a - b));
     // The day/night toggle is gone: the Canopy page is a dark surface.
     expect(html).not.toContain("theme-toggle");
     expect(html).not.toContain("localStorage");
@@ -427,29 +480,41 @@ describe("the page shell", () => {
 });
 
 describe("the technical index", () => {
-  it("renders rows, not cards, with kind, node count and the install box", async () => {
+  it("renders graphs as compact rows with the summary, node count and the install box", async () => {
     const html = await (await call("/")).text();
-    expect(html).toContain(`<ol class="index">`);
-    expect(html).toContain(`<li class="row">`);
+    expect(html).toContain(`<ol class="graph-list">`);
+    expect(html).toContain(`<li class="graph-row">`);
     expect(html).not.toContain(`doc-list`);
-    expect(html).toContain(`<a class="row-name" href="/g/hello-graph">hello-graph</a>`);
-    // The kind chip carries its icon and the word: graph flows, node is a box.
-    expect(html).toMatch(/<span class="kind"><svg[\s\S]*?<\/svg><span>graph<\/span><\/span>/);
-    expect(html).toMatch(/<span class="kind"><svg[\s\S]*?<\/svg><span>node<\/span><\/span>/);
-    expect(html).toContain(`<span class="row-meta">5 nodes</span>`);
-    expect(html).toMatch(/<span class="row-meta"><svg[\s\S]*?<\/svg> 7 stars<\/span>/);
+    expect(html).toContain(`<a class="graph-name" href="/g/hello-graph">hello-graph</a>`);
+    // One row per graph: the name, the one-line summary, the node count,
+    // and the install command with its copy button at the end of the row.
+    expect(html).toMatch(/<span class="graph-summary">[^<]*<\/span>/);
+    expect(html).toContain(`<span class="graph-meta">5 nodes</span>`);
     expect(html).toContain(`<code>canopy graph install hello-graph</code>`);
-    expect(html).toContain(`<code>canopy node install hello-node</code>`);
+    expect(html).toMatch(/<span class="graph-install"><code>canopy graph install hello-graph<\/code><button type="button" class="copy"/);
+    // No per-row official badge: the section heading says which list this is.
+    const graphRows = [...html.matchAll(/<li class="graph-row">([\s\S]*?)<\/li>/g)];
+    expect(graphRows.length).toBeGreaterThan(0);
+    for (const row of graphRows) {
+      expect(row[1]).not.toContain("badge-official");
+    }
+    // The summary truncates to a single line with an ellipsis.
+    expect(html).toMatch(/\.graph-summary \{[^}]*white-space: nowrap;[^}]*text-overflow: ellipsis;/);
     // Rows are separated by a rule, with no card background.
-    expect(html).toMatch(/li\.row \{[^}]*border-bottom: 1px solid var\(--surface-line\);/);
-    expect(html).not.toMatch(/li\.row \{[^}]*background:/);
+    expect(html).toMatch(/li\.graph-row \{[^}]*border-bottom: 1px solid var\(--surface-line\);/);
+    expect(html).not.toMatch(/li\.graph-row \{[^}]*background:/);
+    // Nodes keep their detailed rows beside the compact graph lists.
+    expect(html).toContain(`<ol class="index">`);
+    expect(html).toContain(`<a class="row-name" href="/n/hello-node">hello-node</a>`);
+    expect(html).toContain(`<code>canopy node install hello-node</code>`);
   });
 
-  it("heads the home lists Official graphs and Official nodes, as mono uppercase kickers", async () => {
+  it("heads the home graph lists Official and Community, as mono uppercase kickers", async () => {
     const html = await (await call("/")).text();
     expect(html).toContain(`<h2 class="kicker">${OFFICIAL_GRAPHS_HEADING}</h2>`);
     expect(html).toContain(`<h2 class="kicker">${OFFICIAL_NODES_HEADING}</h2>`);
-    expect(html).not.toContain(`<h2 class="kicker">Official</h2>`);
+    expect(html).toContain(`<h2 class="kicker">Official</h2>`);
+    expect(html).not.toContain(`<h2 class="kicker">Official graphs</h2>`);
     expect(html).toMatch(/\.kicker \{[^}]*text-transform: uppercase;/);
   });
 
@@ -476,7 +541,7 @@ describe("the technical index", () => {
     const html = await (await call("/", { stubs })).text();
     expect(html).toContain(`<h2 class="kicker">${COMMUNITY_GRAPHS_HEADING}</h2>`);
     expect(html).toContain(`<h2 class="kicker">${COMMUNITY_NODES_HEADING}</h2>`);
-    expect(html).toContain(`<a class="row-name" href="/g/acme/things/flow">hello-graph</a>`);
+    expect(html).toContain(`<a class="graph-name" href="/g/acme/things/flow">hello-graph</a>`);
     expect(html).toContain(`<a class="row-name" href="/n/acme/things/cool-node">cool-node</a>`);
     // Community sections follow the official lists, in kind order.
     const order = [OFFICIAL_GRAPHS_HEADING, OFFICIAL_NODES_HEADING, COMMUNITY_GRAPHS_HEADING, COMMUNITY_NODES_HEADING]
@@ -489,11 +554,11 @@ describe("the technical index", () => {
 
   it("shows no community section when nothing community is indexed", async () => {
     const html = await (await call("/")).text();
-    expect(html).not.toContain(COMMUNITY_GRAPHS_HEADING);
-    expect(html).not.toContain(COMMUNITY_NODES_HEADING);
+    expect(html).not.toContain(`<h2 class="kicker">${COMMUNITY_GRAPHS_HEADING}</h2>`);
+    expect(html).not.toContain(`<h2 class="kicker">${COMMUNITY_NODES_HEADING}</h2>`);
     const twin = await (await call("/", { accept: "text/markdown" })).text();
-    expect(twin).not.toContain(COMMUNITY_GRAPHS_HEADING);
-    expect(twin).not.toContain(COMMUNITY_NODES_HEADING);
+    expect(twin).not.toContain(`## ${COMMUNITY_GRAPHS_HEADING}\n`);
+    expect(twin).not.toContain(`## ${COMMUNITY_NODES_HEADING}`);
   });
 
   it("marks the active tab underlined, with aria-current", async () => {
@@ -516,7 +581,7 @@ describe("the technical index", () => {
     expect(twin).toContain(`- Ref: main`);
   });
 
-  it("dots the harnesses a document runs on, in rows and plates", async () => {
+  it("dots the harnesses a document runs on, on the page and the plate", async () => {
     const harnessed = JSON.stringify({
       ...JSON.parse(FIVE_NODE_GRAPH_TEXT),
       nodes: [
@@ -533,9 +598,8 @@ describe("the technical index", () => {
         : stub,
     );
     const home = await (await call("/", { stubs })).text();
-    expect(home).toContain(`aria-label="harnesses: claude, codex"`);
-    expect(home).toContain(`<span class="dot" style="--nc:#d97757" title="claude"></span>`);
-    expect(home).toContain(`<span class="dot" style="--nc:#57c7c3" title="codex"></span>`);
+    // The compact graph rows carry no harness dots; the document page does.
+    expect(home).not.toContain(`aria-label="harnesses: claude, codex"`);
     const doc = await (await call("/g/hello-graph", { stubs })).text();
     expect(doc).toContain(`style="--nc:#d97757"`);
     expect(doc).toContain(`>claude</text>`);
@@ -544,16 +608,15 @@ describe("the technical index", () => {
 });
 
 describe("the header band", () => {
-  it("holds the banner home link and Editor/Publish/Patterns/Source over the honeycomb, and no form", async () => {
+  it("holds the banner home link and Publish/Patterns/Source over the honeycomb, and no form", async () => {
     const html = await (await call("/")).text();
     const header = html.slice(html.indexOf(`<header class="site-header">`), html.indexOf(`</header>`));
     expect(header).toContain(`<a class="banner-home" href="/" aria-label="Canopy graphs, home">`);
     expect(header).not.toContain(`<form`);
-    // Editor wears the pencil ruler, Publish the upload arrow, Source the
-    // GitHub mark — Editor sits beside Publish, per the editor spec. Each
-    // link carries its label as aria-label and title too, so the word
+    // Publish wears the upload arrow, Source the GitHub mark. Each link
+    // carries its label as aria-label and title too, so the word
     // survives the phone media query that hides the span.
-    expect(header).toMatch(/<a href="\/editor" aria-label="Editor" title="Editor"><svg[\s\S]*?<\/svg><span>Editor<\/span><\/a>/);
+    expect(header).not.toContain(`/editor`);
     expect(header).toMatch(/<a href="\/publish" aria-label="Publish" title="Publish"><svg[\s\S]*?<\/svg><span>Publish<\/span><\/a>/);
     expect(header).toMatch(
       /<a href="https:\/\/github.com\/UniverLab\/canopy-web" target="_blank" rel="noopener noreferrer" aria-label="Source" title="Source"><svg[\s\S]*?<\/svg><span>Source<\/span><\/a>/,
@@ -576,7 +639,7 @@ describe("the header band", () => {
   });
 
   it("shows no search box on pages that are not home or search", async () => {
-    for (const path of ["/g/hello-graph", "/n/hello-node", "/editor", "/publish", "/patterns"]) {
+    for (const path of ["/g/hello-graph", "/n/hello-node", "/publish", "/patterns"]) {
       const html = await (await call(path, { stubs: searchStubs() })).text();
       expect(html, path).not.toContain(`<form class="search"`);
     }
@@ -641,36 +704,41 @@ describe("the README section", () => {
   });
 });
 
-describe("the editor page", () => {
-  it("renders the shell with its bundle, palette and canvas", async () => {
-    const html = await (await call("/editor")).text();
-    expect(html).toContain(`<h1 class="index-title">Editor</h1>`);
-    expect(html).toContain(`<div class="editor" id="editor">`);
-    // The shell loads its one bundle and stylesheet, and nothing else.
-    expect(html).toContain(`<link rel="stylesheet" href="/editor/editor.css">`);
-    expect(html).toContain(`<script src="/editor/editor.js" defer></script>`);
-    for (const kind of ["agent", "check", "gate", "router"]) {
-      expect(html).toContain(`data-blank="${kind}"`);
+describe("the removed surface", () => {
+  it("answers 410 Gone with the removal line on the editor and drafts paths", async () => {
+    const body =
+      "The graph editor and draft sharing were removed. " +
+      "Describe the graph to an orchestrator with the Canopy MCP tools instead.\n";
+    const paths = ["/editor", "/editor/", "/editor/anything", "/api/drafts", "/api/drafts/", "/api/drafts/abc"];
+    for (const path of paths) {
+      for (const method of ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]) {
+        const response = await worker.fetch(new Request(`${ORIGIN}${path}`, { method }), {});
+        expect(response.status, `${method} ${path}`).toBe(410);
+        expect(response.headers.get("content-type"), `${method} ${path}`).toBe(
+          "text/plain; charset=utf-8",
+        );
+        expect(await response.text(), `${method} ${path}`).toBe(body);
+      }
     }
-    expect(html).toContain(`data-action="export"`);
-    expect(html).toContain(`data-action="copy-link"`);
-    expect(html).toContain(`aria-label="Graph canvas"`);
-    expect(html).toContain(`id="editor-panel"`);
-    expect(html).toContain(`id="editor-chooser"`);
-    // Static markup only: the storage lives in the bundle, not the page.
-    expect(html).not.toContain("localStorage");
-    const twin = await (await call("/editor", { accept: "text/markdown" })).text();
-    expect(twin).toContain(`# Editor`);
-    expect(twin).toContain(`[Editor](/editor)`);
   });
 
-  it("links every document page into the editor", async () => {
+  it("answers 404 (not the draft page) for /d/<id> and 400 for /i/draft/<id>", async () => {
+    const pageResp = await worker.fetch(new Request(`${ORIGIN}/d/missing`), {});
+    expect(pageResp.status).toBe(404);
+    expect(pageResp.headers.get("content-type")).toBe("text/plain; charset=utf-8");
+    expect(await pageResp.text()).not.toContain("Draft not found");
+
+    const installResp = await worker.fetch(new Request(`${ORIGIN}/i/draft/missing`), {});
+    expect(installResp.status).toBe(400);
+  });
+
+  it("links every document page at its repository, with no editor link", async () => {
     const graph = await (await call("/g/hello-graph")).text();
-    expect(graph).toContain(`href="/editor?from=hello-graph"`);
-    expect(graph).toContain(`<span>Edit a copy</span></a>`);
+    expect(graph).not.toContain(`/editor`);
+    expect(graph).toContain(`<span>Star on GitHub</span></a>`);
     const node = await (await call("/n/hello-node")).text();
-    expect(node).toContain(`href="/editor?node=hello-node"`);
-    expect(node).toContain(`<span>Add to a graph</span></a>`);
+    expect(node).not.toContain(`/editor`);
+    expect(node).toContain(`<span>Star on GitHub</span></a>`);
   });
 });
 
@@ -1127,16 +1195,17 @@ describe("the meaning tints", () => {
 });
 
 describe("official standing", () => {
-  it("badges official rows and pages, sourcing community rows", async () => {
+  it("badges official node rows and pages, sourcing community rows", async () => {
     const home = await (await call("/")).text();
-    expect(home).toMatch(
-      /<a class="row-name" href="\/g\/hello-graph">hello-graph<\/a><span class="badge-official"><svg[\s\S]*?<\/svg><span>Official<\/span><\/span>/,
-    );
+    // The compact graph rows carry no badge: the Official heading says
+    // which list they are in. Node rows keep theirs.
+    expect(home).toContain(`<a class="graph-name" href="/g/hello-graph">hello-graph</a>`);
+    expect(home).not.toMatch(/graph-name" href="\/g\/hello-graph">hello-graph<\/a><span class="badge-official"/);
     expect(home).toMatch(
       /<a class="row-name" href="\/n\/hello-node">hello-node<\/a><span class="badge-official"><svg[\s\S]*?<\/svg><span>Official<\/span><\/span>/,
     );
-    expect(home).not.toContain(`<span class="row-source">`);
     const search = await (await call("/search?q=flow&sort=top", { stubs: searchStubs() })).text();
+    expect(search).toContain(`<h2 class="kicker">${COMMUNITY_GRAPHS_HEADING}</h2>`);
     expect(search).toContain(`<span class="row-source">acme/things</span>`);
     const doc = await (await call("/g/hello-graph")).text();
     expect(doc).toMatch(
@@ -1178,10 +1247,8 @@ describe("page titles", () => {
       "/patterns",
       `/patterns/${slug}`,
       "/publish",
-      "/editor",
       "/transparency",
       "/g/no-such-document",
-      "/d/does-not-exist",
     ];
     for (const path of paths) {
       const html = await (await call(path, { stubs: searchStubs() })).text();

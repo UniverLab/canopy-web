@@ -62,7 +62,7 @@ test("ends the sessions home, both tabs, in the footer at 390x844", async ({ pag
   expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
 });
 
-test("keeps the session's terminal and key bar above the footer at 390x844", async ({
+test("keeps the session's terminal, key bar and size row above the footer at 390x844", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -77,9 +77,8 @@ test("keeps the session's terminal and key bar above the footer at 390x844", asy
     await page.locator("#term-keys").click();
   }
   await expectFooterAfterMain(page);
-  // Top to bottom: terminal, key bar, then the footer (no size row while
-  // the resize is disabled) — the footer never overlays any of them, and
-  // the terminal keeps its height.
+  // Top to bottom: terminal, key bar, size row, then the footer — the
+  // footer never overlays any of them, and the terminal keeps its height.
   const [term, keys, size, footer] = await vboxes(page, [
     "#term-pane",
     "#keybar",
@@ -88,10 +87,11 @@ test("keeps the session's terminal and key bar above the footer at 390x844", asy
   ]);
   expect(term).not.toBeNull();
   expect(keys).not.toBeNull();
-  expect(size).toBeNull();
+  expect(size).not.toBeNull();
   expect(footer).not.toBeNull();
   expect(term!.bottom).toBeLessThanOrEqual(keys!.top + 1);
-  expect(keys!.bottom).toBeLessThanOrEqual(footer!.top + 1);
+  expect(keys!.bottom).toBeLessThanOrEqual(size!.top + 1);
+  expect(size!.bottom).toBeLessThanOrEqual(footer!.top + 1);
   expect(term!.bottom - term!.top).toBeGreaterThan(200);
   expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
 });
@@ -160,9 +160,9 @@ test("footer_separators_are_gone: no dangling middot at a wrapped line edge at 3
   for (const content of report.generated) {
     expect(content).not.toContain("·");
   }
-  // 2 × 0.75em × the 1.15rem link face: the old whitespace rhythm, now
-  // carried by the flex gap.
-  expect(report.columnGap).toBeCloseTo(1.725 * report.rootSize, 1);
+  // 2 × 0.75em × the 0.85rem site link face: the old whitespace rhythm,
+  // now carried by the flex gap.
+  expect(report.columnGap).toBeCloseTo(1.275 * report.rootSize, 1);
   // The narrow viewport forces the wrap this test guards.
   expect(report.rowCount).toBeGreaterThan(1);
   for (const row of report.rows) {
@@ -250,3 +250,73 @@ test("ends the guest list and session in the footer at 390x844", async ({ page }
   expect(term!.bottom - term!.top).toBeGreaterThan(200);
   expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
 });
+
+for (const viewport of [
+  { label: "390x844", width: 390, height: 844 },
+  { label: "1280x800", width: 1280, height: 800 },
+] as const) {
+  test(`matches the univerlab footer typography, seal and screenshots at ${viewport.label}`, async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ width: viewport.width, height: viewport.height });
+    await page.goto("/fake.html?screen=signin");
+    await expect(page.locator("main.signin")).toBeVisible();
+    const footer = page.locator("#app > footer.look-colophon");
+    await expect(footer).toBeVisible();
+    await footer.scrollIntoViewIfNeeded();
+    const report = await page.evaluate(() => {
+      const rootSize = parseFloat(getComputedStyle(document.documentElement).fontSize);
+      const nav = document.querySelector<HTMLElement>("#app > footer.look-colophon .colophon-col");
+      const links = [...document.querySelectorAll<HTMLElement>("#app > footer.look-colophon nav a")];
+      const head = document.querySelector<HTMLElement>("#app > footer.look-colophon .foot-head");
+      const credits = document.querySelector<HTMLElement>("#app > footer.look-colophon .colophon-credits");
+      const seal = document.querySelector<HTMLElement>("#app > footer.look-colophon a.seal");
+      const sealBox = seal?.getBoundingClientRect();
+      const generated = links.flatMap((link) =>
+        ["::before", "::after"].map((pseudo) => getComputedStyle(link, pseudo).content),
+      );
+      return {
+        rootSize,
+        columnGap: nav ? parseFloat(getComputedStyle(nav).columnGap) : 0,
+        tops: links.map((link) => link.offsetTop),
+        boxes: links.map((link) => {
+          const box = link.getBoundingClientRect();
+          return { width: box.width, height: box.height, left: box.left, right: box.right };
+        }),
+        linkFontSize: links[0] ? parseFloat(getComputedStyle(links[0]).fontSize) : 0,
+        headFontSize: head ? parseFloat(getComputedStyle(head).fontSize) : 0,
+        creditsFontSize: credits ? parseFloat(getComputedStyle(credits).fontSize) : 0,
+        sealHref: seal?.getAttribute("href") ?? null,
+        sealWidth: sealBox?.width ?? 0,
+        sealHeight: sealBox?.height ?? 0,
+        generated,
+        view: window.innerWidth,
+        scroll: (document.scrollingElement ?? document.documentElement).scrollWidth,
+      };
+    });
+    expect(report.boxes).toHaveLength(5);
+    expect(report.columnGap).toBeCloseTo(1.275 * report.rootSize, 1);
+    expect(report.linkFontSize).toBeCloseTo(0.85 * report.rootSize, 1);
+    expect(report.headFontSize).toBeCloseTo(0.6 * report.rootSize, 1);
+    expect(report.creditsFontSize).toBeCloseTo(0.62 * report.rootSize, 1);
+    expect(report.sealHref).toBe("https://github.com/UniverLab/univerlab");
+    expect(report.sealWidth).toBeGreaterThanOrEqual(48);
+    expect(report.sealHeight).toBeGreaterThanOrEqual(48);
+    for (const content of report.generated) {
+      expect(content).not.toContain("·");
+    }
+    for (const box of report.boxes) {
+      expect(box.height).toBeGreaterThanOrEqual(32);
+      expect(box.left).toBeGreaterThanOrEqual(-1);
+      expect(box.right).toBeLessThanOrEqual(viewport.width + 1);
+    }
+    if (viewport.width >= 1280) {
+      expect(new Set(report.tops).size).toBe(1);
+    }
+    expect(report.scroll).toBeLessThanOrEqual(report.view + 1);
+    const shot = await footer.screenshot({
+      path: testInfo.outputPath(`footer-${viewport.label}.png`),
+    });
+    await testInfo.attach(`footer-${viewport.label}`, { body: shot, contentType: "image/png" });
+  });
+}

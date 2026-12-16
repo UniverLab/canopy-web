@@ -14,7 +14,7 @@
  */
 import { isRecord } from "../../../../../packages/plate/guards.js";
 import type { JsonValue } from "../../../../../src/schema.js";
-import type { NodeKind } from "../../../../graphs/src/editor/kinds.js";
+import type { NodeKind } from "../../../../graphs/src/node-kinds.js";
 import { Canvas, emptySelection, ensembleGeom, type CanvasSelection } from "./canvas.js";
 import {
   IMPORT_BAD,

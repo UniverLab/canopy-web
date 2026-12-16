@@ -2,11 +2,14 @@
 /**
  * Bundle the review assets into the Worker.
  *
- * The review prompt (`apps/graphs/review/prompt.v2.xml`, versioned XML) and
+ * The review prompts (`apps/graphs/review/prompt.v2.xml` and
+ * `prompt.v3.xml`, versioned XML) and
  * the indexing diagram (`apps/graphs/review/indexing.mmd`, a mermaid
- * `sequenceDiagram`) are committed in-repo; this script validates both and
- * writes the committed `apps/graphs/src/review-assets.generated.ts` the
- * Worker renders from. The diagram is pre-rendered here to two static SVGs
+ * `sequenceDiagram`) are committed in-repo; this script validates all three
+ * and writes the committed `apps/graphs/src/review-assets.generated.ts`
+ * the Worker renders from. The newest prompt is the live one; the older
+ * prompt stays bundled so verdicts written under it keep their bytes. The
+ * diagram is pre-rendered here to two static SVGs
  * — the wide sequence and the numberless phone timeline — so the
  * transparency page inlines both and no runtime mermaid.js ships.
  *
@@ -39,7 +42,8 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const REVIEW_DIR = path.join(ROOT, "apps", "graphs", "review");
 const GENERATED = path.join(ROOT, "apps", "graphs", "src", "review-assets.generated.ts");
 
-const PROMPT_FILE = "prompt.v2.xml";
+const PROMPT_V2_FILE = "prompt.v2.xml";
+const PROMPT_V3_FILE = "prompt.v3.xml";
 const DIAGRAM_FILE = "indexing.mmd";
 
 /**
@@ -586,18 +590,19 @@ export function renderMobileSvg(model) {
 }
 
 /**
- * Render the generated module: the prompt, the diagram source and both
+ * Render the generated module: the prompts, the diagram source and both
  * pre-rendered SVGs, plus the stamp. Payloads stay JSON-encoded on one
  * line each.
  *
- * @param {string} prompt - the prompt.v2.xml text
+ * @param {string} promptV2 - the prompt.v2.xml text
+ * @param {string} promptV3 - the prompt.v3.xml text
  * @param {string} mmd - the indexing.mmd text
  * @param {string} svg - the wide SVG
  * @param {string} mobileSvg - the phone timeline SVG
  * @param {string} builtAt - the ISO-8601 stamp
  * @returns {string} the module text
  */
-function renderModule(prompt, mmd, svg, mobileSvg, builtAt) {
+function renderModule(promptV2, promptV3, mmd, svg, mobileSvg, builtAt) {
   return [
     `// SPDX-License-Identifier: Apache-2.0`,
     `/**`,
@@ -605,13 +610,16 @@ function renderModule(prompt, mmd, svg, mobileSvg, builtAt) {
     ` * from \`apps/graphs/review/\` — committed, do not edit.`,
     ` */`,
     `/** The review prompt's version: the transparency page names it. */`,
-    `export const REVIEW_PROMPT_VERSION = "v2";`,
+    `export const REVIEW_PROMPT_VERSION = "v3";`,
     ``,
     `/** When the bundled payload last changed, ISO-8601. */`,
     `export const REVIEW_ASSETS_BUILT_AT = ${JSON.stringify(builtAt)};`,
     ``,
     `/** The bundled review prompt; the runner strips its leading comments, and /transparency shows the stripped bytes. */`,
-    `export const REVIEW_PROMPT_V2 = ${JSON.stringify(prompt)};`,
+    `export const REVIEW_PROMPT_V2 = ${JSON.stringify(promptV2)};`,
+    ``,
+    `/** The bundled review prompt; the runner strips its leading comments, and /transparency shows the stripped bytes. */`,
+    `export const REVIEW_PROMPT_V3 = ${JSON.stringify(promptV3)};`,
     ``,
     `/** The indexing diagram source, a mermaid sequenceDiagram. */`,
     `export const INDEXING_MMD = ${JSON.stringify(mmd)};`,
@@ -644,17 +652,18 @@ function previousStamp(out) {
  * Read the payload the previous generated file carries, if any.
  *
  * @param {string} out - the generated file path
- * @returns {{ prompt: string, mmd: string } | null} the previous texts
+ * @returns {{ promptV2: string, promptV3: string, mmd: string } | null} the previous texts
  */
 function previousPayload(out) {
   try {
     const text = readFileSync(out, "utf8");
-    const prompt = /REVIEW_PROMPT_V2 = ("(?:[^"\\]|\\.)*");/.exec(text)?.[1];
+    const promptV2 = /REVIEW_PROMPT_V2 = ("(?:[^"\\]|\\.)*");/.exec(text)?.[1];
+    const promptV3 = /REVIEW_PROMPT_V3 = ("(?:[^"\\]|\\.)*");/.exec(text)?.[1];
     const mmd = /INDEXING_MMD = ("(?:[^"\\]|\\.)*");/.exec(text)?.[1];
-    if (prompt === undefined || mmd === undefined) {
+    if (promptV2 === undefined || promptV3 === undefined || mmd === undefined) {
       return null;
     }
-    return { prompt: JSON.parse(prompt), mmd: JSON.parse(mmd) };
+    return { promptV2: JSON.parse(promptV2), promptV3: JSON.parse(promptV3), mmd: JSON.parse(mmd) };
   } catch {
     return null;
   }
@@ -670,9 +679,15 @@ if (invoked) {
   const dir = dirFlag === -1 ? REVIEW_DIR : path.resolve(args[dirFlag + 1] ?? REVIEW_DIR);
   const out = outFlag === -1 ? GENERATED : path.resolve(args[outFlag + 1] ?? GENERATED);
 
-  const prompt = readNamed(path.join(dir, PROMPT_FILE), dir);
-  if (!prompt.includes("<review_prompt") || !prompt.includes("{{COMMANDS}}") || !prompt.includes("{{PROMPTS}}") || !prompt.includes("{{ATTENTION}}")) {
-    throw new Error("review-assets: the prompt is missing its root tag or its fact placeholders");
+  const promptV2 = readNamed(path.join(dir, PROMPT_V2_FILE), dir);
+  const promptV3 = readNamed(path.join(dir, PROMPT_V3_FILE), dir);
+  for (const [file, prompt] of [[PROMPT_V2_FILE, promptV2], [PROMPT_V3_FILE, promptV3]]) {
+    if (!prompt.includes("<review_prompt") || !prompt.includes("{{COMMANDS}}") || !prompt.includes("{{PROMPTS}}") || !prompt.includes("{{ATTENTION}}")) {
+      throw new Error(`review-assets: the prompt ${file} is missing its root tag or its fact placeholders`);
+    }
+  }
+  if (!promptV2.includes('version="v2"') || !promptV3.includes('version="v3"')) {
+    throw new Error("review-assets: each prompt names its own version");
   }
   const mmd = readNamed(path.join(dir, DIAGRAM_FILE), dir);
   if (!mmd.includes("sequenceDiagram")) {
@@ -683,10 +698,10 @@ if (invoked) {
   const mobileSvg = renderMobileSvg(model);
   const previous = previousPayload(out);
   const builtAt =
-    previous !== null && previous.prompt === prompt && previous.mmd === mmd
+    previous !== null && previous.promptV2 === promptV2 && previous.promptV3 === promptV3 && previous.mmd === mmd
       ? (previousStamp(out) ?? new Date().toISOString())
       : new Date().toISOString();
-  const module = renderModule(prompt, mmd, svg, mobileSvg, builtAt);
+  const module = renderModule(promptV2, promptV3, mmd, svg, mobileSvg, builtAt);
 
   if (check) {
     let current = null;

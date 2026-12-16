@@ -21,6 +21,20 @@ const CHAIN: GraphDocument = {
   edges: [{ from_node: "first", to_node: "second", condition: "pass" }],
 };
 
+/** Three agents in a pass chain: edges run centre to centre, heads on the target border. */
+const TRIO: GraphDocument = {
+  name: "trio",
+  nodes: [
+    { name: "first", kind: "agent", position: 1, config: {} },
+    { name: "second", kind: "agent", position: 2, config: {} },
+    { name: "third", kind: "agent", position: 3, config: {} },
+  ],
+  edges: [
+    { from_node: "first", to_node: "second", condition: "pass" },
+    { from_node: "second", to_node: "third", condition: "pass" },
+  ],
+};
+
 /** The opening tag of the drawn node or member the pattern names. */
 function tagOf(svg: string, pattern: RegExp): string {
   return svg.match(pattern)?.[0] ?? "";
@@ -55,8 +69,76 @@ describe("renderPlate without a state", () => {
     expect(svg).toContain(`<animateMotion dur="`);
     expect(svg).toContain(`<title>first (agent)</title>`);
   });
-});
 
+  it("runs each trio edge from the source centre to the target centre, its head on the target border", () => {
+    const svg = renderPlate(TRIO);
+    const centres = new Map(
+      [
+        ...svg.matchAll(
+          /<g class="node shape-[a-z]+" data-name="([^"]+)" data-cx="(-?[\d.]+)" data-cy="(-?[\d.]+)" data-w="(-?[\d.]+)" data-h="(-?[\d.]+)"[^>]*>/g,
+        ),
+      ].map((match) => [
+        match[1] ?? "",
+        { x: Number(match[2]), y: Number(match[3]), hw: Number(match[4]) / 2, hh: Number(match[5]) / 2 },
+      ] as const),
+    );
+    const endsOf = (d: string): { start: [number, number]; end: [number, number] } => {
+      const nums = (d.match(/-?[\d.]+/g) ?? []).map(Number);
+      return {
+        start: [nums[0] ?? Number.NaN, nums[1] ?? Number.NaN],
+        end: [nums[nums.length - 2] ?? Number.NaN, nums[nums.length - 1] ?? Number.NaN],
+      };
+    };
+    const mains = [...svg.matchAll(
+      /<path class="edge ([a-z]+)" d="([^"]*)" data-from="([^"]+)" data-to="([^"]+)"\/>/g,
+    )].map((match) => ({
+      cls: match[1] ?? "",
+      d: match[2] ?? "",
+      from: match[3] ?? "",
+      to: match[4] ?? "",
+    }));
+    const heads = [...svg.matchAll(
+      /<path class="edge head ([a-z]+)" d="([^"]*)" marker-end="url\(#([a-z0-9-]+)\)" data-from="([^"]+)" data-to="([^"]+)"\/>/g,
+    )].map((match) => ({
+      cls: match[1] ?? "",
+      d: match[2] ?? "",
+      marker: match[3] ?? "",
+      from: match[4] ?? "",
+      to: match[5] ?? "",
+    }));
+    expect(mains.map((edge) => `${edge.from}→${edge.to}`).sort()).toEqual([
+      "first→second",
+      "second→third",
+    ]);
+    for (const edge of mains) {
+      const from = centres.get(edge.from);
+      const to = centres.get(edge.to);
+      expect(from, `centre ${edge.from}`).toBeDefined();
+      expect(to, `centre ${edge.to}`).toBeDefined();
+      if (from === undefined || to === undefined) {
+        continue;
+      }
+      const { start, end } = endsOf(edge.d);
+      expect(start, `${edge.from}→${edge.to} start`).toEqual([from.x, from.y]);
+      expect(end, `${edge.from}→${edge.to} end`).toEqual([to.x, to.y]);
+    }
+    expect(heads).toHaveLength(mains.length);
+    for (const head of heads) {
+      const to = centres.get(head.to);
+      expect(to, `centre ${head.to}`).toBeDefined();
+      if (to === undefined) {
+        continue;
+      }
+      expect(head.marker, `${head.from}→${head.to} marker`).toBe("plate-arrow");
+      const { end } = endsOf(head.d);
+      const [x, y] = end;
+      const onBorder =
+        ((x === to.x - to.hw || x === to.x + to.hw) && y >= to.y - to.hh && y <= to.y + to.hh) ||
+        ((y === to.y - to.hh || y === to.y + to.hh) && x >= to.x - to.hw && x <= to.x + to.hw);
+      expect(onBorder, `${head.from}→${head.to} head at ${x},${y}`).toBe(true);
+    }
+  });
+});
 describe("renderPlate with a state", () => {
   it("lights the running node and stops the token on it", () => {
     const svg = renderPlate(CHAIN, {
@@ -129,13 +211,33 @@ describe("renderPlate with a state", () => {
     expect(twin).toContain(`data-name="${label}"`);
   });
 
-  it("draws one static twin for the running unit and no SMIL", () => {
+  it("draws one static twin for the running unit and no SMIL or edge-lit", () => {
     const svg = renderPlate(CHAIN, {
       nodes: { first: "pass", second: "running" },
       current: "second",
     });
     expect(svg.match(/class="unit-lit"/g) ?? []).toHaveLength(1);
     expect(svg).toMatch(/<rect class="unit-lit"[^>]*data-lit data-name="second"/);
+    expect(svg).not.toContain("edge-lit");
+    expect(svg).not.toContain("<animate");
+    expect(svg).not.toContain("<animateMotion");
+  });
+
+  it("sits the token and glow on a running ensemble group with no edge lit", () => {
+    const svg = renderPlate(TUI_POLISH_GRAPH, {
+      nodes: { proposers: "running" },
+    });
+    const groupMatch =
+      /<g class="ensemble" data-name="proposers"><rect class="group-box" x="(-?[\d.]+)" y="(-?[\d.]+)" width="(-?[\d.]+)" height="(-?[\d.]+)"/.exec(
+        svg,
+      );
+    expect(groupMatch).not.toBeNull();
+    const cx = Math.round((Number(groupMatch?.[1]) + Number(groupMatch?.[3]) / 2) * 100) / 100;
+    const cy = Math.round((Number(groupMatch?.[2]) + Number(groupMatch?.[4]) / 2) * 100) / 100;
+    expect(svg).toContain(`<circle class="token" r="1.1" cx="${cx}" cy="${cy}"/>`);
+    expect(svg.match(/class="unit-lit"/g) ?? []).toHaveLength(1);
+    expect(svg).toMatch(/<rect class="unit-lit"[^>]*data-lit data-name="proposers"/);
+    expect(svg).not.toContain("edge-lit");
     expect(svg).not.toContain("<animate");
     expect(svg).not.toContain("<animateMotion");
   });

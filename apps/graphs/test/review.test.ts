@@ -27,6 +27,7 @@ import {
   INDEXING_MOBILE_SVG,
   INDEXING_SVG,
   REVIEW_PROMPT_V2,
+  REVIEW_PROMPT_V3,
   REVIEW_PROMPT_VERSION,
 } from "../src/review-assets.generated.js";
 import {
@@ -168,7 +169,7 @@ describe("the provider interface", () => {
       reasons: "",
       patterns: ["deterministic-gates"],
       hash,
-      prompt: "v2",
+      prompt: "v3",
       model: MODEL,
       reviewed_at: "2026-10-30T12:00:00.000Z",
     });
@@ -182,7 +183,7 @@ describe("the provider interface", () => {
       reasons: "",
       patterns: ["deterministic-gates"],
       hash,
-      prompt: "v2",
+      prompt: "v3",
       model: MODEL,
       reviewed_at: "2026-10-30T12:00:00.000Z",
     }]);
@@ -285,7 +286,7 @@ describe("the prompt gate", () => {
     const stats = await runReview({ index: kv, provider, patternSlugs: SLUGS, now: () => NOW + 1000 });
     expect(stats).toEqual({ candidates: 1, reviewed: 1, failed: 0, pruned: 0 });
     expect(provider.calls.length).toBe(2);
-    expect(parseStoredReview((await kv.get(review)) as string)?.prompt).toBe("v2");
+    expect(parseStoredReview((await kv.get(review)) as string)?.prompt).toBe("v3");
     // Now current: the next run excludes it — no call, no write.
     kv.putOptions.length = 0;
     const again = await runReview({ index: kv, provider, patternSlugs: SLUGS, now: () => NOW + 2000 });
@@ -614,22 +615,16 @@ describe("the verdict pill and row chips", () => {
     expect(safeLines[safeReviewAt + 1]?.startsWith("  ") ?? false).toBe(false);
   });
 
-  it("shows one chip per reviewed row on home and search, beside the harness dots", async () => {
+  it("shows no chips or harness dots on the compact home and search rows", async () => {
     const kv = new FakeKV();
     await seedPair(kv);
+    // The compact rows carry the name, the summary, the node count and the
+    // install command only; reviewed standing lives on the document page.
     const home = await (await call("/", kv)).text();
-    expect(home.match(/class="review-chip review-/g) ?? []).toHaveLength(1);
-    expect(home).toContain(
-      `<a class="review-chip review-needs-look" href="/transparency" title="Verdict of ${PILL_MODEL}">`,
-    );
-    expect(home).toContain("<span>Needs a look</span>");
-    expect(home).not.toContain("Muse ·");
-    // The chip rides right after the row's harness dots.
-    expect(home.indexOf('class="dots"')).toBeGreaterThan(-1);
-    expect(home.indexOf('class="dots"')).toBeLessThan(home.indexOf('class="review-chip'));
+    expect(home).not.toContain('class="review-chip');
+    expect(home).not.toContain('class="dots"');
     const search = await (await call("/search?q=flow", kv)).text();
-    expect(search.match(/class="review-chip review-/g) ?? []).toHaveLength(1);
-    expect(search).toContain("<span>Needs a look</span>");
+    expect(search).not.toContain('class="review-chip');
     // The unreviewed row shows no chip anywhere.
     const unreviewed = await (await call("/search?q=draft", kv)).text();
     expect(unreviewed).not.toContain('class="review-chip');
@@ -758,9 +753,9 @@ describe("the transparency page", () => {
     expect(html).toContain("<svg");
     expect(html).toContain(">Cron</text>");
     expect(html).toContain("review newest unscanned docs");
-    // The stripped v2 prompt, exactly as the model saw it.
+    // The stripped v3 prompt, exactly as the model saw it.
     expect(html).toContain("&lt;review_prompt");
-    expect(html).toContain("version=&quot;v2&quot;");
+    expect(html).toContain("version=&quot;v3&quot;");
     expect(html).toContain("{{COMMANDS}}");
     expect(html).toContain(`Version ${REVIEW_PROMPT_VERSION}`);
     expect(html).toContain("install slot");
@@ -872,13 +867,29 @@ describe("the transparency page", () => {
     const header = html.slice(html.indexOf(`<header class="site-header">`), html.indexOf(`</header>`));
     expect(header).toMatch(/<a href="\/transparency" aria-label="Transparency" title="Transparency"><svg[\s\S]*?<\/svg><span>Transparency<\/span><\/a>/);
     const footer = html.slice(html.indexOf(`<footer class="look-colophon">`), html.indexOf(`</footer>`));
-    expect(footer).toContain(`<a href="/transparency">Transparency</a>`);
+    expect(footer).not.toContain("sello-lacre");
+    for (const token of [`/look/colophon/frieze-1920.avif`, `class="seal" href="https://github.com/UniverLab/univerlab"`, `href="https://github.com/UniverLab/canopy-web"`, `<a href="/transparency">Transparency</a>`, `href="https://univerlab.org/privacy/"`, `href="https://univerlab.org/terms/"`]) {
+      expect(footer).toContain(token);
+    }
+    const order = [`href="https://github.com/UniverLab/canopy-web"`, `href="/transparency"`, `href="https://univerlab.org/privacy/"`].map((s) => footer.indexOf(s));
+    expect(order).toEqual([...order].sort((a, b) => a - b));
   });
 });
 
 describe("the bundled review assets", () => {
   it("versions the prompt in XML with the install-review facts", () => {
-    expect(REVIEW_PROMPT_VERSION).toBe("v2");
+    expect(REVIEW_PROMPT_VERSION).toBe("v3");
+    expect(REVIEW_PROMPT_V3).toContain(`<review_prompt version="v3">`);
+    expect(REVIEW_PROMPT_V3).toContain("{{PATTERNS}}");
+    expect(REVIEW_PROMPT_V3).toContain("{{COMMANDS}}");
+    expect(REVIEW_PROMPT_V3).toContain("{{PROMPTS}}");
+    expect(REVIEW_PROMPT_V3).toContain("{{ATTENTION}}");
+    expect(REVIEW_PROMPT_V3).toContain("{{workdir}}");
+    expect(REVIEW_PROMPT_V3).toContain("{{spec_content}}");
+    expect(REVIEW_PROMPT_V3).toContain("looks-safe");
+    expect(REVIEW_PROMPT_V3).toContain("needs-look");
+    expect(REVIEW_PROMPT_V3).toContain("flagged");
+    // v2 stays bundled for verdicts written under it.
     expect(REVIEW_PROMPT_V2).toContain(`<review_prompt version="v2">`);
     expect(REVIEW_PROMPT_V2).toContain("{{PATTERNS}}");
     expect(REVIEW_PROMPT_V2).toContain("{{COMMANDS}}");

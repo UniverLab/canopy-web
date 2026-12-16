@@ -70,6 +70,8 @@ export interface NodeView {
   commitRights: boolean;
   /** The canonical harness stem of the node's platform/model, if it names one. */
   harness: string | null;
+  /** A router's declared route names, in document order; empty for other kinds. */
+  routes: string[];
 }
 
 /** One parsed ensemble: its strategy, member labels and wiring. */
@@ -122,6 +124,27 @@ export function classOf(condition: JsonValue): EdgeClass {
   return "pass";
 }
 
+/**
+ * The parsed graph without its error edges: edges of class `error` are
+ * dropped, error `entryFrom`/`entryCondition` wirings are cleared, and
+ * error `extraEntries` are dropped. Every node, ensemble and the infra
+ * name is kept, so a node reachable only through error edges is still
+ * drawn — it simply reserves no channel lane and no space.
+ */
+export function withoutErrorEdges(parsed: ParsedGraph): ParsedGraph {
+  const edges = parsed.edges.filter((edge) => classOf(edge.condition) !== "error");
+  const ensembles = parsed.ensembles.map((ensemble) => {
+    const entryIsError = ensemble.entryFrom !== null && classOf(ensemble.entryCondition) === "error";
+    return {
+      ...ensemble,
+      entryFrom: entryIsError ? null : ensemble.entryFrom,
+      entryCondition: entryIsError ? null : ensemble.entryCondition,
+      extraEntries: ensemble.extraEntries.filter((entry) => classOf(entry.condition) !== "error"),
+    };
+  });
+  return { ...parsed, edges, ensembles };
+}
+
 /** A wiring target as a unit id: nodes plain, ensembles prefixed. */
 export function targetId(target: JsonValue | EnsembleTarget | undefined): string | null {
   if (isString(target)) {
@@ -165,12 +188,26 @@ function memberLabel(member: unknown, index: number): string {
   return tag === "" ? numeral : `${numeral}·${tag.slice(0, 9)}`;
 }
 
+/** A route condition's name, or null when the condition names no route. */
+export function routeOf(condition: JsonValue): string | null {
+  if (isRecord(condition) && isString(condition["route"]) && condition["route"] !== "") {
+    return condition["route"];
+  }
+  return null;
+}
+
 /**
- * The vocabulary shape a node draws as: commits are checks with commit
- * rights or a `Commit` name, chips are checks named `Start` or holding the
- * entry, routers read as gates.
+ * The vocabulary shape a node draws as: routers and joins draw as their
+ * own kinds, commits are checks with commit rights or a `Commit` name,
+ * chips are checks named `Start` or holding the entry.
  */
 export function shapeOf(docKind: string, name: string, commitRights: boolean, isEntry: boolean): Kind {
+  if (docKind === "router") {
+    return "router";
+  }
+  if (docKind === "join") {
+    return "join";
+  }
   if (docKind === "check") {
     if (commitRights || name.startsWith("Commit")) {
       return "commit";
@@ -180,7 +217,7 @@ export function shapeOf(docKind: string, name: string, commitRights: boolean, is
     }
     return "check";
   }
-  if (docKind === "gate" || docKind === "router") {
+  if (docKind === "gate") {
     return "gate";
   }
   if (docKind === "agent") {
@@ -207,12 +244,21 @@ export function parseDocument(document: unknown): ParsedGraph | null {
     const kind = node["kind"];
     const position = node["position"];
     const config = node["config"];
+    const routes: string[] = [];
+    if (isRecord(config) && isArray(config["routes"])) {
+      for (const route of config["routes"]) {
+        if (isRecord(route) && isString(route["label"]) && route["label"] !== "") {
+          routes.push(route["label"]);
+        }
+      }
+    }
     nodes.push({
       name: node["name"],
       docKind: isString(kind) ? kind : "check",
       position: isNumber(position) ? position : 0,
       commitRights: isRecord(config) && config["commit_rights"] === true,
       harness: harnessOf(config),
+      routes,
     });
   }
   const edges: EdgeView[] = [];

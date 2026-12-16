@@ -6,22 +6,20 @@
  *   canopy graph install hello-graph
  *
  * Three surfaces, one Worker: `/api/*` is the JSON API (api.ts), the
- * catalogue pages (/, /search, /g, /n, /llms.txt, /publish, /patterns, /editor) are the
+ * catalogue pages (/, /search, /g, /n, /llms.txt, /publish, /patterns) are the
  * HTML/markdown renderer (pages/routes.ts), and everything else that
  * is not an install URL falls through to the redirector below, which
  * verifies the document against the scheduled index and answers with
  * either a 302 to the document on GitHub or a 400/404 explaining why
  * not. The Worker never fetches or proxies the document: GitHub stays
  * the download origin and the trust anchor, so this adds no
- * supply-chain surface beyond a redirect. There are three deliberate
- * exceptions, all of them the same live fetch-and-validate: an explicit
+ * supply-chain surface beyond a redirect. There are two deliberate
+ * exceptions, both the same live fetch-and-validate: an explicit
  * `?ref=`, a pinned ref is not in the index, so the Worker fetches that
  * ref live through the cached client and validates it before
- * redirecting; an install URL the index has no entry for, which gets
+ * redirecting; and an install URL the index has no entry for, which gets
  * the same treatment at the default branch, so knowing the ref is
- * enough; and `GET /i/draft/<id>`, a draft the
- * Worker itself stored for 30 minutes (drafts.ts) that is served once
- * and deleted, because a draft has no repository to redirect to.
+ * enough.
  *
  * A Cron Trigger also wakes the Worker every 15 minutes to rebuild the
  * index into KV (indexer.ts). Until the first run lands, data routes
@@ -50,7 +48,6 @@ import { handleDiscoveryFiles, NOT_DISCOVERY } from "./agent-discovery.js";
 import { handleApi, type ApiEnv } from "./api.js";
 import { handlePage, NOT_PAGE } from "./pages/routes.js";
 import { createGitHub, type CacheLike, type Log } from "./github.js";
-import { consumeDraft } from "./drafts.js";
 import { documentDirectory, loadDocument } from "./documents.js";
 import { entryFor } from "./catalog.js";
 import { runIndexer } from "./indexer.js";
@@ -158,13 +155,37 @@ function firstSegment(pathname: string): string {
   return pathname.replace(/^\/+/, "").split("/")[0] ?? "";
 }
 
-/** The catalogue pages claim /, /search, /g, /n, /llms.txt, /publish, /patterns, /editor and /transparency;
+/**
+ * The removed surface: the graph editor and draft sharing are gone, so
+ * `/editor`, `/editor/*`, `/api/drafts` and `/api/drafts/*` answer 410
+ * Gone with one plain-text line, whatever the method. They are the only
+ * routes kept for the removed surface.
+ */
+const REMOVED_BODY =
+  "The graph editor and draft sharing were removed. " +
+  "Describe the graph to an orchestrator with the Canopy MCP tools instead.\n";
+
+function removedResponse(req: Request): Response | null {
+  const pathname = new URL(req.url).pathname;
+  if (
+    pathname === "/editor" || pathname.startsWith("/editor/") ||
+    pathname === "/api/drafts" || pathname.startsWith("/api/drafts/")
+  ) {
+    return new Response(REMOVED_BODY, {
+      status: 410,
+      headers: { "content-type": "text/plain; charset=utf-8" },
+    });
+  }
+  return null;
+}
+
+/** The catalogue pages claim /, /search, /g, /n, /llms.txt, /publish, /patterns and /transparency;
  * every other path (the /i install routes above all) stays a redirect. */
 function isPagePath(pathname: string): boolean {
   const first = firstSegment(pathname);
   return first === "" || first === "search" || first === "llms.txt" || first === "g" || first === "n" ||
-    first === "d" || first === "publish" || first === "publish.md" || first === "patterns" ||
-    first === "editor" || first === "transparency";
+    first === "publish" || first === "publish.md" || first === "patterns" ||
+    first === "transparency";
 }
 
 /** The injected transport and cache: production defaults, test overrides. */
@@ -188,8 +209,12 @@ export interface ScheduledContext {
   waitUntil(promise: Promise<unknown>): void;
 }
 
-/** Answer one request: agent files, JSON API, catalogue pages, else the redirector. */
+/** Answer one request: the removed surface, agent files, JSON API, catalogue pages, else the redirector. */
 async function answer(req: Request, env: Env, deps: WorkerDeps): Promise<Response> {
+  const removed = removedResponse(req);
+  if (removed !== null) {
+    return removed;
+  }
   const url = new URL(req.url);
   const apiDeps = { cache: deps.cache ?? defaultCache(), fetchImpl: deps.fetchImpl };
   // The discovery files come first, before /api: /api/openapi.json is a
@@ -426,49 +451,6 @@ async function installAtRef(
 }
 
 /**
- * The countable parts of a draft install. A draft has no owner, repository or
- * slug, so it uses the same `?` placeholders a rejected request carries; the
- * kind is the one fact the analytics needs: `draft`.
- */
-function draftParts(id: string): Parts {
-  return { kind: "draft", owner: "?", repo: "?", slug: id };
-}
-
-/**
- * `/i/draft/<id>`: the one-use download. Claimed at the top of `install()`
- * because `parseTarget` would read `draft` as a kind and answer 400. The
- * draft is read, deleted (best effort — KV deletes are eventually
- * consistent) and answered as the document JSON, `no-store`.
- */
-async function installDraft(req: Request, env: Env, url: URL): Promise<Response | null> {
-  const segments = url.pathname.replace(/^\/+/, "").split("/");
-  if (segments[0] !== "i" || segments[1] !== "draft") {
-    return null;
-  }
-  const id = segments.length === 3 ? segments[2] ?? "" : "";
-  const kv = env.DRAFTS;
-  if (kv === undefined) {
-    return textResponse("drafts are unavailable\n", 503);
-  }
-  if (segments.length !== 3) {
-    return textResponse("no draft; a draft lasts 30 minutes or one install\n", 404);
-  }
-  const draft = await consumeDraft(kv, id);
-  if (draft === null) {
-    record(env, req, draftParts(id), "bad-request");
-    return textResponse(`no draft named ${id}; a draft lasts 30 minutes or one install\n`, 404);
-  }
-  record(env, req, draftParts(id), "redirect");
-  return new Response(`${JSON.stringify(draft.document, null, 2)}\n`, {
-    status: 200,
-    headers: {
-      "content-type": "application/json; charset=utf-8",
-      "cache-control": "no-store",
-    },
-  });
-}
-
-/**
  * The install redirector: the index verifies the document exists, then a
  * 302 to the document on GitHub, or a 400/404 explaining why not. An
  * explicit `?ref=` is not in the index, so it is fetched live instead;
@@ -477,10 +459,6 @@ async function installDraft(req: Request, env: Env, url: URL): Promise<Response 
  * not list either.
  */
 async function install(req: Request, env: Env, url: URL, deps: WorkerDeps): Promise<Response> {
-  const draft = await installDraft(req, env, url);
-  if (draft !== null) {
-    return draft;
-  }
   const parsed = parseTarget(url.pathname, url.searchParams.get("ref"));
 
   if (!parsed.ok) {

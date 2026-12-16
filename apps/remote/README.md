@@ -28,6 +28,22 @@ first tap arms a "Close?" confirm for a few seconds, the second sends
 closed" note. A host refusal shows its message beside the title and the
 button re-arms.
 
+**Size** controls the terminal width from this device: the size row below
+the key bar offers a "This device controls the size" switch. While it is
+on, a Size slider (20 to 500 columns with min/max ends, clamped to that
+range, while rows stay fitted to the panel) sets the width and the readout
+names the cols x rows in effect; **Fit** returns the width to the cols that
+fit the panel in one tap. Turning the switch off, leaving the session, or
+signing out while it is on sends the fitted size once, so the host terminal
+matches the panel instead of staying narrowed. The choice is remembered per
+session and re-applied on the next open.
+
+**Zoom** (`+`, `−`, or two-finger pinch) defaults to fitting the panel width
+and scales up to 3×; zooming out stops at that fitted width so text never
+shrinks narrower than the panel. While following output, resizing, zooming,
+reconnecting, or opening and closing the phone keyboard keeps the terminal's
+last row in view.
+
 The **Prompt Builder** sends now or later: Schedule picks a date and time, and
 the sheet lists the session's pending schedules, each with a Cancel. The host
 delivers a schedule even with no browser open; it needs the session still
@@ -68,7 +84,9 @@ every 10 seconds while visible.
 Tapping a row opens the graph: the same plate the catalogue draws, with
 the running node lit, the passed and failed nodes badged, and the queue
 below it as a checklist that ticks as specs finish. The plate is a pan and
-zoom canvas at every size. Leaving the view (back,
+zoom canvas at every size. Error edges (the dotted recovery links) stay
+hidden unless the Show error edges checkbox above the plate is ticked;
+the choice is remembered on the device. Leaving the view (back,
 another tab, a hidden page) stops the live updates; returning resumes
 them. If the link drops, the view keeps its last state and says when it
 arrived, then resumes on reconnect.

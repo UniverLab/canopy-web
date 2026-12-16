@@ -63,6 +63,14 @@ const PROMPT = [
   ``,
 ].join("\n");
 
+const PROMPT_V3 = PROMPT.replace(`version="v2"`, `version="v3"`);
+
+/** Scratch sources carry both versioned prompts, as the builder requires. */
+function writePrompts(dir: string): void {
+  writeFileSync(path.join(dir, "prompt.v2.xml"), PROMPT);
+  writeFileSync(path.join(dir, "prompt.v3.xml"), PROMPT_V3);
+}
+
 const DIAGRAM = [
   `sequenceDiagram`,
   `  participant Cron as Cron */15`,
@@ -87,7 +95,7 @@ function exportedSvg(module: string, name: string): string {
 function buildDiagram(source: string): string {
   const { dir, out, remove } = scratch();
   try {
-    writeFileSync(path.join(dir, "prompt.v2.xml"), PROMPT);
+    writePrompts(dir);
     writeFileSync(path.join(dir, "indexing.mmd"), source);
     const result = attempt(["--dir", dir, "--out", out]);
     expect(result.status, result.stderr).toBe(0);
@@ -101,7 +109,7 @@ function buildDiagram(source: string): string {
 function failDiagram(source: string): Attempt {
   const { dir, out, remove } = scratch();
   try {
-    writeFileSync(path.join(dir, "prompt.v2.xml"), PROMPT);
+    writePrompts(dir);
     writeFileSync(path.join(dir, "indexing.mmd"), source);
     return attempt(["--dir", dir, "--out", out]);
   } finally {
@@ -137,12 +145,14 @@ describe("the review bundle", () => {
   it("builds a valid fixture to SVG and --check detects drift", () => {
     const { dir, out, remove } = scratch();
     try {
-      writeFileSync(path.join(dir, "prompt.v2.xml"), PROMPT);
+      writePrompts(dir);
       writeFileSync(path.join(dir, "indexing.mmd"), DIAGRAM);
       expect(attempt(["--dir", dir, "--out", out]).status).toBe(0);
       expect(existsSync(out)).toBe(true);
       const module = readFileSync(out, "utf8");
-      expect(module).toContain(`REVIEW_PROMPT_VERSION = "v2"`);
+      expect(module).toContain(`REVIEW_PROMPT_VERSION = "v3"`);
+      expect(module).toContain("REVIEW_PROMPT_V3");
+      expect(module).toContain("REVIEW_PROMPT_V2");
       expect(module).toContain("{{COMMANDS}}");
       expect(module).toContain("sequenceDiagram");
       expect(module).toContain("<svg");
@@ -162,6 +172,7 @@ describe("the review bundle", () => {
     const { dir, out, remove } = scratch();
     try {
       writeFileSync(path.join(dir, "prompt.v2.xml"), `<review_prompt version="v2">no facts</review_prompt>\n`);
+      writeFileSync(path.join(dir, "prompt.v3.xml"), PROMPT_V3);
       writeFileSync(path.join(dir, "indexing.mmd"), DIAGRAM);
       const failed = attempt(["--dir", dir, "--out", out]);
       expect(failed.status).toBe(1);
@@ -172,10 +183,24 @@ describe("the review bundle", () => {
     }
   });
 
-  it("fails a diagram line the renderer cannot read", () => {
+  it("fails when a versioned prompt is missing", () => {
     const { dir, out, remove } = scratch();
     try {
       writeFileSync(path.join(dir, "prompt.v2.xml"), PROMPT);
+      writeFileSync(path.join(dir, "indexing.mmd"), DIAGRAM);
+      const failed = attempt(["--dir", dir, "--out", out]);
+      expect(failed.status).toBe(1);
+      expect(failed.stderr).toContain("prompt.v3.xml");
+      expect(existsSync(out)).toBe(false);
+    } finally {
+      remove();
+    }
+  });
+
+  it("fails a diagram line the renderer cannot read", () => {
+    const { dir, out, remove } = scratch();
+    try {
+      writePrompts(dir);
       writeFileSync(path.join(dir, "indexing.mmd"), `${DIAGRAM}  this is not a message\n`);
       const failed = attempt(["--dir", dir, "--out", out]);
       expect(failed.status).toBe(1);

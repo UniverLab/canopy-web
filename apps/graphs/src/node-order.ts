@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * The orderings the editor derives from the canvas, both pure:
+ * The orderings the remote editor derives from the canvas, both pure.
+ * They used to live beside the catalogue's own visual editor
+ * (`apps/graphs/src/editor/order.ts`), which was removed; this module
+ * stays because the remote editor still needs it.
  *
  * - `positionsOf` answers the exported `position` of every node: its rank
  *   in a topological order over the edges it is given (the caller leaves

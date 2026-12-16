@@ -210,6 +210,41 @@ const RESUME_BUDGET = 1_536;
  * this feature's headroom at 3 KB gzip over the pre-change main.
  */
 const DIR_PICKER_BUDGET = 3_072;
+/**
+ * Allowance for the walk-timeline glow spec (every unit and edge lit from
+ * the one walk timeline the dot rides: the leg builder shared with
+ * plateWalk, the per-leg arc-length measure with the Liang-Barsky exit and
+ * the Gauss-Legendre quad lengths, and the discrete SMIL keyTimes): measured
+ * +896 B gzip over the allowed total (main 180 870 → 181 766), JS only.
+ * Added in the feature commit like DIR_PICKER_BUDGET: the shared plate
+ * code rides the main bundle.
+ */
+const WALK_TIMELINE_BUDGET = 1_024;
+/**
+ * Allowance for the router/join shapes and route labels spec (router and
+ * join vocabulary/shapes with fan-out/converge marks, route parsing, and
+ * named-route edge labels): measured +413 B gzip over the allowed total
+ * (limit 181 894 → main 182 307). Added in the feature commit like
+ * WALK_TIMELINE_BUDGET: the router/join shapes and route labels ride the
+ * main bundle through the shared plate code.
+ */
+const ROUTER_BUDGET = 1_024;
+/**
+ * Allowance for the univerlab.org colophon seal (the inline 24px UniverLab
+ * isometric cube Mark SVG replacing the external sello-lacre.svg image):
+ * measured +1 264 B gzip over the allowed total (limit 182 918 → main
+ * 184 182), JS only. Added in the feature commit like ROUTER_BUDGET: the
+ * colophon renders inside the remote's main bundle.
+ */
+const COLOPHON_SEAL_BUDGET = 1_536;
+/**
+ * Allowance for the channel-offset spec (channel edges sharing a unit leave
+ * and enter at distinct offsets of the centre line): measured +70 B gzip
+ * over the allowed total (main 184 524 vs 184 454), JS only. Added in the
+ * fix commit like ARC_BOUNDS_BUDGET: the shared plate code rides the main
+ * bundle.
+ */
+const CHANNEL_OFFSET_BUDGET = 256;
 /** The budget the lazy guest chunk is allowed, gzip bytes of JS. */
 const GUEST_BUDGET = 6_144;
 /**
@@ -220,6 +255,14 @@ const GUEST_BUDGET = 6_144;
  * budget, and the relay's door cannot be opened without the code.
  */
 const GUEST_INVITE_BUDGET = 1_536;
+/**
+ * Allowance for the width-only tail pin (the fitted minimum zoom, the tail
+ * pin after every resize/reconnect/keyboard change and the slider's owned
+ * bounds): measured +20 B gzip over the allowed guest total (7 680 → 7 700).
+ * Added in the fix commit like GUEST_INVITE_BUDGET: the guest chunk sat on
+ * its allowed total and the pin rides that chunk.
+ */
+const TAIL_PIN_BUDGET = 512;
 /** The budget the lazy editor chunk is allowed, gzip bytes of JS. */
 const EDITOR_BUDGET = 30_000;
 /** The budget the editor's own stylesheet is allowed, gzip bytes of CSS. */
@@ -336,9 +379,13 @@ describe("the remote's bundle", () => {
         SWITCH_WIDTH_BUDGET +
         SESSION_CLOSE_BUDGET +
         RESUME_BUDGET +
-        DIR_PICKER_BUDGET,
+        DIR_PICKER_BUDGET +
+        WALK_TIMELINE_BUDGET +
+        ROUTER_BUDGET +
+        COLOPHON_SEAL_BUDGET +
+        CHANNEL_OFFSET_BUDGET,
     );
-    expect(guestJs, JSON.stringify(report)).toBeLessThanOrEqual(GUEST_BUDGET + GUEST_INVITE_BUDGET);
+    expect(guestJs, JSON.stringify(report)).toBeLessThanOrEqual(GUEST_BUDGET + GUEST_INVITE_BUDGET + TAIL_PIN_BUDGET);
     expect(editorJs, JSON.stringify(report)).toBeLessThanOrEqual(EDITOR_BUDGET);
     expect(editorCss, JSON.stringify(report)).toBeLessThanOrEqual(EDITOR_CSS_BUDGET);
     // The app still ships the icons inline: no sprite chunk, no font request.

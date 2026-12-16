@@ -1,9 +1,12 @@
-/* Ported from univerlab src/components/Footer.astro following quorum c69ed6d and 0dfcc71 */
+/* Ported from univerlab src/components/Footer.astro */
 
 /* The lab's signature — always dark, regardless of the page surface. It
    anchors the brand at the bottom of every page: a dark footer on a light
-   page gives contrast and identity; on a dark page it stays coherent. */
+   page gives contrast and identity; on a dark page it stays coherent. The
+   footer carries its own ink, so it renders the same on dark and light
+   pages alike; color-scheme keeps its form controls dark too. */
 .look-colophon {
+  color-scheme: dark;
   --f-bg: #000000;
   --f-bg-raise: #0a0a0a;
   --f-ink: #e3e6e8;
@@ -20,18 +23,19 @@
 }
 .look-colophon :focus-visible { outline-color: var(--f-ink); }
 
-/* The engraved machinery frieze, already grey and low-contrast: absolutely
-   over the dark ink at the very top, filling the width like a texture and
-   sinking into it through a mask so the text below never competes with it. */
+/* The engraved machinery frieze: full width at the very top of the footer,
+   sinking into the ink through a mask, with the lab's seal (the real Mark)
+   riding its lower edge. */
+.look-colophon .frieze {
+  position: relative;
+}
 .look-colophon .colophon-band {
-  position: absolute;
-  top: 0;
-  left: 0;
+  display: block;
   width: 100%;
-  height: 16rem;
+  height: clamp(6rem, 14vw, 11.875rem);
   opacity: 0.8;
-  -webkit-mask-image: linear-gradient(180deg, #000 10%, transparent 78%);
-  mask-image: linear-gradient(180deg, #000 10%, transparent 78%);
+  -webkit-mask-image: linear-gradient(#000 35%, transparent 96%);
+  mask-image: linear-gradient(#000 35%, transparent 96%);
 }
 .look-colophon .colophon-band img {
   display: block;
@@ -41,19 +45,44 @@
   object-position: 50% 45%;
 }
 
+/* The lab's seal on the frieze's lower edge: a small round seal (48px)
+   with the real Mark (24px) inside. A quiet, discoverable click target. */
+.look-colophon .seal {
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  transform: translate(-50%, -50%);
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: var(--f-bg);
+  border: 1px solid var(--f-line);
+  display: grid;
+  place-items: center;
+  color: var(--f-ink);
+  line-height: 0;
+}
+.look-colophon .seal svg { color: var(--f-ink); }
+
+/* The centred book colophon below the frieze. */
 .look-colophon .colophon-content {
   position: relative;
   max-width: 72rem;
   margin: 0 auto;
-  /* 12rem of headroom clear the 16rem band's densest third; the mask starts
-     fading before the first line of content. */
-  padding: 12rem max(1.5rem, env(safe-area-inset-right)) 2rem max(1.5rem, env(safe-area-inset-left));
+  padding: 2.5rem max(1.5rem, env(safe-area-inset-right)) 1.5rem max(1.5rem, env(safe-area-inset-left));
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 2.5rem;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  text-align: center;
+  gap: 1.125rem;
+}
+.look-colophon .colophon-content > *,
+.look-colophon .colophon > * {
+  min-width: 0;
+  max-width: 100%;
 }
 
-.look-colophon .colophon-brand { grid-column: 1 / -1; display: grid; gap: 0.6rem; }
+.look-colophon .colophon-brand { display: grid; gap: 0.6rem; justify-items: center; }
 .look-colophon .colophon-title {
   margin: 0;
   font-family: var(--font-display, 'Old Standard TT', Georgia, serif);
@@ -64,28 +93,36 @@
 }
 .look-colophon .colophon-sub,
 .look-colophon .colophon-label,
-.look-colophon .colophon-credits {
+.look-colophon .foot-head,
+.look-colophon .colophon-credits,
+.look-colophon .small {
   margin: 0;
   font-family: var(--font-mono, 'Sometype Mono', ui-monospace, Menlo, monospace);
   color: var(--f-ink-dim);
 }
 .look-colophon .colophon-sub { font-size: 0.75rem; }
-.look-colophon .colophon-label {
-  font-size: 0.68rem;
-  letter-spacing: 0.08em;
+/* The column label, in the site footer's mono head: 0.6rem, letterspaced,
+   uppercase — the Quorum pairing of serif links under a mono label. */
+.look-colophon .colophon-label,
+.look-colophon .foot-head {
+  font-size: 0.6rem;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
   flex-basis: 100%;
+  margin-bottom: 0.35rem;
 }
 
 /* The links in one wrapping row across the full width, a middot between
  * neighbours; the label holds its own row above. The links stay the
- * colophon face (Quorum's rule: serif links, mono labels) and every
- * target keeps a 32px tap reach on touch screens. */
+ * colophon face at the site footer's small size (0.85rem serif, dim ink
+ * at rest, full ink on hover) — no large link blocks — and every target
+ * keeps a 32px tap reach on touch screens. */
 .look-colophon .colophon-col {
-  grid-column: 1 / -1;
+  width: 100%;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: center;
   gap: 0.35rem 0;
 }
 /* The empty alternative text keeps the separator out of each link's
@@ -95,37 +132,50 @@
   margin: 0 0.75em;
   color: var(--f-ink-faint);
 }
-.look-colophon .colophon-col a,
-.look-colophon .colophon-credits a {
-  color: var(--f-ink);
-  text-decoration: underline;
-  text-decoration-color: color-mix(in srgb, var(--f-ink) 40%, transparent);
-  text-underline-offset: 0.2em;
-  transition: text-decoration-color 0.15s ease;
-}
 .look-colophon .colophon-col a {
   width: fit-content;
   min-height: 32px;
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  font-family: var(--font-display, 'Old Standard TT', Georgia, serif);
-  font-size: 1.15rem;
+  font-family: var(--font-serif, var(--font-display, 'Old Standard TT', Georgia, serif));
+  font-size: 0.85rem;
+  color: var(--f-ink-dim);
+  text-decoration: none;
+  transition: color 0.15s ease;
 }
-.look-colophon .colophon-col a:hover,
-.look-colophon .colophon-credits a:hover { text-decoration-color: var(--teal, #3fb8b0); }
+.look-colophon .colophon-col a:hover { color: var(--f-ink); }
+.look-colophon .colophon-credits a {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--f-ink) 40%, transparent);
+  text-underline-offset: 0.2em;
+  transition: color 0.15s ease;
+}
+.look-colophon .colophon-credits a:hover { color: var(--f-ink); }
 
-/* The garnet seal ahead of the credits, below a 25% currentColor rule. */
-.look-colophon .colophon-credits {
-  grid-column: 1 / -1;
+/* The credits read in the site footer's small mono: 0.62rem with a
+ * double line height, below a 25% currentColor rule. */
+.look-colophon .colophon-credits,
+.look-colophon .small {
+  width: 100%;
   display: flex;
+  justify-content: center;
   align-items: center;
-  gap: 0.6rem;
   padding-top: 1.2rem;
-  font-size: 0.75rem;
+  font-size: 0.62rem;
+  letter-spacing: 0.02em;
+  line-height: 2;
   border-top: 1px solid color-mix(in srgb, var(--f-ink) 25%, transparent);
+  overflow-wrap: anywhere;
 }
-.look-colophon .colophon-credits img { flex: none; }
 
 @media (max-width: 40rem) {
-  .look-colophon .colophon-content { grid-template-columns: 1fr; gap: 1.6rem; padding-top: 9rem; }
+  .look-colophon .colophon-content,
+  .look-colophon .colophon {
+    padding-block-start: 2.25rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .look-colophon * { transition: none !important; animation: none !important; }
 }

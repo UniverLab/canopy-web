@@ -7,12 +7,10 @@
  *   GET /g/<slug>                             official graph page
  *   GET /g/<owner>/<repo>/<slug>              community graph page
  *   GET /n/<slug>, /n/<owner>/<repo>/<slug>   node pages likewise
- *   GET /d/<id>                               one unreviewed draft, until it expires or installs
  *   GET /patterns                             the lab's pattern pages, as cards
  *   GET /patterns/<slug>                      one pattern: its figure, then its words
  *   GET /llms.txt                             one line per document: name, description, ref
  *   GET /publish, /publish.md                 how to list a graph or node (page, markdown twin)
- *   GET /editor                               the hand-assembly canvas (server-rendered shell)
  *   GET /transparency                         how the index and the review work, a summary and the latest verdicts
  *
  * Every route reads the catalogue through the scheduled index (store.ts,
@@ -30,8 +28,6 @@ import type { StoredReviews } from "../review.js";
 import { OFFICIAL_OWNER, OFFICIAL_REPO, OWNER_RE, REPO_RE, SLUG_RE } from "../lib.js";
 import type { DocumentKind } from "../../../../src/schema.js";
 import type { Doc } from "../documents.js";
-import { docFromDocument } from "../documents.js";
-import { readDraft } from "../drafts.js";
 import { createStore, type BlockedEntry } from "../store.js";
 import { communityFromIndex, documentFromStored, entryFor, officialFromIndex, rowFromEntry, searchFromIndex } from "../catalog.js";
 import { type SearchSort } from "../search.js";
@@ -41,10 +37,6 @@ import {
   BLOCKED_ISSUE_LABEL,
   COMMUNITY_GRAPHS_HEADING,
   COMMUNITY_NODES_HEADING,
-  DRAFT_BANNER_LEAD,
-  DRAFT_BANNER_TAIL,
-  DRAFT_MISSING_BODY,
-  DRAFT_MISSING_HEADING,
   EMPTY_OFFICIAL_GRAPHS,
   EMPTY_OFFICIAL_NODES,
   HOME_TITLE,
@@ -67,11 +59,8 @@ import {
   SITE_NAME,
   TAGLINE,
   TOP_TAB,
-  draftBannerMarkdown,
-  draftTime,
   homePatternsLine,
   homePublishLine,
-  installCommand,
   llmsLine,
   llmsPatternLine,
   resultsFor,
@@ -80,17 +69,16 @@ import { linkAttrs, page, type Page, withMarkdownFooter } from "./layout.js";
 import { iconSvg, type IconName } from "../../../../packages/look/icon-svg.js";
 import { escapeHtml } from "./md.js";
 import { publishPage } from "./publish.js";
-import { editorPage } from "./editor.js";
 import { docRef, pageRef, type PageRef } from "./ref.js";
 import { documentPage } from "./document.js";
-import { docList, docListMarkdown } from "./rows.js";
+import { docList, docListMarkdown, graphList } from "./rows.js";
 import { patternPage, patternsIndexPage, type ImplementsRow } from "./patterns.js";
 import { transparencyPage } from "./transparency.js";
 import {
   INDEXING_MMD,
   INDEXING_MOBILE_SVG,
   INDEXING_SVG,
-  REVIEW_PROMPT_V2,
+  REVIEW_PROMPT_V3,
   REVIEW_PROMPT_VERSION,
 } from "../review-assets.generated.js";
 import { stripLeadingComments } from "../review-claude.js";
@@ -194,61 +182,6 @@ function tabs(q: string, active: SearchSort | null): string {
   return `<nav class="tabs">${tab("top", TOP_TAB)}${tab("new", NEW_TAB)}</nav>`;
 }
 
-/** The draft's banner: unreviewed, expiring at a `<time>`, gone after one install. */
-function draftBanner(expiresAt: string): { html: string; markdown: string } {
-  const when = draftTime(expiresAt);
-  return {
-    html:
-      `<aside class="community-warning" role="note">` +
-      `${iconSvg("triangleAlert")}<p>${escapeHtml(DRAFT_BANNER_LEAD)} ` +
-      `<time datetime="${escapeHtml(expiresAt)}">${escapeHtml(when)}</time> ` +
-      `${escapeHtml(DRAFT_BANNER_TAIL)}</p></aside>`,
-    markdown: draftBannerMarkdown(when),
-  };
-}
-
-/**
- * The draft page: the same document page as `/g` and `/n`, over a document
- * that lives in KV for 30 minutes. Viewing it never consumes it — only
- * `/i/draft/<id>` does — and it carries `noindex`, so no crawler keeps a copy
- * of something that will not exist next time it looks.
- */
-async function draftResponse(req: Request, env: PageEnv, id: string): Promise<Response> {
-  const kv = env.DRAFTS;
-  const record = kv === undefined ? null : await readDraft(kv, id);
-  if (record === null) {
-    const missing = { ...calmPage(DRAFT_MISSING_HEADING, DRAFT_MISSING_BODY, "timer"), noindex: true };
-    return page(req, missing, 404);
-  }
-  // A draft has no repository, no star count and no ref: `standalone` drops
-  // those fields, and the install command names the draft instead of a slug.
-  const ref: PageRef = {
-    kind: record.kind,
-    official: false,
-    owner: "",
-    repo: "",
-    slug: id,
-    ref: `draft:${id}`,
-    repoUrl: "",
-  };
-  const doc = docFromDocument(
-    { kind: record.kind, slug: id, owner: "", repo: "", stars: null, official: false },
-    record.document,
-    "",
-  );
-  const install = installCommand(record.kind, `draft:${id}`);
-  return page(
-    req,
-    documentPage(doc, record.document, ref, {
-      banner: draftBanner(record.expires_at),
-      standalone: true,
-      install,
-    }),
-    200,
-    "no-store",
-  );
-}
-
 function homePage(
   graphs: Doc[],
   nodes: Doc[],
@@ -264,7 +197,7 @@ function homePage(
           ? []
           : [
             `<h2 class="kicker">${COMMUNITY_GRAPHS_HEADING}</h2>`,
-            docList(communityGraphs, "", reviews),
+            graphList(communityGraphs, ""),
           ]),
         ...(communityNodes.length === 0
           ? []
@@ -277,7 +210,7 @@ function homePage(
     `<h1 class="index-title">${escapeHtml(TAGLINE)}</h1>`,
     tabs("", null),
     `<h2 class="kicker">${OFFICIAL_GRAPHS_HEADING}</h2>`,
-    docList(graphs, EMPTY_OFFICIAL_GRAPHS, reviews),
+    graphList(graphs, EMPTY_OFFICIAL_GRAPHS),
     `<h2 class="kicker">${OFFICIAL_NODES_HEADING}</h2>`,
     docList(nodes, EMPTY_OFFICIAL_NODES, reviews),
     ...communityHtml,
@@ -327,17 +260,37 @@ function homePage(
 
 function searchPage(q: string, sort: SearchSort, items: Doc[], reviews: StoredReviews | null = null): Page {
   const heading = resultsFor(q);
+  const official = items.filter((doc) => doc.official);
+  const community = items.filter((doc) => !doc.official);
   const html = [
     `<h1 class="index-title">${escapeHtml(heading)}</h1>`,
     tabs(q, sort),
-    items.length === 0 ? `<p>${NO_RESULTS}</p>` : docList(items, NO_RESULTS, reviews),
+    ...(items.length === 0
+      ? [`<p>${NO_RESULTS}</p>`]
+      : [
+        ...(official.length === 0
+          ? []
+          : [`<h2 class="kicker">${OFFICIAL_GRAPHS_HEADING}</h2>`, graphList(official, "")]),
+        ...(community.length === 0
+          ? []
+          : [`<h2 class="kicker">${COMMUNITY_GRAPHS_HEADING}</h2>`, graphList(community, "")]),
+      ]),
   ].join("\n");
   const markdown = [
     `# ${heading}`,
     ``,
     `## ${TOP_TAB} / ${NEW_TAB}`,
     ``,
-    items.length === 0 ? `${NO_RESULTS}\n` : docListMarkdown(items, NO_RESULTS, reviews),
+    ...(items.length === 0
+      ? [`${NO_RESULTS}\n`]
+      : [
+        ...(official.length === 0
+          ? []
+          : [`## ${OFFICIAL_GRAPHS_HEADING}`, ``, docListMarkdown(official, "", reviews)]),
+        ...(community.length === 0
+          ? []
+          : [`## ${COMMUNITY_GRAPHS_HEADING}`, ``, docListMarkdown(community, "", reviews)]),
+      ]),
   ].join("\n");
   return { title: heading, description: TAGLINE, html, markdown };
 }
@@ -484,7 +437,7 @@ async function transparencyResponse(req: Request, env: PageEnv, deps: PageDeps):
     // The same stripped bytes the model saw: the template's leading
     // comments cost tokens and are not instructions, so the page shows
     // the prompt exactly as it was sent, placeholders aside.
-    prompt: stripLeadingComments(REVIEW_PROMPT_V2),
+    prompt: stripLeadingComments(REVIEW_PROMPT_V3),
     promptVersion: REVIEW_PROMPT_VERSION,
     reviews: reviews?.reviews ?? [],
     reviewProvider: env.REVIEW_PROVIDER,
@@ -587,9 +540,6 @@ export async function handlePage(
   if (segments.length === 1 && segments[0] === "publish") {
     return page(req, publishPage());
   }
-  if (segments.length === 1 && segments[0] === "editor") {
-    return page(req, editorPage());
-  }
   if (segments.length === 1 && segments[0] === "publish.md") {
     return new Response(withMarkdownFooter(publishPage().markdown), {
       status: 200,
@@ -599,14 +549,24 @@ export async function handlePage(
       },
     });
   }
-  if (segments.length === 2 && segments[0] === "d") {
-    return draftResponse(req, env, segments[1] ?? "");
-  }
   if (segments.length === 1 && segments[0] === "patterns") {
     return patternsResponse(req, env, deps);
   }
   if (segments.length === 2 && segments[0] === "patterns") {
-    return patternResponse(req, env, deps, segments[1] ?? "");
+    const slug = segments[1] ?? "";
+    if (slug === "cross-platform-check") {
+      return Response.redirect(new URL("/patterns/adversarial-review", req.url), 301);
+    }
+    if (slug === "deterministic-commit") {
+      return Response.redirect(new URL("/patterns/deterministic-gates", req.url), 301);
+    }
+    if (slug === "parallel-proposers") {
+      return textResponse("This pattern was removed: it spent a lot of quota and added little.", 410);
+    }
+    if (slug === "reviewer-fixes") {
+      return Response.redirect(new URL("/patterns/adversarial-review", req.url), 301);
+    }
+    return patternResponse(req, env, deps, slug);
   }
   if (segments.length === 1 && segments[0] === "transparency") {
     return transparencyResponse(req, env, deps);

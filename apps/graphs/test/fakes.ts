@@ -234,29 +234,6 @@ export class FakeKV implements KV {
   }
 }
 
-/**
- * A rate-limiting binding stand-in: the same `{ success }` answer the
- * Workers binding gives, and every key it was asked about. `allowed` is how
- * many calls succeed; the rest are refused, which is the 429 path.
- */
-export class FakeRateLimit {
-  readonly keys: string[] = [];
-  private remaining: number;
-
-  constructor(allowed: number = Number.POSITIVE_INFINITY) {
-    this.remaining = allowed;
-  }
-
-  limit(options: { key: string }): Promise<{ success: boolean }> {
-    this.keys.push(options.key);
-    const success = this.remaining > 0;
-    if (success) {
-      this.remaining -= 1;
-    }
-    return Promise.resolve({ success });
-  }
-}
-
 /** Standard base64 of a text, the contents-API encoding. */export function encoded(text: string): string {
   return btoa(text);
 }

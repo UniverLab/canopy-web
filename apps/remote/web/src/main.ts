@@ -121,8 +121,10 @@ async function main(): Promise<void> {
         controller.open(id);
       },
       onLeaveSession: () => {
-        controller.close();
+        // Leave the view before closing the controller so teardown's
+        // fitted resize goes out while the session is still attached.
         shell.showSessions();
+        controller.close();
       },
       onSignOut: () => void doSignOut(false),
       onForgetDevice: () => void doSignOut(true),
@@ -273,6 +275,10 @@ async function main(): Promise<void> {
       shell.setSignOutError(err instanceof Error ? err.message : "Could not sign out");
       return;
     }
+    // Leave the view before closing the controller so an owned session
+    // sends its fitted resize while the session and connection are open.
+    shell.setLogin(null);
+    shell.showSignIn();
     // The server session is gone: drop everything that only made sense
     // signed in — the peer, the relay socket, the caches — and, on
     // Forget, the pairing keys themselves. The keys stay otherwise.
@@ -294,8 +300,6 @@ async function main(): Promise<void> {
         // the next pair, never a reason to hold the sign-in screen.
       }
     }
-    shell.setLogin(null);
-    shell.showSignIn();
   }
 
   async function doDisconnect(): Promise<void> {

@@ -11,7 +11,7 @@ sources:
 
 # Review panel
 
-This pattern is an experiment. The lab has designed it but not run it.
+This pattern is an experiment. It is useful for audits and not recommended for per-spec review.
 
 ## The problem
 

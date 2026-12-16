@@ -401,10 +401,13 @@ export function createGuestView(
     }
     // As the owner's: the phone keyboard pins the session view to the
     // visual viewport so the terminal and the key bar stay above it.
+    // The layout change reflows the panel: pin the tail with it, so the
+    // last row stays visible above the keyboard and after it closes.
     const main = root.querySelector<HTMLElement>("main");
     main?.classList.add("session-view");
     const pane = root.querySelector<HTMLElement>("#term-pane");
-    keyboardDispose = main !== null && pane !== null ? followKeyboard(main, pane) : null;
+    keyboardDispose =
+      main !== null && pane !== null ? followKeyboard(main, pane, () => terminalView?.pinToBottom()) : null;
   }
 
   function repaint(): void {
@@ -473,17 +476,20 @@ export function createGuestView(
         return;
       }
       // A guest never owns the size: it follows the host's in place, and a
-      // snapshot at that size later does not remount.
+      // snapshot at that size later does not remount. The tail pins with
+      // every report — even a no-op one — so the last row stays visible.
       if (terminalView.resize(cols, rows)) {
         sessionCols = cols;
         sessionRows = rows;
       }
+      terminalView.pinToBottom();
     },
     ensureTerminal: (id: string, cols: number, rows: number) => {
       if (route !== "session" || id !== sessionId) {
         return;
       }
       if (terminalView && cols === sessionCols && rows === sessionRows) {
+        terminalView.pinToBottom();
         return;
       }
       // A remount drops only the terminal; the rest of the session
@@ -517,6 +523,9 @@ export function createGuestView(
         },
       });
       terminalView.mount(pane, cols, rows);
+      // A fresh mount (first open or reconnect) lands on the tail, even when
+      // the grid matches and no resize follows.
+      terminalView.pinToBottom();
       // As the owner's float: rewired on every mount.
       copyFloatDispose?.();
       copyFloatDispose = null;

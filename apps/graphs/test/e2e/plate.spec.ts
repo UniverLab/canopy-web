@@ -312,6 +312,44 @@ test("a resize keeps the zoom, refits a view at Fit, and never strands it past 4
   await expect.poll(inRange).toBe(true);
 });
 
+test("the error-edges toggle shows hidden errors and remembers across reload", async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  // Open the fixture graph that carries a fetch→recover error edge
+  // (the e2e-only acme/evil stub carries one check node plus a gate on error).
+  await page.goto("/g/acme/evil/evil", { waitUntil: "load" });
+  const figure = page.locator("figure.plate");
+  await expect(figure).toHaveClass(/is-live/);
+
+  // Hidden by default: the fetch→recover error draws nothing.
+  const toggle = page.locator("#plate-error-edges");
+  await expect(toggle).not.toBeChecked();
+  await expect(figure.locator("path.edge.error")).toHaveCount(0);
+  await expect(figure.locator("text.mark-error")).toHaveCount(0);
+
+  // Showing them restores the amber bus and its mark.
+  await toggle.check();
+  await expect(figure.locator("path.edge.error.bus")).toHaveCount(1);
+  await expect(figure.locator("text.mark-error")).toHaveCount(1);
+
+  // A reload remembers the choice.
+  await page.reload({ waitUntil: "load" });
+  await expect(page.locator("#plate-error-edges")).toBeChecked();
+  await expect(page.locator("figure.plate text.mark-error")).toHaveCount(1);
+
+  // Hiding them again drops the bus and its mark.
+  await page.locator("#plate-error-edges").uncheck();
+  await expect(page.locator("figure.plate text.mark-error")).toHaveCount(0);
+  await expect(page.locator("figure.plate path.edge.error")).toHaveCount(0);
+
+  const shot = await page.screenshot({
+    fullPage: true,
+    path: testInfo.outputPath("plate-error-edges.png"),
+  });
+  await testInfo.attach("plate-error-edges", { body: shot, contentType: "image/png" });
+});
+
 test("a modified key leaves the viewport alone for the browser", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/g/hello-graph", { waitUntil: "load" });

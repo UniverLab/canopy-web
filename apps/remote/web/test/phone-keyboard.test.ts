@@ -216,6 +216,31 @@ describe("followKeyboard", () => {
     dispose();
   });
 
+  it("notifies the shell after every keyboard layout change", () => {
+    const viewport = fakeVisualViewport(340, 12);
+    vi.stubGlobal("visualViewport", viewport);
+    vi.stubGlobal("innerHeight", 640);
+    const raf = stubRaf();
+    const { main, pane } = fakeSession();
+    let calls = 0;
+    const dispose = followKeyboard(main, pane, () => {
+      calls += 1;
+    });
+    // The initial apply counts, so the tail pins on mount too.
+    expect(calls).toBe(1);
+    viewport.height = 500;
+    viewport.fire("resize");
+    // Coalesced through rAF: one frame, one notification.
+    expect(calls).toBe(1);
+    raf.flush();
+    expect(calls).toBe(2);
+    viewport.height = 640;
+    viewport.fire("scroll");
+    raf.flush();
+    expect(calls).toBe(3);
+    dispose();
+  });
+
   it("dispose removes the listeners and leaves nothing behind", () => {
     const viewport = fakeVisualViewport(340);
     vi.stubGlobal("visualViewport", viewport);

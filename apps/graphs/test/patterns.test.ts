@@ -722,4 +722,159 @@ describe("routing", () => {
     expect(bad.status).toBe(404);
     expect(await bad.text()).toContain("Not found");
   });
+
+  it("redirects /patterns/cross-platform-check to /patterns/adversarial-review with 301", async () => {
+    const res = await call("/patterns/cross-platform-check");
+    expect(res.status).toBe(301);
+    expect(res.headers.get("location")).toBe(`${ORIGIN}/patterns/adversarial-review`);
+
+    const cold = await handlePage(
+      new Request(`${ORIGIN}/patterns/cross-platform-check/`),
+      { INDEX: new FakeKV() },
+      { fetchImpl: fakeFetch([]).fetchImpl, cache: new FakeCache() },
+    );
+    expect(cold).not.toBe(NOT_PAGE);
+    const coldResponse = cold as unknown as Response;
+    expect(coldResponse.status).toBe(301);
+    expect(coldResponse.headers.get("location")).toBe(`${ORIGIN}/patterns/adversarial-review`);
+
+    const slugs = BUNDLED_PATTERNS.map((b) => b.slug);
+    expect(slugs).toContain("adversarial-review");
+    expect(slugs).not.toContain("cross-platform-check");
+  });
+
+  it("redirects /patterns/deterministic-commit to /patterns/deterministic-gates with 301", async () => {
+    const res = await call("/patterns/deterministic-commit");
+    expect(res.status).toBe(301);
+    expect(res.headers.get("location")).toBe(`${ORIGIN}/patterns/deterministic-gates`);
+
+    const cold = await handlePage(
+      new Request(`${ORIGIN}/patterns/deterministic-commit/`),
+      { INDEX: new FakeKV() },
+      { fetchImpl: fakeFetch([]).fetchImpl, cache: new FakeCache() },
+    );
+    expect(cold).not.toBe(NOT_PAGE);
+    const coldResponse = cold as unknown as Response;
+    expect(coldResponse.status).toBe(301);
+    expect(coldResponse.headers.get("location")).toBe(`${ORIGIN}/patterns/deterministic-gates`);
+
+    const slugs = BUNDLED_PATTERNS.map((b) => b.slug);
+    expect(slugs).toContain("deterministic-gates");
+    expect(slugs).not.toContain("deterministic-commit");
+  });
+
+  it("answers /patterns/parallel-proposers with 410 and the removal line", async () => {
+    const res = await call("/patterns/parallel-proposers");
+    expect(res.status).toBe(410);
+    expect(await res.text()).toBe("This pattern was removed: it spent a lot of quota and added little.");
+
+    const cold = await handlePage(
+      new Request(`${ORIGIN}/patterns/parallel-proposers/`),
+      { INDEX: new FakeKV() },
+      { fetchImpl: fakeFetch([]).fetchImpl, cache: new FakeCache() },
+    );
+    expect(cold).not.toBe(NOT_PAGE);
+    const coldResponse = cold as unknown as Response;
+    expect(coldResponse.status).toBe(410);
+    expect(await coldResponse.text()).toBe("This pattern was removed: it spent a lot of quota and added little.");
+
+    const slugs = BUNDLED_PATTERNS.map((b) => b.slug);
+    expect(slugs).not.toContain("parallel-proposers");
+  });
+
+  it("redirects /patterns/reviewer-fixes to /patterns/adversarial-review with 301", async () => {
+    const res = await call("/patterns/reviewer-fixes");
+    expect(res.status).toBe(301);
+    expect(res.headers.get("location")).toBe(`${ORIGIN}/patterns/adversarial-review`);
+
+    const cold = await handlePage(
+      new Request(`${ORIGIN}/patterns/reviewer-fixes/`),
+      { INDEX: new FakeKV() },
+      { fetchImpl: fakeFetch([]).fetchImpl, cache: new FakeCache() },
+    );
+    expect(cold).not.toBe(NOT_PAGE);
+    const coldResponse = cold as unknown as Response;
+    expect(coldResponse.status).toBe(301);
+    expect(coldResponse.headers.get("location")).toBe(`${ORIGIN}/patterns/adversarial-review`);
+
+    const slugs = BUNDLED_PATTERNS.map((b) => b.slug);
+    expect(slugs).toContain("adversarial-review");
+    expect(slugs).not.toContain("reviewer-fixes");
+  });
+});
+
+describe("the reworked pattern pages", () => {
+  it("ships Tier Router as a standard page the lab runs in production", async () => {
+    const { entries, documents } = await bundledPatterns();
+    const entry = entries.find((one) => one.slug === "task-router");
+    expect(entry?.title).toBe("Tier Router");
+    expect(entry?.status).toBe("standard");
+    expect(documents.get("task-router")?.body).toContain("uses this pattern in production");
+  });
+
+  it("ships resilient-members as Orchestrator hooks with three hook arrows to an orchestrator box", async () => {
+    const { entries, documents } = await bundledPatterns();
+    const entry = entries.find((one) => one.slug === "resilient-members");
+    expect(entry?.title).toBe("Orchestrator hooks");
+    const body = documents.get("resilient-members")?.body ?? "";
+    for (const hook of ["on_blocked", "on_failed", "on_completed"]) {
+      expect(body, hook).toContain(hook);
+    }
+    expect(body).toContain("orchestrator");
+    const figure = entry?.figure as {
+      nodes?: Array<{ name?: string }>;
+      edges?: Array<{ from_node?: string; to_node?: string; condition?: string }>;
+    };
+    expect(figure.nodes?.map((node) => node.name)).toEqual([
+      "graph",
+      "on_blocked",
+      "on_failed",
+      "on_completed",
+      "orchestrator",
+    ]);
+    const hookEdges = (figure.edges ?? []).filter((edge) => edge.to_node === "orchestrator");
+    expect(hookEdges.map((edge) => edge.from_node).sort()).toEqual([
+      "on_blocked",
+      "on_completed",
+      "on_failed",
+    ]);
+    for (const edge of figure.edges ?? []) {
+      expect(edge.condition).toBe("pass");
+    }
+  });
+
+  it("keeps review-panel experimental with the audit sentence", async () => {
+    const { entries, documents } = await bundledPatterns();
+    expect(entries.find((one) => one.slug === "review-panel")?.status).toBe("experiment");
+    expect(documents.get("review-panel")?.body).toContain(
+      "useful for audits and not recommended for per-spec review",
+    );
+  });
+
+  it("tells event intake in trigger, check, remember, end order", async () => {
+    const { entries, documents } = await bundledPatterns();
+    const body = documents.get("event-intake")?.body ?? "";
+    let from = -1;
+    for (const stage of ["file watcher or cron", "First node check", "fires once when", "End of run"]) {
+      const at = body.indexOf(stage, from + 1);
+      expect(at, stage).toBeGreaterThan(from);
+      from = at;
+    }
+    const figure = entries.find((one) => one.slug === "event-intake")?.figure as {
+      nodes?: Array<{ name?: string }>;
+    };
+    expect(figure.nodes?.map((node) => node.name)).toEqual([
+      "watch-or-cron",
+      "check-event",
+      "remember-event",
+      "end-run",
+    ]);
+  });
+
+  it("links no bundled page to the removed reviewer-fixes slug", async () => {
+    const { documents } = await bundledPatterns();
+    for (const [slug, stored] of documents) {
+      expect(stored.body, slug).not.toContain("reviewer-fixes");
+    }
+  });
 });

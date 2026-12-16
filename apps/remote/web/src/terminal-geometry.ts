@@ -4,13 +4,30 @@
 // math. No DOM, no xterm — the view and the unit tests share it. Split
 // out of terminal.ts to keep the view a readable size.
 
-export const MIN_ZOOM = 0.4;
 export const MAX_ZOOM = 3;
 // The smallest glyph height a session may render at, in CSS px.
 export const MIN_GLYPH_PX = 11;
 
-export function clampZoom(zoom: number): number {
-  return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
+/**
+ * Clamp a zoom multiplier to [minZoom, MAX_ZOOM]. The floor is the caller's
+ * fitted scale: 1 means fitted, so the terminal never zooms out past the
+ * panel width into tiny text surrounded by black. A non-positive floor
+ * means unmeasured and falls back to fitted.
+ */
+export function clampZoom(zoom: number, minZoom: number): number {
+  const floor = minZoom > 0 ? minZoom : 1;
+  return Math.min(MAX_ZOOM, Math.max(floor, zoom));
+}
+
+/**
+ * The fitted floor: the absolute scale at which the terminal's columns
+ * exactly fill the panel width. Guards to 1 while either box is unmeasured.
+ */
+export function fitFloor(paneWidth = 0, contentWidth = 0): number {
+  if (!(paneWidth > 0 && contentWidth > 0)) {
+    return 1;
+  }
+  return paneWidth / contentWidth;
 }
 
 // While this device owns the size the zoom never shrinks the rendering
@@ -62,6 +79,9 @@ export function computeOwnedSize(
 // still inside the owned bounds. Rows always stay fitted to the panel,
 // so the slider reflows the width without ever zooming the glyphs.
 export function setOwnedWidth(size: TermSize, cols: number): TermSize {
+  if (!Number.isFinite(cols)) {
+    return { cols: size.cols, rows: size.rows };
+  }
   return {
     cols: clampInt(Math.round(cols), OWNED_MIN_COLS, OWNED_MAX_COLS),
     rows: size.rows,
@@ -76,25 +96,24 @@ export function computeMinScale(rowHeight: number): number {
   return MIN_GLYPH_PX / rowHeight;
 }
 
-// Base scale: the larger of fit-to-width and minScale, times the zoom. The
-// view always passes a minScale of 0 (pure fit-to-width); the parameter
-// stays for the scale-math unit tests.
+// Base scale: fit-to-width times the zoom, floored at the caller's minZoom
+// (1 = fitted: the terminal never zooms out past the panel width).
 export function computeScale(
   paneWidth: number,
   contentWidth: number,
   zoom: number,
-  minScale = 0,
+  minZoom = 1,
 ): number {
   if (paneWidth <= 0 || contentWidth <= 0) {
     return 1;
   }
-  return Math.max(paneWidth / contentWidth, minScale) * clampZoom(zoom);
+  return (paneWidth / contentWidth) * clampZoom(zoom, minZoom);
 }
 
 // The fitted scale for the active buffer: the normal buffer keeps the
 // width fit, while the alternate (fullscreen) buffer fits the whole frame
 // — every row and column — with min(panelW/naturalW, panelH/naturalH).
-// Zoom multiplies on top in both modes.
+// Zoom multiplies on top of the floor in both modes, never below it.
 export function computeFitScale(
   paneWidth: number,
   paneHeight: number,
@@ -102,21 +121,27 @@ export function computeFitScale(
   contentHeight: number,
   zoom: number,
   alternate: boolean,
+  minZoom = 1,
 ): number {
   if (!alternate) {
-    return computeScale(paneWidth, contentWidth, zoom, 0);
+    return computeScale(paneWidth, contentWidth, zoom, minZoom);
   }
   if (paneWidth <= 0 || paneHeight <= 0 || contentWidth <= 0 || contentHeight <= 0) {
     return 1;
   }
-  return Math.min(paneWidth / contentWidth, paneHeight / contentHeight) * clampZoom(zoom);
+  return Math.min(paneWidth / contentWidth, paneHeight / contentHeight) * clampZoom(zoom, minZoom);
 }
 
-export function zoomFromPinch(startDistance: number, currentDistance: number, startZoom: number): number {
+export function zoomFromPinch(
+  startDistance: number,
+  currentDistance: number,
+  startZoom: number,
+  minZoom = 1,
+): number {
   if (startDistance <= 0) {
     return startZoom;
   }
-  return clampZoom(startZoom * (currentDistance / startDistance));
+  return clampZoom(startZoom * (currentDistance / startDistance), minZoom);
 }
 
 // One-finger scroll: the first 8 px decide vertical (the terminal scrolls

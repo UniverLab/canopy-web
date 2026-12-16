@@ -7,14 +7,17 @@
  * an edge or a colour means the same thing here as on univerlab.org.
  */
 
-export type Kind = "chip" | "agent" | "check" | "gate" | "commit";
+export type Kind = "chip" | "agent" | "check" | "gate" | "router" | "join" | "commit";
 
 // Geometry of each node kind, as an interpolatable rect (viewBox units).
+// A router is a diamond like a gate; a join is a rounded bar.
 export const GEOM: Record<Kind, { w: number; h: number; rx: number; rot: number }> = {
   chip: { w: 10, h: 5.2, rx: 1, rot: 0 },
   agent: { w: 6, h: 6, rx: 3, rot: 0 },
   check: { w: 5.6, h: 5.6, rx: 0.7, rot: 0 },
   gate: { w: 5, h: 5, rx: 0.5, rot: 45 },
+  router: { w: 5, h: 5, rx: 0.5, rot: 45 },
+  join: { w: 6, h: 3, rx: 1.5, rot: 0 },
   commit: { w: 6.4, h: 6.4, rx: 3.2, rot: 0 },
 };
 

@@ -12,7 +12,7 @@
  * grouped they draw as chips inside the ensemble's dashed box and take
  * no individual edges: wiring attaches to the ensemble itself.
  */
-import type { NodeKind } from "../../../../graphs/src/editor/kinds.js";
+import type { NodeKind } from "../../../../graphs/src/node-kinds.js";
 import type { JsonValue } from "../../../../../src/schema.js";
 
 /** The stable client ids of the two fixed nodes. */

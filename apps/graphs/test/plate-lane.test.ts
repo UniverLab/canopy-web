@@ -149,7 +149,7 @@ function endOf(d: string): [number, number] {
 }
 
 describe("canopy-builder", () => {
-  const svg = renderPlate(DOC);
+  const svg = renderPlate(DOC, undefined, undefined, "plate", { errorEdges: true });
   const nodes = boxes(svg);
   const all = [...nodes, ...groupBoxes(svg)];
   const main = nodes.filter((node) => node.lane === "main");
@@ -269,6 +269,24 @@ describe("canopy-builder", () => {
     expect(svg).toContain(`data-bus="Resilience"`);
     expect(svg).not.toContain(".plate-svg .edge.error{stroke:currentColor");
   });
+
+  it("omits the error bus and marks by default but keeps Resilience", () => {
+    const plain = renderPlate(DOC);
+    const buses = paths(plain).filter((path) => path.bus !== null);
+    expect(buses.map((bus) => `${bus.bus}:${bus.cls}`).sort()).toEqual(["Human verdict:fail"]);
+    expect(marks(plain).filter((mark) => mark.cls === "fail")).toHaveLength(6);
+    expect(marks(plain).some((mark) => mark.cls === "error")).toBe(false);
+    expect(plain).not.toContain(`data-bus="Resilience"`);
+    expect(boxes(plain).some((box) => box.name === "Resilience")).toBe(true);
+  });
+
+  it("restores the error bus and marks on request", () => {
+    expect(paths(svg).filter((path) => path.bus !== null).map((bus) => `${bus.bus}:${bus.cls}`).sort()).toEqual([
+      "Human verdict:fail",
+      "Resilience:error",
+    ]);
+    expect(marks(svg).some((mark) => mark.cls === "error")).toBe(true);
+  });
 });
 
 describe("no-handler plates", () => {
@@ -276,10 +294,13 @@ describe("no-handler plates", () => {
     // Re-pinned when the vertical layout went away and the marker ids lost
     // their orientation prefix, then again when the walk's unit twins joined
     // the catalogue plate, then when channel edges left from the top middle
-    // and the twins started handing off mid-leg with the token.
+    // and the twins started handing off mid-leg with the token, then when
+    // edges started running centre to centre with the head on the target border,
+    // then when unit and edge glows switched to the dot's border-crossing timeline,
+    // then when channel edges sharing a unit spread to distinct centre offsets.
     const svg = renderPlate(qualityBubble as unknown as GraphDocument);
     const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(svg));
     const hex = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
-    expect(hex).toBe("f4c722422178fad13866e9d9c588de258499c5171a40e92dcd3095d32afc2966");
+    expect(hex).toBe("7d3b26247a9f62b916a69849be0ade783dfea32bf1fecb699ad8ef982fbb9169");
   });
 });

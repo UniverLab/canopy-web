@@ -16,12 +16,16 @@ import adversarialDeveloper from "./fixtures/graphs/adversarial-developer/graph.
 import reviewPanel from "./fixtures/patterns/review-panel.figure.json" with { type: "json" };
 import resilientMembers from "./fixtures/patterns/resilient-members.figure.json" with { type: "json" };
 import {
+  classOf,
+  parseDocument,
   structureOf,
+  withoutErrorEdges,
   type GraphDocument,
   type NodeDocument,
 } from "../../../packages/plate/document.js";
 import { renderNodePlate, renderPlate } from "../../../packages/plate/render.js";
 import { layoutPlate } from "../../../packages/plate/layout.js";
+import { CHANNEL_DX } from "../../../packages/plate/channel-offsets.js";
 import { nodeBox } from "../../../packages/plate/vocabulary.js";
 import { mulberry32 } from "../../../packages/plate/walk.js";
 import { BUNDLED_PATTERNS } from "../src/patterns-data.generated.js";
@@ -85,6 +89,7 @@ interface DrawnPath {
   cls: string;
   d: string;
   marker: string | null;
+  from: string;
   to: string;
 }
 
@@ -92,11 +97,30 @@ interface DrawnPath {
 function drawnPaths(svg: string): DrawnPath[] {
   const paths: DrawnPath[] = [];
   const pattern =
-    /<path class="edge ([a-z]+)" d="([^"]*)"( marker-end="url\(#([a-z0-9-]+)\)")? data-from="[^"]+" data-to="([^"]+)"\/>/g;
+    /<path class="edge ([a-z]+)" d="([^"]*)"( marker-end="url\(#([a-z0-9-]+)\)")? data-from="([^"]+)" data-to="([^"]+)"\/>/g;
   for (const match of svg.matchAll(pattern)) {
-    paths.push({ cls: match[1] ?? "", d: match[2] ?? "", marker: match[4] ?? null, to: match[5] ?? "" });
+    paths.push({ cls: match[1] ?? "", d: match[2] ?? "", marker: match[4] ?? null, from: match[5] ?? "", to: match[6] ?? "" });
   }
   return paths;
+}
+
+interface DrawnHead {
+  cls: string;
+  d: string;
+  marker: string | null;
+  from: string;
+  to: string;
+}
+
+/** The arrowhead stubs with their marker-end and data: one per marker-carrying edge, ending at the target border. */
+function drawnHeads(svg: string): DrawnHead[] {
+  const heads: DrawnHead[] = [];
+  const pattern =
+    /<path class="edge head ([a-z]+)" d="([^"]*)"( marker-end="url\(#([a-z0-9-]+)\)")? data-from="([^"]+)" data-to="([^"]+)"\/>/g;
+  for (const match of svg.matchAll(pattern)) {
+    heads.push({ cls: match[1] ?? "", d: match[2] ?? "", marker: match[4] ?? null, from: match[5] ?? "", to: match[6] ?? "" });
+  }
+  return heads;
 }
 
 /** The drawn ensemble boxes: name and outline rect. */
@@ -208,7 +232,9 @@ describe("plate invariants", () => {
   }
 
   it("hello-graph: the error destination leaves the flow for the band below", () => {
-    const svg = renderPlate(helloGraph as unknown as GraphDocument);
+    const svg = renderPlate(helloGraph as unknown as GraphDocument, undefined, undefined, "plate", {
+      errorEdges: true,
+    });
     const boxes = nodeBoxes(svg);
     // `tests` is the infra node and an error destination: the band wins, and
     // no unit keeps the lower row.
@@ -276,7 +302,7 @@ describe("plate invariants", () => {
   });
 
   it("canopy-tui-polish: resilience leaves the flow, Commit is filled", () => {
-    const svg = renderPlate(TUI_POLISH_GRAPH);
+    const svg = renderPlate(TUI_POLISH_GRAPH, undefined, undefined, "plate", { errorEdges: true });
     const boxes = nodeBoxes(svg);
     expect(boxes.filter((box) => box.lane === "handler").map((box) => box.name)).toEqual([
       "resilience",
@@ -294,7 +320,9 @@ describe("plate invariants", () => {
   });
 
   it("hello-graph: the escalate route reads as pass, the error as a mark and a bus", () => {
-    const svg = renderPlate(helloGraph as unknown as GraphDocument);
+    const svg = renderPlate(helloGraph as unknown as GraphDocument, undefined, undefined, "plate", {
+      errorEdges: true,
+    });
     const edges = drawnEdges(svg);
     const escalate = edges.find((edge) => edge.from === "triage" && edge.to === "implementer");
     expect(escalate?.cls).toBe("pass");
@@ -305,6 +333,42 @@ describe("plate invariants", () => {
     expect(svg).toContain(`data-from="implementer">⚡</text>`);
     expect(svg).toContain(`<path class="edge error bus"`);
     expect(svg).toContain(`data-bus="tests"`);
+  });
+
+  it("withoutErrorEdges drops error edges and wirings but keeps every node", () => {
+    const parsed = parseDocument(helloGraph);
+    expect(parsed).not.toBeNull();
+    if (parsed === null) {
+      return;
+    }
+    expect(parsed.edges.some((edge) => classOf(edge.condition) === "error")).toBe(true);
+    const stripped = withoutErrorEdges(parsed);
+    expect(stripped.edges.some((edge) => classOf(edge.condition) === "error")).toBe(false);
+    expect(stripped.edges.length).toBeLessThan(parsed.edges.length);
+    expect(stripped.nodes.map((node) => node.name)).toEqual(parsed.nodes.map((node) => node.name));
+    expect(stripped.infra).toBe(parsed.infra);
+    const ensembleDoc = parseDocument({
+      name: "ensemble-error-entry",
+      nodes: [{ name: "start", kind: "check", position: 1, config: {} }],
+      edges: [],
+      ensembles: [
+        {
+          name: "panel",
+          entry_from_node: "start",
+          entry_condition: "error",
+          extra_entry_sources: [{ from_node: "start", condition: "error" }],
+        },
+      ],
+    });
+    expect(ensembleDoc).not.toBeNull();
+    if (ensembleDoc === null) {
+      return;
+    }
+    const strippedEnsemble = withoutErrorEdges(ensembleDoc);
+    expect(strippedEnsemble.ensembles).toHaveLength(1);
+    expect(strippedEnsemble.ensembles[0]?.entryFrom).toBeNull();
+    expect(strippedEnsemble.ensembles[0]?.extraEntries).toEqual([]);
+    expect(strippedEnsemble.ensembles.map((ensemble) => ensemble.name)).toEqual(["panel"]);
   });
 
   it("single-committer: the entry check is a chip, the router-less gate a diamond", () => {
@@ -340,6 +404,44 @@ describe("plate invariants", () => {
     expect(renderPlate("nope" as unknown as GraphDocument)).toBe("");
     expect(renderPlate({} as unknown as GraphDocument)).toBe("");
     expect(renderPlate({ nodes: [], edges: [] } as unknown as GraphDocument)).toBe("");
+  });
+});
+
+describe("error edges", () => {
+  /** One error-only node: `lonely` hangs off the flow by an error edge. */
+  const ERROR_ONLY: GraphDocument = {
+    name: "error-only",
+    nodes: [
+      { name: "start", kind: "check", position: 1, config: {} },
+      { name: "work", kind: "agent", position: 2, config: {} },
+      { name: "lonely", kind: "agent", position: 3, config: {} },
+    ],
+    edges: [
+      { from_node: "start", to_node: "work", condition: "pass" },
+      { from_node: "work", to_node: "lonely", condition: "error" },
+    ],
+  };
+
+  it("omits error edges, marks and buses by default", () => {
+    const svg = renderPlate(ERROR_ONLY);
+    expect(svg).not.toContain(`class="edge error"`);
+    expect(svg).not.toContain(`class="mark mark-error"`);
+    expect(svg).not.toContain(`class="edge error bus"`);
+  });
+
+  it("keeps a node reachable only through error edges", () => {
+    const svg = renderPlate(ERROR_ONLY);
+    expect(svg).toContain(`data-name="lonely"`);
+  });
+
+  it("restores error edges, marks and buses on request", () => {
+    const svg = renderPlate(ERROR_ONLY, undefined, undefined, "plate", { errorEdges: true });
+    expect(svg).toContain(`class="mark mark-error"`);
+    expect(svg).toContain(`data-name="lonely"`);
+    const hello = renderPlate(helloGraph as unknown as GraphDocument, undefined, undefined, "plate", {
+      errorEdges: true,
+    });
+    expect(hello).toContain(`class="edge error bus"`);
   });
 });
 
@@ -646,14 +748,45 @@ describe("plate arrowheads", () => {
   };
   for (const [name, document] of GRAPHS) {
     const svg = renderPlate(document);
-    it(`${name}: every flow edge carries its class marker, order edges none`, () => {
+    it(`${name}: every flow edge ends in its class marker, order edges none`, () => {
       expect(svg).toContain(`<marker id="plate-arrow"`);
       expect(svg).toContain(`<marker id="plate-arrow-fail"`);
       expect(svg).toContain(`<marker id="plate-arrow-error"`);
       const paths = drawnPaths(svg);
       expect(paths.length).toBeGreaterThan(0);
+      const heads = drawnHeads(svg);
+      const bare = paths.filter((path) => path.cls !== "order" && path.marker === null);
+      // Non-vacuous: each catalogue graph draws at least one centre-run
+      // edge, so the one-to-one head checks below fail when the head
+      // stubs are gone instead of passing on two empty lists.
+      expect(bare.length).toBeGreaterThan(0);
       for (const path of paths) {
-        expect(path.marker, `${path.cls} marker`).toBe(markerOf("plate", path.cls));
+        if (path.cls === "order") {
+          expect(path.marker, `${path.cls} marker`).toBeNull();
+          continue;
+        }
+        if (path.marker === null) {
+          // A centre-run edge: its head stub carries the marker.
+          const head = heads.find(
+            (candidate) =>
+              candidate.from === path.from && candidate.to === path.to && candidate.cls === path.cls,
+          );
+          expect(head, `${path.from}→${path.to} head`).toBeDefined();
+          expect(head?.marker, `${path.cls} marker`).toBe(markerOf("plate", path.cls));
+        } else {
+          // A lane-routed edge keeps its marker on the path itself.
+          expect(path.marker, `${path.cls} marker`).toBe(markerOf("plate", path.cls));
+        }
+      }
+      // One head per centre-run edge, each matching a drawn path.
+      expect(heads).toHaveLength(bare.length);
+      for (const head of heads) {
+        expect(
+          bare.some(
+            (path) => path.from === head.from && path.to === head.to && path.cls === head.cls,
+          ),
+          `${head.from}→${head.to} path`,
+        ).toBe(true);
       }
     });
 
@@ -661,17 +794,19 @@ describe("plate arrowheads", () => {
       const boxes = new Map(
         [...nodeBoxes(svg), ...groupBoxes(svg)].map((box) => [box.name, box] as const),
       );
-      for (const path of drawnPaths(svg)) {
-        if (path.cls === "order") {
-          continue;
-        }
-        const box = boxes.get(path.to);
-        expect(box, `target box ${path.to}`).toBeDefined();
+      const tips: Array<{ to: string; d: string }> = [
+        ...drawnHeads(svg),
+        ...drawnPaths(svg).filter((path) => path.cls !== "order" && path.marker !== null),
+      ];
+      expect(tips.length).toBeGreaterThan(0);
+      for (const tip of tips) {
+        const box = boxes.get(tip.to);
+        expect(box, `target box ${tip.to}`).toBeDefined();
         if (box === undefined) {
           continue;
         }
-        const [x, y] = pathEnd(path.d);
-        expect(inside(box, x, y), `${path.to} tip at ${x},${y}`).toBe(false);
+        const [x, y] = pathEnd(tip.d);
+        expect(inside(box, x, y), `${tip.to} tip at ${x},${y}`).toBe(false);
       }
     });
   }
@@ -724,9 +859,8 @@ describe("the pattern figures", () => {
     expect(layout).not.toBeNull();
     const fail = layout?.edges.find((edge) => edge.from === "review-panel" && edge.to === "implement");
     expect(fail?.cls).toBe("fail");
-    // A channel: only straight runs and rounded corners, from the middle
-    // of the source's top edge to the middle of the target's, topping
-    // out above the row.
+    // A channel: only straight runs and rounded corners, from the centre
+    // of the source to the centre of the target, topping out above the row.
     for (const letter of commands(fail?.d ?? "")) {
       expect("MLQ").toContain(letter);
     }
@@ -737,10 +871,9 @@ describe("the pattern figures", () => {
     if (panel === undefined || implement === undefined || fail === undefined) {
       return;
     }
-    const box = nodeBox(implement);
     const round = (value: number): number => Math.round(value * 100) / 100;
-    expect(pathStart(fail.d)).toEqual([round(panel.x), round(panel.y - panel.h / 2)]);
-    expect(pathEnd(fail.d)).toEqual([round(implement.x), round(implement.y - box.hh)]);
+    expect(pathStart(fail.d)).toEqual([round(panel.x), round(panel.y)]);
+    expect(pathEnd(fail.d)).toEqual([round(implement.x), round(implement.y)]);
     const rowTop = Math.min(
       ...(layout?.nodes ?? [])
         .filter((node) => node.lane === "main")
@@ -767,6 +900,112 @@ describe("the pattern figures", () => {
     expect(rises).toHaveLength(2);
     expect(new Set(rises).size).toBe(2);
   });
+
+describe("router and join shapes", () => {
+  const ROUTER_JOIN_GRAPH = {
+    name: "router-join",
+    nodes: [
+      {
+        name: "split",
+        kind: "router",
+        position: 1,
+        config: {
+          fanout: "subset",
+          routes: [
+            { label: "fast", description: "Quick path." },
+            { label: "slow", description: "Careful path." },
+          ],
+        },
+      },
+      { name: "worker-a", kind: "agent", position: 2, config: {} },
+      { name: "worker-b", kind: "agent", position: 3, config: {} },
+      { name: "merge", kind: "join", position: 4, config: {} },
+    ],
+    edges: [
+      { from_node: "split", to_node: "worker-a", condition: { route: "fast" } },
+      { from_node: "split", to_node: "worker-b", condition: { route: "slow" } },
+      { from_node: "worker-a", to_node: "merge", condition: "pass" },
+      { from_node: "worker-b", to_node: "merge", condition: "pass" },
+    ],
+  } as unknown as GraphDocument;
+
+  it("parseDocument keeps the router's route names", () => {
+    const parsed = parseDocument(ROUTER_JOIN_GRAPH);
+    expect(parsed?.nodes.find((node) => node.name === "split")?.routes).toEqual(["fast", "slow"]);
+    expect(parsed?.nodes.find((node) => node.name === "merge")?.routes).toEqual([]);
+  });
+
+  it("a router fanning out subset to two agents converging on a join", () => {
+    const svg = renderPlate(ROUTER_JOIN_GRAPH);
+    expect(svg).toContain(`<g class="node shape-router" data-name="split"`);
+    expect(svg).toContain(`<g class="node shape-join" data-name="merge"`);
+    expect(svg).toContain(`<path class="shape-mark"`);
+    expect(svg).toContain(`data-from="split" data-to="worker-a">fast</text>`);
+    expect(svg).toContain(`data-from="split" data-to="worker-b">slow</text>`);
+    expect(svg).not.toContain(`data-from="worker-a" data-to="merge">`);
+    expect(svg).not.toContain(`data-from="worker-b" data-to="merge">`);
+    expect(svg).toMatchSnapshot();
+  });
+
+  it("omits edge labels for unnamed routes leaving a router", () => {
+    const doc = {
+      name: "router-unnamed",
+      nodes: [
+        { name: "split", kind: "router", position: 1, config: { fanout: "one", routes: [] } },
+        { name: "fallback", kind: "agent", position: 2, config: {} },
+        { name: "finish", kind: "join", position: 3, config: {} },
+      ],
+      edges: [
+        { from_node: "split", to_node: "fallback", condition: { route: "" } },
+        { from_node: "split", to_node: "finish", condition: "pass" },
+      ],
+    } as unknown as GraphDocument;
+    const layout = layoutPlate(doc);
+    expect(layout?.edges.map((edge) => edge.label)).toEqual([null, null]);
+    const svg = renderPlate(doc);
+    expect(svg).not.toContain(`data-from="split" data-to="fallback">`);
+    expect(svg).not.toContain(`data-from="split" data-to="finish">`);
+  });
+
+  it("ignores route conditions on non-routers and fail edges sharing endpoints with a route", () => {
+    const doc = {
+      name: "router-edge-classes",
+      nodes: [
+        { name: "split", kind: "router", position: 1, config: { routes: [{ label: "fast" }] } },
+        { name: "gate", kind: "gate", position: 2, config: {} },
+        { name: "after", kind: "agent", position: 3, config: {} },
+      ],
+      edges: [
+        { from_node: "split", to_node: "gate", condition: "fail" },
+        { from_node: "split", to_node: "gate", condition: { route: "fast" } },
+        { from_node: "gate", to_node: "after", condition: { route: "ignored" } },
+      ],
+    } as unknown as GraphDocument;
+    const layout = layoutPlate(doc);
+    expect(layout?.edges.map((edge) => ({ from: edge.from, to: edge.to, cls: edge.cls, label: edge.label }))).toEqual([
+      { from: "gate", to: "after", cls: "pass", label: null },
+      { from: "split", to: "gate", cls: "fail", label: null },
+      { from: "split", to: "gate", cls: "pass", label: "fast" },
+    ]);
+  });
+
+  it("treats router and join layout rank and x positions like gate", () => {
+    const makeDoc = (firstKind: string, secondKind: string) =>
+      ({
+        name: "rank-parity",
+        nodes: [
+          { name: "first", kind: firstKind, position: 1, config: {} },
+          { name: "second", kind: secondKind, position: 2, config: {} },
+        ],
+        edges: [{ from_node: "first", to_node: "second", condition: "pass" }],
+      }) as unknown as GraphDocument;
+    const gateLayout = layoutPlate(makeDoc("gate", "gate"));
+    const routerJoinLayout = layoutPlate(makeDoc("router", "join"));
+    expect(routerJoinLayout?.nodes.map((node) => ({ name: node.name, rank: node.rank, x: node.x }))).toEqual(
+      gateLayout?.nodes.map((node) => ({ name: node.name, rank: node.rank, x: node.x })),
+    );
+  });
+});
 
   it("sinks failed into from one rank share the rank after it, in document order", () => {
     const twoSinks = {
@@ -795,5 +1034,183 @@ describe("the pattern figures", () => {
     expect(rank.get("sink-right")).toBe(2);
     const order = layout?.order ?? [];
     expect(order.indexOf("sink-left")).toBeLessThan(order.indexOf("sink-right"));
+  });
+});
+
+describe("channel return offsets", () => {
+  const THREE_BACK = {
+    name: "three-back",
+    nodes: [
+      { name: "t1", kind: "agent", position: 1, config: {} },
+      { name: "t2", kind: "agent", position: 2, config: {} },
+      { name: "t3", kind: "agent", position: 3, config: {} },
+      { name: "hub", kind: "agent", position: 4, config: {} },
+    ],
+    edges: [
+      { from_node: "t1", to_node: "t2", condition: "pass" },
+      { from_node: "t2", to_node: "t3", condition: "pass" },
+      { from_node: "t3", to_node: "hub", condition: "pass" },
+      { from_node: "hub", to_node: "t1", condition: "fail" },
+      { from_node: "hub", to_node: "t2", condition: "fail" },
+      { from_node: "hub", to_node: "t3", condition: "fail" },
+    ],
+  } as unknown as GraphDocument;
+
+  const TWO_INTO = {
+    name: "two-into",
+    nodes: [
+      { name: "t1", kind: "agent", position: 1, config: {} },
+      { name: "mid", kind: "agent", position: 2, config: {} },
+      { name: "hub", kind: "agent", position: 3, config: {} },
+    ],
+    edges: [
+      { from_node: "t1", to_node: "mid", condition: "pass" },
+      { from_node: "mid", to_node: "hub", condition: "pass" },
+      { from_node: "hub", to_node: "t1", condition: "fail" },
+      { from_node: "mid", to_node: "t1", condition: "fail" },
+    ],
+  } as unknown as GraphDocument;
+
+  /** The first endpoint of an edge path. */
+  function startOf(d: string): [number, number] {
+    const nums = (d.match(/-?[\d.]+/g) ?? []).map(Number);
+    return [nums[0] ?? Number.NaN, nums[1] ?? Number.NaN];
+  }
+
+  /** The last endpoint of an edge path. */
+  function endOf(d: string): [number, number] {
+    const nums = (d.match(/-?[\d.]+/g) ?? []).map(Number);
+    return [nums[nums.length - 2] ?? Number.NaN, nums[nums.length - 1] ?? Number.NaN];
+  }
+
+  interface Run {
+    x0: number;
+    y0: number;
+    x1: number;
+    y1: number;
+  }
+
+  /** The straight axis-aligned runs of an orthogonal path: every L segment. */
+  function runsOf(d: string): Run[] {
+    const runs: Run[] = [];
+    let pen: [number, number] | null = null;
+    for (const match of d.matchAll(/([MLQ])([^MLQ]*)/g)) {
+      const nums = (match[2] ?? "").trim().split(/[\s,]+/).filter((v) => v !== "").map(Number);
+      if (match[1] === "M") {
+        pen = [nums[0] ?? 0, nums[1] ?? 0];
+      } else if (match[1] === "L") {
+        for (let i = 0; i + 1 < nums.length; i += 2) {
+          const next: [number, number] = [nums[i] ?? 0, nums[i + 1] ?? 0];
+          if (pen !== null) {
+            runs.push({ x0: pen[0], y0: pen[1], x1: next[0], y1: next[1] });
+          }
+          pen = next;
+        }
+      } else {
+        pen = [nums[2] ?? 0, nums[3] ?? 0];
+      }
+    }
+    return runs;
+  }
+
+  /** The length two straight runs share when they are collinear and overlap. */
+  function sharedLength(a: Run, b: Run): number {
+    if (a.x0 === a.x1 && b.x0 === b.x1 && a.x0 === b.x0) {
+      const lo = Math.max(Math.min(a.y0, a.y1), Math.min(b.y0, b.y1));
+      const hi = Math.min(Math.max(a.y0, a.y1), Math.max(b.y0, b.y1));
+      return Math.max(0, hi - lo);
+    }
+    if (a.y0 === a.y1 && b.y0 === b.y1 && a.y0 === b.y0) {
+      const lo = Math.max(Math.min(a.x0, a.x1), Math.min(b.x0, b.x1));
+      const hi = Math.min(Math.max(a.x0, a.x1), Math.max(b.x0, b.x1));
+      return Math.max(0, hi - lo);
+    }
+    return 0;
+  }
+
+  /** Every pair of edges sharing a unit with a common stretch of path. */
+  function overlappingPairs(edges: Array<{ from: string; to: string; d: string }>): string[] {
+    const bad: string[] = [];
+    for (let i = 0; i < edges.length; i += 1) {
+      for (let j = i + 1; j < edges.length; j += 1) {
+        const a = edges[i];
+        const b = edges[j];
+        if (a === undefined || b === undefined) {
+          continue;
+        }
+        if (a.from !== b.from && a.to !== b.to) {
+          continue;
+        }
+        for (const runA of runsOf(a.d)) {
+          for (const runB of runsOf(b.d)) {
+            if (sharedLength(runA, runB) > 1e-9) {
+              bad.push(`${a.from}→${a.to} and ${b.from}→${b.to}`);
+            }
+          }
+        }
+      }
+    }
+    return [...new Set(bad)];
+  }
+
+  it("a node with three return edges leaves at distinct offsets centred on the middle", () => {
+    const layout = layoutPlate(THREE_BACK);
+    expect(layout).not.toBeNull();
+    const hub = layout?.nodes.find((node) => node.name === "hub");
+    expect(hub).toBeDefined();
+    const fails = (layout?.edges ?? []).filter((edge) => edge.cls === "fail" && edge.from === "hub");
+    expect(fails).toHaveLength(3);
+    const rank = new Map((layout?.nodes ?? []).map((node) => [node.name, node.rank]));
+    const byTargetRank = [...fails].sort(
+      (a, b) => (rank.get(a.to) ?? 0) - (rank.get(b.to) ?? 0),
+    );
+    const starts = byTargetRank.map((edge) => startOf(edge.d));
+    const xs = starts.map(([x]) => x);
+    expect(new Set(xs).size).toBe(3);
+    // Ordered by the other end's rank so the paths fan out near the unit.
+    expect(xs[0]).toBeLessThan(xs[1] ?? 0);
+    expect(xs[1]).toBeLessThan(xs[2] ?? 0);
+    // Spaced CHANNEL_DX apart and centred on the middle.
+    expect((xs[1] ?? 0) - (xs[0] ?? 0)).toBeCloseTo(CHANNEL_DX, 5);
+    expect((xs[2] ?? 0) - (xs[1] ?? 0)).toBeCloseTo(CHANNEL_DX, 5);
+    expect(((xs[0] ?? 0) + (xs[2] ?? 0)) / 2).toBeCloseTo(hub?.x ?? 0, 5);
+    // Each leg still emerges from under the painted unit shape.
+    const { hw } = nodeBox(hub ?? { shape: "agent", w: 6, h: 6 });
+    for (const [x] of starts) {
+      expect(Math.abs(x - (hub?.x ?? 0))).toBeLessThan(hw);
+    }
+    expect(overlappingPairs(fails)).toEqual([]);
+  });
+
+  it("a node receiving two fail edges enters at distinct offsets centred on the middle", () => {
+    const layout = layoutPlate(TWO_INTO);
+    expect(layout).not.toBeNull();
+    const target = layout?.nodes.find((node) => node.name === "t1");
+    expect(target).toBeDefined();
+    const fails = (layout?.edges ?? []).filter((edge) => edge.cls === "fail" && edge.to === "t1");
+    expect(fails).toHaveLength(2);
+    const rank = new Map((layout?.nodes ?? []).map((node) => [node.name, node.rank]));
+    const bySourceRank = [...fails].sort(
+      (a, b) => (rank.get(a.from) ?? 0) - (rank.get(b.from) ?? 0),
+    );
+    const ends = bySourceRank.map((edge) => endOf(edge.d));
+    const xs = ends.map(([x]) => x);
+    expect(new Set(xs).size).toBe(2);
+    expect(xs[0]).toBeLessThan(xs[1] ?? 0);
+    expect((xs[1] ?? 0) - (xs[0] ?? 0)).toBeCloseTo(CHANNEL_DX, 5);
+    expect(((xs[0] ?? 0) + (xs[1] ?? 0)) / 2).toBeCloseTo(target?.x ?? 0, 5);
+    const { hw } = nodeBox(target ?? { shape: "agent", w: 6, h: 6 });
+    for (const [x] of ends) {
+      expect(Math.abs(x - (target?.x ?? 0))).toBeLessThan(hw);
+    }
+    expect(overlappingPairs(fails)).toEqual([]);
+  });
+
+  it("the same document lays out the same channel paths", () => {
+    for (const document of [THREE_BACK, TWO_INTO]) {
+      const one = layoutPlate(document);
+      const two = layoutPlate(document);
+      expect(one?.edges.map((edge) => edge.d)).toEqual(two?.edges.map((edge) => edge.d));
+    }
   });
 });

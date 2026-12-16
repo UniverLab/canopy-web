@@ -3,11 +3,8 @@
  * The document page: the plate, the datasheet, the README and "what this
  * runs", rendered from one validated document.
  *
- * `/g`, `/n` and `/d` all come through `documentPage`, so a shared document
- * reads the same wherever it is reached. A route passes what only it knows:
- * a draft hands in a banner, `standalone` (no Star/Source/Ref/Stars/Report,
- * because a draft has no repository) and its own install command. Everything
- * else is the document itself.
+ * `/g` and `/n` both come through `documentPage`, so a shared document
+ * reads the same wherever it is reached.
  */
 import { type GraphDocument, type NodeDocument, structureOf } from "../../../../packages/plate/document.js";
 import { renderNodePlate, renderPlate } from "../../../../packages/plate/render.js";
@@ -19,17 +16,16 @@ import { isArray, isRecord, isString, stringField } from "../json.js";
 import { VERDICT_LABELS, type StoredReview } from "../review.js";
 import { escapeHtml, renderMarkdown } from "./md.js";
 import { copyButton } from "./look.js";
-import { editorQuery, pagePath, type PageRef } from "./ref.js";
+import { pagePath, type PageRef } from "./ref.js";
 import { reviewPill, reviewerOf } from "./review-badge.js";
 import { reportUrl, REPORT_REPOSITORY_HREF } from "./report.js";
 import { linkAttrs, type Page } from "./layout.js";
 import { attentionFor, type RunCommand, type RunPrompt, runsOf } from "./runs.js";
 import {
-  EDITOR_ADD_TO_GRAPH,
-  EDITOR_EDIT_COPY,
   INSTALL_HEADING,
   OFFICIAL_BADGE,
   PATTERNS_SHEET_LABEL,
+  PLATE_SHOW_ERROR_EDGES,
   README_HEADING,
   REPORT_LABEL,
   REPORT_REPO_LABEL,
@@ -103,9 +99,16 @@ function plateFigure(document: JsonValue, kind: PageRef["kind"]): string {
   const horizontal = kind === "graph"
     ? renderPlate(document as unknown as GraphDocument, undefined, mulberry32(seed), markerSeed)
     : renderNodePlate(document as unknown as NodeDocument, markerSeed);
-  return horizontal === ""
-    ? ""
-    : `<figure class="plate" tabindex="0" data-plate>${horizontal}</figure>`;
+  if (horizontal === "") {
+    return "";
+  }
+  // Graph pages carry their document for the error-edges toggle: the
+  // client re-renders from this script with the same seed and markers.
+  const docScript = kind === "graph"
+    ? `<script type="application/json" data-plate-doc data-seed="${seed}" data-marker="${markerSeed}">` +
+      `${JSON.stringify(document).replace(/</g, "\\u003c")}</script>`
+    : "";
+  return `<figure class="plate" tabindex="0" data-plate>${horizontal}${docScript}</figure>`;
 }
 
 /** One datasheet field: the label and its already-escaped HTML value. */
@@ -222,18 +225,10 @@ function pageUrlOf(ref: PageRef): string {
 }
 
 /**
- * The options one document page takes beyond its document. The catalogue's
- * `/g` and `/n` pages pass none of them; a draft page passes all three, so it
- * renders through the same plate, datasheet and runs section instead of a
- * forked template.
+ * The options one document page takes beyond its document: the pattern
+ * pages whose `implements` names this document, and the model review.
  */
 export interface DocumentPageOptions {
-  /** A block above the title: the draft's "unreviewed, expiring" banner. */
-  banner?: { html: string; markdown: string };
-  /** True for a draft: no Star, Source, Ref, Stars, Report or community warning. */
-  standalone?: boolean;
-  /** The exact install command, when it is not the ref's own. */
-  install?: string;
   /** The pattern pages whose `implements` names this document, if any. */
   patterns?: Array<{ slug: string; title: string }>;
   /** The model review, when the document was reviewed; unreviewed shows no badge. */
@@ -246,22 +241,18 @@ export interface DocumentPageOptions {
  * source, ref and stars, then — for graphs — nodes by kind, edges with the
  * fail count, ensembles and the agent nodes a harness must run, then
  * install and the report link. A field with no data is omitted, never
- * printed as a placeholder. A standalone page (a draft) keeps kind, name,
- * the graph fields and the install box, and drops everything that only
- * makes sense for a published, sourced document.
+ * printed as a placeholder.
  */
 function datasheet(
   doc: Doc,
   document: JsonValue,
   ref: PageRef,
   options: {
-    install: string;
-    standalone: boolean;
     patterns: Array<{ slug: string; title: string }>;
     review: StoredReview | null;
   },
 ): { html: string; lines: string[] } {
-  const install = options.install;
+  const install = installCommand(ref.kind, ref.ref);
   const kindMark = iconSvg(ref.kind === "graph" ? "workflow" : "box");
   const fields: string[] = [
     sheetField(SHEET_KIND, `${kindMark} ${escapeHtml(ref.kind)}`),
@@ -289,10 +280,8 @@ function datasheet(
       lines.push(`  ${mdText(review.reasons)}`);
     }
   }
-  if (!options.standalone) {
-    fields.push(sheetField(SHEET_SOURCE, externalLink(ref.repoUrl, doc.repo)));
-    lines.push(`- ${SHEET_SOURCE}: ${ref.repoUrl}`);
-  }
+  fields.push(sheetField(SHEET_SOURCE, externalLink(ref.repoUrl, doc.repo)));
+  lines.push(`- ${SHEET_SOURCE}: ${ref.repoUrl}`);
   if (doc.sourceRef !== null) {
     fields.push(sheetField(SHEET_REF, escapeHtml(doc.sourceRef)));
     lines.push(`- ${SHEET_REF}: ${doc.sourceRef}`);
@@ -338,12 +327,8 @@ function datasheet(
   }
   const installBox =
     `<span class="row-install"><code>${escapeHtml(install)}</code>${copyButton(install)}</span>` +
-    (doc.official || options.standalone ? "" : `<p class="install-review">${escapeHtml(RUNS_REVIEW_LINE)}</p>`);
+    (doc.official ? "" : `<p class="install-review">${escapeHtml(RUNS_REVIEW_LINE)}</p>`);
   fields.push(sheetField(INSTALL_HEADING, installBox));
-
-  if (options.standalone) {
-    return { html: `<dl class="sheet">${fields.join("")}</dl>`, lines };
-  }
 
   // Reporting is GitHub's: the link pre-fills the issue form with this
   // page's address, kind and source. A community page also points at
@@ -363,9 +348,7 @@ function datasheet(
 /**
  * One document page: title, star button, the community warning above the
  * install box, the plate beside its datasheet, the README, then what the
- * document runs. Official pages carry the badge and no warning. A draft
- * page passes a banner and `standalone`, so the same renderer draws it
- * without the GitHub furniture.
+ * document runs. Official pages carry the badge and no warning.
  */
 export function documentPage(
   doc: Doc,
@@ -373,46 +356,40 @@ export function documentPage(
   ref: PageRef,
   options: DocumentPageOptions = {},
 ): Page {
-  const standalone = options.standalone === true;
-  const install = options.install ?? installCommand(ref.kind, ref.ref);
+  const install = installCommand(ref.kind, ref.ref);
   const sheet = datasheet(doc, document, ref, {
-    install,
-    standalone,
     patterns: options.patterns ?? [],
     review: options.review ?? null,
   });
   const badge = doc.official
     ? ` <span class="badge-official">${iconSvg("badgeCheck")}<span>${OFFICIAL_BADGE}</span></span>`
     : "";
-  const warning = doc.official || standalone
+  const warning = doc.official
     ? ""
     : `<aside class="community-warning" role="note">` +
       `${iconSvg("triangleAlert")}<p>${communityWarningHtml(`#${RUNS_SECTION_ID}`)}</p></aside>`;
-  const runs = runsSectionHtml(ref.kind, document, !doc.official && !standalone);
+  const runs = runsSectionHtml(ref.kind, document, !doc.official);
   const readme = doc.readme.trim() === ""
     ? ""
     : `<h2 class="kicker">${iconSvg("bookOpen")}<span>${README_HEADING}</span></h2>\n` +
       `<div class="readme">${renderMarkdown(doc.readme)}</div>`;
-  const banner = options.banner?.html ?? "";
-  // Two actions under the description: Star (published pages only) and the
-  // editor link every graph and node page carries — "Edit a copy" opens a
-  // copy of the graph, "Add to a graph" starts one with this node on it.
-  const star = standalone
-    ? ""
-    : `<a class="button" href="${ref.repoUrl}"${linkAttrs(ref.repoUrl)}>${iconSvg("star")}<span>${STAR_BUTTON}</span></a>`;
-  const edit =
-    `<a class="button" href="/editor${editorQuery(ref)}">${iconSvg("pencilRuler")}<span>` +
-    `${ref.kind === "graph" ? EDITOR_EDIT_COPY : EDITOR_ADD_TO_GRAPH}</span></a>`;
-  const actions = `<p>${[star, edit].filter((part) => part !== "").join(" ")}</p>`;
+  // One action under the description: Star on the repository.
+  const actions =
+    `<p><a class="button" href="${ref.repoUrl}"${linkAttrs(ref.repoUrl)}>${iconSvg("star")}<span>${STAR_BUTTON}</span></a></p>`;
 
+  const plate = plateFigure(document, ref.kind);
+  const plateToggle = ref.kind === "graph" && plate !== ""
+    ? `<div class="plate-options"><label class="plate-error-toggle">` +
+      `<input type="checkbox" id="plate-error-edges">${escapeHtml(PLATE_SHOW_ERROR_EDGES)}</label></div>`
+    : "";
   const html = [
-    banner,
     `<h1 class="doc-title">${escapeHtml(doc.name)}${badge}</h1>`,
     `<p class="description">${escapeHtml(doc.description)}</p>`,
     actions,
     warning,
+    plateToggle,
     `<div class="doc-cols">`,
-    plateFigure(document, ref.kind),
+    plate,
     sheet.html,
     `</div>`,
     readme,
@@ -420,18 +397,17 @@ export function documentPage(
   ].filter((block) => block !== "").join("\n");
 
   const markdown = [
-    ...(options.banner === undefined ? [] : [options.banner.markdown, ``]),
     `# ${doc.name}`,
     ``,
     doc.description,
     ``,
-    ...(doc.official || standalone ? [] : [communityWarningMarkdown(`#${RUNS_SECTION_ID}`), ``]),
+    ...(doc.official ? [] : [communityWarningMarkdown(`#${RUNS_SECTION_ID}`), ``]),
     ...sheet.lines,
     ``,
     `## ${INSTALL_HEADING}`,
     ``,
     `    ${install}`,
-    ...(doc.official || standalone ? [] : [RUNS_REVIEW_LINE]),
+    ...(doc.official ? [] : [RUNS_REVIEW_LINE]),
     ``,
     ...(readme === ""
       ? []
@@ -449,9 +425,8 @@ export function documentPage(
     description: doc.description,
     html,
     markdown,
-    // The plate viewport's client, like the editor's bundle: a deferred
-    // self-mounting script, no inline bootstrap.
+    // The plate viewport's client: a deferred self-mounting script,
+    // no inline bootstrap.
     scripts: ["/look/plate.js"],
-    ...(standalone ? { noindex: true } : {}),
   };
 }

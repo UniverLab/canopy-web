@@ -60,4 +60,9 @@ describe("web/src/styles.css", () => {
     // No view dims a page-wide layer anymore: there is none.
     expect(styles).not.toContain("body[data-view=");
   });
+
+  it("sets the colophon link gap to match the 0.85rem site link face", () => {
+    expect(styles).toContain("column-gap: 1.275rem;");
+    expect(styles).toContain("content: none;");
+  });
 });
