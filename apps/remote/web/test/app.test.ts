@@ -252,7 +252,8 @@ describe("createShell", () => {
     shell.showSignIn();
     const button = query<HTMLButtonElement>("#signin-go");
     expect(button.textContent).toBe("Sign in with GitHub");
-    expect(button.classList.contains("primary")).toBe(true);
+    expect(button.classList.contains("signin-github")).toBe(true);
+    expect(button.classList.contains("primary")).toBe(false);
   });
 
   it("wears the header banner home link on every route but the session, never a body banner", () => {

@@ -8,6 +8,7 @@
 import { armSessionHint, takeSessionExpiredNotice } from "./auth.js";
 import { renderHostOptions } from "./chrome.js";
 import { REMOTE_FOOTER } from "./footer.js";
+import { icon } from "./icons-dom.js";
 import type { OnlineHost } from "./relay.js";
 import { TERM_COPY_FAILURE, copyText } from "./term-copy.js";
 import type { PairSubmit } from "./ui.js";
@@ -57,7 +58,7 @@ export function renderSignIn(root: HTMLElement, hooks: EntryViewHooks): void {
       <h1>Canopy remote</h1>
       <p>Sign in with GitHub to reach your hosts.</p>
       ${expired ? `<p class="session-expired">Your session expired. Sign in again to continue.</p>` : ""}
-      <button type="button" class="primary" id="signin-go">Sign in with GitHub</button>
+      <button type="button" class="signin-github" id="signin-go">${icon("github")}Sign in with GitHub</button>
       <p>Signing in shares your GitHub username and numeric id with this relay, kept in a 12-hour session cookie. Your sessions travel encrypted between your browser and your machine. <a href="https://univerlab.org/privacy/">Privacy</a></p>
     </main>
     ${REMOTE_FOOTER}`;

@@ -181,6 +181,30 @@ button.secondary {
   color: var(--ink);
 }
 
+/* The sign-in button is sober, not the turquoise CTA: one step up from
+ * the page, stroked in the muted ink with the GitHub mark at its left,
+ * and no glow or shadow anywhere. Hover and keyboard focus lift the
+ * stroke to the normal ink; pressing sinks back to the page. */
+button.signin-github {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  background: var(--surface-bg);
+  border: 1px solid var(--muted);
+  color: var(--ink);
+  box-shadow: none;
+}
+
+button.signin-github:hover,
+button.signin-github:focus-visible {
+  border-color: var(--ink);
+}
+
+button.signin-github:active {
+  background: var(--page);
+}
+
 /* Every icon is Lucide data drawn inline (packages/look/icon-svg.ts), in
  * currentColor. A slot keeps its box while the path inside morphs, so an
  * icon that changes meaning never moves the layout. */
