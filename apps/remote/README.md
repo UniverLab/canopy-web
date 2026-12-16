@@ -148,3 +148,7 @@ guest whose relay socket closes after joining needs a fresh invite.
 Against the fake host, `/fake.html?screen=guest` starts connected,
 `&invite=ask` starts on the form and `&invite=refuse` also refuses the
 first code.
+
+A guest the host leaves watch-only stays on the session with no key bar
+and no prompt builder: typing, the Paste key and sends are dropped for
+that session.
