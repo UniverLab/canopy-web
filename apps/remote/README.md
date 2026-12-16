@@ -13,7 +13,7 @@ is open and return on Home. The hamburger at the top-left opens the session
 menu — the host's sessions with the current one marked, a New session entry,
 and Home back to the session list. Choosing a session switches to it without
 reloading; a failed or retrying connection still shows as a one-line strip
-above the session bar.
+above the session bar. Escape or a tap outside closes the menu.
 
 The key bar under the terminal carries what a phone keyboard lacks. Ctrl and
 Shift are one-shot modifiers: a tap arms the key and opens the keyboard, the
