@@ -31,8 +31,9 @@ export default defineConfig({
     // SESSION_SECRET is a Worker secret in prod; locally --var provides the
     // minimum env /auth/me needs, so it answers its real 401 (no cookie).
     // TURN_KEY_ID and TURN_KEY_API_TOKEN carry /turn past its misconfigured
-    // guard (the turn.spec.ts room holds no host, so the fake keys are never
-    // dialed). ALLOWED_ORIGINS names the serve origin, so the browser's
+    // guard (the turn.spec.ts device connects on load, so the fake keys are
+    // dialed and fail upstream with turn_unavailable — that failure is the
+    // assertion). ALLOWED_ORIGINS names the serve origin, so the browser's
     // Origin on /ws/device upgrades passes like production's does — and
     // --infer-origin-from-routes=false keeps it that way: by default
     // wrangler rewrites an Origin matching the dev server to the route

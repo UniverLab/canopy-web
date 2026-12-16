@@ -11,7 +11,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { handleLogout, signSession, type AuthEnv } from "../src/auth.js";
 import { __clearHostCache } from "../src/github.js";
 import { DEFAULT_ALLOWED_ORIGIN, isOriginAllowed, parseAllowedOrigins } from "../src/origin.js";
-import { __clearTurnGrants, handleTurn, type TurnEnv } from "../src/turn.js";
+import { handleTurn, type TurnEnv } from "../src/turn.js";
 import { handleDeviceWs, handleHostWs, type RoomNamespace, type RoomStub, type WsEnv } from "../src/ws.js";
 import { FakeTurnNamespace, fakeFetch } from "./fakes.js";
 
@@ -116,7 +116,6 @@ function githubStub() {
 
 beforeEach(() => {
   __clearHostCache();
-  __clearTurnGrants();
 });
 
 describe("the allowlist itself", () => {
@@ -269,7 +268,7 @@ describe("GET /turn", () => {
     }
   });
 
-  it("denies a missing Origin with a session, beating no_host", async () => {
+  it("denies a missing Origin with a session, beating the room probe", async () => {
     const rooms = new FakeTurnNamespace(false);
     const fake = githubStub();
     const response = await handleTurn(

@@ -2,7 +2,7 @@
 import { env } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/index.js";
-import { HOSTS_PROBE_PATH, UserRoom, newConnId } from "../src/room.js";
+import { HOSTS_PROBE_PATH, TURN_GRANT_PATH, TURN_GRANTS_WINDOW_MS, TURN_PROBE_PATH, UserRoom, newConnId } from "../src/room.js";
 import type { RoomAttachment } from "../src/protocol.js";
 import { FakeRoomState, FakeRoomSocket } from "./fakes.js";
 
@@ -301,6 +301,101 @@ describe("hosts probe", () => {
     expect(room.fetch(new Request("https://user-room/")).status).toBe(426);
     const post = room.fetch(new Request(`https://user-room${HOSTS_PROBE_PATH}`, { method: "POST" }));
     expect(post.status).toBe(426);
+  });
+});
+
+describe("turn probe", () => {
+  it("reports a device socket's uid as in room with a paired device", async () => {
+    const { state, room } = await setup();
+    attachFake(state, "device", { login: "octo", uid: 123 });
+    const response = room.fetch(new Request(`https://user-room${TURN_PROBE_PATH}?uid=123&login=octo`));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ inRoom: true, hasPairedDevice: true });
+  });
+
+  it("reports an empty room as neither in room nor paired", async () => {
+    const { room } = await setup();
+    const response = room.fetch(new Request(`https://user-room${TURN_PROBE_PATH}?uid=123&login=octo`));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ inRoom: false, hasPairedDevice: false });
+  });
+
+  it("reports a missing uid as out of room", async () => {
+    const { state, room } = await setup();
+    attachFake(state, "device", { login: "octo", uid: 123 });
+    const response = room.fetch(new Request(`https://user-room${TURN_PROBE_PATH}`));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ inRoom: false, hasPairedDevice: true });
+  });
+
+  it("admits allowlisted and invited guests without a paired device", async () => {
+    const { room } = await setup();
+    room.guestAllow = [222];
+    const allowed = room.fetch(new Request(`https://user-room${TURN_PROBE_PATH}?uid=222&login=guest`));
+    expect(await allowed.json()).toEqual({ inRoom: true, hasPairedDevice: false });
+    room.guestInvites = [
+      { code_hash: "a".repeat(64), uid: 333, expires: Math.floor(Date.now() / 1000) + 3600 },
+      { code_hash: "b".repeat(64), uid: 444, expires: Math.floor(Date.now() / 1000) - 10 },
+    ];
+    const invited = room.fetch(new Request(`https://user-room${TURN_PROBE_PATH}?uid=333&login=invited`));
+    expect(await invited.json()).toEqual({ inRoom: true, hasPairedDevice: false });
+    const expired = room.fetch(new Request(`https://user-room${TURN_PROBE_PATH}?uid=444&login=stale`));
+    expect(await expired.json()).toEqual({ inRoom: false, hasPairedDevice: false });
+  });
+
+  it("admits an attached guest socket by uid", async () => {
+    const { state, room } = await setup();
+    attachFake(state, "guest", { login: "guest", uid: 222 });
+    const response = room.fetch(new Request(`https://user-room${TURN_PROBE_PATH}?uid=222&login=guest`));
+    expect(await response.json()).toEqual({ inRoom: true, hasPairedDevice: false });
+  });
+
+  it("keeps the upgrade check for a non-GET probe", async () => {
+    const { room } = await setup();
+    const post = room.fetch(new Request(`https://user-room${TURN_PROBE_PATH}?uid=123`, { method: "POST" }));
+    expect(post.status).toBe(426);
+  });
+});
+
+describe("turn grants", () => {
+  function grant(room: UserRoom, uid: number, method: string): Promise<{ limited: boolean }> {
+    const response = room.fetch(new Request(`https://user-room${TURN_GRANT_PATH}?uid=${uid}`, { method }));
+    return response.json() as Promise<{ limited: boolean }>;
+  }
+
+  it("round-trips the quota: 20 records pass, the 21st is limited, others are untouched", async () => {
+    const { room } = await setup();
+    expect(await grant(room, 123, "GET")).toEqual({ limited: false });
+    for (let index = 0; index < 20; index += 1) {
+      expect(await grant(room, 123, "POST")).toEqual({ limited: false });
+    }
+    expect(await grant(room, 123, "GET")).toEqual({ limited: true });
+    expect(await grant(room, 123, "POST")).toEqual({ limited: true });
+    expect(await grant(room, 456, "GET")).toEqual({ limited: false });
+  });
+
+  it("persists grants across eviction", async () => {
+    const shared = new Map<string, unknown>();
+    const firstState = new FakeRoomState(shared);
+    const first = new UserRoom(firstState);
+    await first.ready;
+    for (let index = 0; index < 20; index += 1) {
+      expect(await grant(first, 123, "POST")).toEqual({ limited: false });
+    }
+    await firstState.drainWrites();
+    const second = new UserRoom(new FakeRoomState(shared));
+    await second.ready;
+    expect(await grant(second, 123, "GET")).toEqual({ limited: true });
+    expect(await grant(second, 456, "GET")).toEqual({ limited: false });
+  });
+
+  it("prunes expired stamps back under the limit", async () => {
+    vi.useFakeTimers();
+    const { room } = await setup();
+    expect(await grant(room, 123, "POST")).toEqual({ limited: false });
+    vi.setSystemTime(Date.now() + TURN_GRANTS_WINDOW_MS + 1000);
+    expect(await grant(room, 123, "GET")).toEqual({ limited: false });
+    expect(await grant(room, 123, "POST")).toEqual({ limited: false });
   });
 });
 

@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Short-lived TURN credentials for hosts and their guests only. Either
- * credential the relay accepts (session cookie or host bearer) names a
- * room, and that room must hold at least one connected host; a valid
- * session alone mints nothing. The credentials come from Cloudflare's
+ * Short-lived TURN credentials for room members only. A session cookie
+ * mints only for a paired device of the room of its uid or an admitted
+ * guest of that room; a host bearer mints only while the room of its uid
+ * holds at least one paired device. A valid session alone mints nothing.
+ * The per-uid grant counter lives in the room Durable Object, so restarts
+ * and fresh isolates share it. The credentials come from Cloudflare's
  * TURN API and are never stored.
  */
 import { sessionCookieValue, verifySession, type RevokedKV } from "./auth.js";
 import { verifyHostToken } from "./github.js";
-import { HOSTS_PROBE_PATH } from "./room.js";
-import type { RoomNamespace } from "./ws.js";
+import { TURN_GRANT_PATH, TURN_PROBE_PATH } from "./room.js";
+import type { RoomNamespace, RoomStub } from "./ws.js";
 import { isOriginAllowed, parseAllowedOrigins } from "./origin.js";
 import { applySecurityHeaders } from "./protocol.js";
 
@@ -28,20 +30,6 @@ export interface TurnEnv {
 /** Credential lifetime requested from Cloudflare, in seconds. */
 const TURN_TTL_S = 900;
 
-/** Most grants a uid mints per window; the next one is refused. */
-const TURN_GRANTS_MAX = 20;
-
-/** The grants window, in milliseconds. */
-const TURN_GRANTS_WINDOW_MS = 3600000;
-
-/** Granted-at stamps per uid, newest last. Isolate memory only. */
-const grants = new Map<number, number[]>();
-
-/** Test-only: drop every recorded grant. */
-export function __clearTurnGrants(): void {
-  grants.clear();
-}
-
 const BEARER_PATTERN = /^Bearer (.+)$/;
 
 function json(body: unknown, status: number): Response {
@@ -54,21 +42,55 @@ function json(body: unknown, status: number): Response {
 /** A verified caller, keyed by the uid the quota counts. `via` decides the bearer half of the missing-Origin bypass. */
 interface TurnCaller {
   uid: number;
+  login: string;
   via: "session" | "bearer";
 }
 
-/** Whether the room for `uid` holds a connected host; errors mean no. */
-async function roomHasHost(uid: number, rooms: RoomNamespace): Promise<boolean> {
+/** Room membership for a TURN caller: in-room callers and paired devices. Errors mean no. */
+async function probeTurnRoom(
+  stub: RoomStub,
+  uid: number,
+  login: string,
+): Promise<{ inRoom: boolean; hasPairedDevice: boolean }> {
+  const none = { inRoom: false, hasPairedDevice: false };
   try {
-    const stub = rooms.get(rooms.idFromName(String(uid)));
-    const response = await stub.fetch(new Request(`https://user-room${HOSTS_PROBE_PATH}`));
+    const params = new URLSearchParams({ uid: String(uid), login });
+    const response = await stub.fetch(new Request(`https://user-room${TURN_PROBE_PATH}?${params}`));
     if (!response.ok) {
-      return false;
+      return none;
     }
     const parsed = (await response.json()) as Record<string, unknown>;
-    return parsed["hasHost"] === true;
+    return {
+      inRoom: parsed["inRoom"] === true,
+      hasPairedDevice: parsed["hasPairedDevice"] === true,
+    };
   } catch {
-    return false;
+    return none;
+  }
+}
+
+/** Whether `uid` already spent its grants window in the room; errors mean yes. */
+async function turnLimited(stub: RoomStub, uid: number): Promise<boolean> {
+  try {
+    const response = await stub.fetch(
+      new Request(`https://user-room${TURN_GRANT_PATH}?uid=${uid}`),
+    );
+    if (!response.ok) {
+      return true;
+    }
+    const parsed = (await response.json()) as Record<string, unknown>;
+    return parsed["limited"] !== false;
+  } catch {
+    return true;
+  }
+}
+
+/** Record one granted mint for `uid`; failures never block the mint. */
+async function recordTurnGrant(stub: RoomStub, uid: number): Promise<void> {
+  try {
+    await stub.fetch(new Request(`https://user-room${TURN_GRANT_PATH}?uid=${uid}`, { method: "POST" }));
+  } catch {
+    // Best effort: the credentials are already minted below.
   }
 }
 
@@ -93,7 +115,7 @@ async function verifiedCaller(
         env.SESSION_REVOKED,
       );
       if (session !== null) {
-        return { uid: session.uid, via: "session" };
+        return { uid: session.uid, login: session.login, via: "session" };
       }
     }
   }
@@ -106,25 +128,7 @@ async function verifiedCaller(
   if (user === null) {
     return null;
   }
-  return { uid: user.id, via: "bearer" };
-}
-
-/** True when `uid` already spent its grants window. */
-function isRateLimited(uid: number, now: number): boolean {
-  const stamps = grants.get(uid) ?? [];
-  const fresh = stamps.filter((stamp) => now - stamp < TURN_GRANTS_WINDOW_MS);
-  if (fresh.length !== stamps.length) {
-    grants.set(uid, fresh);
-  }
-  return fresh.length >= TURN_GRANTS_MAX;
-}
-
-/** Record one granted mint for `uid`. Successful grants only. */
-function recordGrant(uid: number, now: number): void {
-  const stamps = grants.get(uid) ?? [];
-  const fresh = stamps.filter((stamp) => now - stamp < TURN_GRANTS_WINDOW_MS);
-  fresh.push(now);
-  grants.set(uid, fresh);
+  return { uid: user.id, login: user.login, via: "bearer" };
 }
 
 /** Mint TURN credentials: upstream entries plus Cloudflare STUN. */
@@ -156,10 +160,18 @@ export async function handleTurn(
     return json({ error: "forbidden_origin" }, 403);
   }
   const rooms = env.USER_ROOM;
-  if (rooms === undefined || !(await roomHasHost(caller.uid, rooms))) {
-    return json({ error: "no_host" }, 403);
+  if (rooms === undefined) {
+    return json({ error: "misconfigured" }, 500);
   }
-  if (isRateLimited(caller.uid, Date.now())) {
+  const stub = rooms.get(rooms.idFromName(String(caller.uid)));
+  const membership = await probeTurnRoom(stub, caller.uid, caller.login);
+  if (caller.via === "session" && !membership.inRoom) {
+    return json({ error: "not_in_room" }, 403);
+  }
+  if (caller.via === "bearer" && !membership.hasPairedDevice) {
+    return json({ error: "no_paired_device" }, 403);
+  }
+  if (await turnLimited(stub, caller.uid)) {
     return json({ error: "rate_limited" }, 429);
   }
   let response: Response;
@@ -192,7 +204,7 @@ export async function handleTurn(
   if (!Array.isArray(upstream)) {
     return json({ error: "turn_unavailable" }, 502);
   }
-  recordGrant(caller.uid, Date.now());
+  await recordTurnGrant(stub, caller.uid);
   return json(
     { iceServers: [...upstream, { urls: "stun:stun.cloudflare.com:3478" }] },
     200,
