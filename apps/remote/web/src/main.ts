@@ -32,6 +32,7 @@ import {
   newReqId,
 } from "./protocol.js";
 import { runPairing } from "./pairing.js";
+import { PushController } from "./push.js";
 import { ConnectionManager } from "./reconnect.js";
 import { RelayKeepalive } from "./keepalive.js";
 import { RelaySocket, SESSION_EXPIRED_CLOSE_CODE, defaultRelayUrl, parseHostsList } from "./relay.js";
@@ -88,6 +89,22 @@ async function main(): Promise<void> {
   const hintBefore = sessionHinted();
   const login = await fetchLogin();
 
+  // A notification tap lands on /?graph=<id>: keep the id until the
+  // first host connection, then open it there and forget it — a refresh
+  // must not reopen it, and a later host switch is the user's own move.
+  let pendingGraph: string | null = null;
+  try {
+    const params = new URLSearchParams(globalThis.location?.search ?? "");
+    const graph = params.get("graph");
+    if (graph !== null && graph !== "") {
+      pendingGraph = graph;
+      params.delete("graph");
+      const query = params.toString();
+      globalThis.history?.replaceState(null, "", `${globalThis.location.pathname}${query === "" ? "" : `?${query}`}`);
+    }
+  } catch {
+    pendingGraph = null;
+  }
   const relay = new RelaySocket(defaultRelayUrl());
   const keepalive = new RelayKeepalive({ relay });
   const store = new SessionStore();
@@ -95,6 +112,16 @@ async function main(): Promise<void> {
   let onlineHosts: OnlineHost[] = [];
   let manager: ConnectionManager | null = null;
   // The shelf speaks only while the host's hello carries "shelf".
+  // The push control speaks only while the host's hello carries "push";
+  // its state changes repaint the sessions home in place, never leaving
+  // a terminal or graph the user is looking at.
+  let shellRef: Shell | null = null;
+  const push = new PushController({
+    send: (data) => manager?.send(data) ?? false,
+    onChange: () => {
+      shellRef?.repaintSessionsHome();
+    },
+  });
   const shelf = new ShelfController({
     send: (data) => manager?.send(data) ?? false,
     sessions: store,
@@ -185,8 +212,9 @@ async function main(): Promise<void> {
         metrics.unwatch();
       },
     },
-    { catalog, shelf, graphs, metrics },
+    { catalog, shelf, graphs, metrics, push },
   );
+  shellRef = shell;
 
   const controller = new SessionController({
     send: (data) => manager?.send(data) ?? false,
@@ -201,7 +229,7 @@ async function main(): Promise<void> {
     shell.setPairedHosts(await listHosts());
   };
 
-  const router = createFrameRouter({ store, controller, shell, catalog, shelf, graphs, metrics });
+  const router = createFrameRouter({ store, controller, shell, catalog, shelf, graphs, metrics, push });
 
   function startSession(host: HostRecord): void {
     // Detach while the old connection is still open so the host sees it.
@@ -233,6 +261,13 @@ async function main(): Promise<void> {
         controller.reattach();
         graphs.rewatch();
         metrics.rewatch();
+        // A notification tap's deep link: the graph opens on the first
+        // connection, once sign-in and the host connection are behind us.
+        if (pendingGraph !== null) {
+          const graph = pendingGraph;
+          pendingGraph = null;
+          shell.openGraph(graph, graph);
+        }
       }
     });
     next.onMessage((data) => frames.push(data));

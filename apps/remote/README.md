@@ -148,6 +148,19 @@ and shows no button. Against the fake host (`/fake.html` in development) two fix
 graphs — one running with an ensemble, one completed — exercise the whole
 view, the running one advancing every 2 seconds.
 
+## Notifications
+
+The sessions home carries a **Notifications** row for a host that speaks
+`push`. Turning it on asks the browser's permission, fetches the host's
+key, subscribes, and hands the subscription to the host; turning it off
+unsubscribes and tells the host to forget this browser. Each host holds
+its own subscription, so one host never silences another. A tap on a
+graph notification opens the graph after sign-in and the connection.
+On an iPhone or iPad the row instead explains that notifications need
+the app on the home screen, with the steps; where the browser offers
+installation the row carries an **Install app** button instead. Guests
+see no row. Signing out removes every push subscription of the browser.
+
 ## Guests
 
 A host shares sessions with another GitHub account through an invite:

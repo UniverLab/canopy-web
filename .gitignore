@@ -102,6 +102,7 @@ dist
 !apps/remote/web/src/styles.css
 !apps/remote/web/src/terminal-font.css
 !apps/remote/web/src/editor/editor.css
+!apps/remote/web/src/push.css
 *.htm
 *.html
 !apps/remote/web/index.html
@@ -111,6 +112,7 @@ playwright-report/
 *.js
 # The ESLint flat config is source, not a build output.
 !eslint.config.js
+!apps/remote/web/public/push-sw.js
 *.jsp
 *.php
 *.rss

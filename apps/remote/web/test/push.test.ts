@@ -1,0 +1,443 @@
+// SPDX-License-Identifier: Apache-2.0
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Shell } from "../src/app.js";
+import { CatalogStore } from "../src/catalog.js";
+import { PushController, clearAllPushSubscriptions, pushScope } from "../src/push.js";
+import { SessionController } from "../src/session.js";
+import { SessionStore } from "../src/sessions.js";
+import { renderPushRow, wirePushRow } from "../src/push-view.js";
+import { createFrameRouter } from "../src/router.js";
+
+const TEST_KEY =
+  "BGoXUi3xsUjsTytqLBDm4VoMS30LG5UXb62UwIk7fe-Rn7BKaP_Y1zuq8IRUT1ogSYxl638povo27DWGIq4BZwc";
+
+interface StubSubscription {
+  endpoint: string;
+  keys: { p256dh: string; auth: string };
+  toJSON: () => { endpoint: string; keys: { p256dh: string; auth: string } };
+  unsubscribe: () => Promise<boolean>;
+}
+
+interface StubRegistration {
+  scope: string;
+  held: StubSubscription | null;
+  pushManager: {
+    getSubscription: () => Promise<StubSubscription | null>;
+    subscribe: (options: unknown) => Promise<StubSubscription>;
+  };
+  unregister: () => Promise<boolean>;
+}
+
+interface StubWorker {
+  worker: {
+    register: (script: string, opts?: { scope?: string }) => Promise<StubRegistration>;
+    getRegistration: (scope?: string) => Promise<StubRegistration | undefined>;
+    getRegistrations: () => Promise<StubRegistration[]>;
+  };
+  regs: Map<string, StubRegistration>;
+}
+
+function makeSubscription(): StubSubscription {
+  const endpoint = "https://push.example/endpoint";
+  const keys = { p256dh: "cDI1Ng", auth: "YXV0aA" };
+  return {
+    endpoint,
+    keys,
+    toJSON: () => ({ endpoint, keys }),
+    unsubscribe: vi.fn(async () => true),
+  };
+}
+
+function stubWorker(): StubWorker {
+  const regs = new Map<string, StubRegistration>();
+  const worker = {
+    register: vi.fn(async (_script: string, opts?: { scope?: string }) => {
+      const scope = opts?.scope ?? "/";
+      let reg = regs.get(scope);
+      if (!reg) {
+        const sub = makeSubscription();
+        const full: StubRegistration = {
+          scope,
+          held: null,
+          pushManager: {
+            getSubscription: vi.fn(async () => full.held),
+            subscribe: vi.fn(async () => {
+              full.held = sub;
+              return sub;
+            }),
+          },
+          unregister: vi.fn(async () => {
+            regs.delete(scope);
+            return true;
+          }),
+        };
+        reg = full;
+        regs.set(scope, reg);
+      }
+      return reg;
+    }),
+    getRegistration: vi.fn(async (scope?: string) => regs.get(scope ?? "")),
+    getRegistrations: vi.fn(async () => [...regs.values()]),
+  };
+  Object.defineProperty(globalThis.navigator, "serviceWorker", {
+    value: worker,
+    configurable: true,
+  });
+  return { worker, regs };
+}
+
+function stubNotification(permission: NotificationPermission, answer: NotificationPermission) {
+  vi.stubGlobal("Notification", {
+    permission,
+    requestPermission: vi.fn(async () => answer),
+  });
+}
+
+function makeController(sent: string[], changes: string[]) {
+  const ctrl = new PushController({
+    send: (data: string) => {
+      sent.push(data);
+      return true;
+    },
+    onChange: () => {
+      changes.push("change");
+    },
+  });
+  ctrl.handleHello(["push"], true);
+  return ctrl;
+}
+
+/** Answer one full turnOn: key request, then subscribe, both through the host. */
+async function turnOnThrough(ctrl: PushController, sent: string[], id: string): Promise<void> {
+  const done = ctrl.turnOn(id);
+  await vi.waitFor(() => {
+    expect(ofType(sent, "push_key")).toHaveLength(ofType(sent, "push_subscribe").length + 1);
+  });
+  const keys = ofType(sent, "push_key");
+  const keyReq = keys[keys.length - 1]?.req as string;
+  expect(ctrl.handleKey({ req: keyReq, key: TEST_KEY })).toBe(true);
+  await vi.waitFor(() => {
+    expect(ofType(sent, "push_subscribe")).toHaveLength(ofType(sent, "push_key").length);
+  });
+  const subs = ofType(sent, "push_subscribe");
+  const subReq = subs[subs.length - 1]?.req as string;
+  expect(ctrl.handleOk(subReq)).toBe(true);
+  await done;
+}
+
+const framesOf = (sent: string[]) => sent.map((raw) => JSON.parse(raw) as Record<string, unknown>);
+const ofType = (sent: string[], t: string) => framesOf(sent).filter((frame) => frame.t === t);
+
+let current: StubWorker | null = null;
+
+beforeEach(() => {
+  vi.stubGlobal("PushManager", class {});
+  stubNotification("granted", "granted");
+  current = stubWorker();
+});
+
+afterEach(() => {
+  current = null;
+  vi.unstubAllGlobals();
+  Reflect.deleteProperty(
+    globalThis.navigator as unknown as Record<string, unknown>,
+    "serviceWorker",
+  );
+});
+
+describe("pushScope", () => {
+  it("scopes one registration per host, with the id percent-encoded", () => {
+    expect(pushScope("h1")).toBe("/push/h1/");
+    expect(pushScope("a/b?c")).toBe("/push/a%2Fb%3Fc/");
+    // An id that tried to break out still lands under one /push/ scope.
+    expect(pushScope("../x")).toBe("/push/..%2Fx/");
+  });
+});
+
+describe("PushController hello gating", () => {
+  it("shows the row only for an owner whose hello carries push", () => {
+    const sent: string[] = [];
+    const ctrl = new PushController({
+      send: (data: string) => {
+        sent.push(data);
+        return true;
+      },
+      onChange: () => {},
+    });
+    ctrl.handleHello([], true);
+    expect(ctrl.supports("h1")).toBe(false);
+    ctrl.handleHello(["push"], false);
+    expect(ctrl.supports("h1")).toBe(false);
+    ctrl.handleHello(["push"], true);
+    expect(ctrl.supports("h1")).toBe(true);
+  });
+
+  it("ignores toggles while hidden", async () => {
+    const sent: string[] = [];
+    const ctrl = new PushController({
+      send: (data: string) => {
+        sent.push(data);
+        return true;
+      },
+      onChange: () => {},
+    });
+    ctrl.handleHello([], true);
+    await ctrl.turnOn("h1");
+    await ctrl.turnOff("h1");
+    expect(sent).toEqual([]);
+  });
+});
+
+describe("PushController turnOn", () => {
+  it("asks the key, subscribes and sends the subscription, then shows on", async () => {
+    const sent: string[] = [];
+    const changes: string[] = [];
+    const ctrl = makeController(sent, changes);
+    await turnOnThrough(ctrl, sent, "h1");
+    const sub = ofType(sent, "push_subscribe")[0];
+    expect(sub).toMatchObject({
+      req: expect.any(String),
+      endpoint: "https://push.example/endpoint",
+      p256dh: "cDI1Ng",
+      auth: "YXV0aA",
+    });
+    expect(ctrl.state("h1")).toMatchObject({ status: "on", note: null });
+    expect(changes.length).toBeGreaterThan(0);
+  });
+
+  it("reports a refused permission as blocked text and sends nothing", async () => {
+    stubNotification("denied", "denied");
+    const sent: string[] = [];
+    const ctrl = makeController(sent, []);
+    await ctrl.turnOn("h1");
+    expect(sent).toEqual([]);
+    expect(ctrl.state("h1").status).toBe("blocked");
+    expect(ctrl.state("h1").note).toContain("site settings");
+  });
+
+  it("reads a dismissed prompt as off with a note, not a silent nothing", async () => {
+    stubNotification("default", "default");
+    const sent: string[] = [];
+    const ctrl = makeController(sent, []);
+    await ctrl.turnOn("h1");
+    expect(sent).toEqual([]);
+    expect(ctrl.state("h1")).toMatchObject({ status: "off" });
+    expect(ctrl.state("h1").note).toContain("dismissed");
+  });
+
+  it("keeps a mismatched req pending and fails the host's error", async () => {
+    const sent: string[] = [];
+    const ctrl = makeController(sent, []);
+    const done = ctrl.turnOn("h1");
+    await vi.waitFor(() => {
+      expect(ofType(sent, "push_key")).toHaveLength(1);
+    });
+    const keyReq = ofType(sent, "push_key")[0]?.req as string;
+    // An ok never settles a key request; an unknown key settles nothing.
+    expect(ctrl.handleOk(keyReq)).toBe(false);
+    expect(ctrl.handleKey({ req: "r-nope", key: TEST_KEY })).toBe(false);
+    expect(ctrl.handleError("r-nope", "gone")).toBe(false);
+    expect(ctrl.state("h1").status).toBe("busy");
+    // The host's refusal lands on the row: off with the host's message.
+    expect(ctrl.handleError(keyReq, "unsupported")).toBe(true);
+    await done;
+    expect(ctrl.state("h1")).toMatchObject({ status: "off", note: "unsupported" });
+  });
+
+  it("stays off when nothing goes out", async () => {
+    const ctrl = new PushController({ send: () => false, onChange: () => {} });
+    ctrl.handleHello(["push"], true);
+    await ctrl.turnOn("h1");
+    expect(ctrl.state("h1").status).toBe("off");
+    expect(ctrl.state("h1").note).toContain("Could not reach the host");
+  });
+});
+
+describe("PushController turnOff", () => {
+  it("unsubscribes, tells the host and drops only its own scope", async () => {
+    const sent: string[] = [];
+    const ctrl = makeController(sent, []);
+    await turnOnThrough(ctrl, sent, "h1");
+    expect(ctrl.state("h1").status).toBe("on");
+    sent.length = 0;
+    const done = ctrl.turnOff("h1");
+    await vi.waitFor(() => {
+      expect(ofType(sent, "push_unsubscribe")).toHaveLength(1);
+    });
+    expect(ctrl.handleOk(ofType(sent, "push_unsubscribe")[0]?.req as string)).toBe(true);
+    await done;
+    expect(ctrl.state("h1")).toMatchObject({ status: "off", note: null });
+    expect(current?.worker.getRegistration).toHaveBeenCalledWith("/push/h1/");
+    expect([...(current?.regs.keys() ?? [])]).toEqual([]);
+  });
+
+  it("stays on with the host's message when the goodbye fails", async () => {
+    const sent: string[] = [];
+    const ctrl = makeController(sent, []);
+    await turnOnThrough(ctrl, sent, "h1");
+    sent.length = 0;
+    const done = ctrl.turnOff("h1");
+    await vi.waitFor(() => {
+      expect(ofType(sent, "push_unsubscribe")).toHaveLength(1);
+    });
+    expect(ctrl.handleError(ofType(sent, "push_unsubscribe")[0]?.req as string, "busy")).toBe(true);
+    await done;
+    expect(ctrl.state("h1")).toMatchObject({ status: "on", note: "busy" });
+  });
+
+  it("never silences another host", async () => {
+    const sent: string[] = [];
+    const ctrl = makeController(sent, []);
+    await turnOnThrough(ctrl, sent, "h1");
+    await turnOnThrough(ctrl, sent, "h2");
+    expect(ctrl.state("h1").status).toBe("on");
+    expect(ctrl.state("h2").status).toBe("on");
+    expect([...(current?.regs.keys() ?? [])].sort()).toEqual(["/push/h1/", "/push/h2/"]);
+    sent.length = 0;
+    const done = ctrl.turnOff("h1");
+    await vi.waitFor(() => {
+      expect(ofType(sent, "push_unsubscribe")).toHaveLength(1);
+    });
+    ctrl.handleOk(ofType(sent, "push_unsubscribe")[0]?.req as string);
+    await done;
+    expect(ctrl.state("h1").status).toBe("off");
+    expect(ctrl.state("h2").status).toBe("on");
+    expect([...(current?.regs.keys() ?? [])]).toEqual(["/push/h2/"]);
+  });
+});
+
+describe("push routing", () => {
+  it("settles a subscribe through the real router without touching a sheet", async () => {
+    const sent: string[] = [];
+    const ctrl = makeController(sent, []);
+    const sheetErrors: string[] = [];
+    const sheetOks: string[] = [];
+    const shell = {
+      ensureTerminal: () => {},
+      sheetSpawned: () => {},
+      sheetComposed: () => {},
+      sheetScheduled: () => {},
+      sheetScheduledList: () => {},
+      sheetOk: (req: string) => {
+        sheetOks.push(req);
+      },
+      sheetError: (message: string) => {
+        sheetErrors.push(message);
+      },
+    } as unknown as Shell;
+    const controller = new SessionController({
+      send: () => true,
+      terminal: () => ({
+        write: () => {},
+        clear: () => {},
+      }),
+      onExited: () => {},
+    });
+    const router = createFrameRouter({
+      store: new SessionStore(),
+      controller,
+      shell,
+      catalog: new CatalogStore(),
+      push: ctrl,
+    });
+    const done = ctrl.turnOn("h1");
+    await vi.waitFor(() => {
+      expect(ofType(sent, "push_key")).toHaveLength(1);
+    });
+    const keyReq = ofType(sent, "push_key")[0]?.req as string;
+    router.handleFrame({ t: "push_key", req: keyReq, key: TEST_KEY });
+    await vi.waitFor(() => {
+      expect(ofType(sent, "push_subscribe")).toHaveLength(1);
+    });
+    const subReq = ofType(sent, "push_subscribe")[0]?.req as string;
+    router.handleFrame({ t: "ok", req: subReq });
+    await done;
+    expect(ctrl.state("h1").status).toBe("on");
+    expect(sheetOks).toEqual([]);
+    // A foreign push_key never surfaces as a dialog error.
+    router.handleFrame({ t: "push_key", req: "r-foreign", key: TEST_KEY });
+    expect(sheetErrors).toEqual([]);
+  });
+});
+
+describe("clearAllPushSubscriptions", () => {
+  it("removes every push subscription and registration, keeping the rest", async () => {
+    if (!current) {
+      throw new Error("no stub worker");
+    }
+    for (const scope of ["/push/h1/", "/push/h2/"]) {
+      const reg = await current.worker.register("/push-sw.js", { scope });
+      await reg.pushManager.subscribe({ userVisibleOnly: true });
+    }
+    const other = await current.worker.register("/app.js", { scope: "/app/" });
+    await clearAllPushSubscriptions();
+    expect([...current.regs.keys()]).toEqual(["/app/"]);
+    expect(other.unregister).not.toHaveBeenCalled();
+  });
+});
+
+describe("renderPushRow", () => {
+  const model = {
+    supported: true,
+    status: "off" as const,
+    note: null as string | null,
+    iosNeedsInstall: false,
+    installable: false,
+    installed: false,
+    hostLabel: "demo host",
+  };
+
+  it("hides the row without the feature", () => {
+    expect(renderPushRow({ ...model, supported: false })).toBe("");
+  });
+
+  it("paints the toggle with the real state and escapes its text", () => {
+    const off = renderPushRow(model);
+    expect(off).toContain("Turn on");
+    expect(off).toContain("Off for this host");
+    expect(off).toContain("demo host");
+    const on = renderPushRow({ ...model, status: "on" });
+    expect(on).toContain("Turn off");
+    expect(on).toContain("On for this host");
+    const busy = renderPushRow({ ...model, status: "busy" });
+    expect(busy).toContain("disabled");
+    const noted = renderPushRow({ ...model, note: "<img src=x>" });
+    expect(noted).toContain("&lt;img src=x&gt;");
+    expect(noted).not.toContain("<img");
+    const named = renderPushRow({ ...model, hostLabel: "<b>evil</b>" });
+    expect(named).toContain("&lt;b&gt;evil&lt;/b&gt;");
+  });
+
+  it("explains the home-screen steps on an iPhone outside the app", () => {
+    const ios = renderPushRow({ ...model, iosNeedsInstall: true });
+    expect(ios).toContain("Add to Home Screen");
+    expect(ios).not.toContain('id="push-toggle"');
+  });
+
+  it("offers installation only while offered and not yet installed", () => {
+    expect(renderPushRow(model)).not.toContain('id="push-install"');
+    expect(renderPushRow({ ...model, installable: true })).toContain('id="push-install"');
+    expect(renderPushRow({ ...model, installable: true, installed: true })).not.toContain(
+      'id="push-install"',
+    );
+  });
+
+  it("wires the toggle and the install buttons", () => {
+    const root = document.createElement("div");
+    root.innerHTML = renderPushRow({ ...model, installable: true });
+    let toggled = 0;
+    let installed = 0;
+    wirePushRow(root, {
+      onToggle: () => {
+        toggled += 1;
+      },
+      onInstall: () => {
+        installed += 1;
+      },
+    });
+    root.querySelector<HTMLButtonElement>("#push-toggle")?.click();
+    root.querySelector<HTMLButtonElement>("#push-install")?.click();
+    expect(toggled).toBe(1);
+    expect(installed).toBe(1);
+  });
+});

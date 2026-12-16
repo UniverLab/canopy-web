@@ -21,6 +21,7 @@ import { createFakeScheduler } from "./fake-schedule.js";
 import { createFakeUploads } from "./fake-upload.js";
 import { GraphStore } from "./graph-store.js";
 import { MetricsStore } from "./metrics-store.js";
+import { PushController } from "./push.js";
 import { buildDirList } from "./dir-protocol.js";
 import {
   buildCatalog,
@@ -42,6 +43,11 @@ import type { ShelfImage } from "../test/fixtures/shelf-images.js";
 import "./styles.css";
 
 const b64 = (text: string): string => b64encode(new TextEncoder().encode(text));
+
+// The fake host's VAPID application server key: a fixed 65-byte uncompressed
+// P-256 point, base64url without padding, like the real host answers.
+const PUSH_TEST_KEY =
+  "BGoXUi3xsUjsTytqLBDm4VoMS30LG5UXb62UwIk7fe-Rn7BKaP_Y1zuq8IRUT1ogSYxl638povo27DWGIq4BZwc";
 
 // The terminal's recorded writes are bytes, exactly as xterm receives them;
 // joining them before decoding keeps a character split across frames whole.
@@ -424,6 +430,13 @@ function main(): void {
       }
     } else if (deleter.handle(frame)) {
       // shelf_delete: ok plus the removed broadcast, or an error.
+    } else if (frame.t === "push_key" && typeof frame.req === "string") {
+      deliver({ t: "push_key", req: frame.req, key: PUSH_TEST_KEY });
+    } else if (
+      (frame.t === "push_subscribe" || frame.t === "push_unsubscribe") &&
+      typeof frame.req === "string"
+    ) {
+      deliver({ t: "ok", req: frame.req });
     } else if (typeof frame.req !== "string" || frame.req === "") {
       // Every request frame from here on carries a req: without one the
       // real host refuses it, so the fake answers bad_request too.
@@ -509,6 +522,9 @@ function main(): void {
   const shelf = new ShelfController({ send, sessions: store });
   const graphs = new GraphStore({ send });
   const metrics = new MetricsStore({ send });
+  // The push control, wired like production: the row repaints in place.
+  let repaintHome: () => void = () => {};
+  const push = new PushController({ send, onChange: () => repaintHome() });
 
   const shell = createShell(
     root,
@@ -576,8 +592,9 @@ function main(): void {
         metrics.unwatch();
       },
     },
-    { catalog, shelf, graphs, metrics },
+    { catalog, shelf, graphs, metrics, push },
   );
+  repaintHome = () => shell.repaintSessionsHome();
 
   const controller = new SessionController({
     send,
@@ -597,7 +614,7 @@ function main(): void {
   });
 
   // The smoke test drives the same routing the app uses.
-  const router = createFrameRouter({ store, controller, shell, catalog, shelf, graphs, metrics });
+  const router = createFrameRouter({ store, controller, shell, catalog, shelf, graphs, metrics, push });
   const frames = createChannelHandler({
     onSnapshot: router.handleSnapshot,
     onFrame: router.handleFrame,
@@ -645,6 +662,7 @@ function main(): void {
     shell.showHosts();
   } else {
     shell.setHostLabel("smoke host");
+    shell.setHostId("smoke");
     shell.setConnectionState("connected");
     shell.showSessions();
     send(buildList(newReqId()));

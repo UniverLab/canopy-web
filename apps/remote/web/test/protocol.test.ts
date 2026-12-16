@@ -15,6 +15,9 @@ import {
   buildList,
   buildPromptDraft,
   buildPromptSchedule,
+  buildPushKey,
+  buildPushSubscribe,
+  buildPushUnsubscribe,
   buildResize,
   buildResizeRelease,
   buildResumableList,
@@ -39,6 +42,8 @@ import {
   parseHello,
   parseOk,
   parseOut,
+  parsePushKey,
+  parsePushPayload,
   parseResized,
   parseResumable,
   parseScheduled,
@@ -912,5 +917,55 @@ describe("resume frames", () => {
     expect(parseResumable(null)).toBeNull();
     // A reply without a req still lists: the rows are what matters.
     expect(parseResumable({ t: "resumable", sessions: [{ id: "a" }] })?.req).toBeNull();
+  });
+});
+
+describe("push frames", () => {
+  it("builds the key, subscribe and unsubscribe requests", () => {
+    expect(JSON.parse(buildPushKey("r1"))).toEqual({ t: "push_key", req: "r1" });
+    expect(JSON.parse(buildPushSubscribe("r2", "https://push.example/ep", "p256dh", "auth"))).toEqual({
+      t: "push_subscribe",
+      req: "r2",
+      endpoint: "https://push.example/ep",
+      p256dh: "p256dh",
+      auth: "auth",
+    });
+    expect(JSON.parse(buildPushUnsubscribe("r3"))).toEqual({ t: "push_unsubscribe", req: "r3" });
+  });
+
+  it("parses the host's key answer and rejects a bad key", () => {
+    expect(parsePushKey({ t: "push_key", req: "r1", key: "BGoXUi3xsUjs-A_B" })).toEqual({
+      req: "r1",
+      key: "BGoXUi3xsUjs-A_B",
+    });
+    // The key travels base64url: standard base64, blanks and empties are refused.
+    expect(parsePushKey({ t: "push_key", req: "r1", key: "not a key!!" })).toBeNull();
+    expect(parsePushKey({ t: "push_key", req: "r1", key: "ab+c/d=" })).toBeNull();
+    expect(parsePushKey({ t: "push_key", req: "r1", key: "" })).toBeNull();
+    expect(parsePushKey({ t: "push_key", req: "r1" })).toBeNull();
+    expect(parsePushKey({ t: "push_key", key: "BGoX" })).toBeNull();
+    expect(parsePushKey({ t: "ok", req: "r1" })).toBeNull();
+    expect(parsePushKey(null)).toBeNull();
+  });
+
+  it("parses a versioned payload of a known kind", () => {
+    expect(
+      parsePushPayload({ v: 1, kind: "graph_failed", title: "Build broke", body: "fix it", graph_id: "g1" }),
+    ).toEqual({ kind: "graph_failed", title: "Build broke", body: "fix it", graph_id: "g1" });
+    for (const kind of ["graph_completed", "graph_blocked", "graph_approval", "push_enabled"]) {
+      expect(parsePushPayload({ v: 1, kind, title: "t", body: "b" })?.kind).toBe(kind);
+    }
+    // A host push without a graph still reads: the tap opens the remote.
+    expect(parsePushPayload({ v: 1, kind: "push_enabled", title: "t", body: "b" })?.graph_id).toBeNull();
+  });
+
+  it("rejects what the worker must show as generic", () => {
+    expect(parsePushPayload({ v: 2, kind: "graph_failed", title: "t", body: "b" })).toBeNull();
+    expect(parsePushPayload({ v: 1, kind: "unknown_kind", title: "t", body: "b" })).toBeNull();
+    expect(parsePushPayload({ v: 1, kind: "graph_failed", title: "t" })).toBeNull();
+    expect(parsePushPayload({ v: 1, kind: "graph_failed", title: "t", body: "b", graph_id: 7 })).toBeNull();
+    expect(parsePushPayload({ t: "push", v: 1, kind: "graph_failed", title: "t", body: "b" })?.graph_id).toBeNull();
+    expect(parsePushPayload(null)).toBeNull();
+    expect(parsePushPayload("nope")).toBeNull();
   });
 });

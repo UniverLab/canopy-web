@@ -296,6 +296,15 @@ const SIGNIN_BUTTON_BUDGET = 128;
  * all ride the main bundle.
  */
 const SHELF_INLINE_BUDGET = 3_072;
+/**
+ * Allowance for the push-notifications spec (the push frames and payload
+ * parser, the per-host controller with its pending-request map, the
+ * sessions-home row with its iOS and install guidance, the ?graph= deep
+ * link, and the sign-out cleanup): added in the feature commit like
+ * SHELF_INLINE_BUDGET — the controller, the row and its styles all ride
+ * the main bundle. The deterministic gate measures the true delta.
+ */
+const PUSH_BUDGET = 6_144;
 /** The budget the lazy guest chunk is allowed, gzip bytes of JS. */
 const GUEST_BUDGET = 6_144;
 /**
@@ -440,7 +449,8 @@ describe("the remote's bundle", () => {
         SESSION_EXPIRY_BUDGET +
         SESSION_MENU_BUDGET +
         SIGNIN_BUTTON_BUDGET +
-        SHELF_INLINE_BUDGET,
+        SHELF_INLINE_BUDGET +
+        PUSH_BUDGET,
     );
     expect(guestJs, JSON.stringify(report)).toBeLessThanOrEqual(GUEST_BUDGET + GUEST_INVITE_BUDGET + TAIL_PIN_BUDGET);
     expect(editorJs, JSON.stringify(report)).toBeLessThanOrEqual(EDITOR_BUDGET);

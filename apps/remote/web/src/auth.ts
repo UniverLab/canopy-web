@@ -13,6 +13,7 @@
 // and logout.
 
 import { SESSION_HINT_COOKIE } from "../../worker/src/protocol.js";
+import { clearAllPushSubscriptions } from "./push.js";
 
 /** localStorage hint: "1" while a relay session likely exists. */
 export const SESSION_HINT_KEY = "canopy.remote.session";
@@ -196,8 +197,17 @@ export async function fetchLogin(fetchImpl: typeof fetch = fetch): Promise<strin
   return null;
 }
 
-/** Clear the relay session; throws when the request fails. */
+/**
+ * Clear the relay session; throws when the request fails. Every push
+ * subscription of this browser goes first, for all hosts: a signed-out
+ * browser must not keep receiving — or keep holding — a host's pushes.
+ */
 export async function signOut(fetchImpl: typeof fetch = fetch): Promise<void> {
+  try {
+    await clearAllPushSubscriptions();
+  } catch {
+    // Best effort: a stale registration never blocks the sign-out itself.
+  }
   let res: Response;
   try {
     res = await fetchImpl("/auth/logout", { method: "POST" });

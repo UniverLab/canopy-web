@@ -18,6 +18,8 @@ import { mountMorphSlot, type RemoteIconName, type MorphSlot } from "./icons-dom
 import { MetricsRoute } from "./metrics-route.js";
 import type { MetricsStore } from "./metrics-store.js";
 import { NewDialog } from "./new-dialog.js";
+import type { PushController } from "./push.js";
+import { PushSection } from "./push-section.js";
 import { SessionMenu } from "./session-menu.js";
 import { defaultDeviceLabel } from "./pairing.js";
 import type {
@@ -109,6 +111,10 @@ export interface Shell {
   showHosts: () => void;
   showSessions: () => void;
   showSession: (id: string, name: string) => void;
+  /** A notification tap's deep link: open the graph after auth/connection. */
+  openGraph: (id: string, name?: string) => void;
+  /** Repaint the sessions home when already there; anywhere else, nothing. */
+  repaintSessionsHome: () => void;
   showNew: () => void;
   showBuilder: () => void;
   setLogin: (login: string | null) => void;
@@ -138,6 +144,8 @@ export interface Shell {
   resumeList: (sessions: ResumableSession[]) => void;
   /** The host greets: the New dialog's folder picker follows dir_list. */
   dirHello: (features: string[]) => void;
+  /** The host greets: the push row follows the push feature. */
+  pushHello: (features: string[]) => void;
   /** A dir_list reply for the open folder picker. */
   dirList: (list: DirList) => void;
   /** A graph_control ok; true when the graph route consumed it. */
@@ -162,6 +170,8 @@ export interface ShellDeps {
   graphs?: GraphStore;
   /** The host metrics; without it no strip and no SysInfo view. */
   metrics?: MetricsStore | null;
+  /** The push control; without it (or the feature) no notification row. */
+  push?: PushController | null;
 }
 
 type Route = "signin" | "pair" | "hosts" | "sessions" | "session" | "graph" | "metrics";
@@ -310,6 +320,24 @@ export function createShell(
     graphRoute.open(id, name);
   };
 
+  const push = deps?.push ?? null;
+  // The sessions home's notification row lives in push-section.js now
+  // that this shell hit the size gate; the getters stay lazy because
+  // graphRoute and render() are defined further below.
+  const pushSection = new PushSection(
+    root,
+    push,
+    {
+      hostId: () => hostId,
+      hostLabel: () => hostLabel,
+      homeTab: () => graphRoute.homeTab,
+      route: () => route,
+      render: () => render(),
+    },
+  );
+  const pushSectionHtml = (): string => pushSection.html();
+  const wirePushSection = (): void => pushSection.wire();
+
   // The header banner goes home through the session-leave path; before
   // pairing there is no home to show, so it stays put.
   const goHome = (): void => {
@@ -394,6 +422,8 @@ export function createShell(
       wireBanner: () => wireConnBanner(),
       connectionState: () => connectionState,
       route: () => route,
+      pushHtml: () => pushSectionHtml(),
+      wirePush: () => wirePushSection(),
     },
   );
   const metricsRoute = new MetricsRoute(
@@ -664,6 +694,17 @@ export function createShell(
     },
     dirHello(features: string[]): void {
       newDialog.setHasDirList(features.includes("dir_list"));
+    },
+    pushHello(features: string[]): void {
+      push?.handleHello(features, login !== null);
+    },
+    openGraph(id: string, name?: string): void {
+      openGraph(id, name ?? id);
+    },
+    repaintSessionsHome(): void {
+      if (route === "sessions") {
+        render();
+      }
     },
     dirList(list: DirList): void {
       newDialog.handleDirList(list);

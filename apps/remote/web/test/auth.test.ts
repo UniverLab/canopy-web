@@ -249,4 +249,41 @@ describe("signOut", () => {
       global.mockRestore();
     }
   });
+
+  it("removes every push subscription and scope, keeping other registrations", async () => {
+    const unsubscribed: string[] = [];
+    const unregistered: string[] = [];
+    const registration = (scope: string) => ({
+      scope,
+      pushManager: {
+        getSubscription: async () => ({
+          unsubscribe: async () => {
+            unsubscribed.push(scope);
+            return true;
+          },
+        }),
+        subscribe: async () => null,
+      },
+      unregister: vi.fn(async () => {
+        unregistered.push(scope);
+        return true;
+      }),
+    });
+    const regs = [registration("/push/h1/"), registration("/push/h2/"), registration("/app/")];
+    Object.defineProperty(globalThis.navigator, "serviceWorker", {
+      value: { getRegistrations: async () => regs },
+      configurable: true,
+    });
+    try {
+      const { fetchImpl } = stubFetch(() => new Response(null, { status: 200 }));
+      await signOut(fetchImpl);
+    } finally {
+      Reflect.deleteProperty(
+        globalThis.navigator as unknown as Record<string, unknown>,
+        "serviceWorker",
+      );
+    }
+    expect(unsubscribed.sort()).toEqual(["/push/h1/", "/push/h2/"]);
+    expect(unregistered.sort()).toEqual(["/push/h1/", "/push/h2/"]);
+  });
 });
