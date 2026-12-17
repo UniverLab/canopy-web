@@ -45,7 +45,8 @@ button re-arms.
 
 **Size** controls the terminal width from this device: the size row below
 the key bar holds a Size slider (40 to 120 columns in steps of 5, 50 by
-default, with min/max ends, while rows stay fitted to the panel) that sets
+default on a phone and the fitted columns on a wide screen, with min/max
+ends, while rows stay fitted to the panel) that sets
 the width and a readout naming the cols x rows in effect. On a wide screen
 the slider runs to the columns that fit the panel when those exceed 120. Opening a session
 sends the size that fits the panel at once, and a rotation, the keyboard,
