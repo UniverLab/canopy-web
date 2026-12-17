@@ -3,13 +3,14 @@
 // browser can honour it, toggling through the Fullscreen API and
 // following fullscreenchange (maximize when windowed, minimize while
 // fullscreen). happy-dom ships no Fullscreen API, so every leg stubs it.
-// The control-size toggle: the size that fits this device's panel, sent
-// and applied locally on, re-asserted (debounced) while on, never off.
+// The width slider: the size that fits this device's panel, sent and
+// applied locally on mount and re-asserted (debounced) whenever the panel
+// changes; a foreign resized frame is followed, never answered.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { icon } from "../src/icons-dom.js";
 import {
   SIZE_DEBOUNCE_MS,
-  SIZE_TAKEN_NOTE,
+  isPhoneLayout,
   latestHidden,
   sliderCols,
   termControlsHtml,
@@ -20,10 +21,9 @@ import {
 import type { TermControls, TermControlsDeps, TermControlsView } from "../src/term-controls.js";
 import type { TermSize } from "../src/terminal.js";
 import {
-  controlWidthKey,
-  readControlSize,
+  CONTROL_WIDTH_STEP,
+  PHONE_DEFAULT_COLS,
   readControlWidth,
-  writeControlSize,
   writeControlWidth,
 } from "../src/terminal-prefs.js";
 
@@ -169,11 +169,11 @@ describe("term fullscreen button", () => {
   });
 });
 
-/** The view slice the size toggle drives, with a panel size the test sets. */
+/** The view slice the size controls drive, with a panel size the test sets. */
 class StubView implements TermControlsView {
   fitted = true;
   isAlternate = false;
-  owner: boolean[] = [];
+  zooms: number[] = [];
   fits: TermSize | null;
   private release: () => void = () => {};
   private readonly readyPromise: Promise<void>;
@@ -193,8 +193,8 @@ class StubView implements TermControlsView {
   scrollToLatest = (): void => {};
   ready = (): Promise<void> => this.readyPromise;
   ownedSize = (): TermSize | null => this.fits;
-  setSizeOwner = (owner: boolean): void => {
-    this.owner.push(owner);
+  setZoom = (zoom: number): void => {
+    this.zooms.push(zoom);
   };
 
   open(): void {
@@ -203,26 +203,13 @@ class StubView implements TermControlsView {
   }
 }
 
-describe("control-size toggle", () => {
+describe("owned size", () => {
   let root: HTMLDivElement;
   let view: StubView | null;
   let sent: TermSize[];
   let local: TermSize[];
   let released: number;
   let controls: TermControls;
-
-  const toggle = (): HTMLInputElement => {
-    const el = root.querySelector<HTMLInputElement>("#term-control-size");
-    if (!el) {
-      throw new Error("missing #term-control-size");
-    }
-    return el;
-  };
-
-  const flip = (checked: boolean): void => {
-    toggle().checked = checked;
-    toggle().dispatchEvent(new Event("change", { bubbles: true }));
-  };
 
   const slider = (): HTMLInputElement => {
     const el = root.querySelector<HTMLInputElement>("#term-size-scale");
@@ -236,14 +223,6 @@ describe("control-size toggle", () => {
     const el = slider();
     el.value = String(value);
     el.dispatchEvent(new Event("input", { bubbles: true }));
-  };
-
-  const fit = (): HTMLButtonElement => {
-    const el = root.querySelector<HTMLButtonElement>("#term-size-fit");
-    if (!el) {
-      throw new Error("missing #term-size-fit");
-    }
-    return el;
   };
 
   const scaleValue = (): string =>
@@ -268,6 +247,9 @@ describe("control-size toggle", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     localStorage.clear();
+    // A phone: a narrow-or-touch layout, which happy-dom is not (1024 px
+    // with a fine pointer), so every test but the wide ones stubs it.
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
     view = new StubView({ cols: 44, rows: 19 });
     sent = [];
     local = [];
@@ -278,22 +260,89 @@ describe("control-size toggle", () => {
   afterEach(() => {
     controls.dispose();
     vi.useRealTimers();
+    vi.unstubAllGlobals();
     document.body.innerHTML = "";
     localStorage.clear();
   });
 
-  it("sends and applies the size that fits the panel when turned on", () => {
-    flip(true);
-    expect(readControlSize("s1")).toBe(true);
-    expect(view?.owner).toEqual([true]);
+  it("renders the slider-only size row", () => {
+    // No switch, no note, no Fit button: just the slider.
+    expect(root.querySelector("#term-control-size")).toBeNull();
+    expect(root.querySelector(".term-size-toggle")).toBeNull();
+    expect(root.querySelector(".term-size-note")).toBeNull();
+    expect(root.querySelector("#term-size-fit")).toBeNull();
+    const input = slider();
+    expect(input.type).toBe("range");
+    expect(input.min).toBe("40");
+    expect(input.max).toBe("120");
+    expect(input.step).toBe(String(CONTROL_WIDTH_STEP));
+    // The owned bounds name themselves as text at the slider's ends.
+    const ends = [...root.querySelectorAll(".term-size-scale span[aria-hidden='true']")].map(
+      (el) => el.textContent,
+    );
+    expect(ends).toEqual(["40", "120"]);
+    // No stored width yet: the thumb starts at the phone default.
+    expect(input.value).toBe(String(PHONE_DEFAULT_COLS));
+    expect(input.getAttribute("aria-label")).toBe("Terminal size");
+    // The whole label is the target.
+    expect(input.closest("label")?.classList.contains("term-size-scale")).toBe(true);
+    expect(root.querySelector("#term-size-value")).not.toBeNull();
+  });
+
+  it("names the fitted cols as the wide-screen slider end", () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query === "(pointer: fine)",
+    }));
+    controls.dispose();
+    document.body.innerHTML = "";
+    view = new StubView({ cols: 200, rows: 40 });
+    mount();
+    expect(slider().max).toBe("200");
+    expect(slider().value).toBe("200");
+  });
+
+  it("asserts the fitted cols on a wide screen and drags inside the fitted range", () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query === "(pointer: fine)",
+    }));
+    controls.dispose();
+    document.body.innerHTML = "";
+    view = new StubView({ cols: 200, rows: 40 });
+    mount();
+    // The fitted cols go out at once, past the phone's own maximum.
+    controls.reassert();
+    expect(sent).toEqual([{ cols: 200, rows: 40 }]);
+    expect(local).toEqual([{ cols: 200, rows: 40 }]);
+    expect(scaleValue()).toBe("200 × 40");
+    // A drag inside the fitted range asserts and remembers it.
+    drag(180);
+    vi.advanceTimersByTime(SIZE_DEBOUNCE_MS);
+    expect(sent.at(-1)).toEqual({ cols: 180, rows: 40 });
+    expect(slider().value).toBe("180");
+    expect(sliderCols("s1", 200)).toBe(180);
+    // The phone range still clamps the same stop: the remembered width is
+    // per layout, not per device.
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+    expect(sliderCols("s1", 44)).toBe(120);
+  });
+
+  it("asserts the phone width with the fitted rows on mount", () => {
+    controls.reassert();
     // The panel's own size, never the host's: the local terminal takes it
-    // too, so it renders at scale 1 instead of being fitted.
-    expect(sent).toEqual([{ cols: 44, rows: 19 }]);
-    expect(local).toEqual([{ cols: 44, rows: 19 }]);
+    // too, so it fills the panel at the fitted scale.
+    expect(sent).toEqual([{ cols: 50, rows: 19 }]);
+    expect(local).toEqual([{ cols: 50, rows: 19 }]);
+    expect(scaleValue()).toBe("50 × 19");
+    // A remount (reconnect) may face a host at any size: send it again.
+    controls.reassert();
+    expect(sent).toEqual([
+      { cols: 50, rows: 19 },
+      { cols: 50, rows: 19 },
+    ]);
   });
 
   it("re-sends once, debounced, while the panel keeps changing", () => {
-    flip(true);
+    controls.reassert();
     view!.fits = { cols: 90, rows: 30 };
     globalThis.dispatchEvent(new Event("resize"));
     vi.advanceTimersByTime(SIZE_DEBOUNCE_MS - 50);
@@ -302,67 +351,35 @@ describe("control-size toggle", () => {
     expect(sent).toHaveLength(1);
     document.dispatchEvent(new Event("fullscreenchange"));
     vi.advanceTimersByTime(SIZE_DEBOUNCE_MS);
+    // The phone width stays; the rows follow the taller panel.
     expect(sent).toEqual([
-      { cols: 44, rows: 19 },
-      { cols: 90, rows: 30 },
+      { cols: 50, rows: 19 },
+      { cols: 50, rows: 30 },
     ]);
     expect(local).toEqual(sent);
     // A later panel change reaches the same debounce through the shell.
     view!.fits = { cols: 72, rows: 24 };
     controls.schedule();
     vi.advanceTimersByTime(SIZE_DEBOUNCE_MS);
-    expect(sent.at(-1)).toEqual({ cols: 72, rows: 24 });
+    expect(sent.at(-1)).toEqual({ cols: 50, rows: 24 });
   });
 
   it("never re-sends a size that did not change", () => {
-    flip(true);
+    controls.reassert();
     globalThis.dispatchEvent(new Event("resize"));
     vi.advanceTimersByTime(SIZE_DEBOUNCE_MS);
     controls.schedule();
     vi.advanceTimersByTime(SIZE_DEBOUNCE_MS);
     expect(sent).toHaveLength(1);
-  });
-
-  it("stops asserting and leaves the fitted size when turned off", () => {
-    flip(true);
-    flip(false);
-    expect(readControlSize("s1")).toBe(false);
-    expect(view?.owner).toEqual([true, false]);
-    // The user's own toggle sends the fitted size once so the host
-    // matches the panel immediately; no release goes out.
-    expect(sent).toEqual([
-      { cols: 44, rows: 19 },
-      { cols: 44, rows: 19 },
-    ]);
-    expect(released).toBe(0);
-    view!.fits = { cols: 90, rows: 30 };
-    globalThis.dispatchEvent(new Event("resize"));
-    controls.schedule();
-    vi.advanceTimersByTime(SIZE_DEBOUNCE_MS * 2);
-    expect(sent).toHaveLength(2);
-    expect(released).toBe(0);
-  });
-
-  it("re-asserts a remembered toggle on mount, even an unchanged size", () => {
-    controls.reassert();
-    // Off: nothing to re-assert.
-    expect(sent).toEqual([]);
-    writeControlSize("s1", true);
-    controls.reassert();
-    expect(toggle().checked).toBe(true);
-    expect(sent).toEqual([{ cols: 44, rows: 19 }]);
-    // A remount (reconnect) may face a host at any size: send it again.
-    controls.reassert();
-    expect(sent).toEqual([
-      { cols: 44, rows: 19 },
-      { cols: 44, rows: 19 },
-    ]);
+    // A tap, key or slider move with nothing changed sends nothing either.
+    controls.assertNow();
+    expect(sent).toHaveLength(1);
   });
 
   it("waits for a terminal behind the font gate before measuring", async () => {
     const gated = new StubView({ cols: 50, rows: 20 }, false);
     view = gated;
-    flip(true);
+    controls.reassert();
     expect(sent).toEqual([]);
     gated.open();
     await Promise.resolve();
@@ -372,294 +389,198 @@ describe("control-size toggle", () => {
 
   it("retries a panel that is not measured yet", () => {
     view!.fits = null;
-    flip(true);
+    controls.reassert();
     expect(sent).toEqual([]);
     vi.advanceTimersByTime(SIZE_DEBOUNCE_MS);
     view!.fits = { cols: 60, rows: 22 };
     vi.advanceTimersByTime(SIZE_DEBOUNCE_MS);
-    expect(sent).toEqual([{ cols: 60, rows: 22 }]);
+    expect(sent).toEqual([{ cols: 50, rows: 22 }]);
   });
 
   it("asserts nothing without a terminal, until the mount re-asserts", () => {
     view = null;
-    flip(true);
+    controls.reassert();
     expect(sent).toEqual([]);
     view = new StubView({ cols: 44, rows: 19 });
     controls.reassert();
-    expect(sent).toEqual([{ cols: 44, rows: 19 }]);
+    expect(sent).toEqual([{ cols: 50, rows: 19 }]);
   });
 
-  it("sends the fitted size on dispose while owning, then stops watching", () => {
-    flip(true);
-    drag(120);
+  it("releases on dispose after asserting, then stops watching", () => {
+    controls.reassert();
+    drag(75);
     vi.advanceTimersByTime(SIZE_DEBOUNCE_MS);
     expect(sent).toEqual([
-      { cols: 44, rows: 19 },
-      { cols: 120, rows: 19 },
+      { cols: 50, rows: 19 },
+      { cols: 75, rows: 19 },
     ]);
     controls.dispose();
-    // Leaving while owning sends the fitted size once, so the host is not
-    // stranded on a slider-narrowed grid; a follower sends nothing.
-    expect(sent).toEqual([
-      { cols: 44, rows: 19 },
-      { cols: 120, rows: 19 },
-      { cols: 44, rows: 19 },
-    ]);
-    expect(released).toBe(0);
+    // Leaving after asserting releases the size; nothing else goes out.
+    expect(sent).toHaveLength(2);
+    expect(released).toBe(1);
     view!.fits = { cols: 90, rows: 30 };
     globalThis.dispatchEvent(new Event("resize"));
     vi.advanceTimersByTime(SIZE_DEBOUNCE_MS * 2);
-    expect(sent).toHaveLength(3);
+    expect(sent).toHaveLength(2);
+    expect(released).toBe(1);
   });
 
-  it("sends nothing on dispose while off", () => {
+  it("sends nothing on dispose without an assert", () => {
     controls.dispose();
     expect(sent).toEqual([]);
     expect(released).toBe(0);
   });
 
-  const note = (): string => root.querySelector(".term-size-note")?.textContent ?? "";
-
-  it("follows the host's resized frame while off", () => {
+  it("follows a foreign resized frame at the fitted scale without answering", () => {
     controls.handleResized(120, 40);
+    // Followed in place, returned to the fitted scale, nothing sent back.
     expect(local).toEqual([{ cols: 120, rows: 40 }]);
+    expect(view?.zooms).toEqual([1]);
     expect(sent).toEqual([]);
-    // A follower holds nothing to give back.
     expect(released).toBe(0);
-    expect(toggle().checked).toBe(false);
+    // The next tap, key or slider move takes this device's size back.
+    controls.assertNow();
+    expect(sent).toEqual([{ cols: 50, rows: 19 }]);
+    expect(local).toEqual([
+      { cols: 120, rows: 40 },
+      { cols: 50, rows: 19 },
+    ]);
   });
 
-  it("keeps the size when the host echoes this device's own", () => {
-    flip(true);
-    controls.handleResized(44, 19);
-    expect(toggle().checked).toBe(true);
-    expect(readControlSize("s1")).toBe(true);
-    expect(local).toEqual([{ cols: 44, rows: 19 }]);
+  it("ignores the echo of this device's own size", () => {
+    controls.reassert();
+    controls.handleResized(50, 19);
+    expect(local).toEqual([{ cols: 50, rows: 19 }]);
+    expect(sent).toHaveLength(1);
+    expect(view?.zooms).toEqual([]);
+    // Nothing to take back: the next tap sends nothing new.
+    controls.assertNow();
+    expect(sent).toHaveLength(1);
   });
 
-  it("never mistakes a slow echo of an older size for a takeover", () => {
-    flip(true);
+  it("never mistakes a slow echo of an older size for a foreign one", () => {
+    controls.reassert();
     view!.fits = { cols: 90, rows: 30 };
     globalThis.dispatchEvent(new Event("resize"));
     vi.advanceTimersByTime(SIZE_DEBOUNCE_MS);
     expect(sent).toHaveLength(2);
     // The host answers both, the older one first.
-    controls.handleResized(44, 19);
-    controls.handleResized(90, 30);
-    expect(toggle().checked).toBe(true);
-    expect(note()).not.toBe(SIZE_TAKEN_NOTE);
-  });
-
-  it("lets go without fighting when another device takes the size over", () => {
-    flip(true);
-    expect(sent).toEqual([{ cols: 44, rows: 19 }]);
-    controls.handleResized(120, 40);
-    // Off and remembered off, said in the note; the local terminal follows
-    // the new size and nothing is sent back.
-    expect(toggle().checked).toBe(false);
-    expect(readControlSize("s1")).toBe(false);
-    expect(view?.owner).toEqual([true, false]);
-    expect(note()).toBe(SIZE_TAKEN_NOTE);
-    expect(root.querySelector(".term-size-note")?.classList.contains("is-notice")).toBe(true);
-    expect(local.at(-1)).toEqual({ cols: 120, rows: 40 });
-    expect(sent).toEqual([{ cols: 44, rows: 19 }]);
-    // A takeover is not the user's toggle: nothing goes back.
-    expect(released).toBe(0);
-    // No longer watching: a panel change sends nothing.
-    globalThis.dispatchEvent(new Event("resize"));
-    vi.advanceTimersByTime(SIZE_DEBOUNCE_MS * 2);
-    expect(sent).toHaveLength(1);
-    // Taking it back clears the notice and asserts again.
-    flip(true);
-    expect(note()).toBe("Only one client should control the size.");
+    controls.handleResized(50, 19);
+    controls.handleResized(50, 30);
+    expect(local).toHaveLength(2);
     expect(sent).toHaveLength(2);
+    expect(view?.zooms).toEqual([]);
   });
 
-  it("follows a resize that lands before its own first assert", () => {
+  it("follows a resize that lands before its own first assert", async () => {
     const gated = new StubView({ cols: 50, rows: 20 }, false);
     view = gated;
-    flip(true);
+    controls.reassert();
     controls.handleResized(120, 40);
-    expect(toggle().checked).toBe(true);
     expect(local).toEqual([{ cols: 120, rows: 40 }]);
+    expect(sent).toEqual([]);
+    // The mount still asserts once the terminal opens.
+    gated.open();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(sent).toEqual([{ cols: 50, rows: 20 }]);
   });
 
-  it("shows_the_slider_only_while_the_switch_is_on", () => {
-    expect(root.querySelector("#term-size-scale")).toBeNull();
-    expect(root.querySelector("#term-size-fit")).toBeNull();
-    flip(true);
-    const input = slider();
-    expect(input.type).toBe("range");
-    expect(input.min).toBe("20");
-    expect(input.max).toBe("500");
-    expect(input.step).toBe("1");
-    // The owned bounds name themselves as text at the slider's ends.
-    const ends = [...root.querySelectorAll(".term-size-scale span[aria-hidden='true']")].map(
-      (el) => el.textContent,
-    );
-    expect(ends).toEqual(["20", "500"]);
-    // No stored width yet: the thumb starts at the fitted cols.
-    expect(input.value).toBe("44");
-    expect(input.getAttribute("aria-label")).toBe("Terminal size");
-    // The whole label is the target, like the switch.
-    expect(input.closest("label")?.classList.contains("term-size-scale")).toBe(true);
-    expect(root.querySelector("#term-size-value")).not.toBeNull();
-    // The Fit button rides beside the slider, and goes with it.
-    expect(fit().textContent).toBe("Fit");
-    // Turning the switch off keeps the stored cols for next time.
-    drag(120);
-    vi.advanceTimersByTime(SIZE_DEBOUNCE_MS);
-    flip(false);
-    expect(root.querySelector("#term-size-scale")).toBeNull();
-    expect(root.querySelector("#term-size-fit")).toBeNull();
-    expect(readControlWidth("s1")).toBe(120);
-    flip(true);
-    expect(slider().value).toBe("120");
+  it("starts_a_remembered_mount_at_the_stored_width", () => {
+    controls.dispose();
+    document.body.innerHTML = "";
+    writeControlWidth("s1", 75);
+    mount("s1");
+    expect(slider().value).toBe("75");
+    controls.reassert();
+    expect(sent).toEqual([{ cols: 75, rows: 19 }]);
+    expect(scaleValue()).toBe("75 × 19");
   });
 
-  it("fit_returns_the_width_to_the_fitted_cols", () => {
-    flip(true);
-    expect(sent).toEqual([{ cols: 44, rows: 19 }]);
+  it("slider_cols_prefers_stored_then_phone_default", () => {
+    expect(sliderCols("s1", null)).toBe(50);
+    expect(sliderCols("s1", 44)).toBe(50);
+    writeControlWidth("s1", 75);
+    expect(sliderCols("s1", 44)).toBe(75);
+    expect(sliderCols(null, 44)).toBe(50);
+  });
+
+  it("slider_cols_uses_the_fitted_cols_on_a_wide_screen", () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query === "(pointer: fine)",
+    }));
+    expect(sliderCols("s1", 73)).toBe(73);
+    expect(sliderCols("s1", 200)).toBe(200);
+    expect(sliderCols("s1", null)).toBe(50);
+    writeControlWidth("s1", 75);
+    expect(sliderCols("s1", 73)).toBe(75);
+  });
+
+  it("is_phone_layout_on_narrow_or_coarse_screens_only", () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+    expect(isPhoneLayout()).toBe(true);
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query === "(max-width: 639px)",
+    }));
+    expect(isPhoneLayout()).toBe(true);
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query === "(pointer: fine)",
+    }));
+    expect(isPhoneLayout()).toBe(false);
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+    expect(isPhoneLayout()).toBe(true);
+  });
+
+  it("clamps_a_dragged_width_to_the_slider_range_and_writes_it_back", () => {
+    controls.reassert();
+    expect(sent).toEqual([{ cols: 50, rows: 19 }]);
     drag(120);
     vi.advanceTimersByTime(SIZE_DEBOUNCE_MS);
     expect(sent.at(-1)).toEqual({ cols: 120, rows: 19 });
     expect(slider().value).toBe("120");
-    fit().click();
-    // The stored width is the fitted cols again, the thumb follows, and
-    // the fitted size goes out at once with the fitted rows.
-    expect(readControlWidth("s1")).toBe(44);
-    expect(slider().value).toBe("44");
-    expect(sent.at(-1)).toEqual({ cols: 44, rows: 19 });
-    expect(scaleValue()).toBe("44 × 19");
-  });
-
-  it("fit_sends_nothing_new_when_already_fitted", () => {
-    flip(true);
-    expect(sent).toHaveLength(1);
-    fit().click();
-    expect(sent).toHaveLength(1);
-    expect(slider().value).toBe("44");
-  });
-
-  it("wires_fit_when_mounted_with_a_remembered_toggle", () => {
-    controls.dispose();
-    document.body.innerHTML = "";
-    writeControlSize("s1", true);
-    writeControlWidth("s1", 120);
-    mount("s1");
-    controls.reassert();
-    expect(sent).toEqual([{ cols: 120, rows: 19 }]);
-    expect(slider().value).toBe("120");
-    fit().click();
-    expect(readControlWidth("s1")).toBe(44);
-    expect(slider().value).toBe("44");
-    expect(sent.at(-1)).toEqual({ cols: 44, rows: 19 });
-  });
-
-  it("slider_cols_prefers_stored_then_fitted_inside_the_range", () => {
-    expect(sliderCols("s1", null)).toBe(20);
-    expect(sliderCols("s1", 10)).toBe(20);
-    expect(sliderCols("s1", 73)).toBe(73);
-    expect(sliderCols("s1", 900)).toBe(500);
-  });
-
-  it("confines_a_stored_width_outside_the_owned_bounds", () => {
-    localStorage.setItem(controlWidthKey("s1"), "900");
-    expect(readControlWidth("s1")).toBeNull();
-    expect(sliderCols("s1", 44)).toBe(44);
-    localStorage.setItem(controlWidthKey("s1"), "10");
-    expect(readControlWidth("s1")).toBeNull();
-    expect(sliderCols("s1", 44)).toBe(44);
-    expect(sliderCols("s1", null)).toBe(20);
-  });
-
-  it("clamps_a_dragged_width_to_the_owned_bounds_and_writes_it_back", () => {
-    flip(true);
-    expect(sent).toEqual([{ cols: 44, rows: 19 }]);
-    drag(900);
+    expect(readControlWidth("s1")).toBe(120);
+    drag(40);
     vi.advanceTimersByTime(SIZE_DEBOUNCE_MS);
-    expect(sent.at(-1)).toEqual({ cols: 500, rows: 19 });
-    expect(slider().value).toBe("500");
-    expect(readControlWidth("s1")).toBe(500);
-    drag(1);
-    vi.advanceTimersByTime(SIZE_DEBOUNCE_MS);
-    expect(sent.at(-1)).toEqual({ cols: 20, rows: 19 });
-    expect(slider().value).toBe("20");
-    expect(readControlWidth("s1")).toBe(20);
+    expect(sent.at(-1)).toEqual({ cols: 40, rows: 19 });
+    expect(slider().value).toBe("40");
+    expect(readControlWidth("s1")).toBe(40);
   });
 
   it("sends_the_named_width_when_the_slider_moves_and_keeps_fitted_rows", () => {
     view!.fits = { cols: 100, rows: 40 };
-    flip(true);
-    expect(sent).toEqual([{ cols: 100, rows: 40 }]);
-    expect(scaleValue()).toBe("100 × 40");
-    drag(50);
+    controls.reassert();
+    expect(sent).toEqual([{ cols: 50, rows: 40 }]);
+    expect(scaleValue()).toBe("50 × 40");
+    drag(75);
     // The panel's own debounce still applies: nothing goes out yet.
     expect(sent).toHaveLength(1);
     vi.advanceTimersByTime(SIZE_DEBOUNCE_MS);
-    expect(sent.at(-1)).toEqual({ cols: 50, rows: 40 });
-    expect(local.at(-1)).toEqual({ cols: 50, rows: 40 });
-    expect(scaleValue()).toBe("50 × 40");
-    drag(180);
+    expect(sent.at(-1)).toEqual({ cols: 75, rows: 40 });
+    expect(local.at(-1)).toEqual({ cols: 75, rows: 40 });
+    expect(scaleValue()).toBe("75 × 40");
+    drag(100);
     vi.advanceTimersByTime(SIZE_DEBOUNCE_MS);
-    expect(sent.at(-1)).toEqual({ cols: 180, rows: 40 });
-    expect(scaleValue()).toBe("180 × 40");
-  });
-
-  it("sends_the_fitted_cols_when_nothing_is_stored", () => {
-    view!.fits = { cols: 73, rows: 27 };
-    flip(true);
-    expect(sent).toEqual([{ cols: 73, rows: 27 }]);
-    drag(150);
-    vi.advanceTimersByTime(SIZE_DEBOUNCE_MS);
-    expect(sent.at(-1)).toEqual({ cols: 150, rows: 27 });
-    drag(73);
-    vi.advanceTimersByTime(SIZE_DEBOUNCE_MS);
-    expect(sent.at(-1)).toEqual({ cols: 73, rows: 27 });
-    expect(scaleValue()).toBe("73 × 27");
-  });
-
-  it("clamps_a_fitted_panel_outside_the_slider_range", () => {
-    view!.fits = { cols: 900, rows: 40 };
-    flip(true);
-    expect(sent).toEqual([{ cols: 500, rows: 40 }]);
-    expect(slider().value).toBe("500");
-    expect(scaleValue()).toBe("500 × 40");
-  });
-
-  it("fits_the_panel_as_soon_as_the_switch_turns_off", () => {
-    flip(true);
-    expect(sent).toEqual([{ cols: 44, rows: 19 }]);
-    view!.fits = { cols: 90, rows: 30 };
-    flip(false);
-    // The local terminal takes the fitted size at once instead of waiting
-    // for a host echo that may never come, and the fitted size goes out
-    // once so the host matches the panel immediately.
-    expect(local.at(-1)).toEqual({ cols: 90, rows: 30 });
-    expect(sent).toEqual([
-      { cols: 44, rows: 19 },
-      { cols: 90, rows: 30 },
-    ]);
-    expect(released).toBe(0);
+    expect(sent.at(-1)).toEqual({ cols: 100, rows: 40 });
+    expect(scaleValue()).toBe("100 × 40");
   });
 
   it("remembers_the_width_per_session", () => {
-    flip(true);
-    drag(120);
+    controls.reassert();
+    drag(75);
     vi.advanceTimersByTime(SIZE_DEBOUNCE_MS);
-    expect(readControlWidth("s1")).toBe(120);
-    expect(sent.at(-1)).toEqual({ cols: 120, rows: 19 });
+    expect(readControlWidth("s1")).toBe(75);
+    expect(sent.at(-1)).toEqual({ cols: 75, rows: 19 });
     controls.dispose();
+    expect(released).toBe(1);
     document.body.innerHTML = "";
     mount("s2");
-    // Another session starts at its fitted cols and shows no slider while off.
+    // Another session starts at the phone default with its own slider.
     expect(readControlWidth("s2")).toBeNull();
-    expect(root.querySelector("#term-size-scale")).toBeNull();
-    flip(true);
-    expect(slider().value).toBe("44");
-    expect(sent.at(-1)).toEqual({ cols: 44, rows: 19 });
+    expect(slider().value).toBe("50");
+    controls.reassert();
+    expect(sent.at(-1)).toEqual({ cols: 50, rows: 19 });
     // The first session kept its own width.
-    expect(readControlWidth("s1")).toBe(120);
+    expect(readControlWidth("s1")).toBe(75);
   });
 });
 

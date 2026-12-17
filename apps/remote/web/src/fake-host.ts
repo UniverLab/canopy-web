@@ -122,15 +122,25 @@ const SMOKE_OUTPUT = [
 const ALT_ENTER = "\x1b[?1049h";
 const ALT_EXIT = "\x1b[?1049l";
 
-function altRow(n: number): string {
+function altRow(n: number, cols: number, fullWidth: boolean): string {
   const label = `alt-row ${String(n).padStart(2, "0")}`;
-  if (n === 12) {
-    return `\x1b[${n};1H${label}-${"w".repeat(80 - label.length - 1 - 4)}|END`;
+  if (fullWidth) {
+    const tail = "|END";
+    const fill = Math.max(0, cols - label.length - 1 - tail.length);
+    return `\x1b[${n};1H${label}-${"w".repeat(fill)}${tail}`;
   }
   return `\x1b[${n};1H${label} · fullscreen ${n}`;
 }
 
-const ALT_SCREEN = ALT_ENTER + Array.from({ length: 24 }, (_, i) => altRow(i + 1)).join("");
+function buildAltScreen(rows: number, cols: number): string {
+  const full = Math.min(12, Math.max(1, Math.floor(rows / 2) || 1));
+  const safeRows = Math.max(1, rows);
+  const safeCols = Math.max(20, cols);
+  return (
+    ALT_ENTER +
+    Array.from({ length: safeRows }, (_, i) => altRow(i + 1, safeCols, i + 1 === full)).join("")
+  );
+}
 
 function main(): void {
   const root = document.getElementById("app");
@@ -688,7 +698,11 @@ function main(): void {
     },
     pushAltScreen: () => {
       seq += 1;
-      deliver({ t: "out", id: "smoke", seq, data: b64(ALT_SCREEN) });
+      const host = document.querySelector(".term-host") as (HTMLElement & { __xterm?: Terminal }) | null;
+      const term = host?.__xterm;
+      const rows = term?.rows ?? 24;
+      const cols = term?.cols ?? 80;
+      deliver({ t: "out", id: "smoke", seq, data: b64(buildAltScreen(rows, cols)) });
     },
     exitAltScreen: () => {
       seq += 1;

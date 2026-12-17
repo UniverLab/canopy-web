@@ -99,26 +99,40 @@ for (const viewport of [
 ] as const) {
   test(`fullscreen_alt_frames_all_rows at ${viewport.label}`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
+    // The viewport change re-asserts the owned grid (debounced): let the
+    // resize land before painting, or the fixture is built for the old grid
+    // while the terminal has already moved to the new one.
+    await page.waitForTimeout(1200);
     await page.evaluate(() => window.__fake.pushAltScreen?.());
     // The buffer switch lands through xterm's parse plus onBufferChange:
     // wait for the view to report the alternate buffer…
     await expect.poll(async () => (await fitDataset(page)).buffer).toBe("alternate");
-    // …then for all 24 addressed rows to be painted into the viewport.
+    // …then for every addressed row of this device's grid to be painted.
+    // The terminal is sized to the phone in use (never a fixed 80×24), so
+    // the fixture paints exactly term.rows × term.cols and the test reads
+    // that count back instead of asserting 24.
+    const expectedRows = await page.evaluate(() => window.__fake.bufferState?.()?.rows.length ?? -1);
     await expect
       .poll(async () => {
         const state = await page.evaluate(() => window.__fake.bufferState?.() ?? null);
         return state?.rows.filter((row) => row.includes("alt-row")).length ?? -1;
       })
-      .toBe(24);
+      .toBe(expectedRows);
     const state = await bufferState(page);
     expect(state.type).toBe("alternate");
-    expect(state.rows).toHaveLength(24);
-    for (let n = 2; n <= 21; n += 1) {
+    const rowCount = state.rows.length;
+    expect(rowCount).toBeGreaterThan(5);
+    for (let n = 1; n <= rowCount; n += 1) {
       expect(state.rows[n - 1]).toContain(`alt-row ${String(n).padStart(2, "0")}`);
     }
-    // The full 80-column row arrived intact (start label, end marker).
-    expect(state.rows[11]).toContain("|END");
-    expect(state.rows[11]?.trimEnd().length).toBe(80);
+    // The full-width row arrived intact (start label, end marker, no
+    // trailing pad): the middle row fills every column so the right edge
+    // survives the fit. Mirrors buildAltScreen's full-row choice.
+    const fullRowNumber = Math.min(12, Math.max(1, Math.floor(rowCount / 2) || 1));
+    const fullRow = state.rows[fullRowNumber - 1] ?? "";
+    expect(fullRow).toContain("|END");
+    expect(fullRow.trimEnd().length).toBe(fullRow.length);
+    expect(fullRow.length).toBe(state.rows[0]?.length);
     // Follow is off while fullscreen, but the whole frame fits with the
     // pane at its top: nothing to jump to, so the floating latest button
     // stays off the frame (and off the app's input line).

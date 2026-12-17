@@ -124,8 +124,8 @@ export class SessionController {
     return this.callbacks.send(buildScheduledCancel(req, this.openId, scheduleId));
   }
 
-  // The control-size path: the device asserts its PTY size for the open
-  // session. Only the toggle calls this, and only while it is on.
+  // The size path: the device asserts its PTY size for the open
+  // session — the cols × rows that fit its own panel.
   sendResize(cols: number, rows: number): boolean {
     if (this.openId === null) {
       return false;
@@ -143,9 +143,8 @@ export class SessionController {
     return this.callbacks.send(buildKill(req, this.openId));
   }
 
-  // The control-size toggle turning off: give the size back so the host's
-  // own TUI re-asserts its size at once. Takeovers and teardown stay
-  // silent: only the user's own toggle calls this.
+  // Leaving the session: give the size back so the host's own TUI
+  // re-asserts its size at once.
   releaseSize(): boolean {
     if (this.openId === null) {
       return false;

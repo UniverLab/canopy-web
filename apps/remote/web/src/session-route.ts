@@ -47,11 +47,12 @@ export interface SessionRouteCallbacks {
   /**
    * The device asserts its PTY size for the open session (send
    * resize{id,cols,rows}): the cols × rows that fit this device's panel.
-   * Fires when the control-size toggle turns on, on every terminal mount
-   * while it is on, and (debounced) whenever the panel changes while on.
+   * Fires on every terminal mount and (debounced) whenever the panel
+   * changes, and again after a foreign size on the next tap, key or
+   * slider move.
    */
   onControlSize: (cols: number, rows: number) => void;
-  /** The control-size toggle turned off: give the size back to the host. */
+  /** Leaving the session: release the asserted size back to the host. */
   onReleaseSize: () => void;
   /**
    * The Close button's second tap: send kill{req,id} for the open
@@ -103,6 +104,7 @@ export class SessionRoute {
   private dropFocusDispose: (() => void) | null = null;
   private keyboardDispose: (() => void) | null = null;
   private termControls: TermControls | null = null;
+  private paneTapDispose: (() => void) | null = null;
   private uploadView: UploadView | null = null;
   // The Files button's folder: open while the sheet is up.
   private shelfIcon: MorphSlot | null = null;
@@ -155,7 +157,7 @@ export class SessionRoute {
   /** Leaving the route: the widgets go and no session stays open. */
   leave(): void {
     this.teardown();
-    // Teardown first: its fitted resize goes out while still attached.
+    // Teardown first: its release goes out while still attached.
     this.detachNow();
     globalThis.document.removeEventListener("visibilitychange", this.onVisibility);
     this.sessionId = null;
@@ -288,6 +290,15 @@ export class SessionRoute {
       onCopy: () => this.openCopy(),
     });
     this.termControls = controls;
+    // A tap on the terminal takes the size back after a foreign one (and
+    // is a no-op otherwise): the pane outlives terminal remounts, so one
+    // delegated listener covers the whole session view.
+    const termPane = this.root.querySelector<HTMLElement>("#term-pane");
+    if (termPane) {
+      const onPaneTap = (): void => this.termControls?.assertNow();
+      termPane.addEventListener("click", onPaneTap);
+      this.paneTapDispose = () => termPane.removeEventListener("click", onPaneTap);
+    }
     this.latestButton = controls.latestButton;
     // In fullscreen the latest button follows the pane's own scroll (see
     // latestHidden); the pane outlives terminal remounts on this route.
@@ -304,6 +315,9 @@ export class SessionRoute {
     const bar = this.root.querySelector<HTMLElement>("#keybar");
     if (bar) {
       renderKeyBar(bar, (def) => {
+        // A key re-asserts this device's size after a foreign one (and is
+        // a no-op otherwise) before it goes out.
+        this.termControls?.assertNow();
         // Paste is outside the latch path: the latches stay as they are
         // and the clipboard goes out through the input frame with no
         // carriage return, so the user reviews it before submitting.
@@ -368,6 +382,8 @@ export class SessionRoute {
     this.keyboardDispose = null;
     this.termControls?.dispose();
     this.termControls = null;
+    this.paneTapDispose?.();
+    this.paneTapDispose = null;
     this.dropFocusDispose?.();
     this.dropFocusDispose = null;
     this.copyFloatDispose?.();
@@ -419,6 +435,9 @@ export class SessionRoute {
       // armed and the bar untouched — otherwise the focus-in report
       // from tapping the terminal would spend the latch first.
       onUserInput: (text) => {
+        // Typed input re-asserts this device's size after a foreign one
+        // (and is a no-op otherwise) before it goes out.
+        this.termControls?.assertNow();
         if (isTerminalReport(text)) {
           this.callbacks.onTerminalInput(new TextEncoder().encode(text));
           return;
@@ -434,8 +453,9 @@ export class SessionRoute {
         this.callbacks.onTerminalInput(bytes);
       },
       onFollowChange: () => this.syncLatest(),
-      // A zoom changes how many cells fit: the size owner re-asserts.
-      onZoomChange: () => this.termControls?.schedule(),
+      // The zoom magnifies on top of the fitted scale and never moves the
+      // asserted size, so it schedules nothing: a re-assert here would
+      // resize the terminal back to the fitted grid and drop the zoom.
     });
     this.terminalView = view;
     view.mount(pane, cols, rows);
@@ -467,9 +487,9 @@ export class SessionRoute {
         }
       });
     }
-    // A remembered control-size toggle re-asserts on every (re)mount —
-    // the size that fits this panel, never the snapshot's — so a
-    // reconnected session keeps the size this device asked for.
+    // A (re)mount re-asserts on every mount — the size that fits this
+    // panel, never the snapshot's — so a reconnected session keeps the
+    // size this device asked for.
     this.termControls?.reassert();
   }
 
@@ -477,8 +497,8 @@ export class SessionRoute {
     if (this.hooks.route() !== "session" || id !== this.sessionId) {
       return;
     }
-    // The controls decide: a follower resizes in place and refits, an
-    // owner that was overridden lets go first.
+    // The controls decide: an echo is ignored, a foreign size is followed
+    // at the fitted scale with no answer back.
     if (this.termControls) {
       this.termControls.handleResized(cols, rows);
     } else {

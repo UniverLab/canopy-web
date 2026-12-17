@@ -286,16 +286,16 @@ describe("guest session view", () => {
     expect(handles).toHaveLength(1);
     expect(handles[0]?.resizes).toEqual([{ cols: 120, rows: 40 }]);
     // A resize pins the tail to the last row: once for the reflow, once
-    // for the report itself.
-    expect(handles[0]?.scrolledToBottom).toBe(pinned + 2);
+    // for the return to the fitted scale, once for the report itself.
+    expect(handles[0]?.scrolledToBottom).toBe(pinned + 3);
     // A repeated report at the same grid still pins the tail.
     view.sessionResized("s1", 120, 40);
     expect(handles[0]?.resizes).toEqual([{ cols: 120, rows: 40 }]);
-    expect(handles[0]?.scrolledToBottom).toBe(pinned + 3);
+    expect(handles[0]?.scrolledToBottom).toBe(pinned + 6);
     // The snapshot at the new size keeps the same terminal and pins the tail.
     view.ensureTerminal("s1", 120, 40);
     expect(handles).toHaveLength(1);
-    expect(handles[0]?.scrolledToBottom).toBe(pinned + 4);
+    expect(handles[0]?.scrolledToBottom).toBe(pinned + 7);
   });
 
   it("sends typed text and key-bar keys as input", () => {

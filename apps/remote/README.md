@@ -44,14 +44,16 @@ closed" note. A host refusal shows its message beside the title and the
 button re-arms.
 
 **Size** controls the terminal width from this device: the size row below
-the key bar offers a "This device controls the size" switch. While it is
-on, a Size slider (20 to 500 columns with min/max ends, clamped to that
-range, while rows stay fitted to the panel) sets the width and the readout
-names the cols x rows in effect; **Fit** returns the width to the cols that
-fit the panel in one tap. Turning the switch off, leaving the session, or
-signing out while it is on sends the fitted size once, so the host terminal
-matches the panel instead of staying narrowed. The choice is remembered per
-session and re-applied on the next open.
+the key bar holds a Size slider (40 to 120 columns in steps of 5, 50 by
+default, with min/max ends, while rows stay fitted to the panel) that sets
+the width and a readout naming the cols x rows in effect. On a wide screen
+the slider runs to the columns that fit the panel when those exceed 120. Opening a session
+sends the size that fits the panel at once, and a rotation, the keyboard,
+or fullscreen re-sends the refitted rows; leaving the session sends
+`resize_release`. The width is remembered per session on that device. When
+another client resizes the session, this device follows at the fitted scale
+and takes its own size back on the next tap, key, or slider move. Guests
+never send a size: they follow the host's with no slider.
 
 **Zoom** (`+`, `−`, or two-finger pinch) defaults to fitting the panel width
 and scales up to 3×; zooming out stops at that fitted width so text never

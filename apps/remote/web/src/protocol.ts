@@ -622,11 +622,9 @@ export function buildAttach(id: string): string {
 
 // `resize{id,cols,rows}`: the device asserts one session's PTY size. Shape
 // verified against the host protocol (harness-canopy
-// src/sessions/protocol.rs `resize_frame`, parsed on /sessions/ws): note
-// the remote bridge answers it `forbidden` today (harness-canopy
-// src/remote/bridge.rs "resize is not available to remote devices"), so
-// the control-size toggle defaults off and the browser sends nothing
-// until the user opts in per session.
+// src/sessions/protocol.rs `resize_frame`, parsed on /sessions/ws): the
+// open session always asserts the cols × rows that fit its own panel, and
+// releases them when the session is left.
 export function buildResize(id: string, cols: number, rows: number): string {
   // The host's size_field takes integers 1..=65535 and rejects anything
   // else — including the null JSON.stringify writes for NaN/Infinity — so

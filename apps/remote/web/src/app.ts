@@ -62,11 +62,11 @@ export interface ShellCallbacks {
   /**
    * The device asserts its PTY size for the open session (send
    * resize{id,cols,rows}): the cols × rows that fit this device's panel.
-   * Fires when the control-size toggle turns on, on every terminal mount
-   * while it is on, and (debounced) whenever the panel changes while on.
+   * Fires on every terminal mount and (debounced) whenever the panel
+   * changes.
    */
   onControlSize: (cols: number, rows: number) => void;
-  /** The control-size toggle turned off: give the size back to the host. */
+  /** Leaving the session: release the asserted size back to the host. */
   onReleaseSize: () => void;
   /**
    * The session view's Close sent its second tap: kill{req,id} for the

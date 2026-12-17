@@ -1,16 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  CONTROL_SIZE_KEY_PREFIX,
   CONTROL_WIDTH_KEY_PREFIX,
-  controlSizeKey,
   controlWidthKey,
   KEYBAR_KEY,
+  PHONE_DEFAULT_COLS,
   pointerIsFine,
-  readControlSize,
   readControlWidth,
   readKeyBarVisible,
-  writeControlSize,
   writeControlWidth,
   writeKeyBarVisible,
 } from "../src/terminal-prefs.js";
@@ -52,10 +49,8 @@ describe("key bar visibility", () => {
     try {
       expect(readKeyBarVisible()).toBe(false);
       expect(() => writeKeyBarVisible(true)).not.toThrow();
-      expect(readControlSize("smoke")).toBe(false);
-      expect(() => writeControlSize("smoke", true)).not.toThrow();
       expect(readControlWidth("smoke")).toBeNull();
-      expect(() => writeControlWidth("smoke", 150)).not.toThrow();
+      expect(() => writeControlWidth("smoke", 50)).not.toThrow();
     } finally {
       if (original) {
         Object.defineProperty(globalThis, "localStorage", original);
@@ -66,25 +61,6 @@ describe("key bar visibility", () => {
   });
 });
 
-describe("control size prefs", () => {
-  afterEach(() => {
-    localStorage.clear();
-  });
-
-  it("keeps control-size per session, default off", () => {
-    expect(readControlSize("smoke")).toBe(false);
-    expect(readControlSize("other")).toBe(false);
-    writeControlSize("smoke", true);
-    expect(localStorage.getItem(controlSizeKey("smoke"))).toBe("1");
-    expect(controlSizeKey("smoke")).toBe(`${CONTROL_SIZE_KEY_PREFIX}smoke`);
-    expect(readControlSize("smoke")).toBe(true);
-    expect(readControlSize("other")).toBe(false);
-    writeControlSize("smoke", false);
-    expect(localStorage.getItem(controlSizeKey("smoke"))).toBe("0");
-    expect(readControlSize("smoke")).toBe(false);
-  });
-});
-
 describe("control width prefs", () => {
   afterEach(() => {
     localStorage.clear();
@@ -92,22 +68,56 @@ describe("control width prefs", () => {
 
   it("keeps the width per session, null until set", () => {
     expect(readControlWidth("smoke")).toBeNull();
-    writeControlWidth("smoke", 150);
-    expect(localStorage.getItem(controlWidthKey("smoke"))).toBe("150");
+    writeControlWidth("smoke", 50);
+    expect(localStorage.getItem(controlWidthKey("smoke"))).toBe("50");
     expect(controlWidthKey("smoke")).toBe(`${CONTROL_WIDTH_KEY_PREFIX}smoke`);
-    expect(readControlWidth("smoke")).toBe(150);
+    expect(readControlWidth("smoke")).toBe(50);
     expect(readControlWidth("other")).toBeNull();
   });
 
-  it("reads out-of-range values as null", () => {
-    for (const bad of ["19", "501", "", "abc", "NaN"]) {
-      localStorage.setItem(controlWidthKey("smoke"), bad);
-      expect(readControlWidth("smoke"), bad).toBeNull();
+  it("defaults to 50 columns", () => {
+    expect(PHONE_DEFAULT_COLS).toBe(50);
+  });
+
+  it("clamps a stored width into the slider range and snaps it to the step", () => {
+    // Stale stops from the old wider range clamp into it.
+    for (const [stored, expected] of [
+      ["20", 40],
+      ["19", 40],
+      ["150", 120],
+      ["500", 120],
+    ] as const) {
+      localStorage.setItem(controlWidthKey("smoke"), stored);
+      expect(readControlWidth("smoke"), stored).toBe(expected);
     }
-    // Stale stops from the old narrower range read through unchanged.
-    for (const good of ["20", "40", "150", "180", "500"]) {
+    // Off-step stops snap to the nearest step.
+    for (const [stored, expected] of [
+      ["42", 40],
+      ["43", 45],
+      ["73", 75],
+      ["118", 120],
+    ] as const) {
+      localStorage.setItem(controlWidthKey("smoke"), stored);
+      expect(readControlWidth("smoke"), stored).toBe(expected);
+    }
+    // Values on the step read through unchanged.
+    for (const good of ["40", "50", "75", "120"]) {
       localStorage.setItem(controlWidthKey("smoke"), good);
       expect(readControlWidth("smoke"), good).toBe(Number(good));
     }
+  });
+
+  it("reads unparseable values as null", () => {
+    for (const bad of ["", "abc", "NaN"]) {
+      localStorage.setItem(controlWidthKey("smoke"), bad);
+      expect(readControlWidth("smoke"), bad).toBeNull();
+    }
+  });
+
+  it("raises the ceiling for a wide screen's maximum", () => {
+    localStorage.setItem(controlWidthKey("smoke"), "180");
+    // The phone range still clamps it; the wide range keeps it.
+    expect(readControlWidth("smoke")).toBe(120);
+    expect(readControlWidth("smoke", 200)).toBe(180);
   });
 });
