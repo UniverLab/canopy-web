@@ -70,26 +70,28 @@ async function setupGuest(): Promise<Setup> {
 const offersOf = (setup: Setup): unknown[] =>
   setup.ws.envelopes().filter((e) => e.body.t === "offer");
 
-// The handshake is crypto-bound async work, not timers: pump the fake
-// clock in small steps until the offer lands, well short of the 20 s
-// under test.
+// The handshake is crypto-bound async work, not timers: poll the
+// observable condition without moving the fake clock, so the 20 s answer
+// timer under test keeps its full budget. Advancing by 0 flushes the
+// crypto microtasks; flush() itself is unusable here because it relies
+// on a real setTimeout, which is frozen under fake timers.
 async function waitForOffer(setup: Setup): Promise<void> {
   for (let i = 0; i < 500 && offersOf(setup).length === 0; i += 1) {
-    await vi.advanceTimersByTimeAsync(10);
+    await vi.advanceTimersByTimeAsync(0);
   }
   expect(offersOf(setup)).not.toHaveLength(0);
 }
 
 async function waitForOffers(setup: Setup, count: number): Promise<void> {
   for (let i = 0; i < 500 && offersOf(setup).length < count; i += 1) {
-    await vi.advanceTimersByTimeAsync(10);
+    await vi.advanceTimersByTimeAsync(0);
   }
   expect(offersOf(setup)).toHaveLength(count);
 }
 
 async function waitForRemoteDescription(setup: Setup): Promise<void> {
   for (let i = 0; i < 500 && !setup.peerHarness.latest().remoteDescription; i += 1) {
-    await vi.advanceTimersByTimeAsync(10);
+    await vi.advanceTimersByTimeAsync(0);
   }
   expect(setup.peerHarness.latest().remoteDescription).not.toBeNull();
 }
@@ -121,7 +123,9 @@ describe("guest answer timeout (F-07)", () => {
     const assertion = expect(pending).rejects.toThrow(GUEST_NO_ANSWER_MESSAGE);
     await waitForOffer(setup);
     setup.ws.receive(`h:${setup.host.record.host_id}`, { t: "answer", sdp: ANSWER_SDP });
-    await vi.advanceTimersByTimeAsync(0);
+    for (let i = 0; i < 500 && !setup.events.some((ev) => ev.type === "failed"); i += 1) {
+      await vi.advanceTimersByTimeAsync(0);
+    }
     await assertion;
     expect(setup.events).toEqual([{ type: "failed", reason: GUEST_NO_ANSWER_MESSAGE }]);
   });
@@ -150,10 +154,11 @@ describe("guest answer timeout (F-07)", () => {
     });
     retry.onEvent((ev) => events.push(ev));
     const pending = retry.connect();
+    const retryClosed = expect(pending).rejects.toThrow("Connection closed");
     await waitForOffers(setup, 2);
     expect(events).toEqual([]);
     retry.close();
-    await expect(pending).rejects.toThrow("Connection closed");
+    await retryClosed;
   });
 
   it("a valid answer stops the clock: no error after 20 s", async () => {
