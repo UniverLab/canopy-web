@@ -1,20 +1,25 @@
 // SPDX-License-Identifier: Apache-2.0
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { signSession } from "../src/auth.js";
 import { __clearHostCache } from "../src/github.js";
-import { HOSTS_PROBE_PATH } from "../src/room.js";
-import { __clearTurnGrants, handleTurn, type TurnEnv } from "../src/turn.js";
-import { FakeTurnNamespace, fakeFetch, type FakeFetch } from "./fakes.js";
+import { TURN_GRANT_PATH, TURN_PROBE_PATH } from "../src/room.js";
+import { handleTurn, type TurnEnv } from "../src/turn.js";
+import { FakeTurnNamespace, fakeFetch, FakeHostRateLimitNamespace, type FakeFetch } from "./fakes.js";
 
 const ORIGIN = "https://remote.univerlab.org";
 const SECRET = "test-session-secret-that-is-long-enough";
+const TEST_IP = "203.0.113.7";
+const OTHER_IP = "198.51.100.9";
 
-function turnEnv(rooms: FakeTurnNamespace): TurnEnv {
+function turnEnv(rooms: FakeTurnNamespace, limit = new FakeHostRateLimitNamespace()): TurnEnv {
   return {
     SESSION_SECRET: SECRET,
     TURN_KEY_ID: "turn-key-id",
     TURN_KEY_API_TOKEN: "turn-api-token",
     USER_ROOM: rooms,
+    GITHUB_CLIENT_ID: "test-client-id",
+    GITHUB_CLIENT_SECRET: "test-client-secret",
+    HOST_RATE_LIMIT: limit,
   };
 }
 
@@ -57,18 +62,29 @@ function recording(fake: FakeFetch): { fetchImpl: typeof fetch; seen: Array<Reco
   return { fetchImpl, seen };
 }
 
+async function sessionCookie(uid: number, login: string): Promise<string> {
+  const session = await signSession(uid, login, SECRET, Math.floor(Date.now() / 1000));
+  return `__Host-cr_session=${session}`;
+}
+
+function githubStubs(user: { id: number; login: string }) {
+  return fakeFetch([
+    { url: "credentials/generate-ice-servers", status: 200, body: UPSTREAM },
+    { url: "api.github.com/user", status: 200, body: user },
+    { url: "applications/", status: 200, body: { user } },
+  ]);
+}
+
 beforeEach(() => {
   __clearHostCache();
-  __clearTurnGrants();
 });
 
 describe("GET /turn", () => {
-  it("serves a cookied browser with upstream entries plus STUN", async () => {
-    const rooms = new FakeTurnNamespace(true);
+  it("serves a paired device with upstream entries plus STUN", async () => {
+    const rooms = new FakeTurnNamespace(true, { "123": { devices: [{ uid: 123, login: "octo" }] } });
     const fake = fakeFetch([{ url: "credentials/generate-ice-servers", status: 201, body: UPSTREAM }]);
     const { fetchImpl, seen } = recording(fake);
-    const session = await signSession(123, "octo", SECRET, Math.floor(Date.now() / 1000));
-    const response = await handleTurn(request(`cr_session=${session}`), turnEnv(rooms), fetchImpl);
+    const response = await handleTurn(request(await sessionCookie(123, "octo")), turnEnv(rooms), fetchImpl);
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
       iceServers: [...UPSTREAM.iceServers, { urls: "stun:stun.cloudflare.com:3478" }],
@@ -79,15 +95,55 @@ describe("GET /turn", () => {
     expect(JSON.parse(fake.bodies[0] as string)).toEqual({ ttl: 900 });
     expect(seen[0]?.["authorization"]).toBe("Bearer turn-api-token");
     expect(rooms.names).toEqual(["123"]);
-    expect(rooms.probed).toEqual([HOSTS_PROBE_PATH]);
+    expect(rooms.probed).toEqual([TURN_PROBE_PATH, TURN_GRANT_PATH, TURN_GRANT_PATH]);
   });
 
-  it("serves a host bearer without touching GitHub twice", async () => {
-    const rooms = new FakeTurnNamespace(true);
-    const fake = fakeFetch([
-      { url: "credentials/generate-ice-servers", status: 200, body: UPSTREAM },
-      { url: "api.github.com/user", status: 200, body: { id: 456, login: "host-user" } },
-    ]);
+  it("serves an allowlisted guest of the room of its uid", async () => {
+    const rooms = new FakeTurnNamespace(false, { "222": { guestAllow: [222] } });
+    const fake = fakeFetch([{ url: "credentials/generate-ice-servers", status: 200, body: UPSTREAM }]);
+    const response = await handleTurn(request(await sessionCookie(222, "guest")), turnEnv(rooms), fake.fetchImpl);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      iceServers: [...UPSTREAM.iceServers, { urls: "stun:stun.cloudflare.com:3478" }],
+    });
+    expect(fake.calls).toHaveLength(1);
+    expect(rooms.names).toEqual(["222"]);
+  });
+
+  it("serves a guest holding a live invite for its uid", async () => {
+    const rooms = new FakeTurnNamespace(false, {
+      "333": { invites: [{ uid: 333, expires: Math.floor(Date.now() / 1000) + 3600 }] },
+    });
+    const fake = fakeFetch([{ url: "credentials/generate-ice-servers", status: 200, body: UPSTREAM }]);
+    const response = await handleTurn(request(await sessionCookie(333, "invited")), turnEnv(rooms), fake.fetchImpl);
+    expect(response.status).toBe(200);
+    expect(fake.calls).toHaveLength(1);
+  });
+
+  it("denies a session stranger with 403 not_in_room", async () => {
+    const rooms = new FakeTurnNamespace(false, { "999": {} });
+    const fake = fakeFetch([{ url: "credentials/generate-ice-servers", status: 200, body: UPSTREAM }]);
+    const response = await handleTurn(request(await sessionCookie(999, "stranger")), turnEnv(rooms), fake.fetchImpl);
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({ error: "not_in_room" });
+    expect(fake.calls).toEqual([]);
+    expect(rooms.names).toEqual(["999"]);
+  });
+
+  it("denies a guest whose invite expired with 403 not_in_room", async () => {
+    const rooms = new FakeTurnNamespace(false, {
+      "333": { invites: [{ uid: 333, expires: Math.floor(Date.now() / 1000) - 10 }] },
+    });
+    const fake = fakeFetch([{ url: "credentials/generate-ice-servers", status: 200, body: UPSTREAM }]);
+    const response = await handleTurn(request(await sessionCookie(333, "expired")), turnEnv(rooms), fake.fetchImpl);
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({ error: "not_in_room" });
+    expect(fake.calls).toEqual([]);
+  });
+
+  it("serves a host bearer while its room holds a paired device", async () => {
+    const rooms = new FakeTurnNamespace(false, { "456": { devices: [{ uid: 456, login: "host-user" }] } });
+    const fake = githubStubs({ id: 456, login: "host-user" });
     const env = turnEnv(rooms);
     const first = await handleTurn(request(undefined, "gho_valid"), env, fake.fetchImpl);
     expect(first.status).toBe(200);
@@ -97,71 +153,80 @@ describe("GET /turn", () => {
     expect(rooms.names).toEqual(["456", "456"]);
   });
 
-  it("denies a stranger whose room holds no host", async () => {
-    const rooms = new FakeTurnNamespace(false);
-    const fake = fakeFetch([{ url: "credentials/generate-ice-servers", status: 200, body: UPSTREAM }]);
-    const session = await signSession(123, "stranger", SECRET, Math.floor(Date.now() / 1000));
-    const response = await handleTurn(request(`cr_session=${session}`), turnEnv(rooms), fake.fetchImpl);
-    expect(response.status).toBe(403);
-    expect(await response.json()).toEqual({ error: "no_host" });
-    expect(fake.calls).toEqual([]);
-    expect(rooms.names).toEqual(["123"]);
-  });
-
-  it("denies a host bearer when its room holds no host", async () => {
-    const rooms = new FakeTurnNamespace(false);
-    const fake = fakeFetch([
-      { url: "credentials/generate-ice-servers", status: 200, body: UPSTREAM },
-      { url: "api.github.com/user", status: 200, body: { id: 456, login: "host-user" } },
-    ]);
+  it("denies a host bearer with 403 no_paired_device when its room has no device", async () => {
+    const rooms = new FakeTurnNamespace(false, { "456": { guestAllow: [789] } });
+    const fake = githubStubs({ id: 456, login: "host-user" });
     const response = await handleTurn(request(undefined, "gho_valid"), turnEnv(rooms), fake.fetchImpl);
     expect(response.status).toBe(403);
-    expect(await response.json()).toEqual({ error: "no_host" });
+    expect(await response.json()).toEqual({ error: "no_paired_device" });
     expect(fake.calls.filter((url) => url.includes("credentials/generate-ice-servers"))).toEqual([]);
   });
 
   it("fails closed when the room probe throws, 500s or malforms", async () => {
     for (const behavior of ["throw", "bad-status", "malformed"] as const) {
-      const rooms = new FakeTurnNamespace(behavior);
-      const fake = fakeFetch([{ url: "credentials/generate-ice-servers", status: 200, body: UPSTREAM }]);
-      const session = await signSession(123, "octo", SECRET, Math.floor(Date.now() / 1000));
-      const response = await handleTurn(request(`cr_session=${session}`), turnEnv(rooms), fake.fetchImpl);
-      expect(response.status).toBe(403);
-      expect(await response.json()).toEqual({ error: "no_host" });
-      expect(fake.calls).toEqual([]);
+      const sessionRooms = new FakeTurnNamespace(behavior);
+      const sessionFake = fakeFetch([{ url: "credentials/generate-ice-servers", status: 200, body: UPSTREAM }]);
+      const sessionResponse = await handleTurn(
+        request(await sessionCookie(123, "octo")),
+        turnEnv(sessionRooms),
+        sessionFake.fetchImpl,
+      );
+      expect(sessionResponse.status).toBe(403);
+      expect(await sessionResponse.json()).toEqual({ error: "not_in_room" });
+      expect(sessionFake.calls).toEqual([]);
+
+      const bearerRooms = new FakeTurnNamespace(behavior);
+      const bearerFake = githubStubs({ id: 456, login: "host-user" });
+      const bearerResponse = await handleTurn(request(undefined, "gho_valid"), turnEnv(bearerRooms), bearerFake.fetchImpl);
+      expect(bearerResponse.status).toBe(403);
+      expect(await bearerResponse.json()).toEqual({ error: "no_paired_device" });
+      expect(bearerFake.calls.filter((url) => url.includes("credentials/generate-ice-servers"))).toEqual([]);
     }
+  });
+
+  it("accepts the legacy cr_session name on plaintext http", async () => {
+    const rooms = new FakeTurnNamespace(true);
+    const fake = fakeFetch([{ url: "credentials/generate-ice-servers", status: 200, body: UPSTREAM }]);
+    const session = await signSession(123, "stranger", SECRET, Math.floor(Date.now() / 1000));
+    const headers = new Headers({ cookie: `cr_session=${session}`, origin: ORIGIN });
+    const req = new Request(new URL("/turn", "http://127.0.0.1/"), { headers });
+    const response = await handleTurn(req, turnEnv(rooms), fake.fetchImpl);
+    expect(response.status).toBe(200);
+    expect(rooms.names).toEqual(["123"]);
   });
 
   it("refuses the 21st grant within the hour with 429", async () => {
     const rooms = new FakeTurnNamespace(true);
     const fake = fakeFetch([{ url: "credentials/generate-ice-servers", status: 200, body: UPSTREAM }]);
     const env = turnEnv(rooms);
-    const session = await signSession(123, "octo", SECRET, Math.floor(Date.now() / 1000));
+    const cookie = await sessionCookie(123, "octo");
     for (let index = 0; index < 20; index += 1) {
-      const response = await handleTurn(request(`cr_session=${session}`), env, fake.fetchImpl);
+      const response = await handleTurn(request(cookie), env, fake.fetchImpl);
       expect(response.status).toBe(200);
     }
-    const limited = await handleTurn(request(`cr_session=${session}`), env, fake.fetchImpl);
+    const limited = await handleTurn(request(cookie), env, fake.fetchImpl);
     expect(limited.status).toBe(429);
     expect(await limited.json()).toEqual({ error: "rate_limited" });
     expect(fake.calls).toHaveLength(20);
     expect(rooms.names).toHaveLength(21);
+    expect(rooms.probed.filter((path) => path === TURN_PROBE_PATH)).toHaveLength(21);
+    expect(rooms.probed.filter((path) => path === TURN_GRANT_PATH)).toHaveLength(20 * 2 + 1);
   });
 
   it("counts only successful grants against the quota", async () => {
     const rooms = new FakeTurnNamespace(true);
     const env = turnEnv(rooms);
-    const session = await signSession(123, "octo", SECRET, Math.floor(Date.now() / 1000));
+    const cookie = await sessionCookie(123, "octo");
     const failing = fakeFetch([{ url: "credentials/generate-ice-servers", status: 500, body: {} }]);
-    expect(await (await handleTurn(request(`cr_session=${session}`), env, failing.fetchImpl)).json()).toEqual({
+    expect(await (await handleTurn(request(cookie), env, failing.fetchImpl)).json()).toEqual({
       error: "turn_unavailable",
     });
     const succeeding = fakeFetch([{ url: "credentials/generate-ice-servers", status: 200, body: UPSTREAM }]);
     for (let index = 0; index < 20; index += 1) {
-      const response = await handleTurn(request(`cr_session=${session}`), env, succeeding.fetchImpl);
+      const response = await handleTurn(request(cookie), env, succeeding.fetchImpl);
       expect(response.status).toBe(200);
     }
-    const limited = await handleTurn(request(`cr_session=${session}`), env, succeeding.fetchImpl);
+    const limited = await handleTurn(request(cookie), env, succeeding.fetchImpl);
     expect(limited.status).toBe(429);
   });
 
@@ -169,14 +234,30 @@ describe("GET /turn", () => {
     const rooms = new FakeTurnNamespace(true);
     const fake = fakeFetch([{ url: "credentials/generate-ice-servers", status: 200, body: UPSTREAM }]);
     const env = turnEnv(rooms);
-    const now = Math.floor(Date.now() / 1000);
-    const first = await signSession(111, "first", SECRET, now);
-    const second = await signSession(222, "second", SECRET, now);
+    const first = await sessionCookie(111, "first");
+    const second = await sessionCookie(222, "second");
     for (let index = 0; index < 20; index += 1) {
-      expect((await handleTurn(request(`cr_session=${first}`), env, fake.fetchImpl)).status).toBe(200);
+      expect((await handleTurn(request(first), env, fake.fetchImpl)).status).toBe(200);
     }
-    expect((await handleTurn(request(`cr_session=${first}`), env, fake.fetchImpl)).status).toBe(429);
-    expect((await handleTurn(request(`cr_session=${second}`), env, fake.fetchImpl)).status).toBe(200);
+    expect((await handleTurn(request(first), env, fake.fetchImpl)).status).toBe(429);
+    expect((await handleTurn(request(second), env, fake.fetchImpl)).status).toBe(200);
+  });
+
+  it("keeps the counter across a fresh worker isolate over the same rooms", async () => {
+    const rooms = new FakeTurnNamespace(true);
+    const env = turnEnv(rooms);
+    const cookie = await sessionCookie(123, "octo");
+    const upstream = () =>
+      fakeFetch([{ url: "credentials/generate-ice-servers", status: 200, body: UPSTREAM }]).fetchImpl;
+    for (let index = 0; index < 20; index += 1) {
+      const response = await handleTurn(request(cookie), env, upstream());
+      expect(response.status).toBe(200);
+    }
+    vi.resetModules();
+    const fresh = await import("../src/turn.js");
+    const limited = await fresh.handleTurn(request(cookie), env, upstream());
+    expect(limited.status).toBe(429);
+    expect(await limited.json()).toEqual({ error: "rate_limited" });
   });
 
   it("answers 502 when the upstream fails, without forwarding its body", async () => {
@@ -184,8 +265,7 @@ describe("GET /turn", () => {
     const fake = fakeFetch([
       { url: "credentials/generate-ice-servers", status: 500, body: { internal: "details" } },
     ]);
-    const session = await signSession(123, "octo", SECRET, Math.floor(Date.now() / 1000));
-    const response = await handleTurn(request(`cr_session=${session}`), turnEnv(rooms), fake.fetchImpl);
+    const response = await handleTurn(request(await sessionCookie(123, "octo")), turnEnv(rooms), fake.fetchImpl);
     expect(response.status).toBe(502);
     expect(await response.json()).toEqual({ error: "turn_unavailable" });
   });
@@ -203,9 +283,8 @@ describe("GET /turn", () => {
   it("turn_accepts_same_origin_get_without_origin", async () => {
     const rooms = new FakeTurnNamespace(true);
     const fake = fakeFetch([{ url: "credentials/generate-ice-servers", status: 200, body: UPSTREAM }]);
-    const session = await signSession(123, "octo", SECRET, Math.floor(Date.now() / 1000));
     const response = await handleTurn(
-      request(`cr_session=${session}`, undefined, null, { "sec-fetch-site": "same-origin" }),
+      request(await sessionCookie(123, "octo"), undefined, null, { "sec-fetch-site": "same-origin" }),
       turnEnv(rooms),
       fake.fetchImpl,
     );
@@ -219,9 +298,8 @@ describe("GET /turn", () => {
   it("turn_rejects_missing_origin_without_fetch_metadata", async () => {
     const rooms = new FakeTurnNamespace(true);
     const fake = fakeFetch([{ url: "credentials/generate-ice-servers", status: 200, body: UPSTREAM }]);
-    const session = await signSession(123, "octo", SECRET, Math.floor(Date.now() / 1000));
     const response = await handleTurn(
-      request(`cr_session=${session}`, undefined, null),
+      request(await sessionCookie(123, "octo"), undefined, null),
       turnEnv(rooms),
       fake.fetchImpl,
     );
@@ -234,9 +312,8 @@ describe("GET /turn", () => {
   it("turn_rejects_cross_site_without_origin", async () => {
     const rooms = new FakeTurnNamespace(true);
     const fake = fakeFetch([{ url: "credentials/generate-ice-servers", status: 200, body: UPSTREAM }]);
-    const session = await signSession(123, "octo", SECRET, Math.floor(Date.now() / 1000));
     const response = await handleTurn(
-      request(`cr_session=${session}`, undefined, null, { "sec-fetch-site": "cross-site" }),
+      request(await sessionCookie(123, "octo"), undefined, null, { "sec-fetch-site": "cross-site" }),
       turnEnv(rooms),
       fake.fetchImpl,
     );
@@ -248,10 +325,7 @@ describe("GET /turn", () => {
 
   it("turn_keeps_bearer_without_origin", async () => {
     const rooms = new FakeTurnNamespace(true);
-    const fake = fakeFetch([
-      { url: "credentials/generate-ice-servers", status: 200, body: UPSTREAM },
-      { url: "api.github.com/user", status: 200, body: { id: 456, login: "host-user" } },
-    ]);
+    const fake = githubStubs({ id: 456, login: "host-user" });
     const response = await handleTurn(
       request(undefined, "gho_valid", null),
       turnEnv(rooms),
@@ -261,5 +335,138 @@ describe("GET /turn", () => {
     expect(await response.json()).toEqual({
       iceServers: [...UPSTREAM.iceServers, { urls: "stun:stun.cloudflare.com:3478" }],
     });
+  });
+});
+
+describe("GET /turn bearer checks", () => {
+  const withIp = { "CF-Connecting-IP": TEST_IP };
+
+  function bearerRooms(): FakeTurnNamespace {
+    return new FakeTurnNamespace(false, { "456": { devices: [{ uid: 456, login: "host-user" }] } });
+  }
+
+  function rejectedFetch() {
+    return fakeFetch([{ url: "api.github.com/user", status: 401, body: { message: "Bad" } }]);
+  }
+
+  it("answers 401 for a rejected bearer", async () => {
+    const rooms = bearerRooms();
+    const fake = rejectedFetch();
+    const response = await handleTurn(
+      request(undefined, "gho_bad", ORIGIN, withIp),
+      turnEnv(rooms),
+      fake.fetchImpl,
+    );
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error: "unauthorized" });
+    expect(rooms.names).toEqual([]);
+  });
+
+  it("answers 401 for a token issued to another app", async () => {
+    const rooms = bearerRooms();
+    const fake = fakeFetch([
+      { url: "api.github.com/user", status: 200, body: { id: 456, login: "host-user" } },
+      { url: "applications/", status: 404, body: { message: "Not Found" } },
+    ]);
+    const response = await handleTurn(
+      request(undefined, "gho_foreign", ORIGIN, withIp),
+      turnEnv(rooms),
+      fake.fetchImpl,
+    );
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error: "unauthorized" });
+    expect(rooms.names).toEqual([]);
+  });
+
+  it("answers 503 with Retry-After 30 when GitHub cannot be asked", async () => {
+    const forbidden = fakeFetch([{ url: "api.github.com/user", status: 403, body: {} }]);
+    const failing = fakeFetch([{ url: "api.github.com/user", status: 500, body: {} }]);
+    const throwing = (async (): Promise<Response> => {
+      throw new Error("network down");
+    }) as unknown as typeof fetch;
+    for (const fetchImpl of [forbidden.fetchImpl, failing.fetchImpl, throwing]) {
+      const rooms = bearerRooms();
+      const response = await handleTurn(
+        request(undefined, "gho_flaky", ORIGIN, withIp),
+        turnEnv(rooms),
+        fetchImpl,
+      );
+      expect(response.status).toBe(503);
+      expect(await response.json()).toEqual({ error: "upstream" });
+      expect(response.headers.get("retry-after")).toBe("30");
+      expect(rooms.names).toEqual([]);
+    }
+  });
+
+  it("answers 429 on the 11th rejection without asking GitHub", async () => {
+    const rooms = bearerRooms();
+    const limit = new FakeHostRateLimitNamespace();
+    const env = turnEnv(rooms, limit);
+    const fake = rejectedFetch();
+    for (let index = 0; index < 10; index += 1) {
+      const response = await handleTurn(
+        request(undefined, "gho_bad", ORIGIN, withIp),
+        env,
+        fake.fetchImpl,
+      );
+      expect(response.status).toBe(401);
+    }
+    const before = fake.calls.length;
+    const limited = await handleTurn(request(undefined, "gho_bad", ORIGIN, withIp), env, fake.fetchImpl);
+    expect(limited.status).toBe(429);
+    expect(await limited.json()).toEqual({ error: "rate_limited" });
+    const retryAfter = Number(limited.headers.get("retry-after"));
+    expect(retryAfter).toBeGreaterThan(0);
+    expect(retryAfter).toBeLessThanOrEqual(600);
+    expect(fake.calls).toHaveLength(before);
+    expect(rooms.names).toEqual([]);
+    expect(limit.names.length).toBeGreaterThan(0);
+  });
+
+  it("leaves a different address unaffected", async () => {
+    const rooms = bearerRooms();
+    const env = turnEnv(rooms);
+    const fake = rejectedFetch();
+    for (let index = 0; index < 10; index += 1) {
+      await handleTurn(request(undefined, "gho_bad", ORIGIN, withIp), env, fake.fetchImpl);
+    }
+    const before = fake.calls.length;
+    const other = await handleTurn(
+      request(undefined, "gho_bad", ORIGIN, { "CF-Connecting-IP": OTHER_IP }),
+      env,
+      fake.fetchImpl,
+    );
+    expect(other.status).toBe(401);
+    expect(fake.calls).toHaveLength(before + 1);
+    const spent = await handleTurn(request(undefined, "gho_bad", ORIGIN, withIp), env, fake.fetchImpl);
+    expect(spent.status).toBe(429);
+    expect(fake.calls).toHaveLength(before + 1);
+  });
+
+  it("counts a pass as nothing: the window slides past a success", async () => {
+    const rooms = bearerRooms();
+    const env = turnEnv(rooms);
+    const rejected = rejectedFetch();
+    const valid = githubStubs({ id: 456, login: "host-user" });
+    for (let index = 0; index < 9; index += 1) {
+      expect(
+        (await handleTurn(request(undefined, "gho_bad", ORIGIN, withIp), env, rejected.fetchImpl))
+          .status,
+      ).toBe(401);
+    }
+    expect(
+      (await handleTurn(request(undefined, "gho_valid", ORIGIN, withIp), env, valid.fetchImpl)).status,
+    ).toBe(200);
+    expect(
+      (await handleTurn(request(undefined, "gho_bad", ORIGIN, withIp), env, rejected.fetchImpl))
+        .status,
+    ).toBe(401);
+    const limited = await handleTurn(
+      request(undefined, "gho_bad", ORIGIN, withIp),
+      env,
+      rejected.fetchImpl,
+    );
+    expect(limited.status).toBe(429);
+    expect(await limited.json()).toEqual({ error: "rate_limited" });
   });
 });

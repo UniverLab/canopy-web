@@ -5,8 +5,21 @@
  * other module, it belongs here instead.
  */
 
-/** Signed session cookie set by the OAuth callback. */
-export const SESSION_COOKIE = "cr_session";
+/**
+ * Signed session cookie set by the OAuth callback. The `__Host-` prefix
+ * binds the cookie to the host: browsers only send it over Secure with
+ * `Path=/` and no `Domain`, so a request carrying the old `cr_session`
+ * name arrives without a session and signs in again.
+ */
+export const SESSION_COOKIE = "__Host-cr_session";
+
+/**
+ * Previous session cookie name, accepted only on plaintext `http:` requests
+ * (local `wrangler dev` and the serve suite): browsers refuse to store the
+ * `Secure` `__Host-` cookie without TLS, so no real browser can present it
+ * there. Never accepted on `https:`, where `__Host-` is available.
+ */
+export const LEGACY_SESSION_COOKIE = "cr_session";
 
 /** Readable session-presence hint mirroring the session cookie (value "1"). */
 export const SESSION_HINT_COOKIE = "cr_hint";
@@ -23,12 +36,22 @@ export const RELAY_LOGIN_HEADER = "X-Relay-Login";
 export const RELAY_UID_HEADER = "X-Relay-Uid";
 /** SHA-256 hex of the guest's invite code; set only on guest forwards. */
 export const RELAY_INVITE_HASH_HEADER = "X-Relay-Invite-Hash";
+/** The session's jti, set on device forwards whose cookie carries one. */
+export const RELAY_JTI_HEADER = "X-Relay-Jti";
+/** The session's unix expiry, set beside the jti on device forwards. */
+export const RELAY_EXP_HEADER = "X-Relay-Exp";
 
 /** Largest accepted WebSocket frame, in bytes. */
 export const FRAME_MAX_BYTES = 65536;
 
 /** Most device sockets a room holds; the next one is refused. */
 export const MAX_DEVICES = 8;
+
+/** Most distinct host ids a room holds; the next one is refused. */
+export const MAX_HOSTS = 8;
+
+/** Coalescing window for the hosts broadcast, in milliseconds. */
+export const HOSTS_DELAY_MS = 250;
 
 /** Most guest sockets a room holds; counted apart from devices. */
 export const MAX_GUESTS = 8;
@@ -49,7 +72,7 @@ export const SOCKET_RATE_WINDOW_MS = 10000;
 export const HOST_CACHE_TTL_S = 300;
 
 /** Error codes the relay itself sends. */
-export type RelayErrorCode = "no_target" | "too_large" | "rate_limited" | "bad_frame" | "forbidden";
+export type RelayErrorCode = "no_target" | "too_large" | "rate_limited" | "bad_frame" | "forbidden" | "too_many_hosts";
 
 /** An envelope a client sends: a target plus an opaque body. */
 export interface IncomingFrame {
@@ -77,6 +100,9 @@ export interface RoomAttachment {
   /** The browser's GitHub login and id; set on device and guest sockets. */
   login?: string;
   uid?: number;
+  /** The session jti and unix expiry; set on device sockets whose cookie carries them. */
+  jti?: string;
+  exp?: number;
   /** The frame budget, lazily set at the first frame: tokens left and when. */
   rate?: { tokens: number; at: number };
 }
@@ -85,7 +111,44 @@ export interface RoomAttachment {
 export interface HostItem {
   host_id: string;
   label: string;
+  /**
+   * Present only when the host's sign-in expired: `needs_login`. Omitted
+   * for online hosts; older clients ignore the field.
+   */
+  state?: string;
 }
+
+/**
+ * The fixed-name UserRoom holding the host directory: host_id to uid and
+ * label. A 401 carries no uid, so the Worker cannot address the owner's
+ * room; it reads this room first, then writes the rejection to the uid
+ * room. Success writes here.
+ */
+export const HOST_DIRECTORY_ROOM_NAME = "host-directory";
+
+/** The Worker records a verified host here: `{host_id, uid, label}`. */
+export const HOST_SEEN_PATH = "/internal/host-seen";
+
+/** The Worker records a rejected host here: `{host_id, label, rejected_at}`. */
+export const HOST_REJECTED_PATH = "/internal/host-rejected";
+
+/** Logout tells the caller's room to close one session: `POST ?jti=...`. */
+export const SESSION_LOGOUT_PATH = "/internal/session-logout";
+
+/** The Worker looks a host id up here: `GET ?host_id=...` answers `{uid, label}` or 404. */
+export const HOST_LOOKUP_PATH = "/internal/host-lookup";
+
+/** Storage key holding the rejected hosts map in a uid room. */
+export const HOST_REJECTED_KEY = "hostRejected";
+
+/** Storage key holding the host directory map in the directory room. */
+export const HOST_DIRECTORY_KEY = "hostDirectory";
+
+/** Most rejected hosts one uid room keeps; older entries prune first. */
+export const MAX_REJECTED_HOSTS = 20;
+
+/** Most directory entries the directory room keeps; older entries prune first. */
+export const MAX_DIRECTORY_HOSTS = 500;
 
 /**
  * The security headers every response carries.
@@ -113,7 +176,8 @@ export const SECURITY_HEADERS: Record<string, string> = {
   "content-security-policy":
     "default-src 'self'; connect-src 'self' wss://remote.univerlab.org https://graphs.univerlab.org; " +
     "img-src 'self' data: blob:; style-src 'self'; style-src-attr 'unsafe-inline'; " +
-    "style-src-elem 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'",
+    "style-src-elem 'self' 'unsafe-inline'; script-src 'self'; media-src 'self' blob:; " +
+    "frame-src blob:; frame-ancestors 'none'",
   "referrer-policy": "no-referrer",
   "x-content-type-options": "nosniff",
 };

@@ -303,23 +303,17 @@ export interface GuestOfferEnvelope {
   [key: string]: unknown;
 }
 
-// The fake host's answer to a guest offer in the new shape: it reads the
-// signature off the offer body (no device_id field exists anymore) and
-// signs the answer over the device id and that signature, the way the
-// hub's guest path does.
+// The answer a real host sends a guest (guest_answer_body): signed for
+// `guest-<uid>` with an empty offer-signature slot, plus the host key.
 export async function answerGuestOffer(
   host: TestHost,
-  deviceId: string,
-  offer: GuestOfferEnvelope,
+  uid: number,
   sdp: string,
 ): Promise<{ t: "answer"; sdp: string; sig: string; host_spki: string }> {
-  if (typeof offer.sig !== "string") {
-    throw new Error("guest offer carries no signature");
-  }
   return {
     t: "answer",
     sdp,
-    sig: await signTestAnswer(host.privateKey, deviceId, offer.sig, sdp),
+    sig: await signTestAnswer(host.privateKey, `guest-${uid}`, "", sdp),
     host_spki: host.record.host_spki,
   };
 }

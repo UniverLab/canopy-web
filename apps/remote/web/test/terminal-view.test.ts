@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { afterEach, describe, expect, it } from "vitest";
 import {
-  clampOwnerZoom,
   clampZoom,
   classifyTouchGesture,
   computeFitScale,
@@ -11,6 +10,7 @@ import {
   fitFloor,
   flingVelocity,
   MAX_ZOOM,
+  OWNED_HARD_MAX_COLS,
   OWNED_MAX_COLS,
   OWNED_MAX_ROWS,
   OWNED_MIN_COLS,
@@ -175,13 +175,6 @@ describe("scale math", () => {
     expect(fitFloor()).toBe(1);
   });
 
-  it("floors the owner zoom at one", () => {
-    expect(clampOwnerZoom(0.5)).toBe(1);
-    expect(clampOwnerZoom(1)).toBe(1);
-    expect(clampOwnerZoom(2)).toBe(2);
-    expect(clampOwnerZoom(99)).toBe(MAX_ZOOM);
-  });
-
   it("derives zoom from a pinch", () => {
     expect(zoomFromPinch(100, 200, 1)).toBe(2);
     // Pinching closed stops at the fitted floor, never past the panel.
@@ -222,18 +215,26 @@ describe("owned size", () => {
   it("fits whole cells into the panel", () => {
     // 372 × 337 CSS px at 8.4 × 17 px cells: 44 columns, 19 rows.
     expect(computeOwnedSize(372, 337, 8.4, 17)).toEqual({ cols: 44, rows: 19 });
-    // A part cell never counts; an exact fit does despite float error.
-    expect(computeOwnedSize(100, 100, 8, 16)).toEqual({ cols: 20, rows: 6 });
+    // A part cell never counts; an exact fit does despite float error. A
+    // panel narrower than the minimum still asserts the minimum.
+    expect(computeOwnedSize(100, 100, 8, 16)).toEqual({ cols: 40, rows: 6 });
     expect(computeOwnedSize(336, 340, 8.4, 17)).toEqual({ cols: 40, rows: 20 });
   });
 
   it("clamps to sane bounds", () => {
     expect(computeOwnedSize(50, 30, 8, 16)).toEqual({ cols: OWNED_MIN_COLS, rows: OWNED_MIN_ROWS });
     expect(computeOwnedSize(100_000, 100_000, 8, 16)).toEqual({
-      cols: OWNED_MAX_COLS,
+      cols: OWNED_HARD_MAX_COLS,
       rows: OWNED_MAX_ROWS,
     });
-    expect([OWNED_MIN_COLS, OWNED_MAX_COLS, OWNED_MIN_ROWS, OWNED_MAX_ROWS]).toEqual([20, 500, 5, 200]);
+    expect([OWNED_MIN_COLS, OWNED_MAX_COLS, OWNED_MIN_ROWS, OWNED_MAX_ROWS]).toEqual([40, 120, 5, 200]);
+    expect(OWNED_HARD_MAX_COLS).toBe(500);
+  });
+
+  it("measures past the phone maximum for a wide screen", () => {
+    // 2000 × 340 CSS px at 8.4 × 17 px cells: 238 columns, 20 rows. The
+    // phone slider still caps at 120; the wide screen raises it to these.
+    expect(computeOwnedSize(2000, 340, 8.4, 17)).toEqual({ cols: 238, rows: 20 });
   });
 
   it("is unknown until both the panel and the cell are measured", () => {
@@ -248,7 +249,7 @@ describe("control width", () => {
   it("set_owned_width_names_cols_outright_and_keeps_fitted_rows", () => {
     expect(setOwnedWidth({ cols: 44, rows: 19 }, 44)).toEqual({ cols: 44, rows: 19 });
     expect(setOwnedWidth({ cols: 44, rows: 19 }, 100)).toEqual({ cols: 100, rows: 19 });
-    expect(setOwnedWidth({ cols: 44, rows: 19 }, 180)).toEqual({ cols: 180, rows: 19 });
+    expect(setOwnedWidth({ cols: 44, rows: 19 }, 180)).toEqual({ cols: 120, rows: 19 });
     // Rounds rather than truncates.
     expect(setOwnedWidth({ cols: 44, rows: 19 }, 72.5)).toEqual({ cols: 73, rows: 19 });
     // Never below the floor nor above the ceiling; rows always fitted.
@@ -257,9 +258,13 @@ describe("control width", () => {
       rows: 6,
     });
     expect(setOwnedWidth({ cols: 400, rows: 150 }, 900)).toEqual({
-      cols: OWNED_MAX_COLS,
+      cols: 120,
       rows: 150,
     });
+    // A wide screen raises the ceiling to the fitted cols.
+    expect(setOwnedWidth({ cols: 238, rows: 20 }, 238, 238)).toEqual({ cols: 238, rows: 20 });
+    expect(setOwnedWidth({ cols: 238, rows: 20 }, 900, 238)).toEqual({ cols: 238, rows: 20 });
+    expect(setOwnedWidth({ cols: 238, rows: 20 }, 180, 238)).toEqual({ cols: 180, rows: 20 });
     // Not a width at all: the grid stays as it was.
     expect(setOwnedWidth({ cols: 44, rows: 19 }, Number.NaN)).toEqual({ cols: 44, rows: 19 });
   });
@@ -743,6 +748,8 @@ describe("TerminalView", () => {
     }
     Object.defineProperty(fit, "clientWidth", { value: panelW, configurable: true });
     Object.defineProperty(fit, "clientHeight", { value: panelH, configurable: true });
+    Object.defineProperty(parent, "clientWidth", { value: panelW + 16, configurable: true });
+    Object.defineProperty(parent, "clientHeight", { value: panelH, configurable: true });
     Object.defineProperty(host, "scrollWidth", { get: () => handle.cols * 8, configurable: true });
     Object.defineProperty(host, "scrollHeight", { get: () => handle.rows * 16, configurable: true });
     return { fit, host };
@@ -809,42 +816,17 @@ describe("TerminalView", () => {
     }
   });
 
-  it("renders a size owner at its base scale times the zoom, never width-fitted", () => {
+  it("returns every resize to the fitted scale", () => {
     const { parent, view, handles } = setup();
     view.mount(parent, 80, 24);
     const handle = handles[0]!;
-    const { host } = layOut(parent, handle, 400, 320);
-    view.refit();
-    expect(host.style.transform).toBe(`scale(${400 / 640})`);
-    view.setSizeOwner(true);
-    expect(view.isSizeOwner).toBe(true);
-    expect(parent.dataset.sizeOwner).toBe("true");
-    expect(host.style.transform).toBe("scale(1)");
-    handle.baseScale = 0.5;
-    view.setZoom(1.5);
-    expect(host.style.transform).toBe("scale(0.75)");
-    // Off again: back to following the host's size, fitted to the width.
-    view.setSizeOwner(false);
-    expect(parent.dataset.sizeOwner).toBeUndefined();
-    expect(host.style.transform).toBe(`scale(${(400 / 640) * 1.5})`);
-    view.setSizeOwner(true);
-    view.dispose();
-    expect(parent.dataset.sizeOwner).toBeUndefined();
-    expect(view.isSizeOwner).toBe(false);
-  });
-
-  it("never renders a size owner below its natural scale", () => {
-    const { parent, view, handles } = setup();
-    view.mount(parent, 80, 24);
-    const handle = handles[0]!;
-    const { host } = layOut(parent, handle, 400, 320);
-    view.setSizeOwner(true);
-    // Zooming out of a fitted grid would leave the card half empty with
-    // no way back: the owner renders at its natural scale instead.
-    view.setZoom(0.5);
-    expect(host.style.transform).toBe("scale(1)");
+    layOut(parent, handle, 400, 320);
     view.setZoom(2);
-    expect(host.style.transform).toBe("scale(2)");
+    expect(view.currentZoom).toBe(2);
+    // A resize — own or from another client — drops the zoom back to the
+    // fitted scale instead of stranding a magnified grid on a new size.
+    expect(view.resize(90, 30)).toBe(true);
+    expect(view.currentZoom).toBe(1);
     view.dispose();
   });
 
@@ -884,9 +866,9 @@ describe("TerminalView", () => {
     view.setZoom(2);
     expect(handle.scrolledToBottom).toBe(2);
     expect(parent.scrollTop).toBe(600);
-    // Toggling size owner reflows the fit box and still pins the tail.
+    // A resize reflows the fit box and still pins the tail.
     parent.scrollTop = 80;
-    view.setSizeOwner(true);
+    view.resize(90, 30);
     expect(handle.scrolledToBottom).toBe(3);
     expect(parent.scrollTop).toBe(600);
     // Scrolled up into history, a zoom never yanks the viewport.
@@ -937,6 +919,38 @@ describe("TerminalView", () => {
     view.zoomOut();
     view.setZoom(2);
     expect(zooms).toBe(3);
+    view.dispose();
+  });
+});
+
+describe("bracketed paste tracking", () => {
+  const bytes = (text: string): Uint8Array => new TextEncoder().encode(text);
+
+  it("is unknown until the first mode report", () => {
+    const { view } = setup();
+    expect(view.bracketedPasteOn()).toBe(false);
+    view.write(bytes("hello"));
+    expect(view.bracketedPasteOn()).toBe(false);
+    view.dispose();
+  });
+
+  it("follows the host's DECSET and DECRST of mode 2004", () => {
+    const { view } = setup();
+    view.write(bytes("\x1b[?2004h"));
+    expect(view.bracketedPasteOn()).toBe(true);
+    view.write(bytes("some output"));
+    expect(view.bracketedPasteOn()).toBe(true);
+    view.write(bytes("\x1b[?2004l"));
+    expect(view.bracketedPasteOn()).toBe(false);
+    view.dispose();
+  });
+
+  it("takes the last report in one chunk", () => {
+    const { view } = setup();
+    view.write(bytes("\x1b[?2004h\x1b[?2004l"));
+    expect(view.bracketedPasteOn()).toBe(false);
+    view.write(bytes("\x1b[?2004l\x1b[?2004h"));
+    expect(view.bracketedPasteOn()).toBe(true);
     view.dispose();
   });
 });

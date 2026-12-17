@@ -75,13 +75,39 @@ function esc(text: string): string {
     .replace(/"/g, "&quot;");
 }
 
-/** The done/total fraction and the bar behind it, as one fragment. */
+/** The done/total fraction and the bar behind it, as one fragment. The
+ * text always counts specs; the bar fills from the running spec's node
+ * progress when the host sends it, falling back to done/total. */
 function progress(summary: GraphSummary): string {
-  const total = summary.total <= 0 ? 0 : summary.total;
-  const done = Math.min(summary.done, total);
-  const percent = total === 0 ? 0 : Math.round((done / total) * 100);
+  const count = `<span class="graph-count">${summary.done}/${summary.total}</span>`;
+  // Invalid counters read as absent, exactly like the parser treats them:
+  // only non-negative integers steer the bar.
+  const nodeDone = summary.node_done;
+  const nodeTotal = summary.node_total;
+  const nodesValid =
+    nodeDone !== undefined &&
+    nodeTotal !== undefined &&
+    Number.isInteger(nodeDone) &&
+    Number.isInteger(nodeTotal) &&
+    nodeDone >= 0 &&
+    nodeTotal >= 0;
+  if (nodesValid) {
+    if (nodeTotal === 0) {
+      return count;
+    }
+    const clamped = Math.min(nodeDone, nodeTotal);
+    const percent = Math.min(100, Math.round((clamped / nodeTotal) * 100));
+    return (
+      count +
+      `<span class="progress" role="presentation">` +
+      `<span class="progress-fill" style="width:${percent}%"></span></span>`
+    );
+  }
+  const total = Math.max(summary.total, 0);
+  const done = Math.min(Math.max(summary.done, 0), total);
+  const percent = total === 0 ? 0 : Math.min(100, Math.round((done / total) * 100));
   return (
-    `<span class="graph-count">${summary.done}/${summary.total}</span>` +
+    count +
     `<span class="progress" role="presentation">` +
     `<span class="progress-fill" style="width:${percent}%"></span></span>`
   );

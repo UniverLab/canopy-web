@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// Every remote view ends in the UniverLab footer: the sessions home (both
-// tabs), the session shell, the graph and SysInfo views, and the guest
-// list and session. The footer sits at the end of the scroll — after the
+// Every remote view but the full-screen session ends in the UniverLab
+// footer: the sessions home (both tabs), the graph and SysInfo views, and
+// the guest list and session. The footer sits at the end of the scroll — after the
 // main in the DOM and below it on the page — so it never overlays the
 // terminal, the key bar, the size row or the session list, and the
 // terminal keeps its size. Phone assertions run at 390 px, the reference
@@ -62,9 +62,7 @@ test("ends the sessions home, both tabs, in the footer at 390x844", async ({ pag
   expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
 });
 
-test("keeps the session's terminal, key bar and size row above the footer at 390x844", async ({
-  page,
-}) => {
+test("leaves the session full screen: no header, no footer at 390x844", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/fake.html");
   await expect(page.locator('[data-session="smoke"]')).toBeVisible();
@@ -76,23 +74,21 @@ test("keeps the session's terminal, key bar and size row above the footer at 390
   if (!(await page.locator("#keybar").isVisible())) {
     await page.locator("#term-keys").click();
   }
-  await expectFooterAfterMain(page);
-  // Top to bottom: terminal, key bar, size row, then the footer — the
-  // footer never overlays any of them, and the terminal keeps its height.
-  const [term, keys, size, footer] = await vboxes(page, [
-    "#term-pane",
-    "#keybar",
-    ".term-size",
-    "footer.look-colophon",
-  ]);
+  // Full screen: neither the header nor the footer renders in a session.
+  await expect(page.locator(".topbar")).toHaveCount(0);
+  await expect(page.locator("#app > footer.look-colophon")).toHaveCount(0);
+  // Top to bottom: terminal, key bar, size row — nothing overlays any of
+  // them, the terminal keeps its height, and the view fills the viewport.
+  const [term, keys, size] = await vboxes(page, ["#term-pane", "#keybar", ".term-size"]);
+  const view = await page.locator("main.session-view").boundingBox();
   expect(term).not.toBeNull();
   expect(keys).not.toBeNull();
   expect(size).not.toBeNull();
-  expect(footer).not.toBeNull();
   expect(term!.bottom).toBeLessThanOrEqual(keys!.top + 1);
   expect(keys!.bottom).toBeLessThanOrEqual(size!.top + 1);
-  expect(size!.bottom).toBeLessThanOrEqual(footer!.top + 1);
   expect(term!.bottom - term!.top).toBeGreaterThan(200);
+  expect(view).not.toBeNull();
+  expect(Math.abs((view?.height ?? 0) - 844)).toBeLessThanOrEqual(2);
   expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
 });
 

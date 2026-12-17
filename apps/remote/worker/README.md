@@ -9,12 +9,12 @@ same GitHub account, and forward opaque signaling messages between them.
 | Route | Answer |
 |---|---|
 | `GET /auth/login` | 302 to GitHub's authorize page (identity only, no scope) |
-| `GET /auth/callback` | exchanges the code, sets the `cr_session` cookie, 302 to `/` |
-| `POST /auth/logout` | revokes the session server-side, clears the cookie, 303 to `/` |
-| `GET /auth/me` | `{login, uid}` for the session cookie, else 401 |
+| `GET /auth/callback` | exchanges the code, sets the `__Host-cr_session` cookie, 302 to `/` |
+| `POST /auth/logout` | revokes the session server-side, closes that session's live sockets (`4401 logged_out`), clears the cookie, 303 to `/` |
+| `GET /auth/me` | `{login, uid}` for the session cookie, else 401 (`503 revocation_unavailable` when the revocation store cannot be read, as at `/ws/device` and `/turn`) |
 | `GET /ws/device` | upgrades a browser socket into the user's room (cookie) |
-| `GET /ws/host` | upgrades a host socket into the user's room (GitHub token + id + label) |
-| `GET /turn` | `{iceServers}`: Cloudflare TURN credentials plus STUN |
+| `GET /ws/host` | upgrades a host socket into the user's room (GitHub token issued to this app + id + label); a rejected token answers 401, ten rejections in ten minutes from one address answer 429 (`rate_limited`), and a GitHub outage answers 503 (`upstream`) |
+| `GET /turn` | `{iceServers}`: Cloudflare TURN credentials plus STUN — a session cookie mints only for a paired device or an admitted guest of its room (`not_in_room` else), a host bearer only while its room holds a paired device (`no_paired_device` else); at most 20 grants per uid per hour (`rate_limited`). The bearer half mirrors the host door: rejected tokens count per address toward the same 429, a GitHub outage answers 503 (`upstream`) |
 
 Anything else is the discovery files or the SPA fallback: `/llms.txt`,
 `/sitemap.xml` and the well-known catalogue, ARD manifest and skills are
@@ -28,9 +28,13 @@ the relay's security headers
 One Durable Object (`UserRoom`) per GitHub user id forwards envelopes
 between that user's devices and hosts: a device frame `{to:"h:<host_id>",
 body}` reaches the host as `{from:"d:<conn>", body}`, and back. Devices
-also get `{t:"hosts"}` whenever the host list changes. Caps per room:
+also get `{t:"hosts"}` whenever the host list changes: rapid changes
+coalesce into one frame within 250 ms, while an attaching device gets the
+current list at once. Caps per room:
 frames over 64 KiB are dropped, 8 device sockets at most, 8 guest sockets
-at most, 20 `pair_init` bodies per 10 minutes, and 30 frames per 10
+at most, 8 host ids at most (a ninth is refused; reconnecting an attached
+id replaces its socket and never counts twice), 20 `pair_init` bodies per
+10 minutes, and 30 frames per 10
 seconds per socket — past the budget the socket closes with 4009. Guests
 connect only when the host invited their uid (`{"t":"guest_allow",
 "uids":[...]}` over the host-to-room path, empty denies all), one socket
@@ -41,9 +45,12 @@ A replaced host socket closes with 4000 (`replaced`).
 ## What it stores
 
 One KV namespace, `SESSION_REVOKED`: logout writes the session's jti here
-(jti → exp, TTL 43200 like the session itself) and verification refuses
-revoked jtis. Nothing else persists — no D1, no R2. Room state is
-per-socket attachments plus the guest allowlist and pair-init counters in
+(jti → exp, TTL 2592000 like the session itself) and verification refuses
+revoked jtis; a revocation read failure refuses instead of passing.
+The room closes sockets whose session expired on its alarm (`4401
+session_expired`) and re-arms to the nearest expiry still open. Nothing else persists — no D1, no R2. Room state is
+per-socket attachments plus the guest allowlist, pair-init counters and
+per-uid TURN grant stamps in
 Durable Object storage, so an evicted room wakes with its state intact;
 connection ids are random UUIDs, never reused. The GitHub token is
 discarded after `/user`, and host token verifications live at most 5

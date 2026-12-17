@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { b64decode, b64encode, generateDeviceKey, importSpkiVerifyKey } from "../src/crypto.js";
 import type { DeviceKey } from "../src/crypto.js";
 import { GuestPeer, createGuestSession, guestRelayUrl, mountGuest, parseGuestLink } from "../src/guest.js";
+import { GUEST_NO_ANSWER_MESSAGE } from "../src/guest-peer.js";
 import type { GuestMountDeps } from "../src/guest.js";
 import { INVITE_FORMAT_ERROR, INVITE_REFUSED_MESSAGE, INVITE_SPENT_MESSAGE, NEW_INVITE_MESSAGE } from "../src/guest-invite.js";
 import type { GuestHostRecord } from "../src/guest-store.js";
@@ -219,10 +220,9 @@ async function waitForRemoteDescription(setup: GuestSetup): Promise<void> {
 }
 
 async function answerGuestHandshake(setup: GuestSetup, sdp: string = ANSWER_SDP): Promise<void> {
-  const offer = guestOfferBody(setup);
   setup.ws.receive(
     `h:${setup.host.record.host_id}`,
-    await answerGuestOffer(setup.host, setup.device.deviceId, offer, sdp),
+    await answerGuestOffer(setup.host, GUEST_UID, sdp),
   );
   await waitForRemoteDescription(setup);
 }
@@ -390,13 +390,7 @@ describe("GuestPeer", () => {
     peer.onEvent((ev) => events.push(ev));
     pending = peer.connect();
     await waitForSend(ws);
-    const offer = ws.envelopes().find((e) => e.body.t === "offer");
-    const sig = await signTestAnswer(
-      setup.host.privateKey,
-      setup.device.deviceId,
-      String(offer?.body.sig),
-      ANSWER_SDP,
-    );
+    const sig = await signTestAnswer(setup.host.privateKey, `guest-${GUEST_UID}`, "", ANSWER_SDP);
     ws.receive(`h:${setup.host.record.host_id}`, {
       t: "answer",
       sdp: ANSWER_SDP,
@@ -494,16 +488,14 @@ describe("GuestPeer", () => {
     expect(setup.pins.size).toBe(0);
   });
 
-  it("ignores an answer without a host key", async () => {
+  it("fails at once on an answer it cannot parse", async () => {
     const setup = await setupGuest();
     const pending = setup.peer.connect();
     await waitForSend(setup.ws);
     setup.ws.receive(`h:${setup.host.record.host_id}`, { t: "answer", sdp: ANSWER_SDP, sig: "bogus" });
-    await flush();
+    await expect(pending).rejects.toThrow(GUEST_NO_ANSWER_MESSAGE);
+    expect(setup.events).toEqual([{ type: "failed", reason: GUEST_NO_ANSWER_MESSAGE }]);
     expect(setup.peerHarness.latest().remoteDescription).toBeNull();
-    expect(setup.events).toEqual([]);
-    setup.peer.close();
-    await expect(pending).rejects.toThrow("Connection closed");
   });
 
   it("fails closed when the hub reports no grant", async () => {
@@ -629,6 +621,18 @@ describe("createGuestSession", () => {
     session.open("s1");
     session.push(JSON.stringify({ t: "error", code: "forbidden", id: "s1" }));
     expect(root.querySelector("#guest-notice")?.textContent).toBe("“build” is not shared with you.");
+  });
+
+  it("drops a live session to watch-only on a forbidden input", () => {
+    const { root, sent, handles, session } = setupSession();
+    joinSession(session);
+    const before = sent.length;
+    session.push(JSON.stringify({ t: "error", code: "forbidden", id: "s1", message: "watch only" }));
+    // Still on the session, but the key bar is gone and typing is dropped.
+    expect(root.querySelector(".session-title")?.textContent).toBe("build");
+    expect(root.querySelector<HTMLElement>("#keybar")?.hidden).toBe(true);
+    handles[0]?.emitInput("ls");
+    expect(sent).toHaveLength(before);
   });
 
   it("mounts the terminal on snapshot and streams output into it", () => {
@@ -834,10 +838,9 @@ describe("mountGuest", () => {
       expect(raw).not.toContain(SECRET.toLowerCase());
     }
     // A full connect still carries no secret anywhere.
-    const offer = ws.envelopes().find((e) => e.body.t === "offer");
     ws.receive(
       `h:${m.host.record.host_id}`,
-      await answerGuestOffer(m.host, m.device.deviceId, (offer?.body ?? {}) as { sig: string }, ANSWER_SDP),
+      await answerGuestOffer(m.host, IDENTITY.uid, ANSWER_SDP),
     );
     await until(() => m.peerHarness.latest().remoteDescription !== null);
     m.peerHarness.latest().firstChannel().remoteOpen();
@@ -972,9 +975,7 @@ describe("mountGuest", () => {
     const ws = m.sockets[0] as FakeWebSocket;
     ws.open();
     await waitForSend(ws);
-    const offer = ws.envelopes().find((e) => e.body.t === "offer");
-    const offerSig = (offer?.body as { sig: string }).sig;
-    const sig = await signTestAnswer(m.host.privateKey, m.device.deviceId, offerSig, ANSWER_SDP);
+    const sig = await signTestAnswer(m.host.privateKey, `guest-${IDENTITY.uid}`, "", ANSWER_SDP);
     ws.receive(`h:${m.host.record.host_id}`, {
       t: "answer",
       sdp: ANSWER_SDP,
@@ -1009,7 +1010,7 @@ describe("mountGuest", () => {
     expect(typeof firstOffer?.body.bind).toBe("string");
     ws.receive(
       `h:${m.host.record.host_id}`,
-      await answerGuestOffer(m.host, m.device.deviceId, (firstOffer?.body ?? {}) as { sig: string }, ANSWER_SDP),
+      await answerGuestOffer(m.host, IDENTITY.uid, ANSWER_SDP),
     );
     await until(() => m.peerHarness.latest().remoteDescription !== null);
     m.peerHarness.latest().firstChannel().remoteOpen();

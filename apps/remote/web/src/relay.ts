@@ -10,9 +10,22 @@ export interface RelayFrame {
 export interface OnlineHost {
   host_id: string;
   label: string;
+  /**
+   * Present only when the host's sign-in expired: `needs_login`. Older
+   * relays never send it; anything else is dropped on parse.
+   */
+  state?: string;
 }
 
 export type WebSocketFactory = (url: string) => WebSocket;
+
+/**
+ * The relay closes a device socket with this code when the session behind
+ * it is gone (signed out or expired); the page signs out instead of
+ * retrying. A failed upgrade answers 401 where the socket only sees an
+ * error, so that half is detected through /auth/me.
+ */
+export const SESSION_EXPIRED_CLOSE_CODE = 4401;
 
 export function defaultRelayUrl(): string {
   const { protocol, host } = globalThis.location;
@@ -32,6 +45,9 @@ export function relayCloseMessage(code: number): string {
   }
   if (code === 4009) {
     return "Too many attempts, try again later";
+  }
+  if (code === SESSION_EXPIRED_CLOSE_CODE) {
+    return "Session expired";
   }
   if (code === 1013) {
     return "Relay is busy, try again";
@@ -75,7 +91,13 @@ export function parseHostsList(body: unknown): OnlineHost[] | null {
     }
     const row = item as Record<string, unknown>;
     if (typeof row.host_id === "string" && typeof row.label === "string") {
-      items.push({ host_id: row.host_id, label: row.label });
+      // Unknown or older relays send no state; only `needs_login` is
+      // kept, so a future or bogus value never changes the page.
+      if (row.state === "needs_login") {
+        items.push({ host_id: row.host_id, label: row.label, state: "needs_login" });
+      } else {
+        items.push({ host_id: row.host_id, label: row.label });
+      }
     }
   }
   return items;

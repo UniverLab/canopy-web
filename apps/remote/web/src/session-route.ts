@@ -5,9 +5,14 @@
 // module owns everything else the open session needs, through hooks the
 // shell provides. Split out of app.ts to keep the shell a readable size.
 
-import { REMOTE_FOOTER } from "./footer.js";
 import { icon, mountMorphSlot, type RemoteIconName, type MorphSlot } from "./icons-dom.js";
 import { renderKeyBar, updateKeyBarLatches } from "./keys.js";
+import {
+  confirmPasteLines,
+  insertPaste,
+  openPasteBox,
+  readClipboardText,
+} from "./paste-text.js";
 import {
   isTerminalReport,
   keyBytesWithModifiers,
@@ -15,7 +20,7 @@ import {
   textBytesWithModifiers,
 } from "./modifiers.js";
 import { newReqId } from "./protocol.js";
-import { convergeOpenSessionName, type SessionStore } from "./sessions.js";
+import { convergeOpenSessionName, pageVisible, type SessionStore } from "./sessions.js";
 import type { ShelfHandle } from "./shelf-controller.js";
 import { esc } from "./sheet.js";
 import { dropIdleFocus, followKeyboard, openPhoneKeyboard } from "./phone-keyboard.js";
@@ -42,11 +47,12 @@ export interface SessionRouteCallbacks {
   /**
    * The device asserts its PTY size for the open session (send
    * resize{id,cols,rows}): the cols × rows that fit this device's panel.
-   * Fires when the control-size toggle turns on, on every terminal mount
-   * while it is on, and (debounced) whenever the panel changes while on.
+   * Fires on every terminal mount and (debounced) whenever the panel
+   * changes, and again after a foreign size on the next tap, key or
+   * slider move.
    */
   onControlSize: (cols: number, rows: number) => void;
-  /** The control-size toggle turned off: give the size back to the host. */
+  /** Leaving the session: release the asserted size back to the host. */
   onReleaseSize: () => void;
   /**
    * The Close button's second tap: send kill{req,id} for the open
@@ -55,6 +61,10 @@ export interface SessionRouteCallbacks {
    */
   onKill: (req: string) => boolean;
   onLeaveSession: () => void;
+  /** The route mounted on a visible page: send attach for the open session. */
+  onAttach: (id: string) => void;
+  /** The route unmounted or the page hid: send detach for the open session. */
+  onDetach: (id: string) => void;
 }
 
 export interface SessionRouteHooks {
@@ -94,6 +104,7 @@ export class SessionRoute {
   private dropFocusDispose: (() => void) | null = null;
   private keyboardDispose: (() => void) | null = null;
   private termControls: TermControls | null = null;
+  private paneTapDispose: (() => void) | null = null;
   private uploadView: UploadView | null = null;
   // The Files button's folder: open while the sheet is up.
   private shelfIcon: MorphSlot | null = null;
@@ -104,7 +115,11 @@ export class SessionRoute {
   // killReq names the kill{req} in flight so its error can find it.
   private closeTimer: ReturnType<typeof setTimeout> | null = null;
   private killReq: string | null = null;
-
+  // Attached while the route is mounted on a visible page; a show
+  // re-attaches through one coalesced timer so quick hide/show toggles
+  // send a single attach.
+  private attached = false;
+  private attachTimer: ReturnType<typeof setTimeout> | null = null;
   constructor(
     root: HTMLElement,
     deps: SessionRouteDeps,
@@ -130,14 +145,72 @@ export class SessionRoute {
 
   /** Enter the route for one session; the shell paints after. */
   open(id: string, name: string): void {
+    // Switching sessions detaches the old one first. The first attach
+    // waits for render(): the snapshot must not arrive before the
+    // terminal exists. Hidden pages wait for the show instead.
+    this.detachNow();
     this.sessionId = id;
     this.sessionName = name;
+    globalThis.document.addEventListener("visibilitychange", this.onVisibility);
   }
 
   /** Leaving the route: the widgets go and no session stays open. */
   leave(): void {
     this.teardown();
+    // Teardown first: its release goes out while still attached.
+    this.detachNow();
+    globalThis.document.removeEventListener("visibilitychange", this.onVisibility);
     this.sessionId = null;
+  }
+
+  // Hiding the page detaches at once; showing it re-attaches through the
+  // coalesced timer, so two quick toggles send one attach.
+  private readonly onVisibility = (): void => {
+    if (this.sessionId === null) {
+      return;
+    }
+    if (pageVisible()) {
+      this.scheduleAttach();
+    } else {
+      this.detachNow();
+    }
+  };
+
+  private scheduleAttach(): void {
+    if (this.sessionId === null || this.attached || this.attachTimer !== null) {
+      return;
+    }
+    this.attachTimer = globalThis.setTimeout(() => {
+      this.attachTimer = null;
+      this.attachNow();
+    }, 0);
+  }
+
+  private attachNow(): void {
+    const id = this.sessionId;
+    if (id === null || this.attached) {
+      return;
+    }
+    this.cancelAttach();
+    this.attached = true;
+    this.callbacks.onAttach(id);
+  }
+
+  private detachNow(): void {
+    this.cancelAttach();
+    const id = this.sessionId;
+    if (id === null || !this.attached) {
+      return;
+    }
+    this.attached = false;
+    this.callbacks.onDetach(id);
+  }
+
+  private cancelAttach(): void {
+    if (this.attachTimer !== null) {
+      globalThis.clearTimeout(this.attachTimer);
+      this.attachTimer = null;
+    }
   }
 
   render(): void {
@@ -145,12 +218,16 @@ export class SessionRoute {
     this.latches.release();
     const flash = this.spawnFlash;
     this.spawnFlash = null;
+    // Full screen while a session is open: no topbar, no footer — only the
+    // conversation. Other routes keep their chrome, so leaving the session
+    // brings it back. A failed or retrying connection still shows, as the
+    // one-line strip the banner paints above the session bar.
     this.root.innerHTML = `
-    ${this.hooks.header()}
     <main class="session-view">
-      ${flash === null ? "" : `<p class="flash-ok" role="status">${icon("check")}<span>${esc(flash)}</span></p>`}
       ${this.hooks.banner()}
+      ${flash === null ? "" : `<p class="flash-ok" role="status">${icon("check")}<span>${esc(flash)}</span></p>`}
       <div class="session-bar">
+        <button type="button" id="session-menu" aria-label="Open session menu" aria-haspopup="dialog">${icon("menu")}</button>
         <button type="button" id="session-back" aria-label="Back to sessions">${icon("chevronLeft")}</button>
         <span class="session-title">${esc(this.sessionName)}</span>
         <span class="session-exit" id="session-exit" hidden></span>
@@ -170,8 +247,7 @@ export class SessionRoute {
       <div class="upload-tray" id="upload-tray" hidden></div>
       <div class="keybar" id="keybar"></div>
       ${termSizeHtml(this.sessionId, this.terminalView?.ownedSize()?.cols ?? null)}
-    </main>
-    ${REMOTE_FOOTER}`;
+    </main>`;
     this.hooks.wireBanner();
     // A tap on any control button is not typing either: it drops an idle
     // focus so the phone keyboard stays closed. One delegated listener
@@ -214,6 +290,15 @@ export class SessionRoute {
       onCopy: () => this.openCopy(),
     });
     this.termControls = controls;
+    // A tap on the terminal takes the size back after a foreign one (and
+    // is a no-op otherwise): the pane outlives terminal remounts, so one
+    // delegated listener covers the whole session view.
+    const termPane = this.root.querySelector<HTMLElement>("#term-pane");
+    if (termPane) {
+      const onPaneTap = (): void => this.termControls?.assertNow();
+      termPane.addEventListener("click", onPaneTap);
+      this.paneTapDispose = () => termPane.removeEventListener("click", onPaneTap);
+    }
     this.latestButton = controls.latestButton;
     // In fullscreen the latest button follows the pane's own scroll (see
     // latestHidden); the pane outlives terminal remounts on this route.
@@ -224,11 +309,22 @@ export class SessionRoute {
           shelf: this.shelf,
           sessionId: () => this.sessionId,
           typeText: (text) => this.callbacks.onKeyPress(new TextEncoder().encode(text)),
+          bracketedPasteOn: () => this.terminalView?.bracketedPasteOn() ?? false,
         })
       : null;
     const bar = this.root.querySelector<HTMLElement>("#keybar");
     if (bar) {
       renderKeyBar(bar, (def) => {
+        // A key re-asserts this device's size after a foreign one (and is
+        // a no-op otherwise) before it goes out.
+        this.termControls?.assertNow();
+        // Paste is outside the latch path: the latches stay as they are
+        // and the clipboard goes out through the input frame with no
+        // carriage return, so the user reviews it before submitting.
+        if (def.id === "paste") {
+          void this.pasteFromClipboard();
+          return;
+        }
         // A latch toggles and shows pressed; a second tap releases it
         // without sending. Arming also focuses the terminal, in the same
         // tap, so the phone keyboard opens. Any other key goes out with
@@ -269,6 +365,11 @@ export class SessionRoute {
       main !== null && pane !== null
         ? followKeyboard(main, pane, () => this.terminalView?.pinToBottom())
         : null;
+    // The terminal and widgets exist now, so the snapshot has somewhere
+    // to paint. Idempotent through `attached`: re-renders are no-ops.
+    if (this.sessionId !== null && pageVisible()) {
+      this.attachNow();
+    }
   }
 
   teardown(): void {
@@ -281,6 +382,8 @@ export class SessionRoute {
     this.keyboardDispose = null;
     this.termControls?.dispose();
     this.termControls = null;
+    this.paneTapDispose?.();
+    this.paneTapDispose = null;
     this.dropFocusDispose?.();
     this.dropFocusDispose = null;
     this.copyFloatDispose?.();
@@ -297,6 +400,8 @@ export class SessionRoute {
 
   dispose(): void {
     this.teardown();
+    this.detachNow();
+    globalThis.document.removeEventListener("visibilitychange", this.onVisibility);
   }
 
   openBuilder(): void {
@@ -330,6 +435,9 @@ export class SessionRoute {
       // armed and the bar untouched — otherwise the focus-in report
       // from tapping the terminal would spend the latch first.
       onUserInput: (text) => {
+        // Typed input re-asserts this device's size after a foreign one
+        // (and is a no-op otherwise) before it goes out.
+        this.termControls?.assertNow();
         if (isTerminalReport(text)) {
           this.callbacks.onTerminalInput(new TextEncoder().encode(text));
           return;
@@ -345,8 +453,9 @@ export class SessionRoute {
         this.callbacks.onTerminalInput(bytes);
       },
       onFollowChange: () => this.syncLatest(),
-      // A zoom changes how many cells fit: the size owner re-asserts.
-      onZoomChange: () => this.termControls?.schedule(),
+      // The zoom magnifies on top of the fitted scale and never moves the
+      // asserted size, so it schedules nothing: a re-assert here would
+      // resize the terminal back to the fitted grid and drop the zoom.
     });
     this.terminalView = view;
     view.mount(pane, cols, rows);
@@ -365,14 +474,22 @@ export class SessionRoute {
     // keyboard — the first tap on the pane focuses instead.
     if (pointerIsFine()) {
       void view.ready().then(() => {
-        if (this.terminalView === view) {
+        // Never yank focus out of a control the user claimed since attach
+        // (the session menu, a sheet, the hamburger): the late ready can
+        // land after the menu opened and would steal Escape's return
+        // focus. Focus only from the body or from inside the pane itself.
+        if (this.terminalView !== view) {
+          return;
+        }
+        const active = document.activeElement;
+        if (active === null || active === document.body || pane.contains(active)) {
           view.focus();
         }
       });
     }
-    // A remembered control-size toggle re-asserts on every (re)mount —
-    // the size that fits this panel, never the snapshot's — so a
-    // reconnected session keeps the size this device asked for.
+    // A (re)mount re-asserts on every mount — the size that fits this
+    // panel, never the snapshot's — so a reconnected session keeps the
+    // size this device asked for.
     this.termControls?.reassert();
   }
 
@@ -380,8 +497,8 @@ export class SessionRoute {
     if (this.hooks.route() !== "session" || id !== this.sessionId) {
       return;
     }
-    // The controls decide: a follower resizes in place and refits, an
-    // owner that was overridden lets go first.
+    // The controls decide: an echo is ignored, a foreign size is followed
+    // at the fitted scale with no answer back.
     if (this.termControls) {
       this.termControls.handleResized(cols, rows);
     } else {
@@ -506,6 +623,23 @@ export class SessionRoute {
       return;
     }
     this.hooks.openCopy((maxLines) => this.terminalView?.bufferText(maxLines) ?? "");
+  }
+
+  // The key bar's Paste key: the clipboard through the input frame with no
+  // carriage return. A refused clipboard opens the one-field box, whose
+  // Insert runs the same rule.
+  private async pasteFromClipboard(): Promise<void> {
+    const bracketed = (): boolean => this.terminalView?.bracketedPasteOn() ?? false;
+    const write = (text: string): void => {
+      this.callbacks.onKeyPress(new TextEncoder().encode(text));
+    };
+    const text = await readClipboardText();
+    if (text === null) {
+      // The hand paste into the box is the confirmation itself.
+      openPasteBox(this.root, { bracketed, confirm: () => true, write });
+      return;
+    }
+    insertPaste(text, bracketed(), () => confirmPasteLines(text), write);
   }
 
   // The Files badge lives in the session bar; every shelf change either

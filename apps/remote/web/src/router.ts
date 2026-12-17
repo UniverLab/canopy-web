@@ -26,6 +26,7 @@ import {
   parseHello,
   parseOk,
   parseOut,
+  parsePushKey,
   parseResized,
   parseResumable,
   parseScheduled,
@@ -75,12 +76,24 @@ export interface RouterShell {
   resumeList?: (sessions: ResumableSession[]) => void;
   /** The host greets: the New dialog's folder picker follows dir_list. */
   dirHello?: (features: string[]) => void;
+  /** The host greets: the push row follows the push feature. */
+  pushHello?: (features: string[]) => void;
   /** A dir_list reply for the open folder picker. */
   dirList?: (list: DirList) => void;
   /** A graph_control ok; true when the graph route consumed it. */
   graphControlOk?: (req: string) => boolean;
   /** A graph_control error; true when the graph route consumed it. */
   graphControlError?: (req: string | null, message: string) => boolean;
+}
+
+/** The push controller's slice of the frame flow; absent without a host. */
+export interface PushFrames {
+  /** A push_key reply; true when it answered a pending key request. */
+  handleKey: (reply: { req: string; key: string }) => boolean;
+  /** An ok; true when it answered a pending subscribe or unsubscribe. */
+  handleOk: (req: string) => boolean;
+  /** An error; true when it failed a pending subscribe or unsubscribe. */
+  handleError: (req: string | null, message: string) => boolean;
 }
 
 export interface FrameRouterDeps {
@@ -94,12 +107,14 @@ export interface FrameRouterDeps {
   graphs?: GraphStore;
   /** The host metrics; absent in tests that do not exercise them. */
   metrics?: MetricsStore;
+  /** The push control; absent in tests that do not exercise it. */
+  push?: PushFrames;
   /** A denied guest attach; absent outside the guest view. */
   onForbidden?: (id: string | null) => void;
 }
 
 export function createFrameRouter(deps: FrameRouterDeps): FrameRouter {
-  const { store, controller, shell, catalog, shelf, graphs, metrics, onForbidden } = deps;
+  const { store, controller, shell, catalog, shelf, graphs, metrics, push, onForbidden } = deps;
 
   function handleSnapshot(snapshot: JoinedSnapshot): void {
     shell.ensureTerminal(snapshot.id, snapshot.cols, snapshot.rows);
@@ -206,6 +221,7 @@ export function createFrameRouter(deps: FrameRouterDeps): FrameRouter {
       shell.graphHello?.(hello.features);
       shell.resumeHello?.(hello.features);
       shell.dirHello?.(hello.features);
+      shell.pushHello?.(hello.features);
       return;
     }
     // The New dialog's Resume pane: the host's recorded conversations.
@@ -251,8 +267,20 @@ export function createFrameRouter(deps: FrameRouterDeps): FrameRouter {
       shelf?.handlePutAck(putAck);
       return;
     }
+    // The push half: the host's key answer, then the ok/error settling
+    // each subscribe or unsubscribe. A push frame never reaches a sheet.
+    const pushKey = parsePushKey(frame);
+    if (pushKey) {
+      if (push?.handleKey(pushKey)) {
+        return;
+      }
+      return;
+    }
     const ok = parseOk(frame);
     if (ok !== null) {
+      if (push?.handleOk(ok)) {
+        return;
+      }
       if (shelf?.handleOk(ok)) {
         return;
       }
@@ -275,6 +303,10 @@ export function createFrameRouter(deps: FrameRouterDeps): FrameRouter {
     }
     const error = parseError(frame);
     if (error) {
+      // A refused push request lands on the push row's note, never a dialog.
+      if (push?.handleError(error.req, error.message)) {
+        return;
+      }
       // The crossing point to the client: host paths die here, so every
       // present and future caller — sheets, guests — is covered.
       const clean = { ...error, message: sanitizeRemoteError(error.code, error.message) };

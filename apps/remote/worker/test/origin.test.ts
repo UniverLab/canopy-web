@@ -11,7 +11,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { handleLogout, signSession, type AuthEnv } from "../src/auth.js";
 import { __clearHostCache } from "../src/github.js";
 import { DEFAULT_ALLOWED_ORIGIN, isOriginAllowed, parseAllowedOrigins } from "../src/origin.js";
-import { __clearTurnGrants, handleTurn, type TurnEnv } from "../src/turn.js";
+import { handleTurn, type TurnEnv } from "../src/turn.js";
 import { handleDeviceWs, handleHostWs, type RoomNamespace, type RoomStub, type WsEnv } from "../src/ws.js";
 import { FakeTurnNamespace, fakeFetch } from "./fakes.js";
 
@@ -82,6 +82,8 @@ function turnEnv(rooms: FakeTurnNamespace, allowedOrigins?: string): TurnEnv {
     TURN_KEY_API_TOKEN: "turn-api-token",
     USER_ROOM: rooms,
     ALLOWED_ORIGINS: allowedOrigins,
+    GITHUB_CLIENT_ID: "test-client-id",
+    GITHUB_CLIENT_SECRET: "test-client-secret",
   };
 }
 
@@ -101,19 +103,19 @@ function turnRequest(options: { cookie?: string; token?: string; origin?: string
 
 async function sessionCookie(): Promise<string> {
   const session = await signSession(789, "octo", SECRET, Math.floor(Date.now() / 1000));
-  return `cr_session=${session}`;
+  return `__Host-cr_session=${session}`;
 }
 
 function githubStub() {
   return fakeFetch([
     { url: "credentials/generate-ice-servers", status: 200, body: UPSTREAM },
     { url: "api.github.com/user", status: 200, body: { id: 456, login: "host-user" } },
+    { url: "applications/", status: 200, body: { user: { id: 456, login: "host-user" } } },
   ]);
 }
 
 beforeEach(() => {
   __clearHostCache();
-  __clearTurnGrants();
 });
 
 describe("the allowlist itself", () => {
@@ -196,7 +198,7 @@ describe("POST /auth/logout", () => {
   it("clears the session for the production origin", async () => {
     const response = await handleLogout(logoutRequest(PROD), logoutEnv());
     expect(response.status).toBe(303);
-    expect(response.headers.getSetCookie().some((header) => header.startsWith("cr_session="))).toBe(true);
+    expect(response.headers.getSetCookie().some((header) => header.startsWith("__Host-cr_session="))).toBe(true);
   });
 
   it("denies an evil or sibling origin with 403 and clears nothing", async () => {
@@ -266,7 +268,7 @@ describe("GET /turn", () => {
     }
   });
 
-  it("denies a missing Origin with a session, beating no_host", async () => {
+  it("denies a missing Origin with a session, beating the room probe", async () => {
     const rooms = new FakeTurnNamespace(false);
     const fake = githubStub();
     const response = await handleTurn(
@@ -339,7 +341,10 @@ describe("GET /turn", () => {
 describe("untouched doors", () => {
   it("leaves /ws/host without an Origin gate", async () => {
     const namespace = new FakeNamespace();
-    const fake = fakeFetch([{ url: "api.github.com/user", status: 200, body: { id: 456, login: "host-user" } }]);
+    const fake = fakeFetch([
+      { url: "api.github.com/user", status: 200, body: { id: 456, login: "host-user" } },
+      { url: "applications/", status: 200, body: { user: { id: 456, login: "host-user" } } },
+    ]);
     const response = await handleHostWs(
       new Request(new URL("/ws/host", PROD), {
         headers: {
@@ -349,10 +354,16 @@ describe("untouched doors", () => {
           "x-canopy-host-label": "devbox",
         },
       }),
-      { USER_ROOM: namespace, SESSION_SECRET: SECRET },
+      {
+        USER_ROOM: namespace,
+        SESSION_SECRET: SECRET,
+        GITHUB_CLIENT_ID: "test-client-id",
+        GITHUB_CLIENT_SECRET: "test-client-secret",
+      },
       fake.fetchImpl,
     );
     expect(response.status).toBe(200);
-    expect(namespace.names).toEqual(["456"]);
+    // A verified host writes the host directory before the forward.
+    expect(namespace.names).toEqual(["host-directory", "456"]);
   });
 });

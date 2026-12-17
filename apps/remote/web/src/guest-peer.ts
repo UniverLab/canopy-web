@@ -54,6 +54,12 @@ function asGuestAnswer(body: unknown): GuestAnswerBody | null {
   return { sdp: row.sdp, sig: row.sig, host_spki: row.host_spki };
 }
 
+// F-07: the guest must not hang on the loading screen when the host's
+// answer is dropped or unreadable.
+export const GUEST_ANSWER_TIMEOUT_MS = 20_000;
+export const GUEST_NO_ANSWER_MESSAGE =
+  "The host did not answer. Ask for a new invite or try again.";
+
 // WebRTC connection to one host as a guest: the owner's offer plus this
 // browser's SPKI (the hub has no pairing row to look the key up by), and
 // TOFU on the host key the answer carries, pinned apart from pairings.
@@ -82,6 +88,7 @@ export class GuestPeer {
   private started = false;
   private state: "idle" | "starting" | "open" | "done" = "idle";
   private settleOpen: { resolve: () => void; reject: (err: Error) => void } | null = null;
+  private answerTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(deps: GuestPeerDeps) {
     this.relay = deps.relay;
@@ -174,6 +181,12 @@ export class GuestPeer {
       });
       this.offerSig = guestOffer.sig;
       this.relay.send(this.target, guestOffer);
+      // F-07: a dropped answer must surface instead of hanging on the
+      // loading screen. The timer dies with a valid answer or the peer.
+      this.clearAnswerTimer();
+      this.answerTimer = setTimeout(() => {
+        this.fail(GUEST_NO_ANSWER_MESSAGE);
+      }, GUEST_ANSWER_TIMEOUT_MS);
       await new Promise<void>((resolve, reject) => {
         this.settleOpen = { resolve, reject };
       });
@@ -249,6 +262,25 @@ export class GuestPeer {
     const answer = asGuestAnswer(body);
     if (answer !== null) {
       await this.onAnswer(answer);
+      return;
+    }
+    // F-07: an answer frame the guest cannot parse fails at once instead
+    // of hanging on the loading screen. Anything else is ignored, and a
+    // late duplicate after a valid answer landed is ignored too.
+    if (
+      typeof body === "object" &&
+      body !== null &&
+      (body as Record<string, unknown>).t === "answer" &&
+      !this.pc?.remoteDescription
+    ) {
+      this.fail(GUEST_NO_ANSWER_MESSAGE);
+    }
+  }
+
+  private clearAnswerTimer(): void {
+    if (this.answerTimer !== null) {
+      clearTimeout(this.answerTimer);
+      this.answerTimer = null;
     }
   }
 
@@ -305,8 +337,11 @@ export class GuestPeer {
     try {
       valid = await verifyAnswer(
         hostKey,
-        this.device.deviceId,
-        this.offerSig,
+        // The host signs a guest answer for the guest, not for this browser's
+        // key: `guest-<uid>` with an empty offer-signature slot. The uid is
+        // the signed-in session's, never a field of the answer.
+        `guest-${this.uid}`,
+        "",
         answer.sdp,
         answer.sig,
       );
@@ -324,6 +359,9 @@ export class GuestPeer {
       this.fail("Connection failed");
       return;
     }
+    // F-07: a valid answer stops the no-answer clock; the channel open
+    // follows on its own.
+    this.clearAnswerTimer();
     if (pinned === null) {
       try {
         await this.savePin({
@@ -362,6 +400,8 @@ export class GuestPeer {
   private teardown(sendBye: boolean): void {
     const first = this.state !== "done";
     this.state = "done";
+    // F-07: leaving the view (close, fail, remote close) stops the clock.
+    this.clearAnswerTimer();
     this.unsubscribe?.();
     this.unsubscribe = null;
     if (this.channel) {

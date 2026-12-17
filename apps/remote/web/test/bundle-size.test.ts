@@ -245,6 +245,66 @@ const COLOPHON_SEAL_BUDGET = 1_536;
  * bundle.
  */
 const CHANNEL_OFFSET_BUDGET = 256;
+/**
+ * Allowance for the send-as-typed and terminal paste spec (the builder's
+ * one-shot Send-as-typed row through the input frame, the key bar's Paste
+ * key with its hand-paste box, the pane's text paste and Ctrl+V, the
+ * bracketed-paste tracking, and the guest's watch-only drop): measured
+ * +1 613 B gzip over the pre-change main (184 524 → 186 137), JS and CSS.
+ * Added in the feature commit like CHANNEL_OFFSET_BUDGET: the tree sat
+ * 186 bytes under its allowed total and the whole paste path rides the
+ * main bundle.
+ */
+const TYPED_PASTE_BUDGET = 2_048;
+/**
+ * Allowance for the visible-session attach lifecycle (session-route.ts and
+ * sessions.ts attach on mount only when visible, detach on hide/unmount):
+ * measured +12 B gzip over the allowed total. Added in the fix commit like
+ * CHANNEL_OFFSET_BUDGET: the attach lifecycle rides the main bundle.
+ */
+const SESSION_VISIBILITY_BUDGET = 64;
+/**
+ * Allowance for the session-expiry sign-out path (relay 4401 handling, the
+ * one-time sign-in notice and the keepalive stop): measured +179 B gzip
+ * over the previous allowance. Added in the fix commit like
+ * CHANNEL_OFFSET_BUDGET: the sign-out path rides the main bundle.
+ */
+const SESSION_EXPIRY_BUDGET = 256;
+/**
+ * Allowance for the full-screen session spec (the hamburger with its
+ * session menu — rows, New and Home entries — the topbar/footer removal,
+ * the left-anchored sheet with its backdrop close and focus return, and
+ * the 100dvh session view): measured +722 B gzip over the allowed total
+ * (limit 187 078 → main 187 800), JS and CSS. Added in the feature commit
+ * like SESSION_EXPIRY_BUDGET: the menu, its styles and the sheet changes
+ * all ride the main bundle.
+ */
+const SESSION_MENU_BUDGET = 1_024;
+/**
+ * Allowance for the sober sign-in button (the signin-github styles and the
+ * GitHub mark in the main bundle): measured +95 B gzip over the previous
+ * allowance. Added in the fix commit like SESSION_MENU_BUDGET.
+ */
+const SIGNIN_BUTTON_BUDGET = 128;
+/**
+ * Allowance for the shelf inline-viewer spec (extension fallback when the
+ * host sniffs octet-stream, video/audio playback, the dependency-free
+ * markdown renderer, the sandboxed HTML frame, and the chat-ordered
+ * list): measured +2 106 B gzip over the allowed total
+ * (main 188 230 → 190 336), JS and CSS. Added in the feature commit like
+ * SESSION_MENU_BUDGET: the viewer, its styles and the markdown renderer
+ * all ride the main bundle.
+ */
+const SHELF_INLINE_BUDGET = 3_072;
+/**
+ * Allowance for the push-notifications spec (the push frames and payload
+ * parser, the per-host controller with its pending-request map, the
+ * sessions-home row with its iOS and install guidance, the ?graph= deep
+ * link, and the sign-out cleanup): added in the feature commit like
+ * SHELF_INLINE_BUDGET — the controller, the row and its styles all ride
+ * the main bundle. The deterministic gate measures the true delta.
+ */
+const PUSH_BUDGET = 6_144;
 /** The budget the lazy guest chunk is allowed, gzip bytes of JS. */
 const GUEST_BUDGET = 6_144;
 /**
@@ -383,7 +443,14 @@ describe("the remote's bundle", () => {
         WALK_TIMELINE_BUDGET +
         ROUTER_BUDGET +
         COLOPHON_SEAL_BUDGET +
-        CHANNEL_OFFSET_BUDGET,
+        CHANNEL_OFFSET_BUDGET +
+        TYPED_PASTE_BUDGET +
+        SESSION_VISIBILITY_BUDGET +
+        SESSION_EXPIRY_BUDGET +
+        SESSION_MENU_BUDGET +
+        SIGNIN_BUTTON_BUDGET +
+        SHELF_INLINE_BUDGET +
+        PUSH_BUDGET,
     );
     expect(guestJs, JSON.stringify(report)).toBeLessThanOrEqual(GUEST_BUDGET + GUEST_INVITE_BUDGET + TAIL_PIN_BUDGET);
     expect(editorJs, JSON.stringify(report)).toBeLessThanOrEqual(EDITOR_BUDGET);

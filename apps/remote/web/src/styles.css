@@ -181,6 +181,30 @@ button.secondary {
   color: var(--ink);
 }
 
+/* The sign-in button is sober, not the turquoise CTA: one step up from
+ * the page, stroked in the muted ink with the GitHub mark at its left,
+ * and no glow or shadow anywhere. Hover and keyboard focus lift the
+ * stroke to the normal ink; pressing sinks back to the page. */
+button.signin-github {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  background: var(--surface-bg);
+  border: 1px solid var(--muted);
+  color: var(--ink);
+  box-shadow: none;
+}
+
+button.signin-github:hover,
+button.signin-github:focus-visible {
+  border-color: var(--ink);
+}
+
+button.signin-github:active {
+  background: var(--page);
+}
+
 /* Every icon is Lucide data drawn inline (packages/look/icon-svg.ts), in
  * currentColor. A slot keeps its box while the path inside morphs, so an
  * icon that changes meaning never moves the layout. */
@@ -621,6 +645,9 @@ label > textarea {
   gap: var(--gap);
   flex: 1;
   min-height: 0;
+  /* Full screen while a session is open: the header and footer are gone,
+   * so the conversation takes the viewport, key bar included. */
+  height: 100dvh;
 }
 
 .session-bar {
@@ -631,6 +658,17 @@ label > textarea {
 
 .session-bar #session-back {
   min-width: 2.75rem;
+}
+
+/* The session menu's hamburger: icon-only at the bar's top-left, with the
+ * same 44 px touch target the audit asks of every phone control. */
+#session-menu {
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
 }
 
 .session-title {
@@ -714,10 +752,11 @@ label > textarea {
   touch-action: pan-x;
 }
 
-/* While this device controls the size, the rows are measured from this
- * box, so its height must not follow the terminal (that would feed the
- * rows back into themselves): a fixed share of the viewport, which the
- * fullscreen and orientation changes move on their own. */
+/* The device always owns the size: the rows are measured from the pane
+ * (not this box), so this box's height must not follow the terminal (that
+ * would feed a zoom back into the asserted rows): a fixed share of the
+ * viewport, which the fullscreen and orientation changes move on their
+ * own. */
 .term-pane[data-size-owner] .term-fit {
   height: 40dvh;
 }
@@ -824,99 +863,20 @@ label > textarea {
   display: none;
 }
 
-/* The per-session size control, laid out like a settings row: the switch
- * on the left, its words on the first line beside it and the explainer
- * (or the takeover notice) on the second. The label spans both lines, so
- * the whole 44 px row is the switch's target (audit E4, like .yolo-row)
- * without the row growing taller than the two lines of text. */
+/* The per-session size control: the width slider below the keybar. The
+ * label spans the row, so the whole 44 px row is the slider's target
+ * (audit E4, like .yolo-row). */
 .term-size {
   display: grid;
   grid-template-columns: 4.125rem minmax(0, 1fr);
   column-gap: 0.5rem;
 }
 
-.term-size-toggle {
-  grid-area: 1 / 1 / 3 / 3;
-  display: flex;
-  align-items: flex-start;
-  gap: 0.5rem;
-  font-size: 0.85rem;
-  margin: 0;
-  min-height: 44px;
-  min-width: 44px;
-  cursor: pointer;
-}
-
-/* The checkbox drawn as a switch: a track in the key-bar tint with a
- * thumb that slides right and fills teal when on, the latched-key look.
- * It keeps its own box: without the width and min-height here the global
- * label > input rule stretches it into a full-width control. */
-.term-size-toggle input {
-  appearance: none;
-  -webkit-appearance: none;
-  position: relative;
-  flex: none;
-  align-self: center;
-  display: inline-block;
-  width: 4.125rem;
-  height: 1.5rem;
-  min-height: 0;
-  margin: 0;
-  padding: 0;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--key-bg);
-  cursor: pointer;
-}
-
-.term-size-toggle input::before {
-  content: "";
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: calc(1.5rem - 6px);
-  height: calc(1.5rem - 6px);
-  border-radius: 50%;
-  background: var(--muted);
-  transition: transform 120ms ease-out;
-}
-
-.term-size-toggle input:checked {
-  background: var(--accent);
-  border-color: var(--accent);
-}
-
-.term-size-toggle input:checked::before {
-  background: var(--accent-ink);
-  transform: translateX(2.625rem);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .term-size-toggle input::before {
-    transition: none;
-  }
-}
-
-.term-size-note {
-  grid-area: 2 / 2 / 3 / 3;
-  margin: 0;
-  font-size: 0.8rem;
-  color: var(--muted);
-  /* Taps on the note still reach the label beneath it. */
-  pointer-events: none;
-}
-
-/* Another device took the size over: the note says so in the ink colour
- * (the words carry it, the colour only lifts it off the muted line). */
-.term-size-note.is-notice {
-  color: var(--ink);
-}
-
-/* The slider that scales the size, below the switch and its note: a row
- * that stays inside a 360 px viewport, the whole label a 44 px target
- * like the switch. Its colours come from the tokens. */
+/* The slider that names the width: a row that stays inside a 360 px
+ * viewport, the whole label a 44 px target. Its colours come from the
+ * tokens. */
 .term-size-scale {
-  grid-area: 3 / 2 / 4 / 3;
+  grid-area: 1 / 2 / 2 / 3;
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -948,12 +908,13 @@ label > textarea {
   font-variant-numeric: tabular-nums;
 }
 
-/* Ten keys, all visible: two rows of five equal-width touch targets.
- * The bar is one info block; the keys inside stay flat so the tint
+/* Eleven keys, all visible: two full rows of equal-width touch targets —
+ * six columns, and the Paste key spans two so its words fit beside its
+ * icon. The bar is one info block; the keys inside stay flat so the tint
  * reads once. */
 .keybar {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: var(--gap);
   background: var(--tint-info);
   border: 1px solid var(--tint-line);
@@ -972,6 +933,18 @@ label > textarea {
   align-items: center;
   justify-content: center;
   gap: 0.3rem;
+}
+
+/* Paste is the eleventh key: it spans two columns so "Paste text" and its
+ * icon stay on one line, and both rows stay full. The tight inline padding
+ * and nowrap keep the words beside the icon at 360 px: wrapped words would
+ * stretch the whole second row past 44 px and push the size row off the
+ * viewport. */
+.keybar .key[data-key="paste"] {
+  grid-column: span 2;
+  white-space: nowrap;
+  padding-inline: 0.15rem;
+  gap: 0.25rem;
 }
 
 /* The Keys switch hides the bar without touching the zoom or the builder. */
@@ -1038,7 +1011,7 @@ label > textarea {
 }
 
 /* A 360x640 phone: the 96 px banner leaves no slack in the session column,
- * and the ten keys plus the size row must sit inside the viewport without
+ * and the eleven keys plus the size row must sit inside the viewport without
  * scrolling. The terminal keeps its 24 rows, so the chrome around it
  * tightens instead: topbar padding and row gap, the column gaps, the
  * keybar padding and gap. The size row holds two short lines, and the
@@ -1052,6 +1025,41 @@ label > textarea {
 
   .session-view {
     gap: 0.25rem;
+  }
+
+  /* An open session fills the phone: the terminal card takes every free
+   * pixel between the session bar and the size row, so no empty band
+   * stays below the last control. The pane is flex-sized, never
+   * content-sized, so the rows ownedSize measures from it cannot feed
+   * back into themselves; the row clamp keeps the minimum on a very
+   * short screen. */
+  .session-view:has(.term-size) .term-stage {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .session-view:has(.term-size) .term-pane {
+    flex: 1;
+    min-height: 0;
+  }
+
+  /* A percentage height does not resolve against a flex-sized pane, so the
+   * fit box is a flex item: its height is the pane's, never its content's. */
+  .session-view:has(.term-size) .term-pane {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .session-view:has(.term-size) .term-pane .term-fit {
+    flex: 1 1 0;
+    height: 0;
+    min-height: 0;
+  }
+
+  main.session-view:has(.term-size) {
+    padding-bottom: 0;
   }
 
   /* Eight 44 px controls no longer fit 328 px once the copy button
@@ -1477,6 +1485,40 @@ label > textarea {
   line-height: 1;
 }
 
+/* The session menu's sheet: a left-anchored side sheet instead of the
+ * bottom sheet every other dialog wears — the hamburger sits top-left,
+ * so the menu opens beside it. Same on desktop: no separate layout. */
+.sheet-overlay[data-sheet="session-menu"] {
+  align-items: stretch;
+  justify-content: flex-start;
+}
+
+.sheet-overlay[data-sheet="session-menu"] .sheet {
+  max-width: 22rem;
+  height: 100%;
+  max-height: none;
+  border-radius: 0 var(--radius-card) var(--radius-card) 0;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+/* The menu's rows wear the sessions list's own row dressing; the current
+ * session carries the accent border, and New/Home sit below the list. */
+.session-menu-list {
+  margin-top: 0.75rem;
+}
+
+.session-menu-list .session-row[aria-current="true"] {
+  border-color: var(--accent);
+}
+
+.session-menu-actions {
+  justify-content: stretch;
+}
+
+.session-menu-actions button {
+  flex: 1;
+}
+
 .sheet-actions {
   display: flex;
   gap: var(--gap);
@@ -1625,24 +1667,15 @@ label > textarea {
   flex-wrap: wrap;
 }
 
-/* The inline scheduling row: the datetime field spans the width and the
- * two actions share the row below it, wrapping on the narrowest phones. */
+/* The inline scheduling row sits above the actions: the datetime field
+ * spans the width with its own error, and the actions live in
+ * .sheet-actions, which already wraps on the narrowest phones. */
 .builder-schedule-row {
   margin-top: 0.75rem;
 }
 
 .builder-schedule-row[hidden] {
   display: none;
-}
-
-.builder-schedule-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--gap);
-}
-
-.builder-schedule-actions button {
-  flex: 1 1 10rem;
 }
 
 /* The schedule confirmation: plain text, announced through role=status. */
@@ -2136,6 +2169,53 @@ label > textarea {
 
 .viewer-download[hidden] {
   display: none;
+}
+
+/* Shelf media: video and audio with native controls, markdown as
+ * formatted text, HTML inside a sandboxed frame. */
+.viewer-video {
+  max-width: 100%;
+  max-height: 100%;
+}
+
+.viewer-video[hidden],
+.viewer-audio[hidden],
+.viewer-md-wrap[hidden],
+.viewer-html[hidden] {
+  display: none;
+}
+
+.viewer-audio {
+  width: min(100%, 28rem);
+}
+
+.viewer-stage[data-kind="video"],
+.viewer-stage[data-kind="markdown"],
+.viewer-stage[data-kind="html"] {
+  display: block;
+  overflow: auto;
+  touch-action: pan-y;
+}
+
+.viewer-md-wrap {
+  max-width: 44rem;
+  margin: 0 auto;
+  font-size: 0.85rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.viewer-md-wrap .md-scroll {
+  overflow: auto;
+  max-width: 100%;
+}
+
+.viewer-html {
+  width: 100%;
+  height: 100%;
+  min-height: 60vh;
+  border: 0;
+  background: #fff;
 }
 
 @media (min-width: 900px) {

@@ -21,6 +21,7 @@ import { createFakeScheduler } from "./fake-schedule.js";
 import { createFakeUploads } from "./fake-upload.js";
 import { GraphStore } from "./graph-store.js";
 import { MetricsStore } from "./metrics-store.js";
+import { PushController } from "./push.js";
 import { buildDirList } from "./dir-protocol.js";
 import {
   buildCatalog,
@@ -42,6 +43,11 @@ import type { ShelfImage } from "../test/fixtures/shelf-images.js";
 import "./styles.css";
 
 const b64 = (text: string): string => b64encode(new TextEncoder().encode(text));
+
+// The fake host's VAPID application server key: a fixed 65-byte uncompressed
+// P-256 point, base64url without padding, like the real host answers.
+const PUSH_TEST_KEY =
+  "BGoXUi3xsUjsTytqLBDm4VoMS30LG5UXb62UwIk7fe-Rn7BKaP_Y1zuq8IRUT1ogSYxl638povo27DWGIq4BZwc";
 
 // The terminal's recorded writes are bytes, exactly as xterm receives them;
 // joining them before decoding keeps a character split across frames whole.
@@ -116,15 +122,25 @@ const SMOKE_OUTPUT = [
 const ALT_ENTER = "\x1b[?1049h";
 const ALT_EXIT = "\x1b[?1049l";
 
-function altRow(n: number): string {
+function altRow(n: number, cols: number, fullWidth: boolean): string {
   const label = `alt-row ${String(n).padStart(2, "0")}`;
-  if (n === 12) {
-    return `\x1b[${n};1H${label}-${"w".repeat(80 - label.length - 1 - 4)}|END`;
+  if (fullWidth) {
+    const tail = "|END";
+    const fill = Math.max(0, cols - label.length - 1 - tail.length);
+    return `\x1b[${n};1H${label}-${"w".repeat(fill)}${tail}`;
   }
   return `\x1b[${n};1H${label} · fullscreen ${n}`;
 }
 
-const ALT_SCREEN = ALT_ENTER + Array.from({ length: 24 }, (_, i) => altRow(i + 1)).join("");
+function buildAltScreen(rows: number, cols: number): string {
+  const full = Math.min(12, Math.max(1, Math.floor(rows / 2) || 1));
+  const safeRows = Math.max(1, rows);
+  const safeCols = Math.max(20, cols);
+  return (
+    ALT_ENTER +
+    Array.from({ length: safeRows }, (_, i) => altRow(i + 1, safeCols, i + 1 === full)).join("")
+  );
+}
 
 function main(): void {
   const root = document.getElementById("app");
@@ -424,6 +440,13 @@ function main(): void {
       }
     } else if (deleter.handle(frame)) {
       // shelf_delete: ok plus the removed broadcast, or an error.
+    } else if (frame.t === "push_key" && typeof frame.req === "string") {
+      deliver({ t: "push_key", req: frame.req, key: PUSH_TEST_KEY });
+    } else if (
+      (frame.t === "push_subscribe" || frame.t === "push_unsubscribe") &&
+      typeof frame.req === "string"
+    ) {
+      deliver({ t: "ok", req: frame.req });
     } else if (typeof frame.req !== "string" || frame.req === "") {
       // Every request frame from here on carries a req: without one the
       // real host refuses it, so the fake answers bad_request too.
@@ -476,6 +499,9 @@ function main(): void {
       setDeliverInto: (fn) => {
         deliverInto = fn;
       },
+      resizeFromElsewhere: (cols: number, rows: number, id = "smoke") => {
+        setPtySize(id, cols, rows);
+      },
       pushOut: (text: string) => {
         seq += 1;
         deliver({ t: "out", id: "smoke", seq, data: b64(text) });
@@ -509,6 +535,9 @@ function main(): void {
   const shelf = new ShelfController({ send, sessions: store });
   const graphs = new GraphStore({ send });
   const metrics = new MetricsStore({ send });
+  // The push control, wired like production: the row repaints in place.
+  let repaintHome: () => void = () => {};
+  const push = new PushController({ send, onChange: () => repaintHome() });
 
   const shell = createShell(
     root,
@@ -521,12 +550,17 @@ function main(): void {
       onPairAgain: () => {},
       onOpenSession: (id, spawnName) => {
         shell.showSession(id, openSessionName(id, store, spawnName));
-        controller.open(id);
       },
       onLeaveSession: () => {
         // Leave the view before closing the controller so teardown's
         // fitted resize goes out while the session is still attached.
         shell.showSessions();
+        controller.close();
+      },
+      onAttachSession: (id) => {
+        controller.open(id);
+      },
+      onDetachSession: () => {
         controller.close();
       },
       onSignOut: () => void doFakeSignOut(),
@@ -550,6 +584,7 @@ function main(): void {
       onDirList: (path, req) => send(buildDirList(req, path)),
       onCompose: (draft, req) => send(JSON.stringify({ t: "compose", req, draft })),
       onSendDraft: (draft, req) => controller.sendPromptDraft(draft, req),
+      onSendTyped: (text) => controller.sendInputText(text),
       onSchedule: (draft, fireAt, req) => controller.sendPromptSchedule(draft, fireAt, req),
       onScheduledList: (req) => controller.sendScheduledList(req),
       onScheduledCancel: (scheduleId, req) => controller.sendScheduledCancel(scheduleId, req),
@@ -570,8 +605,9 @@ function main(): void {
         metrics.unwatch();
       },
     },
-    { catalog, shelf, graphs, metrics },
+    { catalog, shelf, graphs, metrics, push },
   );
+  repaintHome = () => shell.repaintSessionsHome();
 
   const controller = new SessionController({
     send,
@@ -591,7 +627,7 @@ function main(): void {
   });
 
   // The smoke test drives the same routing the app uses.
-  const router = createFrameRouter({ store, controller, shell, catalog, shelf, graphs, metrics });
+  const router = createFrameRouter({ store, controller, shell, catalog, shelf, graphs, metrics, push });
   const frames = createChannelHandler({
     onSnapshot: router.handleSnapshot,
     onFrame: router.handleFrame,
@@ -639,6 +675,7 @@ function main(): void {
     shell.showHosts();
   } else {
     shell.setHostLabel("smoke host");
+    shell.setHostId("smoke");
     shell.setConnectionState("connected");
     shell.showSessions();
     send(buildList(newReqId()));
@@ -664,7 +701,11 @@ function main(): void {
     },
     pushAltScreen: () => {
       seq += 1;
-      deliver({ t: "out", id: "smoke", seq, data: b64(ALT_SCREEN) });
+      const host = document.querySelector(".term-host") as (HTMLElement & { __xterm?: Terminal }) | null;
+      const term = host?.__xterm;
+      const rows = term?.rows ?? 24;
+      const cols = term?.cols ?? 80;
+      deliver({ t: "out", id: "smoke", seq, data: b64(buildAltScreen(rows, cols)) });
     },
     exitAltScreen: () => {
       seq += 1;

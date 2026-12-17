@@ -195,7 +195,7 @@ describe("the Worker serves the look kit", () => {
 describe("the test and e2e configurations", () => {
   it("loads a wrangler config without assets for the workers pool", () => {
     const vitest = readFileSync(VITEST, "utf8");
-    expect(vitest).toContain(`configPath: "./wrangler.test.toml"`);
+    expect(vitest).toContain(`fileURLToPath(new URL("./wrangler.test.toml", import.meta.url))`);
     const testConfig = readFileSync(path.join(ROOT, "apps", "graphs", "wrangler.test.toml"), "utf8");
     expect(testConfig).not.toContain("[assets]");
     expect(testConfig).toContain(`main = "src/index.ts"`);

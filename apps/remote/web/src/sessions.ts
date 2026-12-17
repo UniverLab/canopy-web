@@ -9,6 +9,17 @@ import type { SessionItem } from "./protocol.js";
 import { icon } from "./icons-dom.js";
 import { sessionTitle } from "./titles.js";
 
+// Whether the page is visible: a session attaches only while its route
+// is mounted on a visible page, so a hidden tab streams nothing. True
+// outside a DOM (workers, plain unit tests).
+export function pageVisible(doc?: Document): boolean {
+  const seen = doc ?? (typeof globalThis.document === "undefined" ? undefined : globalThis.document);
+  if (!seen) {
+    return true;
+  }
+  return seen.visibilityState === "visible";
+}
+
 export class SessionStore {
   private readonly items = new Map<string, SessionItem>();
   private readonly listeners = new Set<() => void>();

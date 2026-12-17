@@ -30,23 +30,19 @@ export function fitFloor(paneWidth = 0, contentWidth = 0): number {
   return paneWidth / contentWidth;
 }
 
-// While this device owns the size the zoom never shrinks the rendering
-// below its natural scale: a fitted grid at zoom < 1 would leave the card
-// half empty with no way back, so the owner floor is 1. Snapshot mode
-// keeps the global floor — shrinking a fixed snapshot stays useful there.
-export function clampOwnerZoom(zoom: number): number {
-  return Math.min(MAX_ZOOM, Math.max(1, zoom));
-}
-
 export interface TermSize {
   cols: number;
   rows: number;
 }
 
 // The bounds of a size this device asserts: below them a session is
-// unusable, above them the panel measurement is surely wrong.
-export const OWNED_MIN_COLS = 20;
-export const OWNED_MAX_COLS = 500;
+// unusable. OWNED_MAX_COLS is the phone slider's own maximum; a wide
+// screen raises it to the cols that fit the panel (see sliderCols), so the
+// measurement trusts a wider panel up to the absolute ceiling, above which
+// the measurement itself is surely wrong.
+export const OWNED_MIN_COLS = 40;
+export const OWNED_MAX_COLS = 120;
+export const OWNED_HARD_MAX_COLS = 500;
 export const OWNED_MIN_ROWS = 5;
 export const OWNED_MAX_ROWS = 200;
 
@@ -70,20 +66,21 @@ export function computeOwnedSize(
   const cols = Math.floor(panelWidth / cellWidth + 1e-6);
   const rows = Math.floor(panelHeight / cellHeight + 1e-6);
   return {
-    cols: clampInt(cols, OWNED_MIN_COLS, OWNED_MAX_COLS),
+    cols: clampInt(cols, OWNED_MIN_COLS, OWNED_HARD_MAX_COLS),
     rows: clampInt(rows, OWNED_MIN_ROWS, OWNED_MAX_ROWS),
   };
 }
 
 // The owner's chosen width in columns: the slider names cols directly,
-// still inside the owned bounds. Rows always stay fitted to the panel,
-// so the slider reflows the width without ever zooming the glyphs.
-export function setOwnedWidth(size: TermSize, cols: number): TermSize {
+// inside the slider's maximum (the phone bound, or the fitted cols on a
+// wide screen). Rows always stay fitted to the panel, so the slider
+// reflows the width without ever zooming the glyphs.
+export function setOwnedWidth(size: TermSize, cols: number, maxCols = OWNED_MAX_COLS): TermSize {
   if (!Number.isFinite(cols)) {
     return { cols: size.cols, rows: size.rows };
   }
   return {
-    cols: clampInt(Math.round(cols), OWNED_MIN_COLS, OWNED_MAX_COLS),
+    cols: clampInt(Math.round(cols), OWNED_MIN_COLS, maxCols),
     rows: size.rows,
   };
 }

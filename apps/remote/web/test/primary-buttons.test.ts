@@ -52,13 +52,36 @@ describe("primary buttons", () => {
     localStorage.clear();
   });
 
-  it("primary_buttons_share_teal_style", () => {
+  it("signin_wears_sober_github_style", () => {
     const signinRoot = mount();
     renderSignIn(signinRoot, entryHooks());
     const signin = signinRoot.querySelector<HTMLButtonElement>("#signin-go");
     expect(signin?.textContent).toBe("Sign in with GitHub");
-    expect(signin?.classList.contains("primary")).toBe(true);
+    expect(signin?.classList.contains("signin-github")).toBe(true);
+    expect(signin?.classList.contains("primary")).toBe(false);
+    expect(signin?.querySelector("svg.icon")).not.toBeNull();
+    // The sober styling itself lives in styles.css, read like
+    // primary_buttons_share_teal_style does: surface background one step
+    // up from the page, a 1 px muted stroke, ink text, no shadow; hover
+    // and keyboard focus lift the stroke to ink, pressing sinks back to
+    // the page. Deleting any of the three rules fails this test.
+    const cssPath = isAbsolute("apps/remote/web/src/styles.css")
+      ? "apps/remote/web/src/styles.css"
+      : join(process.cwd(), "apps/remote/web/src/styles.css");
+    const css = readFileSync(cssPath, "utf8");
+    const rulesStart = css.indexOf("button.signin-github {");
+    expect(rulesStart).toBeGreaterThan(-1);
+    const rulesEnd = css.indexOf("}", css.indexOf("button.signin-github:active"));
+    const signinRules = css.slice(rulesStart, rulesEnd + 1);
+    expect(signinRules).toContain("background: var(--surface-bg)");
+    expect(signinRules).toContain("border: 1px solid var(--muted)");
+    expect(signinRules).toContain("color: var(--ink)");
+    expect(signinRules).toContain("box-shadow: none");
+    expect(signinRules).toContain("border-color: var(--ink)");
+    expect(signinRules).toContain("background: var(--page)");
+  });
 
+  it("primary_buttons_share_teal_style", () => {
     const pairRoot = mount();
     renderPair(pairRoot, entryHooks());
     const pair = pairRoot.querySelector<HTMLButtonElement>('#pair-form button[type="submit"]');
@@ -83,6 +106,7 @@ describe("primary buttons", () => {
       {
         onCompose: () => true,
         onSend: () => true,
+        onSendTyped: () => true,
         onSchedule: () => true,
         onScheduledList: () => true,
         onScheduledCancel: () => true,

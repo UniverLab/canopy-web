@@ -69,6 +69,10 @@ export class ShelfSheet {
     this.grid = grid;
     this.items = this.owner.items();
     this.render();
+    // The list reads oldest first: opening always shows the newest file.
+    if (this.grid) {
+      this.grid.scrollTop = this.grid.scrollHeight;
+    }
     document.addEventListener("keydown", this.onKeydown);
     this.ticker = globalThis.setInterval(() => this.render(), 15000);
     this.owner.markSeen();
@@ -97,7 +101,7 @@ export class ShelfSheet {
       if (el.dataset.fileId !== fileId) {
         continue;
       }
-      if (item && previewKind(item.mime) === "image") {
+      if (item && previewKind(item.mime, item.name) === "image") {
         const img = el.querySelector("img");
         if (img) {
           img.src = url;
@@ -211,8 +215,9 @@ export class ShelfSheet {
     this.observe();
   }
 
-  /** One direction of the transfer, with its own heading. */
+  /** One direction of the transfer, with its own heading, oldest first. */
   private section(title: string | null, items: ShelfItem[]): HTMLElement {
+    const ordered = [...items].sort((a, b) => a.created_at - b.created_at);
     const section = document.createElement("section");
     section.className = title === null ? "shelf-section shelf-pick" : "shelf-section";
     const heading = document.createElement("h3");
@@ -220,7 +225,7 @@ export class ShelfSheet {
     heading.textContent = title ?? "";
     const grid = document.createElement("div");
     grid.className = "shelf-grid";
-    for (const item of items) {
+    for (const item of ordered) {
       grid.append(this.cell(item));
     }
     section.append(...(title === null ? [] : [heading]), grid);
@@ -252,7 +257,7 @@ export class ShelfSheet {
     const img = document.createElement("img");
     img.alt = "";
     const url = this.owner.blobUrl(item.file_id);
-    if (url === null || previewKind(item.mime) !== "image") {
+    if (url === null || previewKind(item.mime, item.name) !== "image") {
       img.hidden = true;
     } else {
       img.src = url;

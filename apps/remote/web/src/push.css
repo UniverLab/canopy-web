@@ -1,0 +1,24 @@
+/* The sessions home's notification row: the host's toggle, its note and
+   the install button read as one block between the tabs and the list. */
+.push-row {
+  border-bottom: 1px solid var(--line, #1e3a38);
+  padding: 0.5rem 0;
+}
+
+.push-row h3 {
+  font-size: 1rem;
+  margin: 0 0 0.25rem;
+}
+
+.push-row p {
+  margin: 0.25rem 0;
+}
+
+.push-state {
+  opacity: 0.8;
+}
+
+.push-note {
+  opacity: 0.8;
+  font-size: 0.9rem;
+}

@@ -8,7 +8,7 @@ import type { PromptDraft, SpawnRequest } from "../src/protocol.js";
 import { openSessionName, SessionStore } from "../src/sessions.js";
 import { SessionController } from "../src/session.js";
 import type { TerminalFactory, TerminalHandle } from "../src/terminal.js";
-import { KEYBAR_KEY, readControlSize, writeControlSize } from "../src/terminal-prefs.js";
+import { KEYBAR_KEY } from "../src/terminal-prefs.js";
 import { sessionTitle } from "../src/titles.js";
 import type { PairSubmit } from "../src/ui.js";
 
@@ -209,6 +209,7 @@ describe("createShell", () => {
         draftSends.push({ draft, req });
         return sendable;
       },
+      onSendTyped: () => sendable,
       onSchedule: () => sendable,
       onScheduledList: () => sendable,
       onScheduledCancel: () => sendable,
@@ -251,16 +252,16 @@ describe("createShell", () => {
     shell.showSignIn();
     const button = query<HTMLButtonElement>("#signin-go");
     expect(button.textContent).toBe("Sign in with GitHub");
-    expect(button.classList.contains("primary")).toBe(true);
+    expect(button.classList.contains("signin-github")).toBe(true);
+    expect(button.classList.contains("primary")).toBe(false);
   });
 
-  it("wears the header banner home link on every route, never a body banner", () => {
+  it("wears the header banner home link on every route but the session, never a body banner", () => {
     const routes: Array<() => void> = [
       () => shell.showSignIn(),
       () => shell.showPair(),
       () => shell.showHosts(),
       () => shell.showSessions(),
-      () => shell.showSession("s1", "build"),
     ];
     for (const show of routes) {
       show();
@@ -270,6 +271,11 @@ describe("createShell", () => {
       expect(home?.querySelector(".look-banner-header")?.getAttribute("role")).toBe("img");
       expect(root.querySelector(".look-banner")).toBeNull();
     }
+    // The session view is full screen: no header, so no banner home there.
+    shell.showSession("s1", "build");
+    expect(root.querySelector(".topbar")).toBeNull();
+    expect(root.querySelector("#brand-home")).toBeNull();
+    expect(root.querySelector(".look-banner")).toBeNull();
     // The sign-in screen carries the header too, above its heading.
     shell.showSignIn();
     expect(root.querySelector(".topbar")).not.toBeNull();
@@ -278,7 +284,10 @@ describe("createShell", () => {
 
   it("goes home through onLeaveSession, never before pairing", () => {
     shell.showSession("s1", "build");
-    query<HTMLButtonElement>("#brand-home").click();
+    query<HTMLButtonElement>("#session-menu").click();
+    expect(root.querySelector('[data-sheet="session-menu"]')).not.toBeNull();
+    query<HTMLButtonElement>("#session-menu-home").click();
+    expect(root.querySelector('[data-sheet="session-menu"]')).toBeNull();
     expect(signal().left).toBe(1);
     shell.showSessions();
     query<HTMLButtonElement>("#brand-home").click();
@@ -291,6 +300,14 @@ describe("createShell", () => {
     shell.showHosts();
     query<HTMLButtonElement>("#brand-home").click();
     expect(signal().left).toBe(2);
+  });
+
+  it("opens the New dialog from the session menu while a session is open", () => {
+    shell.showSession("s1", "build");
+    query<HTMLButtonElement>("#session-menu").click();
+    query<HTMLButtonElement>("#session-menu-new").click();
+    expect(root.querySelector('[data-sheet="session-menu"]')).toBeNull();
+    expect(root.querySelector('[data-sheet="new"]')).not.toBeNull();
   });
 
   it("marks the topbar with the connection state for the host chip", () => {
@@ -367,24 +384,25 @@ describe("createShell", () => {
     expect(root.querySelector("#session-list")).not.toBeNull();
     expectFooter();
     query<HTMLButtonElement>('[data-tab="sessions"]').click();
+    // The session view is full screen: no footer while it shows.
     shell.showSession("s1", "build");
-    expectFooter();
+    expect(root.querySelector("footer.look-colophon")).toBeNull();
+    expect(root.querySelector("main.session-view")).not.toBeNull();
   });
 
-  it("keeps the session view's terminal and key bar above the footer", () => {
+  it("fills the session view with the terminal and key bar, no chrome", () => {
     shell.showSession("s1", "build");
     const main = query("main.session-view");
     expect(main.querySelector("#term-pane")).not.toBeNull();
-    expect(main.querySelectorAll("#keybar .key").length).toBe(10);
+    expect(main.querySelectorAll("#keybar .key").length).toBe(11);
     expect(main.querySelector("#term-builder")).not.toBeNull();
     // The terminal is the only text input: no textarea below it.
     expect(main.querySelector("textarea")).toBeNull();
-    // The terminal and key bar live inside the main; the footer follows
-    // it, so nothing scrolls the terminal out or covers it.
-    expect(root.querySelector("main.session-view footer.look-colophon")).toBeNull();
-    const footer = root.querySelector("footer.look-colophon");
-    expect(footer).not.toBeNull();
-    expect(footer?.previousElementSibling).toBe(main);
+    // Full screen: the header and the footer stay out while a session is
+    // open, and the hamburger opens the session menu.
+    expect(root.querySelector(".topbar")).toBeNull();
+    expect(root.querySelector("footer.look-colophon")).toBeNull();
+    expect(main.querySelector("#session-menu")?.getAttribute("aria-label")).toBe("Open session menu");
   });
 
   it("says what signing in shares before the click", () => {
@@ -392,7 +410,7 @@ describe("createShell", () => {
     const note = query<HTMLButtonElement>("#signin-go").nextElementSibling;
     expect(note?.tagName).toBe("P");
     expect(note?.textContent).toMatch(
-      /^Signing in shares your GitHub username and numeric id with this relay, kept in a 12-hour session cookie\./,
+      /^Signing in shares your GitHub username and numeric id with this relay, kept in a 30-day session cookie\./,
     );
     expect(note?.textContent).toContain("Your sessions travel encrypted between your browser and your machine.");
     expect(
@@ -419,6 +437,17 @@ describe("createShell", () => {
     );
     expect(calls.pairs).toHaveLength(1);
     expect(calls.pairs[0]?.hostId).toBe("h1");
+  });
+
+  it("never pairs with a host whose sign-in expired", () => {
+    shell.setLogin("octo");
+    shell.setOnlineHosts([{ host_id: "h1", label: "Host one", state: "needs_login" }]);
+    shell.showPair("7K3QH-M9P2X");
+    query<HTMLFormElement>("#pair-form").dispatchEvent(
+      new Event("submit", { bubbles: true, cancelable: true }),
+    );
+    expect(calls.pairs).toHaveLength(0);
+    expect(query("#pair-error").textContent).toBe("No hosts online");
   });
 
   it("shows the host picker with connect buttons", () => {
@@ -488,7 +517,7 @@ describe("createShell", () => {
     shell.showSession("s1", "build");
     expect(query(".session-title").textContent).toBe("build");
     const keys = [...root.querySelectorAll<HTMLButtonElement>("#keybar .key")];
-    expect(keys).toHaveLength(10);
+    expect(keys).toHaveLength(11);
     keys[0]?.click();
     expect(calls.keys.map((bytes) => [...bytes])).toEqual([[0x1b]]);
 
@@ -503,6 +532,59 @@ describe("createShell", () => {
     query<HTMLButtonElement>("#builder-close").click();
     query<HTMLButtonElement>("#session-back").click();
     expect(signal().left).toBe(1);
+  });
+
+  it("pastes the clipboard through the input frame with no carriage return", async () => {
+    shell.showSession("s1", "build");
+    shell.ensureTerminal("s1", 80, 24);
+    const holder = navigator as unknown as Record<string, unknown>;
+    const prev = holder["clipboard"];
+    const had = "clipboard" in navigator;
+    Object.defineProperty(navigator, "clipboard", {
+      value: { readText: async (): Promise<string> => "/resume abc123" },
+      configurable: true,
+      writable: true,
+    });
+    try {
+      query<HTMLButtonElement>('#keybar .key[data-key="paste"]').click();
+      for (let i = 0; i < 10; i += 1) {
+        await Promise.resolve();
+      }
+      expect(calls.keys.map((bytes) => new TextDecoder().decode(bytes))).toEqual(["/resume abc123"]);
+    } finally {
+      if (had) {
+        Object.defineProperty(navigator, "clipboard", { value: prev, configurable: true, writable: true });
+      } else {
+        delete holder["clipboard"];
+      }
+    }
+  });
+
+  it("opens the hand-paste box when the browser refuses the clipboard", async () => {
+    shell.showSession("s1", "build");
+    shell.ensureTerminal("s1", 80, 24);
+    const holder = navigator as unknown as Record<string, unknown>;
+    const prev = holder["clipboard"];
+    const had = "clipboard" in navigator;
+    Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true, writable: true });
+    try {
+      query<HTMLButtonElement>('#keybar .key[data-key="paste"]').click();
+      for (let i = 0; i < 10; i += 1) {
+        await Promise.resolve();
+      }
+      const area = root.querySelector<HTMLTextAreaElement>("#paste-text");
+      expect(area).not.toBeNull();
+      area!.value = "hand pasted";
+      root.querySelector<HTMLFormElement>("#paste-form")!.requestSubmit();
+      expect(calls.keys.map((bytes) => new TextDecoder().decode(bytes))).toEqual(["hand pasted"]);
+      expect(root.querySelector("#paste-form")).toBeNull();
+    } finally {
+      if (had) {
+        Object.defineProperty(navigator, "clipboard", { value: prev, configurable: true, writable: true });
+      } else {
+        delete holder["clipboard"];
+      }
+    }
   });
 
   it("latches Ctrl and Shift for exactly one key", () => {
@@ -653,18 +735,18 @@ describe("createShell", () => {
     }
   });
 
-  it("offers control-size per session, default off, with its explainer", () => {
+  it("offers the width slider on every session, with no switch", () => {
     shell.showSession("s1", "build");
-    const toggle = query<HTMLInputElement>("#term-control-size");
-    expect(toggle.checked).toBe(false);
-    expect(toggle.closest("label")?.textContent).toContain("This device controls the size");
-    // A switch: the label wraps it (the whole label is the target) and
-    // it announces on/off.
-    expect(toggle.getAttribute("role")).toBe("switch");
-    expect(toggle.closest("label")?.classList.contains("term-size-toggle")).toBe(true);
-    expect(query(".term-size-note").textContent).toContain("Only one client should control the size");
+    const input = query<HTMLInputElement>("#term-size-scale");
+    expect(input.type).toBe("range");
+    expect(input.min).toBe("40");
+    expect(input.max).toBe("120");
+    expect(input.step).toBe("5");
+    expect(root.querySelector("#term-control-size")).toBeNull();
+    expect(root.querySelector(".term-size-toggle")).toBeNull();
+    expect(root.querySelector(".term-size-note")).toBeNull();
     expect(calls.controlSizes).toEqual([]);
-    // Mounting while off asserts nothing.
+    // Mounting starts the assert; with no layout yet nothing goes out.
     shell.ensureTerminal("s1", 80, 24);
     expect(calls.controlSizes).toEqual([]);
   });
@@ -675,37 +757,35 @@ describe("createShell", () => {
   const layOutPanel = (): void => {
     const handle = handles[handles.length - 1];
     const fit = root.querySelector<HTMLElement>(".term-fit");
+    const pane = root.querySelector<HTMLElement>(".term-pane");
     const host = root.querySelector<HTMLElement>(".term-host");
-    if (!handle || !fit || !host) {
+    if (!handle || !fit || !pane || !host) {
       throw new Error("no terminal to lay out");
     }
     Object.defineProperty(fit, "clientWidth", { value: 400, configurable: true });
     Object.defineProperty(fit, "clientHeight", { value: 320, configurable: true });
+    Object.defineProperty(pane, "clientWidth", { value: 416, configurable: true });
+    Object.defineProperty(pane, "clientHeight", { value: 320, configurable: true });
     Object.defineProperty(host, "scrollWidth", { get: () => handle.cols * 8, configurable: true });
     Object.defineProperty(host, "scrollHeight", { get: () => handle.rows * 16, configurable: true });
   };
 
-  const flipControlSize = (checked: boolean): void => {
-    const toggle = query<HTMLInputElement>("#term-control-size");
-    toggle.checked = checked;
-    toggle.dispatchEvent(new Event("change", { bubbles: true }));
+  const layOutAndSettle = (): void => {
+    layOutPanel();
+    vi.advanceTimersByTime(1000);
   };
 
   it("asserts the size that fits this panel, never the host's own", () => {
     shell.showSession("s1", "build");
     shell.ensureTerminal("s1", 80, 24);
-    layOutPanel();
-    // Turning it on remembers the session, resizes the local terminal to
-    // the panel and asserts that size once: re-sending the host's 80 × 24
-    // would change nothing.
-    flipControlSize(true);
-    expect(readControlSize("s1")).toBe(true);
-    expect(readControlSize("s2")).toBe(false);
+    layOutAndSettle();
+    // The panel's own size, asserted at once: re-sending the host's
+    // 80 × 24 would change nothing.
     expect(calls.controlSizes).toEqual([{ cols: 50, rows: 20 }]);
     expect(handles).toHaveLength(1);
     expect(handles[0]?.resizes).toEqual([{ cols: 50, rows: 20 }]);
-    // The owner renders at scale 1, not fitted to the width.
-    expect(query(".term-pane").getAttribute("data-size-owner")).toBe("true");
+    // Width-fitted, never owner-scaled: the scale fills the panel width.
+    expect(query(".term-pane").hasAttribute("data-size-owner")).toBe(true);
     expect(query<HTMLElement>(".term-fit").dataset.scale).toBe("1");
     // The host's snapshot at the asserted size keeps the terminal as is.
     shell.ensureTerminal("s1", 50, 20);
@@ -716,14 +796,12 @@ describe("createShell", () => {
   it("re-asserts the fitted size when a remount brings the host's size back", () => {
     shell.showSession("s1", "build");
     shell.ensureTerminal("s1", 80, 24);
-    layOutPanel();
-    flipControlSize(true);
+    layOutAndSettle();
     // A remount (a changed host size): the fresh terminal is laid out and
     // the size that fits the panel goes out again.
     shell.ensureTerminal("s1", 100, 40);
     expect(handles).toHaveLength(2);
-    layOutPanel();
-    vi.advanceTimersByTime(1000);
+    layOutAndSettle();
     expect(calls.controlSizes).toEqual([
       { cols: 50, rows: 20 },
       { cols: 50, rows: 20 },
@@ -731,50 +809,35 @@ describe("createShell", () => {
     expect(handles[1]?.resizes).toEqual([{ cols: 50, rows: 20 }]);
   });
 
-  it("never moves the asserted size on zoom, and leaves the fitted size when turned off", () => {
+  it("never moves the asserted size on zoom", () => {
     shell.showSession("s1", "build");
     shell.ensureTerminal("s1", 80, 24);
-    layOutPanel();
-    flipControlSize(true);
+    layOutAndSettle();
     // Zooming in magnifies the rendering only: the asserted size stays put.
     query<HTMLButtonElement>("#term-zoom-in").click();
     expect(query<HTMLElement>(".term-fit").dataset.scale).toBe("1.25");
     expect(calls.controlSizes).toHaveLength(1);
     vi.advanceTimersByTime(150);
     expect(calls.controlSizes).toEqual([{ cols: 50, rows: 20 }]);
-    // Turning it off remembers, stops asserting, fits the width again and
-    // sends the fitted size once so the host matches the panel at once.
-    flipControlSize(false);
-    expect(readControlSize("s1")).toBe(false);
-    expect(released).toBe(0);
-    expect(calls.controlSizes).toEqual([
-      { cols: 50, rows: 20 },
-      { cols: 50, rows: 20 },
-    ]);
-    expect(query(".term-pane").hasAttribute("data-size-owner")).toBe(false);
     query<HTMLButtonElement>("#term-zoom-out").click();
     vi.advanceTimersByTime(1000);
-    expect(calls.controlSizes).toHaveLength(2);
+    expect(calls.controlSizes).toHaveLength(1);
     expect(released).toBe(0);
   });
 
-  it("sends the fitted size when leaving the session while owning", () => {
+  it("releases the size when leaving the session", () => {
     shell.showSession("s1", "build");
     shell.ensureTerminal("s1", 80, 24);
-    layOutPanel();
-    flipControlSize(true);
+    layOutAndSettle();
     expect(calls.controlSizes).toEqual([{ cols: 50, rows: 20 }]);
-    // Leaving the view with the switch on sends the fitted size once, so
-    // the host keeps the panel's size; nothing is released.
+    // Leaving the view releases the size so the host is not left on this
+    // panel's grid; nothing else goes out.
     shell.showSessions();
-    expect(calls.controlSizes).toEqual([
-      { cols: 50, rows: 20 },
-      { cols: 50, rows: 20 },
-    ]);
-    expect(released).toBe(0);
+    expect(calls.controlSizes).toHaveLength(1);
+    expect(released).toBe(1);
   });
 
-  it("sends the fitted resize before detach when leaving through SessionController", () => {
+  it("sends release before detach when leaving through SessionController", () => {
     const frames: Record<string, unknown>[] = [];
     const controller = new SessionController({
       send: (raw) => {
@@ -790,6 +853,9 @@ describe("createShell", () => {
         ...calls,
         onControlSize: (cols, rows) => {
           controller.sendResize(cols, rows);
+        },
+        onReleaseSize: () => {
+          controller.releaseSize();
         },
         onLeaveSession: () => {
           wired.showSessions();
@@ -808,66 +874,55 @@ describe("createShell", () => {
     wired.showSession("s1", "build");
     controller.open("s1");
     wired.ensureTerminal("s1", 80, 24);
-    layOutPanel();
-    flipControlSize(true);
+    layOutAndSettle();
     frames.length = 0;
     query<HTMLButtonElement>("#session-back").click();
     expect(frames).toEqual([
-      { t: "resize", id: "s1", cols: 50, rows: 20 },
+      { t: "resize_release", id: "s1" },
       { t: "detach", id: "s1" },
     ]);
     wired.dispose();
   });
 
-  it("follows the host's resized frame in place while not the size owner", () => {
+  it("follows a foreign resized frame in place and takes it back on tap", () => {
     shell.showSession("s1", "build");
     shell.ensureTerminal("s1", 80, 24);
+    layOutAndSettle();
+    expect(calls.controlSizes).toEqual([{ cols: 50, rows: 20 }]);
     handles[0]?.write(new TextEncoder().encode("kept"));
+    // Another device asserts 120 × 40: followed in place, answered with
+    // nothing.
     shell.sessionResized("s1", 120, 40);
-    // Resized in place: the same terminal, its content kept.
     expect(handles).toHaveLength(1);
-    expect(handles[0]?.resizes).toEqual([{ cols: 120, rows: 40 }]);
+    expect(handles[0]?.resizes).toEqual([
+      { cols: 50, rows: 20 },
+      { cols: 120, rows: 40 },
+    ]);
     expect(handles[0]?.written).toHaveLength(1);
     // A snapshot at the new size does not remount.
     shell.ensureTerminal("s1", 120, 40);
     expect(handles).toHaveLength(1);
     // Another session's frame changes nothing.
     shell.sessionResized("s2", 90, 20);
-    expect(handles[0]?.resizes).toHaveLength(1);
-    expect(calls.controlSizes).toEqual([]);
-  });
-
-  it("turns the toggle off when another device takes the size over", () => {
-    shell.showSession("s1", "build");
-    shell.ensureTerminal("s1", 80, 24);
-    layOutPanel();
-    flipControlSize(true);
-    expect(calls.controlSizes).toEqual([{ cols: 50, rows: 20 }]);
-    // The host echoes this device's own size: nothing changes.
-    shell.sessionResized("s1", 50, 20);
-    expect(query<HTMLInputElement>("#term-control-size").checked).toBe(true);
-    // Another device asserts 120 × 40: let it, follow it, say so.
-    shell.sessionResized("s1", 120, 40);
-    expect(query<HTMLInputElement>("#term-control-size").checked).toBe(false);
-    expect(readControlSize("s1")).toBe(false);
-    expect(query(".term-size-note").textContent).toBe("Size taken over by another device.");
-    expect(query(".term-pane").hasAttribute("data-size-owner")).toBe(false);
-    expect(handles[0]?.resizes.at(-1)).toEqual({ cols: 120, rows: 40 });
-    vi.advanceTimersByTime(1000);
+    expect(handles[0]?.resizes).toHaveLength(2);
     expect(calls.controlSizes).toHaveLength(1);
-    // A takeover is not the user's toggle: the size stays taken, nothing
-    // goes back.
-    expect(released).toBe(0);
+    // The next tap on the terminal takes this device's size back.
+    query<HTMLElement>("#term-pane").click();
+    expect(calls.controlSizes).toEqual([
+      { cols: 50, rows: 20 },
+      { cols: 50, rows: 20 },
+    ]);
+    expect(handles[0]?.resizes.at(-1)).toEqual({ cols: 50, rows: 20 });
+    // The echo of the re-assert is followed no further.
+    shell.sessionResized("s1", 50, 20);
+    expect(calls.controlSizes).toHaveLength(2);
   });
 
-  it("re-asserts a remembered control-size toggle on mount", () => {
-    writeControlSize("s1", true);
+  it("asserts the fitted size on mount with no layout yet", () => {
     shell.showSession("s1", "build");
-    expect(query<HTMLInputElement>("#term-control-size").checked).toBe(true);
     shell.ensureTerminal("s1", 80, 24);
     // Nothing measurable yet in happy-dom: the size goes out once laid out.
-    layOutPanel();
-    vi.advanceTimersByTime(150);
+    layOutAndSettle();
     expect(calls.controlSizes).toEqual([{ cols: 50, rows: 20 }]);
     expect(handles[0]?.resizes).toEqual([{ cols: 50, rows: 20 }]);
   });

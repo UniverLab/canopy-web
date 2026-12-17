@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // The host PTY on the phone: an xterm.js terminal created once with the
-// snapshot's cols and rows — the browser never resizes the host (unless
-// the control-size toggle says so) — scaled exactly once. .term-host
+// snapshot's cols and rows, then resized to the grid that fits this
+// panel and asserted to the host — scaled exactly once. .term-host
 // keeps xterm's natural pixel size and transform:scale(s) does the
 // scaling; the surrounding .term-scale is the visual box (natural × s)
 // and .term-fit holds it. The pane itself is the scroller
@@ -22,17 +22,16 @@
 // the line start stays visible and a stale scroll never clips the left
 // edge.
 //
-// While this device controls the size (the control-size toggle), the
-// direction flips: the grid is computed from the panel (ownedSize) and the
-// local terminal is resized to it, so it renders at its base scale (the
-// face at 14 CSS px) times the zoom instead of being fitted to the width.
+// The grid is computed from the panel (ownedSize): the local terminal is
+// resized to it and always width-fitted, so the columns fill the panel at
+// every size and the zoom only magnifies on top of that fitted scale.
 
 import { openPhoneKeyboard } from "./phone-keyboard.js";
+import { BracketedPasteTracker } from "./terminal-bracketed.js";
 import { terminalFontGate } from "./terminal-font.js";
 import type { TerminalFactory, TerminalHandle } from "./terminal-handle.js";
 import {
   classifyTouchGesture,
-  clampOwnerZoom,
   clampZoom,
   computeFitScale,
   computeOwnedSize,
@@ -55,13 +54,13 @@ export {
   FLING_WINDOW_MS,
   MAX_ZOOM,
   MIN_GLYPH_PX,
+  OWNED_HARD_MAX_COLS,
   OWNED_MAX_COLS,
   OWNED_MAX_ROWS,
   OWNED_MIN_COLS,
   OWNED_MIN_ROWS,
   TOUCH_GESTURE_PX,
   classifyTouchGesture,
-  clampOwnerZoom,
   clampZoom,
   computeFitScale,
   computeMinScale,
@@ -119,9 +118,9 @@ export class TerminalView {
   private zoom = 1;
   private cols = 0;
   private rows = 0;
-  private sizeOwner = false;
   private following = true;
   private alternate = false;
+  private readonly pasteMode = new BracketedPasteTracker();
   private stopObserving: (() => void) | null = null;
   private paneClick: { parent: HTMLElement; handler: () => void } | null = null;
   private pinchStart: { distance: number; zoom: number } | null = null;
@@ -164,6 +163,10 @@ export class TerminalView {
     this.pane = parent;
     this.cols = cols;
     this.rows = rows;
+    // Always owning: the fit height is layout-fixed (the filled pane on a
+    // phone, 40dvh elsewhere), never following the scaled content, so a
+    // zoom never feeds back into the asserted size and resets itself.
+    parent.dataset.sizeOwner = "true";
     // Tapping anywhere in the pane — the terminal or its padding — focuses
     // xterm's hidden textarea so the phone keyboard opens. The listener
     // lives on the shell-owned pane (host clicks bubble up to it), so
@@ -254,6 +257,7 @@ export class TerminalView {
   }
 
   write(data: Uint8Array): void {
+    this.pasteMode.track(data);
     if (this.handle) {
       this.handle.write(data);
       return;
@@ -261,6 +265,7 @@ export class TerminalView {
     this.pendingWrites.push(data);
   }
 
+  bracketedPasteOn(): boolean { return this.pasteMode.isOn(); }
   clear(): void {
     this.pendingWrites.length = 0;
     this.handle?.clear();
@@ -307,31 +312,6 @@ export class TerminalView {
     this.callbacks.onZoomChange?.();
   }
 
-  /** True while this device asserts the PTY size (the control-size toggle). */
-  get isSizeOwner(): boolean {
-    return this.sizeOwner;
-  }
-
-  // While this device owns the size the terminal is sized to the panel, so
-  // it renders at its base scale times the zoom instead of being fitted;
-  // the pane carries data-size-owner so the stylesheet gives the fit box a
-  // height that never follows the content (rows are measured from it).
-  setSizeOwner(owner: boolean): void {
-    if (this.sizeOwner === owner) {
-      return;
-    }
-    this.sizeOwner = owner;
-    if (this.pane) {
-      if (owner) {
-        this.pane.dataset.sizeOwner = "true";
-      } else {
-        delete this.pane.dataset.sizeOwner;
-      }
-    }
-    this.refit();
-    this.pinToBottom();
-  }
-
   // The cols × rows that fit this device's panel at the base scale: the
   // cell is measured off the open terminal (screen / grid) times the base
   // scale only. The zoom stays out on purpose — it magnifies the rendering
@@ -339,30 +319,62 @@ export class TerminalView {
   // Null until the terminal is open and laid out.
   ownedSize(): TermSize | null {
     const fit = this.fit;
+    const pane = this.pane;
     const natural = this.naturalSize();
-    if (!this.handle || !fit || !natural || this.cols <= 0 || this.rows <= 0) {
+    if (!this.handle || !fit || !pane || !natural || this.cols <= 0 || this.rows <= 0) {
       return null;
     }
     const base = this.handle.baseScale;
     const scale = base !== undefined && base > 0 ? base : 1;
+    // The width comes from the fit (the pane's content width, stable across
+    // zoom); the height comes from the pane itself (the visible panel,
+    // stable across zoom). The fit's own height follows the scaled content
+    // (var(--term-visual-h)), so measuring rows from it would feed the zoom
+    // back into the asserted size and reset the zoom on every re-assert.
     return computeOwnedSize(
       fit.clientWidth,
-      fit.clientHeight,
+      pane.clientHeight,
       (natural.width / this.cols) * scale,
       (natural.height / this.rows) * scale,
     );
   }
 
+  // The rows that fill the panel once `cols` columns are fitted to its width,
+  // at any zoom. Null until measured, and on the wide layout.
+  rowsFor(cols: number): number | null {
+    if (globalThis.matchMedia?.("(max-width: 639px)").matches !== true) {
+      return null;
+    }
+    const fit = this.fit;
+    const natural = this.naturalSize();
+    if (!fit || !natural || this.cols <= 0 || this.rows <= 0 || cols <= 0) {
+      return null;
+    }
+    const cellWidth = natural.width / this.cols;
+    const scale = fit.clientWidth / (cellWidth * cols);
+    const size = computeOwnedSize(
+      fit.clientWidth,
+      fit.clientHeight,
+      cellWidth * scale,
+      (natural.height / this.rows) * scale,
+    );
+    return size?.rows ?? null;
+  }
+
   // Resizes the local terminal (the host's size changed, or this device
-  // asserted its own) and refits. A terminal still behind the font gate
-  // opens at the new size. False when the size is invalid or unchanged.
+  // asserted its own): the view returns to the fitted scale and refits. A
+  // terminal still behind the font gate opens at the new size. False when
+  // the size is invalid or unchanged.
   resize(cols: number, rows: number): boolean {
     if (!Number.isInteger(cols) || !Number.isInteger(rows) || cols <= 0 || rows <= 0) {
       return false;
     }
     if (cols === this.cols && rows === this.rows) {
+      this.refit();
+      this.pinToBottom();
       return false;
     }
+    this.zoom = 1;
     this.cols = cols;
     this.rows = rows;
     this.handle?.resize?.(cols, rows);
@@ -433,18 +445,16 @@ export class TerminalView {
     // height, capped at 60vh by the stylesheet). Before any layout the
     // box has no height yet, so alternate falls back to the width fit.
     const fitAll = this.alternate && fit.clientHeight > 0;
-    // A size owner's terminal already fits the panel by its grid: it shows
-    // at the base scale times the zoom, never stretched to the width.
-    const scale = this.sizeOwner
-      ? this.ownerScale()
-      : computeFitScale(
-          fit.clientWidth,
-          fit.clientHeight,
-          naturalWidth,
-          naturalHeight,
-          this.zoom,
-          fitAll,
-        );
+    // Every grid width-fits the panel: the fitted scale times the zoom,
+    // and the zoom never goes below it.
+    const scale = computeFitScale(
+      fit.clientWidth,
+      fit.clientHeight,
+      naturalWidth,
+      naturalHeight,
+      this.zoom,
+      fitAll,
+    );
     // One scale, applied once: the host is natural-size and carries the
     // transform; the scaler is the visual box (natural × scale) that
     // clips it, so the terminal never renders at scale².
@@ -483,13 +493,6 @@ export class TerminalView {
     return { width, height };
   }
 
-  private ownerScale(): number {
-    const base = this.handle?.baseScale;
-    // The zoom magnifies but never shrinks a fitted grid: below 1 the
-    // terminal would render smaller than its card and stay there.
-    return (base !== undefined && base > 0 ? base : 1) * clampOwnerZoom(this.zoom);
-  }
-
   dispose(): void {
     this.generation += 1;
     this.settleReady();
@@ -503,7 +506,6 @@ export class TerminalView {
     if (this.pane) {
       delete this.pane.dataset.sizeOwner;
     }
-    this.sizeOwner = false;
     this.handle?.dispose();
     this.handle = null;
     this.fit?.remove();

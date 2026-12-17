@@ -1,32 +1,31 @@
 // SPDX-License-Identifier: Apache-2.0
 // The session view's terminal controls: zoom, the key-bar switch, the
 // Prompt Builder button, the fullscreen button, the latest button, and
-// the per-session control-size toggle with its explainer. Rendered as
-// HTML beside the terminal pane (the latest button floats over the
-// pane's bottom-right corner) and wired to the open TerminalView plus
-// the shell's live session state.
+// the per-session width slider. Rendered as HTML beside the terminal
+// pane (the latest button floats over the pane's bottom-right corner)
+// and wired to the open TerminalView plus the shell's live session state.
 //
-// The control-size toggle makes this device the size owner: it computes
-// the cols × rows that fit its own panel (TerminalView.ownedSize), resizes
-// the local terminal to them and asserts them to the host, then re-asserts
-// (debounced) whenever the panel changes — a resize, an orientation
-// change, fullscreen — for as long as the toggle stays on. The zoom and
-// the slider reach assertSize through the same path, but the zoom never
-// moves the size: ownedSize measures at the base scale, so a zoom change
-// compares equal and is not sent again.
-// The host's `resized` frame lands in handleResized: a follower resizes
-// to it, and an owner whose size was replaced by another device's lets go
-// (no resize ping-pong) and says so in the size row's note.
+// This device always owns the size: it computes the cols × rows that fit
+// its own panel (TerminalView.ownedSize), resizes the local terminal to
+// them and asserts them to the host, then re-asserts (debounced) whenever
+// the panel changes — a resize, an orientation change, fullscreen. The
+// slider reaches assertSize directly; the zoom never does: ownedSize
+// measures at the base scale from a zoom-independent panel, so a zoom
+// change would compare equal and is not sent again.
+// The host's `resized` frame lands in handleResized: an echo of this
+// device's own size is ignored, anything else is followed at the fitted
+// scale with no answer back (no resize ping-pong) — the next tap, key or
+// slider move re-asserts this device's size again.
 
 import { icon } from "./icons-dom.js";
 import { OWNED_MAX_COLS, OWNED_MIN_COLS, setOwnedWidth } from "./terminal-geometry.js";
 import type { TermSize, TerminalView } from "./terminal.js";
 import {
   CONTROL_WIDTH_STEP,
-  readControlSize,
+  PHONE_DEFAULT_COLS,
+  pointerIsFine,
   readControlWidth,
   readKeyBarVisible,
-  writeControlSize,
   writeControlWidth,
   writeKeyBarVisible,
 } from "./terminal-prefs.js";
@@ -98,61 +97,77 @@ export function latestHidden(following: boolean, alternate: boolean, paneScrollT
   return alternate ? paneScrollTop <= 0 : following;
 }
 
-const SIZE_NOTE = "Only one client should control the size.";
-/** The size row's note once another device replaced this one's size. */
-export const SIZE_TAKEN_NOTE = "Size taken over by another device.";
+/**
+ * The phone layout: the page's narrow-or-touch arrangement. A coarse-pointer
+ * laptop matches the second arm even at a wide viewport, so this is an OR
+ * where the stylesheet's 639 px rule is width-only.
+ */
+export function isPhoneLayout(): boolean {
+  try {
+    if (
+      typeof globalThis.matchMedia === "function" &&
+      globalThis.matchMedia("(max-width: 639px)").matches
+    ) {
+      return true;
+    }
+  } catch {
+    // Fall through to the pointer check.
+  }
+  return !pointerIsFine();
+}
 
 // The size row lives below the keybar, not beside the controls: the ten
 // keys must all stay inside a 360×640 viewport, and any row above them
-// pushes the second key row out of view. The checkbox is drawn as a
-// switch (role="switch" announces on/off) and the whole label is its
-// 44 px target; Space toggles it and the focus ring is the global one.
+// pushes the second key row out of view. The whole label is the slider's
+// 44 px target and the output names the cols × rows in effect.
+/** The slider's maximum: the phone bound, or the fitted cols on a wide screen. */
+export function sliderMaxCols(fittedCols: number | null): number {
+  if (!isPhoneLayout() && fittedCols !== null) {
+    return Math.max(OWNED_MAX_COLS, fittedCols);
+  }
+  return OWNED_MAX_COLS;
+}
+
 /**
- * The width the slider shows and sends: the remembered cols, else the
- * fitted ones inside the slider range. Null fitted (no terminal yet)
- * starts at the minimum; the first assert syncs the thumb to the truth.
+ * The width the slider shows and sends: the remembered cols inside the
+ * slider's range; else the phone default, or on a wide screen the cols
+ * that fit the panel. Null fitted (no terminal yet) starts at the phone
+ * default; the first assert syncs the thumb to the truth.
  */
-export function sliderCols(sessionId: string, fittedCols: number | null): number {
-  const stored = readControlWidth(sessionId);
-  if (stored !== null) {
-    return stored;
+export function sliderCols(sessionId: string | null, fittedCols: number | null): number {
+  const max = sliderMaxCols(fittedCols);
+  if (sessionId !== null) {
+    const stored = readControlWidth(sessionId, max);
+    if (stored !== null) {
+      return stored;
+    }
   }
-  if (fittedCols === null) {
-    return OWNED_MIN_COLS;
+  if (!isPhoneLayout() && fittedCols !== null) {
+    return Math.max(OWNED_MIN_COLS, fittedCols);
   }
-  return Math.min(OWNED_MAX_COLS, Math.max(OWNED_MIN_COLS, fittedCols));
+  return PHONE_DEFAULT_COLS;
 }
 
 export function termSizeHtml(sessionId: string | null, fittedCols: number | null): string {
-  const on = sessionId !== null && readControlSize(sessionId);
+  const max = sliderMaxCols(fittedCols);
   return `
       <div class="term-size">
-        <label class="term-size-toggle"><input
-          type="checkbox"
-          role="switch"
-          id="term-control-size"
-          ${on ? "checked" : ""}
-        ><span>This device controls the size</span></label>
-        ${on && sessionId !== null ? sizeScaleHtml(sessionId, sliderCols(sessionId, fittedCols)) : ""}
-        <p class="term-size-note" role="status">${SIZE_NOTE}</p>
+        ${sizeScaleHtml(sliderCols(sessionId, fittedCols), max)}
       </div>`;
 }
 
-// The slider that names the width in columns, present only while the
-// switch is on: OWNED_MIN_COLS at its narrowest, OWNED_MAX_COLS at its
-// widest, named as text at the slider's ends; rows always stay fitted to
-// the panel. The whole label is the 44 px target, like the switch, and
-// the output names the cols × rows in effect. The Fit button beside it
-// returns the width to the cols that fit the panel, so a slider-narrowed
-// terminal always has a one-tap way back.
-function sizeScaleHtml(sessionId: string, value: number): string {
-  return `<label class="term-size-scale"><span>Size</span><span aria-hidden="true">${OWNED_MIN_COLS}</span><input type="range" id="term-size-scale" min="${OWNED_MIN_COLS}" max="${OWNED_MAX_COLS}" step="${CONTROL_WIDTH_STEP}" value="${value}" aria-label="Terminal size"><span aria-hidden="true">${OWNED_MAX_COLS}</span><output id="term-size-value"></output></label><button type="button" id="term-size-fit">Fit</button>`;
+// The slider that names the width in columns: OWNED_MIN_COLS at its
+// narrowest, the slider maximum at its widest (OWNED_MAX_COLS on a phone,
+// the fitted cols on a wide screen), named as text at the slider's ends;
+// rows always stay fitted to the panel.
+function sizeScaleHtml(value: number, max: number): string {
+  return `<label class="term-size-scale"><span>Size</span><span aria-hidden="true">${OWNED_MIN_COLS}</span><input type="range" id="term-size-scale" min="${OWNED_MIN_COLS}" max="${max}" step="${CONTROL_WIDTH_STEP}" value="${value}" aria-label="Terminal size"><span aria-hidden="true">${max}</span><output id="term-size-value"></output></label>`;
 }
 
 /** The slice of the open TerminalView the controls drive. */
 export type TermControlsView = Pick<
   TerminalView,
-  "zoomIn" | "zoomOut" | "scrollToLatest" | "isAlternate" | "fitted" | "ready" | "ownedSize" | "setSizeOwner"
+  "zoomIn" | "zoomOut" | "scrollToLatest" | "isAlternate" | "fitted" | "ready" | "ownedSize" | "rowsFor" | "setZoom"
 >;
 
 export interface TermControlsDeps {
@@ -161,7 +176,7 @@ export interface TermControlsDeps {
   terminalView: () => TermControlsView | null;
   /** Send resize{id,cols,rows}: this device asserts its size to the host. */
   onControlSize: (cols: number, rows: number) => void;
-  /** Send resize_release{id}: the toggle turned off, give the size back. */
+  /** Send resize_release{id}: leaving the session, give the size back. */
   onReleaseSize: () => void;
   /** Resize the local terminal to cols × rows (the shell tracks the size). */
   onLocalSize: (cols: number, rows: number) => void;
@@ -175,23 +190,29 @@ export interface TermControls {
   /** The latest button, for the shell to reveal as follow changes. */
   latestButton: HTMLButtonElement | null;
   /**
-   * A terminal (re)mounted: a remembered toggle asserts the size that fits
-   * this panel again, even when it did not change, so a reconnected or
-   * resized session keeps the size this device asked for.
+   * A terminal (re)mounted: assert the size that fits this panel again,
+   * even when it did not change, so a reconnected or resized session keeps
+   * the size this device asked for.
    */
   reassert: () => void;
-  /** The panel layout changed: re-assert, debounced, while on. */
+  /** The panel layout changed: re-assert, debounced. */
   schedule: () => void;
   /**
-   * The host reports the session's PTY size. A follower resizes to it; an
-   * owner whose own size it is not (another device took over) turns its
-   * toggle off, remembers that, and follows.
+   * A tap, a key or a slider move: re-assert this device's size at once
+   * (a no-op when nothing changed). After a foreign size this is the tap
+   * that takes the size back.
+   */
+  assertNow: () => void;
+  /**
+   * The host reports the session's PTY size. An echo of this device's own
+   * is ignored; anything else resizes the local terminal at the fitted
+   * scale with no answer back, and the next assertNow takes it back.
    */
   handleResized: (cols: number, rows: number) => void;
   /**
-   * Stop watching the panel; the session view is going away. While owning,
-   * the fitted size goes out once so the host is not left on a narrowed
-   * grid; a follower sends nothing.
+   * Stop watching the panel; the session view is going away. A device that
+   * asserted a size releases it, so the host is not left on this panel's
+   * grid; anything else sends nothing.
    */
   dispose: () => void;
 }
@@ -270,20 +291,22 @@ export function wireTermControls(deps: TermControlsDeps): TermControls {
       latestButton.hidden = true;
     }
   });
-  // Per-session, default off: while on, the device asserts the size that
-  // fits its own panel. Turning it on sends that size at once (and resizes
-  // the local terminal to it); turning it off stops asserting and the
-  // terminal follows the host's size again.
-  const sizeToggle = root.querySelector<HTMLInputElement>("#term-control-size");
-  const sizeNote = root.querySelector<HTMLElement>(".term-size-note");
-  const sizeRow = root.querySelector<HTMLElement>(".term-size");
-  let owning = false;
+  // Always owning: the device asserts the size that fits its own panel,
+  // at once and (debounced) whenever the panel changes.
   let lastSent: TermSize | null = null;
   let asserted: TermSize[] = [];
   let timer: ReturnType<typeof setTimeout> | null = null;
   let retries = 0;
   let generation = 0;
   let unwatch: (() => void) | null = null;
+  // A foreign size arrived since the last assert: the next assertNow (or
+  // scheduled assert) forces the send even when the size compares equal.
+  let needsReassert = false;
+  // The host shows a size this device never asked for. Only the user takes
+  // it back (tap, key, slider), never a layout settling by itself.
+  let foreignSize = false;
+  // Asserted at least once without a release since: dispose releases then.
+  let active = false;
 
   const clearTimer = (): void => {
     if (timer !== null) {
@@ -293,9 +316,6 @@ export function wireTermControls(deps: TermControlsDeps): TermControls {
   };
 
   const schedule = (): void => {
-    if (!owning) {
-      return;
-    }
     clearTimer();
     timer = setTimeout(() => {
       timer = null;
@@ -312,87 +332,46 @@ export function wireTermControls(deps: TermControlsDeps): TermControls {
 
   // Dragging the slider remembers the cols and lets the panel's own
   // debounce re-send the width: no second timer. Typed or dragged values
-  // clamp to the owned bounds and the thumb writes back, so the slider
-  // never names a width outside them.
+  // clamp to the slider's own range and the thumb writes back, so the
+  // slider never names a width outside it.
   const bindScale = (input: HTMLInputElement): void => {
     input.addEventListener("input", () => {
       const id = deps.sessionId();
       if (id === null) {
         return;
       }
+      const max = Number.parseInt(input.max, 10) || OWNED_MAX_COLS;
       const parsed = Number.parseInt(input.value, 10);
       const cols = Number.isInteger(parsed)
-        ? Math.min(OWNED_MAX_COLS, Math.max(OWNED_MIN_COLS, parsed))
+        ? Math.min(max, Math.max(OWNED_MIN_COLS, parsed))
         : OWNED_MIN_COLS;
       if (input.value !== String(cols)) {
         input.value = String(cols);
       }
       writeControlWidth(id, cols);
+      // Moving the slider takes a foreign size back, same value or not.
+      needsReassert = needsReassert || foreignSize;
       schedule();
     });
-  };
-
-  // One tap back to the width that fits the panel: remember the fitted
-  // cols and assert at once, so a slider-narrowed terminal fills the
-  // panel again without dragging the thumb back by hand.
-  const bindFit = (button: HTMLButtonElement): void => {
-    button.addEventListener("click", () => {
-      const id = deps.sessionId();
-      const fitted = deps.terminalView()?.ownedSize() ?? null;
-      if (id === null || fitted === null) {
-        return;
-      }
-      writeControlWidth(id, fitted.cols);
-      assertSize(false);
-    });
-  };
-
-  // The slider and its Fit button live in the DOM only while the switch
-  // is on; turning the switch off keeps the stored cols for next time.
-  const setScaleVisible = (visible: boolean): void => {
-    const existing = root.querySelector<HTMLElement>(".term-size-scale");
-    if (!visible) {
-      existing?.remove();
-      root.querySelector("#term-size-fit")?.remove();
-      return;
-    }
-    const id = deps.sessionId();
-    if (existing !== null || id === null || sizeRow === null) {
-      return;
-    }
-    const fittedCols = deps.terminalView()?.ownedSize()?.cols ?? null;
-    const note = sizeRow.querySelector(".term-size-note");
-    if (note !== null) {
-      note.insertAdjacentHTML("beforebegin", sizeScaleHtml(id, sliderCols(id, fittedCols)));
-    } else {
-      sizeRow.insertAdjacentHTML("beforeend", sizeScaleHtml(id, sliderCols(id, fittedCols)));
-    }
-    const input = root.querySelector<HTMLInputElement>("#term-size-scale");
-    if (input !== null) {
-      bindScale(input);
-    }
-    const fit = root.querySelector<HTMLButtonElement>("#term-size-fit");
-    if (fit !== null) {
-      bindFit(fit);
-    }
   };
 
   const initialScale = root.querySelector<HTMLInputElement>("#term-size-scale");
   if (initialScale !== null) {
     bindScale(initialScale);
   }
-  const initialFit = root.querySelector<HTMLButtonElement>("#term-size-fit");
-  if (initialFit !== null) {
-    bindFit(initialFit);
-  }
 
   // Measure and send: an unchanged size is not sent again unless forced
-  // (a fresh mount, where the host may hold any size). The slider names
-  // the cols outright; rows stay fitted. The thumb syncs to the sent
-  // size, so a fresh switch-on shows the fitted width, not a stale stop.
+  // (a fresh mount, where the host may hold any size, or a foreign size
+  // waiting to be taken back). The slider names the cols outright; rows
+  // stay fitted. The thumb syncs to the sent size, so a fresh mount shows
+  // the width in effect, not a stale stop.
   function assertSize(force: boolean): void {
+    if (needsReassert) {
+      needsReassert = false;
+      force = true;
+    }
     const sessionId = deps.sessionId();
-    if (!owning || sessionId === null) {
+    if (sessionId === null) {
       return;
     }
     const view = deps.terminalView();
@@ -401,6 +380,11 @@ export function wireTermControls(deps: TermControlsDeps): TermControls {
     }
     const fitted = view.ownedSize();
     if (fitted === null) {
+      // A forced assert still forces once the panel is measurable: a
+      // remount facing the host's old size must send its own again.
+      if (force) {
+        needsReassert = true;
+      }
       if (retries < SIZE_MEASURE_RETRIES) {
         retries += 1;
         schedule();
@@ -408,7 +392,13 @@ export function wireTermControls(deps: TermControlsDeps): TermControls {
       return;
     }
     retries = 0;
-    const size = setOwnedWidth(fitted, sliderCols(sessionId, fitted.cols));
+    const width = setOwnedWidth(
+      fitted,
+      sliderCols(sessionId, fitted.cols),
+      sliderMaxCols(fitted.cols),
+    );
+    // Narrower glyphs fit more rows: recount them at the chosen width.
+    const size = { cols: width.cols, rows: view.rowsFor(width.cols) ?? width.rows };
     const thumb = root.querySelector<HTMLInputElement>("#term-size-scale");
     if (thumb !== null && thumb.value !== String(size.cols)) {
       thumb.value = String(size.cols);
@@ -417,10 +407,12 @@ export function wireTermControls(deps: TermControlsDeps): TermControls {
       return;
     }
     lastSent = size;
+    foreignSize = false;
     asserted.push(size);
     if (asserted.length > MAX_ASSERTED) {
       asserted.shift();
     }
+    active = true;
     deps.onLocalSize(size.cols, size.rows);
     deps.onControlSize(size.cols, size.rows);
     paintScaleValue(size);
@@ -428,8 +420,9 @@ export function wireTermControls(deps: TermControlsDeps): TermControls {
 
   // The panel changes that move the size: its own box (a window resize, a
   // keyboard, the key bar), an orientation change and fullscreen. The zoom
-  // also reaches schedule() through the shell, but ownedSize ignores it,
-  // so it compares equal and nothing is sent again.
+  // never schedules: it magnifies on top of the fitted scale and the fixed
+  // fit height keeps it out of the measured panel, so there is nothing to
+  // re-assert.
   const watch = (): void => {
     if (unwatch !== null) {
       return;
@@ -441,11 +434,11 @@ export function wireTermControls(deps: TermControlsDeps): TermControls {
         : null;
     if (pane !== null) {
       observer?.observe(pane);
-      // The fit box moves on its own: the keyboard layout and the
-      // size-owner rule resize it without touching the pane (a keyboard
-      // close grows the pane, but a class toggle alone reshapes the fit).
-      // Watching it too re-asserts the rows whenever either box moves, so
-      // a size measured from a short box never gets stuck.
+      // The fit box moves on its own: the keyboard layout resizes it
+      // without touching the pane (a keyboard close grows the pane, but a
+      // layout class alone reshapes the fit). Watching it too re-asserts
+      // the rows whenever either box moves, so a size measured from a
+      // short box never gets stuck.
       const fit = pane.querySelector(".term-fit");
       if (fit !== null) {
         observer?.observe(fit);
@@ -468,128 +461,66 @@ export function wireTermControls(deps: TermControlsDeps): TermControls {
     clearTimer();
   };
 
-  const setNote = (text: string): void => {
-    if (sizeNote) {
-      sizeNote.textContent = text;
-      sizeNote.classList.toggle("is-notice", text !== SIZE_NOTE);
-    }
-  };
-
-  const startOwning = (): void => {
-    owning = true;
-    lastSent = null;
-    asserted = [];
-    setNote(SIZE_NOTE);
-    setScaleVisible(true);
-    retries = 0;
-    generation += 1;
-    watch();
-    const view = deps.terminalView();
-    if (!view) {
-      // No terminal yet: its mount re-asserts.
-      return;
-    }
-    view.setSizeOwner(true);
-    if (view.fitted) {
-      assertSize(true);
-      return;
-    }
-    const pending = generation;
-    void view.ready().then(() => {
-      if (pending === generation && owning && deps.terminalView() === view) {
-        assertSize(true);
-      }
-    });
-  };
-
-  const stopOwning = (sendFitted: boolean): void => {
-    owning = false;
-    lastSent = null;
-    asserted = [];
-    generation += 1;
-    stopWatching();
-    setScaleVisible(false);
-    const view = deps.terminalView();
-    // Measure before dropping data-size-owner: dropping it switches .term-fit
-    // from its fixed 40dvh height to the scaled content height of whatever
-    // grid the slider left behind, which would skew the fitted rows.
-    const fitted = view?.ownedSize();
-    view?.setSizeOwner(false);
-    // Auto fit: the host keeps whatever size it has and may never echo, so
-    // the local terminal takes the fitted size at once instead of staying
-    // frozen on the last asserted grid. The user's own toggle also sends
-    // that fitted size once, so the host terminal matches the panel
-    // immediately; a takeover stays silent instead of fighting back.
-    if (fitted) {
-      deps.onLocalSize(fitted.cols, fitted.rows);
-      if (sendFitted) {
-        deps.onControlSize(fitted.cols, fitted.rows);
-      }
-    }
-  };
-
-  sizeToggle?.addEventListener("change", () => {
-    const id = deps.sessionId();
-    if (id === null) {
-      return;
-    }
-    const next = sizeToggle.checked;
-    writeControlSize(id, next);
-    if (next) {
-      startOwning();
-    } else {
-      stopOwning(true);
-    }
-  });
+  // The panel is watched from the start: every layout change re-asserts
+  // the fitted rows, whether from the keyboard, fullscreen, a rotation or
+  // a width change.
+  watch();
 
   return {
     latestButton,
     reassert: () => {
-      const id = deps.sessionId();
-      if (id === null || !readControlSize(id)) {
+      const view = deps.terminalView();
+      if (!view) {
+        // No terminal yet: its mount re-asserts.
         return;
       }
-      if (sizeToggle) {
-        sizeToggle.checked = true;
+      if (view.fitted) {
+        assertSize(true);
+        return;
       }
-      startOwning();
+      const pending = generation;
+      void view.ready().then(() => {
+        if (pending === generation && deps.terminalView() === view) {
+          assertSize(true);
+        }
+      });
     },
     schedule,
+    assertNow: () => {
+      needsReassert = needsReassert || foreignSize;
+      assertSize(false);
+    },
     handleResized: (cols, rows) => {
       const reported = { cols, rows };
-      if (owning && asserted.length > 0) {
+      if (asserted.length > 0) {
         const index = asserted.findIndex((size) => sameSize(size, reported));
         if (index >= 0) {
           // The host confirms one of ours: drop the older ones.
           asserted = asserted.slice(index);
           return;
         }
-        // Another device (or the host's own TUI) set a size this device
-        // never asked for: let it have the size rather than fight back.
-        const id = deps.sessionId();
-        if (id !== null) {
-          writeControlSize(id, false);
-        }
-        if (sizeToggle) {
-          sizeToggle.checked = false;
-        }
-        stopOwning(false);
-        setNote(SIZE_TAKEN_NOTE);
       }
-      // A follower (or an owner yet to assert) takes the host's size.
+      // Another device (or the host's own TUI) set a size this device
+      // never asked for: follow it at the fitted scale and answer nothing
+      // back. The next tap, key or slider move re-asserts this device's.
+      foreignSize = true;
       deps.onLocalSize(cols, rows);
+      deps.terminalView()?.setZoom(1);
     },
     dispose: () => {
-      // Leaving the view while owning: the host keeps the last asserted
-      // size, so send the fitted size once before going instead of
-      // stranding it on a slider-narrowed grid. A follower holds nothing
-      // to send back.
-      const fitted = owning ? (deps.terminalView()?.ownedSize() ?? null) : null;
-      owning = false;
+      // Leaving the view after asserting: release the size so the host is
+      // not left on this panel's grid. A device that never asserted holds
+      // nothing to give back.
+      const release = active;
+      active = false;
+      needsReassert = false;
+      foreignSize = false;
+      lastSent = null;
+      asserted = [];
       generation += 1;
       stopWatching();
-      if (fitted !== null) {
-        deps.onControlSize(fitted.cols, fitted.rows);
+      if (release) {
+        deps.onReleaseSize();
       }
     },
   };

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from "vitest";
-import { renderTopbar } from "../src/chrome.js";
+import { renderHostOptions, renderTopbar } from "../src/chrome.js";
 import type { TopbarState } from "../src/chrome.js";
 
 function state(overrides: Partial<TopbarState> = {}): TopbarState {
@@ -31,5 +31,26 @@ describe("renderTopbar", () => {
     const root = document.createElement("div");
     root.innerHTML = renderTopbar(state({ login: null, hostLabel: "" }));
     expect(root.querySelector(".topbar > #fondo")).not.toBeNull();
+  });
+});
+
+describe("renderHostOptions", () => {
+  it("skips a host whose sign-in expired but keeps healthy hosts", () => {
+    const html = renderHostOptions(
+      [
+        { host_id: "h1", label: "demo host", state: "needs_login" },
+        { host_id: "h2", label: "old host" },
+      ],
+      "",
+    );
+    expect(html).not.toContain("h1");
+    expect(html).not.toContain("demo host");
+    expect(html).toContain("h2");
+  });
+
+  it("reads No hosts online when only expired hosts remain", () => {
+    expect(
+      renderHostOptions([{ host_id: "h1", label: "demo host", state: "needs_login" }], ""),
+    ).toBe(`<option value="" selected>No hosts online</option>`);
   });
 });

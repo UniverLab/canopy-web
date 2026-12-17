@@ -5,10 +5,12 @@
 // paint or change. A pairing complaint and a changed host list repaint
 // from the shell, so the views never render themselves.
 
-import { armSessionHint } from "./auth.js";
+import { armSessionHint, takeSessionExpiredNotice } from "./auth.js";
 import { renderHostOptions } from "./chrome.js";
 import { REMOTE_FOOTER } from "./footer.js";
+import { icon } from "./icons-dom.js";
 import type { OnlineHost } from "./relay.js";
+import { TERM_COPY_FAILURE, copyText } from "./term-copy.js";
 import type { PairSubmit } from "./ui.js";
 
 /** The pair form's three fields, as the shell keeps them between repaints. */
@@ -47,13 +49,17 @@ function esc(text: string): string {
 }
 
 export function renderSignIn(root: HTMLElement, hooks: EntryViewHooks): void {
+  // One-time: an expired session arms it on the way out, the first paint
+  // after that shows it, and every later visit reads clean.
+  const expired = takeSessionExpiredNotice();
   root.innerHTML = `
     ${hooks.header()}
     <main class="signin">
       <h1>Canopy remote</h1>
       <p>Sign in with GitHub to reach your hosts.</p>
-      <button type="button" class="primary" id="signin-go">Sign in with GitHub</button>
-      <p>Signing in shares your GitHub username and numeric id with this relay, kept in a 12-hour session cookie. Your sessions travel encrypted between your browser and your machine. <a href="https://univerlab.org/privacy/">Privacy</a></p>
+      ${expired ? `<p class="session-expired">Your session expired. Sign in again to continue.</p>` : ""}
+      <button type="button" class="signin-github" id="signin-go">${icon("github")}Sign in with GitHub</button>
+      <p>Signing in shares your GitHub username and numeric id with this relay, kept in a 30-day session cookie. Your sessions travel encrypted between your browser and your machine. <a href="https://univerlab.org/privacy/">Privacy</a></p>
     </main>
     ${REMOTE_FOOTER}`;
   root.querySelector("#signin-go")?.addEventListener("click", () => {
@@ -68,7 +74,10 @@ export function renderSignIn(root: HTMLElement, hooks: EntryViewHooks): void {
 
 export function renderPair(root: HTMLElement, hooks: EntryViewHooks): void {
   const draft = hooks.draft();
-  const online = hooks.online();
+  // A host whose sign-in expired is never offered for pairing: the form
+  // sees only connectable hosts, so it reads "No hosts online" like a
+  // quiet room instead of submitting against an expired host.
+  const online = hooks.online().filter((host) => host.state !== "needs_login");
   const busy = hooks.pairBusy();
   const error = hooks.pairError();
   root.innerHTML = `
@@ -112,12 +121,19 @@ export function renderPair(root: HTMLElement, hooks: EntryViewHooks): void {
 }
 
 export function renderHosts(root: HTMLElement, hooks: EntryViewHooks): void {
+  // Each paired host meets the live list by id: a `needs_login` host is
+  // not offered for connection — it names the fix instead.
+  const onlineById = new Map(hooks.online().map((host) => [host.host_id, host]));
   const rows = hooks
     .paired()
-    .map(
-      (host) => `<li><span>${esc(host.label)}</span>
-          <button type="button" data-connect="${esc(host.host_id)}">Connect</button></li>`,
-    )
+    .map((host) => {
+      if (onlineById.get(host.host_id)?.state === "needs_login") {
+        return `<li><span>${esc(host.label)}</span>
+          <p class="host-expired">This host's sign-in expired. On the host, run: <code>canopy remote login</code> <button type="button" data-copy="canopy remote login"><span>Copy</span></button></p></li>`;
+      }
+      return `<li><span>${esc(host.label)}</span>
+          <button type="button" data-connect="${esc(host.host_id)}">Connect</button></li>`;
+    })
     .join("");
   root.innerHTML = `
     ${hooks.header()}
@@ -133,6 +149,25 @@ export function renderHosts(root: HTMLElement, hooks: EntryViewHooks): void {
       if (hostId) {
         hooks.onConnect(hostId);
       }
+    });
+  }
+  // The expired-sign-in Copy button, like the draft toolbar's: the command
+  // stays visible so it can still be copied by hand on failure.
+  for (const button of root.querySelectorAll<HTMLButtonElement>("[data-copy]")) {
+    button.addEventListener("click", () => {
+      const command = button.getAttribute("data-copy") ?? "";
+      const label = button.querySelector("span");
+      void copyText(command).then((ok) => {
+        if (label === null) {
+          return;
+        }
+        label.textContent = ok ? "Copied" : TERM_COPY_FAILURE;
+        if (ok) {
+          setTimeout(() => {
+            label.textContent = "Copy";
+          }, 2000);
+        }
+      });
     });
   }
   root.querySelector("#pair-new")?.addEventListener("click", () => hooks.onPairAgain());

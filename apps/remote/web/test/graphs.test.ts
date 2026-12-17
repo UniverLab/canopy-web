@@ -193,6 +193,52 @@ describe("renderGraphsList", () => {
     ).toBe("25%");
   });
 
+  it("fills the bar from node progress while the count stays on specs", () => {
+    const root = document.createElement("div");
+    renderGraphsList(root, [summary({ node_done: 3, node_total: 6 })], {
+      onOpen: () => {},
+      onReload: () => {},
+    }, true);
+    const row = root.querySelector(".graph-row") as HTMLElement;
+    expect(row.querySelector(".graph-count")?.textContent).toBe("1/4");
+    expect((row.querySelector(".progress-fill") as HTMLElement)?.style.width).toBe("50%");
+  });
+
+  it("shows the spec count without a bar when the node total is zero", () => {
+    const root = document.createElement("div");
+    renderGraphsList(root, [summary({ node_done: 0, node_total: 0 })], {
+      onOpen: () => {},
+      onReload: () => {},
+    }, true);
+    const row = root.querySelector(".graph-row") as HTMLElement;
+    expect(row.querySelector(".graph-count")?.textContent).toBe("1/4");
+    expect(row.querySelector(".progress")).toBeNull();
+  });
+
+  it("falls back to done/total without node counters or with invalid ones", () => {
+    for (const overrides of [{}, { node_done: 5 }, { node_total: 6 }, { node_done: -1, node_total: 6 }]) {
+      const root = document.createElement("div");
+      renderGraphsList(root, [summary(overrides)], {
+        onOpen: () => {},
+        onReload: () => {},
+      }, true);
+      const row = root.querySelector(".graph-row") as HTMLElement;
+      expect(row.querySelector(".graph-count")?.textContent).toBe("1/4");
+      expect((row.querySelector(".progress-fill") as HTMLElement)?.style.width).toBe("25%");
+    }
+  });
+
+  it("clamps the node bar at 100% when done overshoots the total", () => {
+    const root = document.createElement("div");
+    renderGraphsList(root, [summary({ node_done: 9, node_total: 6 })], {
+      onOpen: () => {},
+      onReload: () => {},
+    }, true);
+    const row = root.querySelector(".graph-row") as HTMLElement;
+    expect(row.querySelector(".graph-count")?.textContent).toBe("1/4");
+    expect((row.querySelector(".progress-fill") as HTMLElement)?.style.width).toBe("100%");
+  });
+
   it("opens the tapped graph by id and name", () => {
     const root = document.createElement("div");
     const opened: Array<[string, string]> = [];
@@ -360,6 +406,80 @@ describe("GraphStore", () => {
     expect(store.currentSummary()).toBeNull();
     expect(store.currentState()).toBeNull();
     expect(store.lastReceivedAt()).toBeNull();
+  });
+
+  it("lists running graphs first, keeping today's order inside each group", () => {
+    const { store } = setup();
+    store.handleGraphs([
+      summary({ id: "g1", name: "a-first", status: "paused" }),
+      summary({ id: "g2", name: "b-second", status: "running" }),
+      summary({ id: "g3", name: "c-third", status: "paused" }),
+    ]);
+    // The second graph runs, so it leads; the rest keep their order.
+    expect(store.list().map((row) => row.id)).toEqual(["g2", "g1", "g3"]);
+  });
+
+  it("renders the running graph's row first", () => {
+    const { store } = setup();
+    store.handleGraphs([
+      summary({ id: "g1", name: "a-first", status: "paused" }),
+      summary({ id: "g2", name: "b-second", status: "running" }),
+      summary({ id: "g3", name: "c-third", status: "paused" }),
+    ]);
+    const root = document.createElement("div");
+    renderGraphsList(root, store.list(), { onOpen: () => {}, onReload: () => {} }, true);
+    const rows = [...root.querySelectorAll(".graph-row")];
+    expect(rows.map((row) => row.getAttribute("data-graph"))).toEqual(["g2", "g1", "g3"]);
+  });
+
+  it("moves a row into the running group live on its push, with no new list request", () => {
+    const { store, sent } = setup();
+    store.handleGraphs([
+      summary({ id: "g1", name: "a-first", status: "paused" }),
+      summary({ id: "g2", name: "b-second", status: "running" }),
+      summary({ id: "g3", name: "c-third", status: "paused" }),
+    ]);
+    const seen: string[][] = [];
+    store.subscribe(() => seen.push(store.list().map((row) => row.id)));
+    // Watching the third graph is the open view, not a list reload.
+    store.watch("g3");
+    const requests = sent.length;
+    // Its push turns running: the row joins the running group live.
+    store.handleGraphState(graphState({ status: "running" }));
+    expect(sent).toHaveLength(requests);
+    expect(store.list().map((row) => row.id)).toEqual(["g2", "g3", "g1"]);
+    expect(seen.at(-1)).toEqual(["g2", "g3", "g1"]);
+  });
+
+  it("orders the fake host's list running-first, and follows its continue", () => {
+    const { store } = setup();
+    const delivered: unknown[] = [];
+    const fake = createFakeGraphs((frame) => delivered.push(frame));
+    expect(fake.handle({ t: "graphs", req: "r1" })).toBe(true);
+    const first = parseGraphs(delivered.find((frame) => (frame as { t: string }).t === "graphs"));
+    expect(first).not.toBeNull();
+    store.handleGraphs(first ?? []);
+    expect(store.list().map((row) => row.id)).toEqual([
+      "g-builder",
+      "g-loop",
+      "g-failed",
+      "g-paused",
+      "g-done",
+    ]);
+    // Continuing the paused fake turns it running on the next list.
+    expect(fake.handle({ t: "graph_control", req: "r2", id: "g-paused", action: "continue" })).toBe(true);
+    delivered.length = 0;
+    expect(fake.handle({ t: "graphs", req: "r3" })).toBe(true);
+    const second = parseGraphs(delivered.find((frame) => (frame as { t: string }).t === "graphs"));
+    expect(second).not.toBeNull();
+    store.handleGraphs(second ?? []);
+    expect(store.list().map((row) => row.id)).toEqual([
+      "g-builder",
+      "g-loop",
+      "g-paused",
+      "g-failed",
+      "g-done",
+    ]);
   });
 
   it("paints the reply's initial state without waiting for a push", () => {

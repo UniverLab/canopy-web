@@ -10,9 +10,23 @@
  * webSocketClose.
  */
 import type { RevokedKV } from "../src/auth.js";
+import {
+  HostRateLimit,
+  type HostRateLimitNamespace,
+  type HostRateLimitStub,
+} from "../src/host-rate-limit.js";
 import type { AssetsFetcher } from "../src/index.js";
 import type { RoomAttachment } from "../src/protocol.js";
-import { HOSTS_PROBE_PATH, type AutoResponsePair, type RoomSocket, type RoomState } from "../src/room.js";
+import {
+  HOSTS_PROBE_PATH,
+  TURN_GRANT_PATH,
+  TURN_GRANTS_MAX,
+  TURN_GRANTS_WINDOW_MS,
+  TURN_PROBE_PATH,
+  type AutoResponsePair,
+  type RoomSocket,
+  type RoomState,
+} from "../src/room.js";
 import type { RoomNamespace, RoomStub } from "../src/ws.js";
 
 /** One stubbed upstream answer. `body` is JSON-encoded, `text` stays raw. */
@@ -99,6 +113,8 @@ export class FakeRoomSocket implements RoomSocket {
  * states models an eviction: the second room loads what the first saved.
  */
 export class FakeStorage {
+  private alarmAt: number | null = null;
+
   constructor(private readonly entries: Map<string, unknown> = new Map()) {}
 
   get(keys: string[]): Promise<Map<string, unknown>> {
@@ -115,6 +131,21 @@ export class FakeStorage {
     for (const [key, value] of Object.entries(entries)) {
       this.entries.set(key, value);
     }
+    return Promise.resolve();
+  }
+
+  /** The single alarm slot, mirroring the object's own: one set wins. */
+  setAlarm(scheduledTime: number | Date): Promise<void> {
+    this.alarmAt = scheduledTime instanceof Date ? scheduledTime.getTime() : scheduledTime;
+    return Promise.resolve();
+  }
+
+  getAlarm(): Promise<number | null> {
+    return Promise.resolve(this.alarmAt);
+  }
+
+  deleteAlarm(): Promise<void> {
+    this.alarmAt = null;
     return Promise.resolve();
   }
 }
@@ -187,16 +218,31 @@ export class FakeRoomState implements RoomState {
  */
 export type TurnRoomBehavior = boolean | "throw" | "bad-status" | "malformed";
 
+/** One room's membership for TURN probe tests, keyed by room name. */
+export interface FakeTurnRoomConfig {
+  devices?: Array<{ uid: number; login?: string }>;
+  guests?: Array<{ uid: number; login?: string }>;
+  guestAllow?: number[];
+  invites?: Array<{ uid: number; expires: number }>;
+}
+
 /**
- * A room binding for TURN tests: it records which room each grant probed
- * and answers the hosts probe per `behavior`. Any non-probe path 404s,
- * so a query to the wrong path fails the test that made it.
+ * A room binding for TURN tests: it records which room each grant probed,
+ * answers the membership probe from `rooms` (or from `behavior` for rooms
+ * without a config entry) and keeps the per-uid grant counters itself, so
+ * the counter survives a fresh worker isolate over the same namespace. Any
+ * non-probe path 404s, so a query to the wrong path fails the test that
+ * made it.
  */
 export class FakeTurnNamespace implements RoomNamespace {
   names: string[] = [];
   probed: string[] = [];
+  private readonly grants = new Map<number, number[]>();
 
-  constructor(private readonly behavior: TurnRoomBehavior = true) {}
+  constructor(
+    private readonly behavior: TurnRoomBehavior = true,
+    private readonly rooms: Record<string, FakeTurnRoomConfig> = {},
+  ) {}
 
   idFromName(name: string): unknown {
     this.names.push(name);
@@ -204,11 +250,12 @@ export class FakeTurnNamespace implements RoomNamespace {
   }
 
   get(id: unknown): RoomStub {
-    void id;
+    const name = String(id);
     return {
       fetch: (request: Request): Promise<Response> => {
-        this.probed.push(new URL(request.url).pathname);
-        if (new URL(request.url).pathname !== HOSTS_PROBE_PATH) {
+        const url = new URL(request.url);
+        this.probed.push(url.pathname);
+        if (url.pathname !== HOSTS_PROBE_PATH && url.pathname !== TURN_PROBE_PATH && url.pathname !== TURN_GRANT_PATH) {
           return Promise.resolve(new Response("{}", { status: 404 }));
         }
         if (this.behavior === "throw") {
@@ -219,19 +266,112 @@ export class FakeTurnNamespace implements RoomNamespace {
         }
         if (this.behavior === "malformed") {
           return Promise.resolve(
-            new Response(JSON.stringify({ hosts: [] }), {
+            new Response(JSON.stringify(url.pathname === HOSTS_PROBE_PATH ? { hosts: [] } : {}), {
+              status: 200,
+              headers: { "content-type": "application/json" },
+            }),
+          );
+        }
+        if (url.pathname === HOSTS_PROBE_PATH) {
+          return Promise.resolve(
+            new Response(JSON.stringify({ hasHost: this.behavior }), {
+              status: 200,
+              headers: { "content-type": "application/json" },
+            }),
+          );
+        }
+        if (url.pathname === TURN_PROBE_PATH) {
+          return Promise.resolve(
+            new Response(JSON.stringify(this.probe(name, url)), {
               status: 200,
               headers: { "content-type": "application/json" },
             }),
           );
         }
         return Promise.resolve(
-          new Response(JSON.stringify({ hasHost: this.behavior }), {
+          new Response(JSON.stringify(this.grant(url, request.method)), {
             status: 200,
             headers: { "content-type": "application/json" },
           }),
         );
       },
+    };
+  }
+
+  /** Membership for `name` from its config entry, or from `behavior` without one. */
+  private probe(name: string, url: URL): { inRoom: boolean; hasPairedDevice: boolean } {
+    const config = this.rooms[name];
+    if (config === undefined) {
+      const pass = this.behavior === true;
+      return { inRoom: pass, hasPairedDevice: pass };
+    }
+    const raw = url.searchParams.get("uid");
+    const uid = raw !== null && /^[1-9][0-9]*$/.test(raw) ? Number(raw) : null;
+    if (uid === null) {
+      return { inRoom: false, hasPairedDevice: (config.devices?.length ?? 0) > 0 };
+    }
+    const nowSec = Math.floor(Date.now() / 1000);
+    const inRoom =
+      (config.devices ?? []).some((device) => device.uid === uid) ||
+      (config.guestAllow ?? []).includes(uid) ||
+      (config.invites ?? []).some((invite) => invite.uid === uid && invite.expires > nowSec) ||
+      (config.guests ?? []).some((guest) => guest.uid === uid);
+    return { inRoom, hasPairedDevice: (config.devices?.length ?? 0) > 0 };
+  }
+
+  /** The quota check (GET) and record (POST) for one `uid`. */
+  private grant(url: URL, method: string): { limited: boolean } {
+    const raw = url.searchParams.get("uid");
+    const uid = raw !== null && /^[1-9][0-9]*$/.test(raw) ? Number(raw) : null;
+    if (uid === null) {
+      return { limited: true };
+    }
+    const now = Date.now();
+    const fresh = (this.grants.get(uid) ?? []).filter((stamp) => now - stamp < TURN_GRANTS_WINDOW_MS);
+    if (fresh.length === 0) {
+      this.grants.delete(uid);
+    } else {
+      this.grants.set(uid, fresh);
+    }
+    if (method !== "POST") {
+      return { limited: fresh.length >= TURN_GRANTS_MAX };
+    }
+    if (fresh.length >= TURN_GRANTS_MAX) {
+      return { limited: true };
+    }
+    fresh.push(now);
+    this.grants.set(uid, fresh);
+    return { limited: false };
+  }
+}
+
+/**
+ * A host rate-limit binding for tests: one real `HostRateLimit` per
+ * address over throwaway in-memory storage, so the doors exercise the
+ * real sliding window through the real fetch protocol. Fresh per test —
+ * never share one across tests, or counts leak between them.
+ */
+export class FakeHostRateLimitNamespace implements HostRateLimitNamespace {
+  private readonly instances = new Map<string, HostRateLimit>();
+
+  /** Every address the doors named, in order. */
+  names: string[] = [];
+
+  idFromName(name: string): unknown {
+    this.names.push(name);
+    return name;
+  }
+
+  get(id: unknown): HostRateLimitStub {
+    const name = String(id);
+    let instance = this.instances.get(name);
+    if (instance === undefined) {
+      instance = new HostRateLimit(new FakeRoomState());
+      this.instances.set(name, instance);
+    }
+    const room = instance;
+    return {
+      fetch: (request: Request): Promise<Response> => room.fetch(request),
     };
   }
 }

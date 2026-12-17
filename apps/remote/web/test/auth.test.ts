@@ -2,12 +2,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SESSION_HINT_COOKIE } from "../../worker/src/protocol.js";
 import {
+  armSessionExpiredNotice,
   armSessionHint,
   clearSessionHint,
   fetchIdentity,
   fetchLogin,
+  SESSION_EXPIRED_NOTICE_KEY,
   SESSION_HINT_KEY,
+  sessionHinted,
   signOut,
+  takeSessionExpiredNotice,
 } from "../src/auth.js";
 
 function stubFetch(responder: (url: string, init?: RequestInit) => Response | Promise<Response>): {
@@ -171,6 +175,48 @@ describe("session hint", () => {
   });
 });
 
+describe("session expiry notice", () => {
+  beforeEach(() => {
+    sessionStorage.clear();
+  });
+
+  it("reads false on a normal first visit", () => {
+    expect(takeSessionExpiredNotice()).toBe(false);
+    expect(sessionStorage.getItem(SESSION_EXPIRED_NOTICE_KEY)).toBeNull();
+  });
+
+  it("reads once after arming, then clears", () => {
+    armSessionExpiredNotice();
+    expect(sessionStorage.getItem(SESSION_EXPIRED_NOTICE_KEY)).toBe("1");
+    expect(takeSessionExpiredNotice()).toBe(true);
+    expect(takeSessionExpiredNotice()).toBe(false);
+    expect(sessionStorage.getItem(SESSION_EXPIRED_NOTICE_KEY)).toBeNull();
+  });
+});
+
+describe("sessionHinted", () => {
+  it("is false with no hint and no hint cookie", () => {
+    expect(sessionHinted()).toBe(false);
+  });
+
+  it("is true with the localStorage hint", () => {
+    armSessionHint();
+    expect(sessionHinted()).toBe(true);
+  });
+
+  it("is true with the hint cookie alone", () => {
+    document.cookie = `${SESSION_HINT_COOKIE}=1; path=/`;
+    expect(sessionHinted()).toBe(true);
+  });
+
+  it("is false after the hint is forgotten", () => {
+    armSessionHint();
+    document.cookie = `${SESSION_HINT_COOKIE}=1; path=/`;
+    clearSessionHint();
+    expect(sessionHinted()).toBe(false);
+  });
+});
+
 describe("signOut", () => {
   it("POSTs /auth/logout, resolves on success and clears the hint", async () => {
     armSessionHint();
@@ -202,5 +248,42 @@ describe("signOut", () => {
     } finally {
       global.mockRestore();
     }
+  });
+
+  it("removes every push subscription and scope, keeping other registrations", async () => {
+    const unsubscribed: string[] = [];
+    const unregistered: string[] = [];
+    const registration = (scope: string) => ({
+      scope,
+      pushManager: {
+        getSubscription: async () => ({
+          unsubscribe: async () => {
+            unsubscribed.push(scope);
+            return true;
+          },
+        }),
+        subscribe: async () => null,
+      },
+      unregister: vi.fn(async () => {
+        unregistered.push(scope);
+        return true;
+      }),
+    });
+    const regs = [registration("/push/h1/"), registration("/push/h2/"), registration("/app/")];
+    Object.defineProperty(globalThis.navigator, "serviceWorker", {
+      value: { getRegistrations: async () => regs },
+      configurable: true,
+    });
+    try {
+      const { fetchImpl } = stubFetch(() => new Response(null, { status: 200 }));
+      await signOut(fetchImpl);
+    } finally {
+      Reflect.deleteProperty(
+        globalThis.navigator as unknown as Record<string, unknown>,
+        "serviceWorker",
+      );
+    }
+    expect(unsubscribed.sort()).toEqual(["/push/h1/", "/push/h2/"]);
+    expect(unregistered.sort()).toEqual(["/push/h1/", "/push/h2/"]);
   });
 });

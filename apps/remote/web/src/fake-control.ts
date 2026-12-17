@@ -22,6 +22,7 @@ export function fakeHelloFeatures(search: string): string[] {
     ...(params.get("controls") === "off" ? [] : ["graph_control"]),
     ...(params.get("resume") === "off" ? [] : ["session_resume"]),
     ...(params.get("dirs") === "off" ? [] : ["dir_list"]),
+    ...(params.get("push") === "off" ? [] : ["push"]),
   ];
 }
 

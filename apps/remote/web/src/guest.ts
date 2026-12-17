@@ -163,7 +163,14 @@ export function createGuestSession(root: HTMLElement, deps: GuestSessionDeps): G
     onExited: (_id, code) => view.setSessionStatus(`Session exited (${code})`),
   });
 
+  // Whether this tab may type is learned, not told: no flag arrives up
+  // front. The live session is the one whose snapshot mounted the
+  // terminal; a refusal naming it means watch-only from here on, while a
+  // refusal before the first snapshot is a denied attach instead.
+  let attachedTo: string | null = null;
+
   function open(id: string): void {
+    attachedTo = null;
     view.showSession(id, store.get(id)?.name ?? id);
     controller.open(id);
   }
@@ -173,7 +180,10 @@ export function createGuestSession(root: HTMLElement, deps: GuestSessionDeps): G
   // sheets and sends no prompts; typing flows as input. A denied attach
   // bypasses this entirely and reaches onForbidden below.
   const routerShell: RouterShell = {
-    ensureTerminal: (id, cols, rows) => view.ensureTerminal(id, cols, rows),
+    ensureTerminal: (id, cols, rows) => {
+      attachedTo = id;
+      view.ensureTerminal(id, cols, rows);
+    },
     sessionResized: (id, cols, rows) => view.sessionResized(id, cols, rows),
     sheetSpawned: () => {},
     sheetComposed: () => {},
@@ -189,10 +199,17 @@ export function createGuestSession(root: HTMLElement, deps: GuestSessionDeps): G
     shell: routerShell,
     catalog,
     onForbidden: (id) => {
-      // The attach is denied: drop the open id (its detach answers a
-      // session the hub never attached, so it lands nowhere) and land
-      // back on the list with the unauthorized notice. The name comes
-      // from the stale row when the denied id is still listed.
+      // A refusal naming the live session is the hub saying watch-only:
+      // stay on the session and drop to read-only instead of leaving it.
+      // Anything else is a denied attach: drop the open id (its detach
+      // answers a session the hub never attached, so it lands nowhere)
+      // and land back on the list with the unauthorized notice. The name
+      // comes from the stale row when the denied id is still listed.
+      if (id !== null && id === attachedTo) {
+        view.setReadOnly(true);
+        return;
+      }
+      attachedTo = null;
       controller.close();
       const denied = id === null ? null : store.get(id);
       view.showList(
@@ -210,7 +227,10 @@ export function createGuestSession(root: HTMLElement, deps: GuestSessionDeps): G
     open,
     push: (raw: string) => frames.push(raw),
     reattach: () => controller.reattach(),
-    detach: () => controller.close(),
+    detach: () => {
+      attachedTo = null;
+      controller.close();
+    },
   };
 }
 

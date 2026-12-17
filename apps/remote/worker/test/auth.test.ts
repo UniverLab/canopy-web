@@ -33,6 +33,15 @@ function request(path: string, cookie?: string, origin: string | null = ORIGIN):
   return new Request(new URL(path, ORIGIN), { headers });
 }
 
+/** Same request over plaintext http, where the legacy cookie name applies. */
+function httpRequest(path: string, cookie?: string): Request {
+  const headers = new Headers();
+  if (cookie !== undefined) {
+    headers.set("cookie", cookie);
+  }
+  return new Request(new URL(path, "http://127.0.0.1/"), { headers });
+}
+
 /** The value of the named cookie in the response's Set-Cookie headers. */
 function setCookie(response: Response, name: string): string | null {
   for (const header of response.headers.getSetCookie()) {
@@ -72,7 +81,7 @@ describe("session cookies", () => {
 
   it("rejects an expired session", async () => {
     const value = await signSession(123, "octo", SECRET, NOW);
-    expect(await verifySession(value, SECRET, NOW + 43201)).toBeNull();
+    expect(await verifySession(value, SECRET, NOW + 2592001)).toBeNull();
   });
 
   it("rejects a session signed with another secret", async () => {
@@ -134,19 +143,20 @@ describe("GET /auth/callback", () => {
     expect(response.status).toBe(302);
     expect(response.headers.get("location")).toBe("/");
     expect(fake.missing).toEqual([]);
-    const session = setCookie(response, "cr_session");
+    const session = setCookie(response, "__Host-cr_session");
     expect(session).toBeTruthy();
     expect(await verifySession(session as string, SECRET, Math.floor(Date.now() / 1000))).toEqual({
       uid: 123,
       login: "octo",
     });
-    expect(hasAttribute(response, "cr_session", "Max-Age=43200")).toBe(true);
-    expect(hasAttribute(response, "cr_session", "Path=/")).toBe(true);
-    expect(hasAttribute(response, "cr_session", "HttpOnly")).toBe(true);
-    expect(hasAttribute(response, "cr_session", "Secure")).toBe(true);
-    expect(hasAttribute(response, "cr_session", "SameSite=Strict")).toBe(true);
+    expect(hasAttribute(response, "__Host-cr_session", "Max-Age=2592000")).toBe(true);
+    expect(hasAttribute(response, "__Host-cr_session", "Path=/")).toBe(true);
+    expect(hasAttribute(response, "__Host-cr_session", "HttpOnly")).toBe(true);
+    expect(hasAttribute(response, "__Host-cr_session", "Secure")).toBe(true);
+    expect(hasAttribute(response, "__Host-cr_session", "SameSite=Strict")).toBe(true);
+    expect(hasAttribute(response, "__Host-cr_session", "Domain=")).toBe(false);
     expect(setCookie(response, "cr_hint")).toBe("1");
-    expect(hasAttribute(response, "cr_hint", "Max-Age=43200")).toBe(true);
+    expect(hasAttribute(response, "cr_hint", "Max-Age=2592000")).toBe(true);
     expect(hasAttribute(response, "cr_hint", "Path=/")).toBe(true);
     expect(hasAttribute(response, "cr_hint", "HttpOnly")).toBe(false);
     expect(hasAttribute(response, "cr_hint", "Secure")).toBe(true);
@@ -164,7 +174,7 @@ describe("GET /auth/callback", () => {
     expect(response.status).toBe(400);
     expect(await response.json()).toEqual({ error: "oauth_failed" });
     expect(hasAttribute(response, "cr_oauth_state", "Max-Age=0")).toBe(true);
-    expect(setCookie(response, "cr_session")).toBeNull();
+    expect(setCookie(response, "__Host-cr_session")).toBeNull();
     expect(setCookie(response, "cr_hint")).toBeNull();
     expect(fake.calls).toEqual([]);
   });
@@ -202,11 +212,11 @@ describe("GET /auth/callback", () => {
 
 describe("POST /auth/logout", () => {
   it("clears the session cookie", async () => {
-    const response = await handleLogout(request("/auth/logout", "cr_session=whatever"), env);
+    const response = await handleLogout(request("/auth/logout", "__Host-cr_session=whatever"), env);
     expect(response.status).toBe(303);
     expect(response.headers.get("location")).toBe("/");
-    expect(setCookie(response, "cr_session")).toBe("");
-    expect(hasAttribute(response, "cr_session", "Max-Age=0")).toBe(true);
+    expect(setCookie(response, "__Host-cr_session")).toBe("");
+    expect(hasAttribute(response, "__Host-cr_session", "Max-Age=0")).toBe(true);
     expect(setCookie(response, "cr_hint")).toBe("");
     expect(hasAttribute(response, "cr_hint", "Max-Age=0")).toBe(true);
   });
@@ -255,7 +265,7 @@ describe("session revocation", () => {
     const now = Math.floor(Date.now() / 1000);
     const revoked = new FakeRevokedKV();
     const value = await signSession(123, "octo", SECRET, now);
-    const response = await handleLogout(request("/auth/logout", `cr_session=${value}`), {
+    const response = await handleLogout(request("/auth/logout", `__Host-cr_session=${value}`), {
       ...env,
       SESSION_REVOKED: revoked,
     });
@@ -269,12 +279,12 @@ describe("session revocation", () => {
     const now = Math.floor(Date.now() / 1000);
     const revoked = new FakeRevokedKV();
     const value = await signSession(123, "octo", SECRET, now);
-    await handleLogout(request("/auth/logout", `cr_session=${value}`), {
+    await handleLogout(request("/auth/logout", `__Host-cr_session=${value}`), {
       ...env,
       SESSION_REVOKED: revoked,
     });
     const payload = payloadOf(value);
-    expect(revoked.putOptions).toEqual([{ key: payload["jti"], expirationTtl: 43200 }]);
+    expect(revoked.putOptions).toEqual([{ key: payload["jti"], expirationTtl: 2592000 }]);
     expect(await revoked.get(payload["jti"] as string)).toBe(String(payload["exp"]));
   });
 
@@ -321,9 +331,9 @@ describe("session revocation", () => {
   it("logout without the binding still clears the cookie", async () => {
     const now = Math.floor(Date.now() / 1000);
     const value = await signSession(123, "octo", SECRET, now);
-    const response = await handleLogout(request("/auth/logout", `cr_session=${value}`), env);
+    const response = await handleLogout(request("/auth/logout", `__Host-cr_session=${value}`), env);
     expect(response.status).toBe(303);
-    expect(setCookie(response, "cr_session")).toBe("");
+    expect(setCookie(response, "__Host-cr_session")).toBe("");
     expect(setCookie(response, "cr_hint")).toBe("");
   });
 });
@@ -331,7 +341,7 @@ describe("session revocation", () => {
 describe("GET /auth/me", () => {
   it("returns the login for a valid session", async () => {
     const session = await signSession(123, "octo", SECRET, Math.floor(Date.now() / 1000));
-    const response = await handleMe(request("/auth/me", `cr_session=${session}`), env);
+    const response = await handleMe(request("/auth/me", `__Host-cr_session=${session}`), env);
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ login: "octo", uid: 123 });
   });
@@ -339,8 +349,42 @@ describe("GET /auth/me", () => {
   it("answers 401 without a session or with a forged one", async () => {
     expect((await handleMe(request("/auth/me"), env)).status).toBe(401);
     const forged = await signSession(123, "octo", "wrong-secret", Math.floor(Date.now() / 1000));
-    const response = await handleMe(request("/auth/me", `cr_session=${forged}`), env);
+    const response = await handleMe(request("/auth/me", `__Host-cr_session=${forged}`), env);
     expect(response.status).toBe(401);
     expect(await response.json()).toEqual({ error: "unauthorized" });
+  });
+
+  it("ignores a valid session under the legacy cr_session name", async () => {
+    const session = await signSession(123, "octo", SECRET, Math.floor(Date.now() / 1000));
+    const legacy = await handleMe(request("/auth/me", `cr_session=${session}`), env);
+    expect(legacy.status).toBe(401);
+    expect(await legacy.json()).toEqual({ error: "unauthorized" });
+    const current = await handleMe(request("/auth/me", `__Host-cr_session=${session}`), env);
+    expect(current.status).toBe(200);
+    expect(await current.json()).toEqual({ login: "octo", uid: 123 });
+  });
+
+  it("accepts the legacy cr_session name on plaintext http only", async () => {
+    const session = await signSession(123, "octo", SECRET, Math.floor(Date.now() / 1000));
+    const http = await handleMe(httpRequest("/auth/me", `cr_session=${session}`), env);
+    expect(http.status).toBe(200);
+    expect(await http.json()).toEqual({ login: "octo", uid: 123 });
+    const forged = await signSession(123, "octo", "wrong-secret", Math.floor(Date.now() / 1000));
+    const denied = await handleMe(httpRequest("/auth/me", `cr_session=${forged}`), env);
+    expect(denied.status).toBe(401);
+    expect(await denied.json()).toEqual({ error: "unauthorized" });
+  });
+
+  it("prefers __Host-cr_session when both names are present", async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const current = await signSession(123, "octo", SECRET, now);
+    const legacy = await signSession(456, "legacy", SECRET, now);
+    const both = `__Host-cr_session=${current}; cr_session=${legacy}`;
+    const https = await handleMe(request("/auth/me", both), env);
+    expect(https.status).toBe(200);
+    expect(await https.json()).toEqual({ login: "octo", uid: 123 });
+    const http = await handleMe(httpRequest("/auth/me", both), env);
+    expect(http.status).toBe(200);
+    expect(await http.json()).toEqual({ login: "octo", uid: 123 });
   });
 });

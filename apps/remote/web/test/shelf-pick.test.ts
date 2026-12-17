@@ -55,6 +55,7 @@ const CALLBACKS: ShellCallbacks = {
   onSpawn: () => true,
   onCompose: () => true,
   onSendDraft: () => true,
+  onSendTyped: () => true,
   onSchedule: () => true,
   onScheduledList: () => true,
   onScheduledCancel: () => true,
@@ -230,8 +231,8 @@ describe("attach from the shelf", () => {
     const titles = [...h.root.querySelectorAll(".shelf-cell")].map((cell) =>
       cell.getAttribute("title"),
     );
-    // The first copy of a duplicate wins, newest first, in one flat list.
-    expect(titles).toEqual(["dup-s1.png", "host.png", "b.png", "a.png"]);
+    // The first copy of a duplicate wins, oldest first, in one flat list.
+    expect(titles).toEqual(["a.png", "b.png", "host.png", "dup-s1.png"]);
     expect(h.root.querySelectorAll(".shelf-section-title")).toHaveLength(0);
     expect(h.root.querySelectorAll(".shelf-download")).toHaveLength(0);
     // The cell keeps the sheet's caption and `from · age` meta.

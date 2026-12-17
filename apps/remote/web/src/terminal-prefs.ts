@@ -1,15 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 // Per-device terminal preferences. The key bar is shown on touch by default
 // and hidden under a fine pointer; a tap on the Keys switch remembers the
-// choice. "This device controls the size" is per session: each session
-// remembers whether this device asserts its PTY size, default off. Every
-// storage access is guarded: Safari private mode and embedded webviews throw
-// on localStorage, and a terminal must still open without it.
+// choice. The terminal width is per session: each session remembers the
+// slider's columns on this device. Every storage access is guarded: Safari
+// private mode and embedded webviews throw on localStorage, and a terminal
+// must still open without it.
 
 import { OWNED_MAX_COLS, OWNED_MIN_COLS } from "./terminal-geometry.js";
 
 export const KEYBAR_KEY = "canopy.remote.term.keybar";
-export const CONTROL_SIZE_KEY_PREFIX = "canopy.remote.term.controlSize.";
 
 function storage(): Storage | null {
   try {
@@ -61,49 +60,29 @@ export function writeKeyBarVisible(value: boolean): void {
 }
 
 export const CONTROL_WIDTH_KEY_PREFIX = "canopy.remote.term.controlWidth.";
-export const CONTROL_WIDTH_STEP = 1;
-
-export function controlSizeKey(sessionId: string): string {
-  return `${CONTROL_SIZE_KEY_PREFIX}${sessionId}`;
-}
-
-export function readControlSize(sessionId: string): boolean {
-  try {
-    return storage()?.getItem(controlSizeKey(sessionId)) === "1";
-  } catch {
-    return false;
-  }
-}
-
-export function writeControlSize(sessionId: string, value: boolean): void {
-  try {
-    storage()?.setItem(controlSizeKey(sessionId), value ? "1" : "0");
-  } catch {
-    // A terminal that cannot remember the toggle still works.
-  }
-}
+export const CONTROL_WIDTH_STEP = 5;
+/** The slider width on a phone with nothing remembered yet. */
+export const PHONE_DEFAULT_COLS = 50;
 
 export function controlWidthKey(sessionId: string): string {
   return `${CONTROL_WIDTH_KEY_PREFIX}${sessionId}`;
 }
 
 /**
- * The remembered slider width in columns, or null when never set. The key
- * is new on purpose: older percentage values must not read as columns. The
- * width validates against the owned bounds, so stale stops from the old
- * narrower range read through unchanged while anything outside reads null.
+ * The remembered slider width in columns, or null when never set. A stored
+ * value outside the slider's range clamps into it and snaps to the slider
+ * step, so an old stop still lands on the slider; only an unparseable
+ * value reads null. The range is the phone's 40..120 unless the caller
+ * passes a wide screen's higher maximum.
  */
-export function readControlWidth(sessionId: string): number | null {
+export function readControlWidth(sessionId: string, maxCols = OWNED_MAX_COLS): number | null {
   try {
-    const value = Number.parseInt(storage()?.getItem(controlWidthKey(sessionId)) ?? "", 10);
-    if (
-      Number.isInteger(value) &&
-      value >= OWNED_MIN_COLS &&
-      value <= OWNED_MAX_COLS &&
-      value % CONTROL_WIDTH_STEP === 0
-    ) {
-      return value;
+    const raw = Number.parseInt(storage()?.getItem(controlWidthKey(sessionId)) ?? "", 10);
+    if (!Number.isInteger(raw)) {
+      return null;
     }
+    const snapped = Math.round(raw / CONTROL_WIDTH_STEP) * CONTROL_WIDTH_STEP;
+    return Math.min(maxCols, Math.max(OWNED_MIN_COLS, snapped));
   } catch {
     // Fall through to null.
   }

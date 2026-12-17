@@ -109,9 +109,9 @@ test("touch_targets_meet_44px", async ({ page }) => {
     );
   process.stdout.write(`session bar boxes at 390x844: ${JSON.stringify(barBoxes, null, 2)}\n`);
   // Zoom out, zoom in, Keys, Builder, Copy, Attach, Attach from shelf,
-  // fullscreen, and the ten keys; latest stays hidden until the user
+  // fullscreen, and the eleven keys; latest stays hidden until the user
   // scrolls up.
-  expect(barBoxes).toHaveLength(18);
+  expect(barBoxes).toHaveLength(19);
   for (const control of barBoxes) {
     expect(control.width, `${control.label} width`).toBeGreaterThanOrEqual(44);
     expect(control.height, `${control.label} height`).toBeGreaterThanOrEqual(44);
@@ -220,25 +220,14 @@ for (const viewport of [
         `${button.id} inside the scrollable row`,
       ).toBeLessThanOrEqual(report.rowScrollWidth + 1);
     }
-    expect(report.toggle?.width ?? 0).toBeGreaterThanOrEqual(44);
-    expect(report.toggle?.height ?? 0).toBeGreaterThanOrEqual(44);
-    // The switch toggles from the keyboard.
-    await page.locator("#term-control-size").focus();
-    await page.keyboard.press("Space");
-    await expect(page.locator("#term-control-size")).toBeChecked();
-    // The slider it reveals is the same 44 px target, inside the viewport.
+    // No switch anymore: the slider is always visible, the same 44 px
+    // target, inside the viewport.
+    expect(report.toggle).toBeNull();
     const sizeSlider = page.locator("#term-size-scale");
     await expect(sizeSlider).toBeVisible();
     const sliderBox = await sizeSlider.boundingBox();
     expect(sliderBox?.width ?? 0).toBeGreaterThanOrEqual(44);
     expect(sliderBox?.height ?? 0).toBeGreaterThanOrEqual(44);
     expect((sliderBox?.x ?? 0) + (sliderBox?.width ?? 0)).toBeLessThanOrEqual(viewport.width + 1);
-    // The Fit button beside it is the same 44 px target, inside the viewport.
-    const fitButton = page.locator("#term-size-fit");
-    await expect(fitButton).toBeVisible();
-    const fitBox = await fitButton.boundingBox();
-    expect(fitBox?.width ?? 0).toBeGreaterThanOrEqual(44);
-    expect(fitBox?.height ?? 0).toBeGreaterThanOrEqual(44);
-    expect((fitBox?.x ?? 0) + (fitBox?.width ?? 0)).toBeLessThanOrEqual(viewport.width + 1);
   });
 }

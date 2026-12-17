@@ -54,6 +54,14 @@ id = "7d0227b847184c6a9dbcd3ca71019753"
 name = "USER_ROOM"
 class_name = "UserRoom"
 
+[[durable_objects.bindings]]
+name = "HOST_RATE_LIMIT"
+class_name = "HostRateLimit"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["UserRoom"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["HostRateLimit"]

@@ -79,7 +79,9 @@ test("terminal_hyphens_visible_at_dpr1", async ({ page }) => {
   expect(await page.evaluate(() => document.fonts.check('28px "JetBrains Mono"'))).toBe(true);
 
   // Clear, place VIA-TECLADO at the known cell, then a full-block band at
-  // row 15 (1-based) for the foreground reference.
+  // row 15 (1-based) for the foreground reference. The grid is the owned
+  // size for this viewport (never a fixed 80×24): the cells below exist in
+  // every owned grid the suite produces.
   await page.evaluate(() => window.__fake.pushOut("\x1b[2J\x1b[12;25HVIA-TECLADO\x1b[15;41H██████"));
   // The refit must have settled for the pushed frame before any pixels.
   await expect
@@ -87,6 +89,16 @@ test("terminal_hyphens_visible_at_dpr1", async ({ page }) => {
       page.evaluate(() => Number((document.querySelector(".term-fit") as HTMLElement).dataset.scale)),
     )
     .toBeGreaterThan(0);
+
+  const grid = await page.evaluate(() => {
+    const host = document.querySelector(".term-host") as (HTMLElement & {
+      __xterm?: { cols: number; rows: number };
+    }) | null;
+    const term = host?.__xterm;
+    return { cols: term?.cols ?? 80, rows: term?.rows ?? 24 };
+  });
+  expect(grid.cols).toBeGreaterThanOrEqual(50);
+  expect(grid.rows).toBeGreaterThanOrEqual(10);
 
   const box = await page.evaluate(() => {
     const screen = document.querySelector(".xterm-screen") as HTMLElement;
@@ -98,7 +110,7 @@ test("terminal_hyphens_visible_at_dpr1", async ({ page }) => {
   });
 
   const view = await page.evaluate(
-    ({ dataUrl, lineRow, vCol, hyphenCol, blockRow, blockCol }) => {
+    ({ dataUrl, lineRow, vCol, hyphenCol, blockRow, blockCol, cols, rows }) => {
       const img = new Image();
       const load = new Promise((ok, bad) => {
         img.onload = () => ok(null);
@@ -111,8 +123,8 @@ test("terminal_hyphens_visible_at_dpr1", async ({ page }) => {
         cv.height = img.height;
         const ctx = cv.getContext("2d") as CanvasRenderingContext2D;
         ctx.drawImage(img, 0, 0);
-        const cellW = img.width / 80;
-        const cellH = img.height / 24;
+        const cellW = img.width / cols;
+        const cellH = img.height / rows;
         // Luminance scan of one cell; `floor` turns it into a counter of
         // pixels at or past that brightness.
         const scan = (col: number, row: number, floor?: number): Ink => {
@@ -169,10 +181,12 @@ test("terminal_hyphens_visible_at_dpr1", async ({ page }) => {
       hyphenCol: HYPHEN_COL,
       blockRow: BLOCK_ROW,
       blockCol: BLOCK_COL,
+      cols: grid.cols,
+      rows: grid.rows,
     },
   ) as Replay;
 
-  // Grid sanity: the composited screenshot is genuinely the 80×24 screen
+  // Grid sanity: the composited screenshot is genuinely the terminal screen
   // box (clamp the 1 px rounding of a fractional clip).
   expect(Math.abs(view.imgW - box.w)).toBeLessThanOrEqual(1);
   expect(Math.abs(view.imgH - box.h)).toBeLessThanOrEqual(1);

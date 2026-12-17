@@ -10,16 +10,18 @@ import { expect, test } from "@playwright/test";
 //
 // Runs under playwright.serve.config.ts: the built app served from the real
 // Worker (`wrangler dev`), driven in real Chromium. A signed session cookie
-// stands in for the GitHub login; no host is online, so past the origin
-// gate /turn answers no_host — that answer IS the proof the gate passed,
-// since before the fix the same fetch answered forbidden_origin.
+// stands in for the GitHub login. The app connects its device socket on
+// load, so the session is in-room and past the origin gate /turn dials the
+// fake TURN keys and answers turn_unavailable — that answer IS the proof the
+// gate passed, since before the fix the same fetch answered
+// forbidden_origin.
 
 /** Must match the --var SESSION_SECRET in playwright.serve.config.ts. */
 const SESSION_SECRET = "dev-serve-secret";
 const UID = 1234567;
 const LOGIN = "e2e-octocat";
 
-/** Mint a cr_session cookie the Worker verifies, like signSession does. */
+/** Mint a session cookie the Worker verifies, like signSession does. */
 function mintSession(uid: number, login: string): string {
   const nowSec = Math.floor(Date.now() / 1000);
   const payload = Buffer.from(
@@ -31,8 +33,12 @@ function mintSession(uid: number, login: string): string {
 }
 
 test("a real browser connects past /turn with no forbidden_origin", async ({ page, context }) => {
-  // A real session carries both cookies: cr_session plus the readable
+  // A real session carries both cookies: the session itself plus the readable
   // cr_hint=1 the worker sets beside it (the app's only readable signal).
+  // The worker names its session `__Host-cr_session` (Secure) in production,
+  // but Chromium refuses to store a Secure cookie on the plain-http serve
+  // origin, so here the session travels under the legacy `cr_session` name
+  // the worker accepts on `http:` only.
   // By domain, never by URL: cookies ignore the port, and the serve
   // suite's port spreads per checkout and per process (see
   // scripts/e2e-port.mjs), so no spec may name it.
@@ -67,13 +73,21 @@ test("a real browser connects past /turn with no forbidden_origin", async ({ pag
   expect(me.body).toEqual({ login: LOGIN, uid: UID });
 
   // The audit's 02a fetch from the real browser: a same-origin GET sends no
-  // Origin, but Sec-Fetch-Site: same-origin. No host is online, so no_host
-  // proves the origin gate passed — pre-fix this was forbidden_origin.
-  const turn = await page.evaluate(async (): Promise<{ status: number; body: unknown }> => {
-    const res = await fetch("/turn");
-    return { status: res.status, body: (await res.json()) as unknown };
-  });
-  expect(turn).toEqual({ status: 403, body: { error: "no_host" } });
+  // Origin, but Sec-Fetch-Site: same-origin. The app connected its device
+  // socket on load, so the session is in-room: /turn dials the fake TURN
+  // keys and fails upstream with turn_unavailable — which proves the origin
+  // gate passed, since pre-fix this was forbidden_origin. Polled because
+  // the device socket lands after the pair view renders.
+  await expect
+    .poll(
+      async (): Promise<{ status: number; body: unknown }> =>
+        page.evaluate(async (): Promise<{ status: number; body: unknown }> => {
+          const res = await fetch("/turn");
+          return { status: res.status, body: (await res.json()) as unknown };
+        }),
+      { timeout: 10_000 },
+    )
+    .toEqual({ status: 502, body: { error: "turn_unavailable" } });
 
   // The relay session opens over the same origin.
   const relayOpened = await page.evaluate(
@@ -103,7 +117,7 @@ test("a real browser connects past /turn with no forbidden_origin", async ({ pag
 
 test("raw /turn without fetch metadata stays rejected", async ({ request }) => {
   const response = await request.get("/turn", {
-    headers: { cookie: `cr_session=${mintSession(UID, LOGIN)}` },
+    headers: { cookie: `__Host-cr_session=${mintSession(UID, LOGIN)}` },
   });
   expect(response.status()).toBe(403);
   expect(await response.json()).toEqual({ error: "forbidden_origin" });

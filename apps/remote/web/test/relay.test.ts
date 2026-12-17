@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from "vitest";
-import { parseHostsList, relayCloseMessage } from "../src/relay.js";
+import { SESSION_EXPIRED_CLOSE_CODE, parseHostsList, relayCloseMessage } from "../src/relay.js";
 import type { RelayFrame } from "../src/relay.js";
 import { connectRelay, createRelayHarness } from "./fakes.js";
 
@@ -51,6 +51,7 @@ describe("RelaySocket", () => {
       [4003, "access revoked"],
       [4008, "Too many devices connected"],
       [4009, "Too many attempts, try again later"],
+      [4401, "Session expired"],
       [1013, "Relay is busy, try again"],
       [1006, "Could not reach the relay"],
     ];
@@ -84,11 +85,17 @@ describe("RelaySocket", () => {
 });
 
 describe("relayCloseMessage", () => {
+  it("names the session-expiry close", () => {
+    expect(SESSION_EXPIRED_CLOSE_CODE).toBe(4401);
+    expect(relayCloseMessage(SESSION_EXPIRED_CLOSE_CODE)).toBe("Session expired");
+  });
+
   it("maps each close code to its own message", () => {
     expect(relayCloseMessage(4000)).toBe("Replaced by a newer connection");
     expect(relayCloseMessage(4003)).toBe("access revoked");
     expect(relayCloseMessage(4008)).toBe("Too many devices connected");
     expect(relayCloseMessage(4009)).toBe("Too many attempts, try again later");
+    expect(relayCloseMessage(4401)).toBe("Session expired");
     expect(relayCloseMessage(1013)).toBe("Relay is busy, try again");
   });
 
@@ -113,5 +120,28 @@ describe("parseHostsList", () => {
     expect(parseHostsList({ t: "error", code: "no_target" })).toBeNull();
     expect(parseHostsList(null)).toBeNull();
     expect(parseHostsList({ t: "hosts" })).toBeNull();
+  });
+});
+
+describe("parseHostsList host state", () => {
+  it("keeps needs_login so the page can name the fix", () => {
+    expect(
+      parseHostsList({ t: "hosts", items: [{ host_id: "a", label: "A", state: "needs_login" }] }),
+    ).toEqual([{ host_id: "a", label: "A", state: "needs_login" }]);
+  });
+
+  it("drops bogus, non-string or missing states", () => {
+    expect(parseHostsList({ t: "hosts", items: [{ host_id: "a", label: "A" }] })).toEqual([
+      { host_id: "a", label: "A" },
+    ]);
+    expect(parseHostsList({ t: "hosts", items: [{ host_id: "a", label: "A", state: "online" }] })).toEqual([
+      { host_id: "a", label: "A" },
+    ]);
+    expect(parseHostsList({ t: "hosts", items: [{ host_id: "a", label: "A", state: 42 }] })).toEqual([
+      { host_id: "a", label: "A" },
+    ]);
+    expect(parseHostsList({ t: "hosts", items: [{ host_id: "a", label: "A", state: null }] })).toEqual([
+      { host_id: "a", label: "A" },
+    ]);
   });
 });

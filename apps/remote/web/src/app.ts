@@ -18,6 +18,9 @@ import { mountMorphSlot, type RemoteIconName, type MorphSlot } from "./icons-dom
 import { MetricsRoute } from "./metrics-route.js";
 import type { MetricsStore } from "./metrics-store.js";
 import { NewDialog } from "./new-dialog.js";
+import type { PushController } from "./push.js";
+import { PushSection } from "./push-section.js";
+import { SessionMenu } from "./session-menu.js";
 import { defaultDeviceLabel } from "./pairing.js";
 import type {
   GraphControlAction,
@@ -44,6 +47,10 @@ export interface ShellCallbacks {
   onPairAgain: () => void;
   onOpenSession: (id: string, spawnName?: string) => void;
   onLeaveSession: () => void;
+  /** The session route mounted on a visible page: attach the session. */
+  onAttachSession?: (id: string) => void;
+  /** The session route unmounted or the page hid: detach the session. */
+  onDetachSession?: (id: string) => void;
   /** Sign out through POST /auth/logout, from the header account menu. */
   onSignOut: () => void;
   /** Forget this device (pairing keys go too) after the shell's confirm. */
@@ -55,11 +62,11 @@ export interface ShellCallbacks {
   /**
    * The device asserts its PTY size for the open session (send
    * resize{id,cols,rows}): the cols × rows that fit this device's panel.
-   * Fires when the control-size toggle turns on, on every terminal mount
-   * while it is on, and (debounced) whenever the panel changes while on.
+   * Fires on every terminal mount and (debounced) whenever the panel
+   * changes.
    */
   onControlSize: (cols: number, rows: number) => void;
-  /** The control-size toggle turned off: give the size back to the host. */
+  /** Leaving the session: release the asserted size back to the host. */
   onReleaseSize: () => void;
   /**
    * The session view's Close sent its second tap: kill{req,id} for the
@@ -76,6 +83,8 @@ export interface ShellCallbacks {
   onDirList?: (path: string | undefined, req: string) => boolean;
   onCompose: (draft: PromptDraft, req: string) => boolean;
   onSendDraft: (draft: PromptDraft, req: string) => boolean;
+  /** One line exactly as typed, through the input frame (no req lands). */
+  onSendTyped: (text: string, req: string) => boolean;
   onSchedule: (draft: PromptDraft, fireAt: string, req: string) => boolean;
   onScheduledList: (req: string) => boolean;
   onScheduledCancel: (scheduleId: string, req: string) => boolean;
@@ -102,6 +111,10 @@ export interface Shell {
   showHosts: () => void;
   showSessions: () => void;
   showSession: (id: string, name: string) => void;
+  /** A notification tap's deep link: open the graph after auth/connection. */
+  openGraph: (id: string, name?: string) => void;
+  /** Repaint the sessions home when already there; anywhere else, nothing. */
+  repaintSessionsHome: () => void;
   showNew: () => void;
   showBuilder: () => void;
   setLogin: (login: string | null) => void;
@@ -131,6 +144,8 @@ export interface Shell {
   resumeList: (sessions: ResumableSession[]) => void;
   /** The host greets: the New dialog's folder picker follows dir_list. */
   dirHello: (features: string[]) => void;
+  /** The host greets: the push row follows the push feature. */
+  pushHello: (features: string[]) => void;
   /** A dir_list reply for the open folder picker. */
   dirList: (list: DirList) => void;
   /** A graph_control ok; true when the graph route consumed it. */
@@ -155,6 +170,8 @@ export interface ShellDeps {
   graphs?: GraphStore;
   /** The host metrics; without it no strip and no SysInfo view. */
   metrics?: MetricsStore | null;
+  /** The push control; without it (or the feature) no notification row. */
+  push?: PushController | null;
 }
 
 type Route = "signin" | "pair" | "hosts" | "sessions" | "session" | "graph" | "metrics";
@@ -198,15 +215,28 @@ export function createShell(
   const builder = new Builder(catalog, {
     onCompose: (draft, req) => callbacks.onCompose(draft, req),
     onSend: (draft, req) => callbacks.onSendDraft(draft, req),
+    onSendTyped: (text, req) => callbacks.onSendTyped(text, req),
     onSchedule: (draft, fireAt, req) => callbacks.onSchedule(draft, fireAt, req),
     onScheduledList: (req) => callbacks.onScheduledList(req),
     onScheduledCancel: (scheduleId, req) => callbacks.onScheduledCancel(scheduleId, req),
   });
   const termCopy = new TermCopySheet();
+  // The New dialog opens from the sessions home and from the session
+  // menu alike: no route guard, so it works while a session is open.
+  const openNew = () => {
+    builder.close();
+    newDialog.open(root);
+  };
+  const sessionMenu = new SessionMenu(store, {
+    onOpenSession: (id) => callbacks.onOpenSession(id),
+    onLeaveSession: () => callbacks.onLeaveSession(),
+    onNew: () => openNew(),
+  });
   const closeSheets = () => {
     newDialog.close();
     builder.close();
     termCopy.close();
+    sessionMenu.close();
     shelf?.close();
   };
 
@@ -263,14 +293,6 @@ export function createShell(
     onPairAgain: () => callbacks.onPairAgain(),
   };
 
-  const openNew = () => {
-    if (route !== "sessions") {
-      return;
-    }
-    builder.close();
-    newDialog.open(root);
-  };
-
   // The host chip's link icon: mounted after every render that carries the
   // header, and patched in place on a connection change.
   const mountHeaderIcon = (): void => {
@@ -297,6 +319,24 @@ export function createShell(
     beginRoute();
     graphRoute.open(id, name);
   };
+
+  const push = deps?.push ?? null;
+  // The sessions home's notification row lives in push-section.js now
+  // that this shell hit the size gate; the getters stay lazy because
+  // graphRoute and render() are defined further below.
+  const pushSection = new PushSection(
+    root,
+    push,
+    {
+      hostId: () => hostId,
+      hostLabel: () => hostLabel,
+      homeTab: () => graphRoute.homeTab,
+      route: () => route,
+      render: () => render(),
+    },
+  );
+  const pushSectionHtml = (): string => pushSection.html();
+  const wirePushSection = (): void => pushSection.wire();
 
   // The header banner goes home through the session-leave path; before
   // pairing there is no home to show, so it stays put.
@@ -330,7 +370,10 @@ export function createShell(
     } else if (route === "metrics") {
       metricsRoute.mount();
     } else {
+      // Full screen: the session view carries no header, so the hamburger
+      // the route rendered wires to the menu here.
       sessionRoute.render();
+      sessionMenu.attach(root, sessionRoute.openId);
     }
     mountHeaderIcon();
     // Every route above repainted the header with innerHTML, detaching the
@@ -379,6 +422,8 @@ export function createShell(
       wireBanner: () => wireConnBanner(),
       connectionState: () => connectionState,
       route: () => route,
+      pushHtml: () => pushSectionHtml(),
+      wirePush: () => wirePushSection(),
     },
   );
   const metricsRoute = new MetricsRoute(
@@ -411,6 +456,8 @@ export function createShell(
       onReleaseSize: () => callbacks.onReleaseSize(),
       onKill: (req) => callbacks.onKill(req),
       onLeaveSession: () => callbacks.onLeaveSession(),
+      onAttach: (id) => callbacks.onAttachSession?.(id),
+      onDetach: (id) => callbacks.onDetachSession?.(id),
     },
     {
       header: () => header(),
@@ -476,9 +523,11 @@ export function createShell(
       pairError = null;
       pairBusy = false;
       beginRoute();
+      // A host whose sign-in expired is never preselected for pairing.
+      const connectable = online.filter((host) => host.state !== "needs_login");
       draft = {
         code: prefillCode ?? draft.code,
-        hostId: online.length === 1 && online[0] ? online[0].host_id : draft.hostId,
+        hostId: connectable.length === 1 && connectable[0] ? connectable[0].host_id : draft.hostId,
         label: draft.label === "" ? defaultDeviceLabel() : draft.label,
       };
       render();
@@ -558,8 +607,9 @@ export function createShell(
       online = hosts;
       if (route === "pair") {
         snapshotDraft();
-        if (online.length === 1 && online[0] && draft.hostId === "") {
-          draft.hostId = online[0].host_id;
+        const connectable = online.filter((host) => host.state !== "needs_login");
+        if (connectable.length === 1 && connectable[0] && draft.hostId === "") {
+          draft.hostId = connectable[0].host_id;
         }
         render();
       }
@@ -644,6 +694,17 @@ export function createShell(
     },
     dirHello(features: string[]): void {
       newDialog.setHasDirList(features.includes("dir_list"));
+    },
+    pushHello(features: string[]): void {
+      push?.handleHello(features, login !== null);
+    },
+    openGraph(id: string, name?: string): void {
+      openGraph(id, name ?? id);
+    },
+    repaintSessionsHome(): void {
+      if (route === "sessions") {
+        render();
+      }
     },
     dirList(list: DirList): void {
       newDialog.handleDirList(list);

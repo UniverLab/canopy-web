@@ -1,6 +1,6 @@
 {
   "name": "canopy-web",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "UniverLab graphs catalogue: JSON Schemas and validator for shareable Canopy graph and node documents",
   "type": "module",
   "license": "Apache-2.0",
@@ -35,20 +35,34 @@
     "morphicons": "1.7.1"
   },
   "devDependencies": {
-    "@cloudflare/vitest-pool-workers": "^0.12.21",
-    "@cloudflare/workers-types": "^5.20261026.1",
+    "@cloudflare/vitest-pool-workers": "^0.23.0",
+    "@cloudflare/workers-types": "^5.20261209.1",
     "@eslint/js": "^9.18.0",
     "@playwright/test": "1.64.0",
     "@types/node": "^22.10.0",
+    "@vitest/mocker": "4.1.12",
+    "cross-spawn": "7.1.2",
     "esbuild": "0.28.2",
     "eslint": "^9.18.0",
     "fake-indexeddb": "6.2.5",
-    "happy-dom": "21.0.1",
+    "happy-dom": "21.0.4",
+    "tinypool": "2.1.2",
     "tsx": "^4.19.2",
-    "typescript": "^5.7.3",
-    "typescript-eslint": "8.71.2",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "8.75.0",
     "vite": "8.3.4",
-    "vitest": "^3.0.5",
-    "wrangler": "^4.153.0"
+    "vitest": "^4.1.12",
+    "wrangler": "^4.173.1"
+  },
+  "overrides": {
+    "miniflare@5.20260815.0-alpha": {
+      "sharp": "0.35.5",
+      "undici": "7.30.1",
+      "workerd": "1.20261210.1",
+      "ws": "8.23.3"
+    },
+    "@cloudflare/vitest-pool-workers": {
+      "zod": "4.6.7"
+    }
   }
 }

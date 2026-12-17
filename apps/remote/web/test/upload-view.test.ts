@@ -1,0 +1,147 @@
+// SPDX-License-Identifier: Apache-2.0
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { ShelfHandle } from "../src/shelf-controller.js";
+import { mountUploads } from "../src/upload-view.js";
+
+function stubShelf(overrides: Partial<ShelfHandle> = {}): ShelfHandle & { started: File[][] } {
+  const started: File[][] = [];
+  return {
+    subscribe: () => () => {},
+    enabled: () => true,
+    unseenTotal: () => 0,
+    isOpen: () => false,
+    open: () => {},
+    openPick: () => {},
+    close: () => {},
+    uploadEnabled: () => true,
+    uploads: () => [],
+    startUploads: (files) => {
+      started.push(files);
+    },
+    cancelUpload: () => {},
+    takeAttachment: () => null,
+    ...overrides,
+    started,
+  };
+}
+
+function mount(typed: string[], shelf = stubShelf(), bracketed = false): HTMLElement {
+  const root = document.createElement("div");
+  root.className = "session-view";
+  document.body.appendChild(root);
+  mountUploads({
+    root,
+    shelf,
+    sessionId: () => "s1",
+    typeText: (text) => typed.push(text),
+    bracketedPasteOn: () => bracketed,
+  });
+  return root;
+}
+
+function pasteEvent(text: string): Event {
+  const event = new Event("paste", { bubbles: true, cancelable: true });
+  (event as unknown as { clipboardData: unknown }).clipboardData = {
+    items: [],
+    getData: (type: string) => (type === "text/plain" || type === "text" ? text : ""),
+  };
+  return event;
+}
+
+function imagePasteEvent(file: File): Event {
+  const event = new Event("paste", { bubbles: true, cancelable: true });
+  (event as unknown as { clipboardData: unknown }).clipboardData = {
+    items: [{ kind: "file", type: "image/png", getAsFile: () => file }],
+    getData: () => "",
+  };
+  return event;
+}
+
+const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe("terminal pane text paste", () => {
+  let prevClipboard: unknown;
+  let hadClipboard = false;
+
+  afterEach(() => {
+    document.body.innerHTML = "";
+    vi.unstubAllGlobals();
+    if (hadClipboard) {
+      Object.defineProperty(navigator, "clipboard", {
+        value: prevClipboard,
+        configurable: true,
+        writable: true,
+      });
+    } else {
+      delete (navigator as unknown as Record<string, unknown>)["clipboard"];
+    }
+  });
+
+  it("types pasted text with no carriage return", () => {
+    const typed: string[] = [];
+    const root = mount(typed);
+    root.dispatchEvent(pasteEvent("/resume abc123"));
+    expect(typed).toEqual(["/resume abc123"]);
+  });
+
+  it("wraps the text when bracketed paste is on", () => {
+    const typed: string[] = [];
+    const root = mount(typed, stubShelf(), true);
+    root.dispatchEvent(pasteEvent("a\nb"));
+    expect(typed).toEqual(["\x1b[200~a\nb\x1b[201~"]);
+  });
+
+  it("asks once before a multiline paste without bracketed mode", () => {
+    const typed: string[] = [];
+    const confirm = vi.fn((): boolean => true);
+    vi.stubGlobal("confirm", confirm);
+    const root = mount(typed);
+    root.dispatchEvent(pasteEvent("a\nb\nc"));
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(typed).toEqual(["a\nb\nc"]);
+  });
+
+  it("drops a declined multiline paste", () => {
+    const typed: string[] = [];
+    vi.stubGlobal("confirm", () => false);
+    const root = mount(typed);
+    root.dispatchEvent(pasteEvent("a\nb"));
+    expect(typed).toEqual([]);
+  });
+
+  it("keeps starting image uploads as today, without typing", () => {
+    const typed: string[] = [];
+    const shelf = stubShelf();
+    const root = mount(typed, shelf);
+    const file = new File(["x"], "shot.png", { type: "image/png" });
+    root.dispatchEvent(imagePasteEvent(file));
+    expect(shelf.started).toEqual([[file]]);
+    expect(typed).toEqual([]);
+  });
+
+  it("pastes on Ctrl+V through the clipboard, without a carriage return", async () => {
+    const typed: string[] = [];
+    hadClipboard = "clipboard" in navigator;
+    prevClipboard = (navigator as unknown as Record<string, unknown>)["clipboard"];
+    Object.defineProperty(navigator, "clipboard", {
+      value: { readText: async (): Promise<string> => "from keys" },
+      configurable: true,
+      writable: true,
+    });
+    const root = mount(typed);
+    root.dispatchEvent(new KeyboardEvent("keydown", { key: "v", ctrlKey: true, bubbles: true, cancelable: true }));
+    await flush();
+    await flush();
+    expect(typed).toEqual(["from keys"]);
+  });
+
+  it("leaves the copy shortcut alone", async () => {
+    const typed: string[] = [];
+    const root = mount(typed);
+    const copy = new KeyboardEvent("keydown", { key: "c", ctrlKey: true, bubbles: true, cancelable: true });
+    root.dispatchEvent(copy);
+    expect(copy.defaultPrevented).toBe(false);
+    await flush();
+    expect(typed).toEqual([]);
+  });
+});

@@ -8,18 +8,33 @@
  * uid, one socket per login, and only trusts the X-Relay-* headers set
  * here; what an invited guest may do is the hub's call.
  */
-import { parseCookies, sha256Hex } from "./codec.js";
-import { verifySession, type RevokedKV } from "./auth.js";
-import { verifyHostToken } from "./github.js";
+import { sha256Hex } from "./codec.js";
+import {
+  RevocationUnavailableError,
+  sessionCookieValue,
+  verifySessionDetailed,
+  type RevokedKV,
+} from "./auth.js";
+import { UpstreamError, verifyHostStatus } from "./github.js";
+import {
+  rateLimited,
+  recordFailure,
+  type HostRateLimitNamespace,
+} from "./host-rate-limit.js";
 import { isOriginAllowed, parseAllowedOrigins } from "./origin.js";
 import {
+  HOST_DIRECTORY_ROOM_NAME,
+  HOST_LOOKUP_PATH,
+  HOST_REJECTED_PATH,
+  HOST_SEEN_PATH,
   RELAY_HOST_ID_HEADER,
+  RELAY_EXP_HEADER,
   RELAY_INVITE_HASH_HEADER,
+  RELAY_JTI_HEADER,
   RELAY_LABEL_HEADER,
   RELAY_LOGIN_HEADER,
   RELAY_ROLE_HEADER,
   RELAY_UID_HEADER,
-  SESSION_COOKIE,
   applySecurityHeaders,
 } from "./protocol.js";
 
@@ -40,15 +55,21 @@ export interface WsEnv {
   SESSION_SECRET?: string;
   ALLOWED_ORIGINS?: string;
   SESSION_REVOKED?: RevokedKV;
+  GITHUB_CLIENT_ID?: string;
+  GITHUB_CLIENT_SECRET?: string;
+  HOST_RATE_LIMIT?: HostRateLimitNamespace;
 }
 
 const BEARER_PATTERN = /^Bearer (.+)$/;
 const HOST_ID_PATTERN = /^[0-9a-f]{16}$/;
 
-function json(body: unknown, status: number): Response {
+function json(body: unknown, status: number, retryAfter?: number): Response {
   const headers = applySecurityHeaders(
     new Headers({ "content-type": "application/json; charset=utf-8" }),
   );
+  if (retryAfter !== undefined) {
+    headers.set("retry-after", String(retryAfter));
+  }
   return new Response(JSON.stringify(body), { status, headers });
 }
 
@@ -65,10 +86,20 @@ function forward(
   login?: string,
   uid?: number,
   inviteHash?: string,
+  jti?: string,
+  exp?: number,
 ): Promise<Response> {
   const headers = new Headers(req.headers);
   headers.delete("cookie");
   headers.delete("authorization");
+  // A client can send anything: drop every forged relay header before the
+  // door sets the trusted ones, so the room only ever sees door values.
+  // Snapshot the names first: deleting while iterating live headers skips entries.
+  for (const name of [...headers.keys()]) {
+    if (name.startsWith("x-relay-")) {
+      headers.delete(name);
+    }
+  }
   headers.set(RELAY_ROLE_HEADER, role);
   if (hostId !== undefined) {
     headers.set(RELAY_HOST_ID_HEADER, hostId);
@@ -82,6 +113,10 @@ function forward(
   }
   if (inviteHash !== undefined) {
     headers.set(RELAY_INVITE_HASH_HEADER, inviteHash);
+  }
+  if (jti !== undefined && exp !== undefined) {
+    headers.set(RELAY_JTI_HEADER, jti);
+    headers.set(RELAY_EXP_HEADER, String(exp));
   }
   return room.fetch(new Request("https://user-room/", { headers }));
 }
@@ -98,9 +133,10 @@ function roomFor(env: WsEnv, uid: number): RoomStub {
  * what it may do, from the identity headers forwarded here.
  *
  * Door errors: `misconfigured` (500, no secret), `forbidden_origin` (403,
- * foreign Origin), `unauthorized` (401, no or bad session), `bad_guest`
- * (400, malformed guest_of), `bad_invite` (403, missing invite here or no
- * live matching invite in the room).
+ * foreign Origin), `unauthorized` (401, no or bad session),
+ * `revocation_unavailable` (503, the revocation set cannot be read),
+ * `bad_guest` (400, malformed guest_of), `bad_invite` (403, missing invite
+ * here or no live matching invite in the room).
  */
 export async function handleDeviceWs(req: Request, env: WsEnv): Promise<Response> {
   const sessionSecret = env.SESSION_SECRET;
@@ -110,24 +146,42 @@ export async function handleDeviceWs(req: Request, env: WsEnv): Promise<Response
   if (!isOriginAllowed(req.headers.get("origin"), parseAllowedOrigins(env.ALLOWED_ORIGINS))) {
     return json({ error: "forbidden_origin" }, 403);
   }
-  const cookies = parseCookies(req.headers.get("cookie"));
-  const value = cookies[SESSION_COOKIE];
+  const value = sessionCookieValue(req);
   if (!value) {
     return json({ error: "unauthorized" }, 401);
   }
-  const session = await verifySession(
-    value,
-    sessionSecret,
-    Math.floor(Date.now() / 1000),
-    env.SESSION_REVOKED,
-  );
+  let session;
+  try {
+    session = await verifySessionDetailed(
+      value,
+      sessionSecret,
+      Math.floor(Date.now() / 1000),
+      env.SESSION_REVOKED,
+    );
+  } catch (error) {
+    if (error instanceof RevocationUnavailableError) {
+      return json({ error: "revocation_unavailable" }, 503);
+    }
+    throw error;
+  }
   if (session === null) {
     return json({ error: "unauthorized" }, 401);
   }
   const params = new URL(req.url).searchParams;
   const guestOf = params.get("guest_of");
   if (guestOf === null || guestOf === String(session.uid)) {
-    return forward(req, roomFor(env, session.uid), "device", undefined, undefined, session.login, session.uid);
+    return forward(
+      req,
+      roomFor(env, session.uid),
+      "device",
+      undefined,
+      undefined,
+      session.login,
+      session.uid,
+      undefined,
+      session.jti,
+      session.exp,
+    );
   }
   if (!/^[1-9][0-9]*$/.test(guestOf)) {
     return json({ error: "bad_guest" }, 400);
@@ -156,7 +210,19 @@ export async function handleDeviceWs(req: Request, env: WsEnv): Promise<Response
   );
 }
 
-/** A host socket: GitHub token plus id and label, verified then forwarded. */
+/**
+ * A host socket: GitHub token plus id and label, verified then forwarded.
+ *
+ * A rejected token (401 at GitHub, or not this app's token) counts one
+ * failure against the client address and records the host in its owner's
+ * room through the host directory — the 401 carries no uid, so the
+ * directory maps the host id to the owner first — and the device page
+ * shows the host as `needs_login`. Ten rejections in ten minutes from one
+ * address answer 429 without asking GitHub. A GitHub outage answers 503
+ * and touches no room. A verified host writes the directory, then the
+ * room clears any rejection when it accepts the socket; a pass never
+ * clears the address's failure count.
+ */
 export async function handleHostWs(
   req: Request,
   env: WsEnv,
@@ -175,9 +241,85 @@ export async function handleHostWs(
   if (label === null || label.length < 1 || label.length > 64) {
     return json({ error: "bad_label" }, 400);
   }
-  const user = await verifyHostToken(bearer[1] as string, fetchImpl);
-  if (user === null) {
+  // Malformed credentials never reach the limiter or GitHub; without an
+  // address there is nothing to count against, so the limiter is skipped.
+  const ip = req.headers.get("CF-Connecting-IP");
+  if (ip !== null && env.HOST_RATE_LIMIT !== undefined) {
+    const brake = await rateLimited(env.HOST_RATE_LIMIT, ip);
+    if (brake.limited) {
+      return json({ error: "rate_limited" }, 429, brake.retryAfter);
+    }
+  }
+  let status;
+  try {
+    status = await verifyHostStatus(bearer[1] as string, env, fetchImpl);
+  } catch (error) {
+    if (error instanceof UpstreamError) {
+      return json({ error: "upstream" }, 503, 30);
+    }
+    throw error;
+  }
+  if (status.kind === "unauth") {
+    if (ip !== null && env.HOST_RATE_LIMIT !== undefined) {
+      await recordFailure(env.HOST_RATE_LIMIT, ip);
+    }
+    await recordRejection(env, hostId, label);
     return json({ error: "unauthorized" }, 401);
   }
-  return forward(req, roomFor(env, user.id), "host", hostId, label);
+  await recordSeen(env, hostId, status.user.id, label);
+  return forward(req, roomFor(env, status.user.id), "host", hostId, label);
+}
+
+/** The directory room, keyed by its fixed name. */
+function directoryRoom(env: WsEnv): RoomStub {
+  return env.USER_ROOM.get(env.USER_ROOM.idFromName(HOST_DIRECTORY_ROOM_NAME));
+}
+
+/**
+ * Record a verified host in the directory. Failures never block the
+ * connection: the room still forwards below.
+ */
+async function recordSeen(env: WsEnv, hostId: string, uid: number, label: string): Promise<void> {
+  try {
+    const params = new URLSearchParams({ host_id: hostId, uid: String(uid), label });
+    await directoryRoom(env).fetch(new Request(`https://user-room${HOST_SEEN_PATH}?${params}`, { method: "POST" }));
+  } catch {
+    // The directory is a hint; the live connection is what matters.
+  }
+}
+
+/**
+ * Record a 401 rejection in the owner's room so the device page shows
+ * `needs_login`. Unknown host ids (never seen) record nothing; failures
+ * still answer 401.
+ */
+async function recordRejection(env: WsEnv, hostId: string, label: string): Promise<void> {
+  try {
+    const lookup = new URLSearchParams({ host_id: hostId });
+    const found = await directoryRoom(env).fetch(
+      new Request(`https://user-room${HOST_LOOKUP_PATH}?${lookup}`),
+    );
+    if (!found.ok) {
+      return;
+    }
+    let uid: unknown;
+    try {
+      uid = (await found.json() as Record<string, unknown>)["uid"];
+    } catch {
+      return;
+    }
+    if (typeof uid !== "number" || !Number.isSafeInteger(uid) || uid <= 0) {
+      return;
+    }
+    const params = new URLSearchParams({
+      host_id: hostId,
+      label,
+      rejected_at: String(Math.floor(Date.now() / 1000)),
+    });
+    await env.USER_ROOM.get(env.USER_ROOM.idFromName(String(uid))).fetch(
+      new Request(`https://user-room${HOST_REJECTED_PATH}?${params}`, { method: "POST" }),
+    );
+  } catch {
+    // A missing directory still answers 401 below.
+  }
 }

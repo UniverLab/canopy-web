@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi, type Mock } from "vitest";
 import { fondoScript } from "../../../graphs/src/pages/look.js";
 import { FONDO_ASSETS, syncHeaderFondo } from "../src/fondo.js";
-import type { FondoHandle } from "../src/fondo.js";
+import type { FondoHandle, FondoMount } from "../src/fondo.js";
 
 const HEADER = `<header class="topbar"><div class="fondo" id="fondo" aria-hidden="true"></div><div class="topbar-inner"></div></header>`;
 
@@ -19,13 +19,13 @@ function mounted(root: HTMLElement): HTMLElement {
 const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
 function probingMount(): {
-  mount: ReturnType<typeof vi.fn>;
+  mount: Mock<FondoMount>;
   destroys: ReturnType<typeof vi.fn>[];
   hosts: HTMLElement[];
 } {
   const destroys: ReturnType<typeof vi.fn>[] = [];
   const hosts: HTMLElement[] = [];
-  const mount = vi.fn((host: HTMLElement): FondoHandle => {
+  const mount = vi.fn<FondoMount>((host: HTMLElement): FondoHandle => {
     hosts.push(host);
     const destroy = vi.fn();
     destroys.push(destroy);

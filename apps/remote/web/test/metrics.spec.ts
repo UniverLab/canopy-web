@@ -55,6 +55,7 @@ test("opens the SysInfo view with every field, sparklines and the age", async ({
     await expect(view.locator(".metric-label", { hasText: label }).first()).toBeVisible();
   }
   await expect(view.locator(".metric-section[aria-label='CPU']")).toContainText("coretemp");
+  await expect(view.locator(".metrics-hint")).toHaveCount(0);
   await expect(view.locator(".metric-section[aria-label='GPU']")).toContainText("GeForce GTX");
   // One sparkline per charted metric, drawn as lines after three samples.
   await expect(view.locator("svg.spark")).toHaveCount(5);
@@ -67,13 +68,16 @@ test("opens the SysInfo view with every field, sparklines and the age", async ({
 });
 
 test("reads nulls as n/a with the temperature hint", async ({ page }) => {
-  await page.evaluate(() => window.__fake.pushMetrics({ cpu_temperature_c: null, gpu: null, power: null }));
+  await page.evaluate(
+    () => window.__fake.pushMetrics({ cpu_temperature_c: null, cpu_temp_source: null, gpu: null, power: null }),
+  );
   await page.locator("#metrics-strip").click();
   const view = page.locator("main.metrics-view");
   await expect(view).toBeVisible();
   await expect(view.locator(".metric-section[aria-label='GPU']")).toContainText("n/a");
   await expect(view.locator(".metric-section[aria-label='Power']")).toContainText("n/a");
-  await expect(view.locator(".metrics-hint")).toContainText("enable LibreHardwareMonitor on the host");
+  await expect(view.locator(".metric-section[aria-label='CPU'] .metric-label", { hasText: "Temp" })).toHaveCount(0);
+  await expect(view.locator(".metrics-hint")).toContainText("This host exposes no CPU temperature sensor.");
   // The strip drops the GPU segment it no longer has.
   await page.locator("#metrics-back").click();
   await expect(page.locator("#metrics-strip")).not.toContainText("GPU");

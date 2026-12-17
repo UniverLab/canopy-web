@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-// The modal sheet shared by the New dialog and the Prompt Builder: a fixed
-// overlay with a titled panel, a close button and an empty body the caller
-// fills. Esc and the close button call the owner's close; the shell closes
-// both sheets on any route change.
+// The modal sheet shared by the app's dialogs (New, Prompt Builder, session
+// menu): a fixed overlay with a titled panel, a close button and an empty
+// body the caller fills. Esc, a tap outside the panel and the close button
+// call the owner's close; the shell closes every sheet on any route change.
 
 import { icon } from "./icons-dom.js";
 
@@ -25,6 +25,9 @@ export class Sheet {
   private readonly title: string;
   private readonly onClose: () => void;
   private overlay: HTMLElement | null = null;
+  // Whoever held focus before the sheet mounted gets it back on close —
+  // usually the button that opened the sheet.
+  private returnFocus: Element | null = null;
 
   constructor(options: SheetOptions, onClose: () => void) {
     this.kind = options.kind;
@@ -38,6 +41,10 @@ export class Sheet {
 
   mount(parent: HTMLElement): HTMLElement {
     this.close();
+    this.returnFocus =
+      parent.ownerDocument.activeElement instanceof Element
+        ? parent.ownerDocument.activeElement
+        : null;
     const overlay = document.createElement("div");
     overlay.className = "sheet-overlay";
     overlay.dataset.sheet = this.kind;
@@ -47,12 +54,19 @@ export class Sheet {
         this.onClose();
       }
     });
+    // A tap outside the panel closes the sheet; a tap inside never does.
+    overlay.addEventListener("click", (ev) => {
+      if (ev.target === overlay) {
+        this.onClose();
+      }
+    });
 
     const panel = document.createElement("section");
     panel.className = "sheet";
     panel.setAttribute("role", "dialog");
     panel.setAttribute("aria-modal", "true");
     panel.setAttribute("aria-label", this.title);
+    panel.tabIndex = -1;
 
     const head = document.createElement("header");
     head.className = "sheet-head";
@@ -76,11 +90,20 @@ export class Sheet {
     parent.append(overlay);
 
     this.overlay = overlay;
+    // Focus lands on the panel so Escape works and a screen reader
+    // announces the dialog; a caller that wants a field focused moves it
+    // after mount.
+    panel.focus();
     return body;
   }
 
   close(): void {
     this.overlay?.remove();
     this.overlay = null;
+    const back = this.returnFocus;
+    this.returnFocus = null;
+    if (back instanceof HTMLElement && back.isConnected) {
+      back.focus();
+    }
   }
 }

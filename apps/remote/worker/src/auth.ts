@@ -2,12 +2,19 @@
 /**
  * GitHub OAuth for browsers: login redirect, code exchange, signed session.
  * The GitHub token is discarded after `/user`; the browser keeps only the
- * `cr_session` cookie, an HMAC-signed {uid, login, exp, jti}. A readable
+ * `__Host-cr_session` cookie, an HMAC-signed {uid, login, exp, jti}. A readable
  * `cr_hint=1` cookie mirrors the session's presence so the page can decide
  * whether to probe `/auth/me` without seeing the HttpOnly session cookie.
  */
 import { b64urlDecode, b64urlEncode, parseCookies, serializeCookie, timingSafeEqual } from "./codec.js";
-import { SESSION_COOKIE, SESSION_HINT_COOKIE, STATE_COOKIE, applySecurityHeaders } from "./protocol.js";
+import {
+  LEGACY_SESSION_COOKIE,
+  SESSION_COOKIE,
+  SESSION_HINT_COOKIE,
+  SESSION_LOGOUT_PATH,
+  STATE_COOKIE,
+  applySecurityHeaders,
+} from "./protocol.js";
 import { exchangeCode, fetchUser } from "./github.js";
 import { isOriginAllowed, parseAllowedOrigins } from "./origin.js";
 
@@ -38,8 +45,22 @@ export interface Session {
   login: string;
 }
 
-/** Session lifetime: 12 hours, in seconds. */
-export const SESSION_TTL_S = 43200;
+/** Thrown when the SESSION_REVOKED read fails: the doors answer 503. */
+export class RevocationUnavailableError extends Error {
+  constructor() {
+    super("revocation_unavailable");
+    this.name = "RevocationUnavailableError";
+  }
+}
+
+/** A verified session plus the cookie's jti and unix expiry, when it carries them. */
+export interface DetailedSession extends Session {
+  jti?: string;
+  exp?: number;
+}
+
+/** Session lifetime: 30 days, in seconds. */
+export const SESSION_TTL_S = 2592000;
 
 /** OAuth state lifetime: 10 minutes, in seconds. */
 const STATE_TTL_S = 600;
@@ -131,19 +152,20 @@ async function verifySignature(
 
 /**
  * Verify a session cookie, or null when it is forged, expired, malformed
- * or revoked. Sessions minted before jti existed carry no jti and validate
- * until natural expiry; a revoked jti fails unless its entry proves the
- * session already expired, so expired entries are ignored while a present
- * but unreadable entry still refuses. Without the revoked set (or when it
- * errors) the consult is skipped: an outage must not lock every session
- * out.
+ * or revoked — carrying the cookie's jti and expiry when it has them, for
+ * the device door to record on the socket. Sessions minted before jti
+ * existed carry no jti and validate until natural expiry; a revoked jti
+ * fails unless its entry proves the session already expired, so expired
+ * entries are ignored while a present but unreadable entry still refuses.
+ * A SESSION_REVOKED read failure throws RevocationUnavailableError instead
+ * of passing: the consult fails closed, never open.
  */
-export async function verifySession(
+export async function verifySessionDetailed(
   value: string,
   secret: string,
   nowSec: number,
   revoked?: RevokedKV,
-): Promise<Session | null> {
+): Promise<DetailedSession | null> {
   const payload = await verifySignature(value, secret, nowSec);
   if (payload === null) {
     return null;
@@ -155,24 +177,74 @@ export async function verifySession(
     return null;
   }
   if (revoked === undefined) {
-    return { uid: payload.uid, login: payload.login };
+    return { uid: payload.uid, login: payload.login, jti: payload.jti, exp: payload.exp };
   }
   let entry: string | null;
   try {
     entry = await revoked.get(payload.jti);
   } catch {
-    return { uid: payload.uid, login: payload.login };
+    throw new RevocationUnavailableError();
   }
   if (entry === null) {
-    return { uid: payload.uid, login: payload.login };
+    return { uid: payload.uid, login: payload.login, jti: payload.jti, exp: payload.exp };
   }
   // The entry must prove expiry: a present but unreadable value fails
   // closed, so corruption can never un-revoke a session.
   const entryExp = Number(entry);
   if (entry.trim() !== "" && Number.isFinite(entryExp) && entryExp <= nowSec) {
-    return { uid: payload.uid, login: payload.login };
+    return { uid: payload.uid, login: payload.login, jti: payload.jti, exp: payload.exp };
   }
   return null;
+}
+
+/**
+ * Verify a session cookie, or null when it is forged, expired, malformed,
+ * revoked — or when the SESSION_REVOKED read fails. The doors translate
+ * that last refusal into 503 through verifySessionDetailed instead.
+ */
+export async function verifySession(
+  value: string,
+  secret: string,
+  nowSec: number,
+  revoked?: RevokedKV,
+): Promise<Session | null> {
+  let detailed: DetailedSession | null;
+  try {
+    detailed = await verifySessionDetailed(value, secret, nowSec, revoked);
+  } catch (error) {
+    if (error instanceof RevocationUnavailableError) {
+      return null;
+    }
+    throw error;
+  }
+  if (detailed === null) {
+    return null;
+  }
+  return { uid: detailed.uid, login: detailed.login };
+}
+
+/**
+ * The session cookie value for this request. Prefers `__Host-cr_session`;
+ * on plaintext `http:` only (local dev, where browsers cannot hold the
+ * `Secure` `__Host-` cookie) falls back to the legacy `cr_session` name.
+ * `https:` never accepts the legacy name.
+ */
+export function sessionCookieValue(req: Request): string | undefined {
+  const cookies = parseCookies(req.headers.get("cookie"));
+  const current = cookies[SESSION_COOKIE];
+  if (current) {
+    return current;
+  }
+  let protocol = "";
+  try {
+    protocol = new URL(req.url).protocol;
+  } catch {
+    return undefined;
+  }
+  if (protocol !== "http:") {
+    return undefined;
+  }
+  return cookies[LEGACY_SESSION_COOKIE];
 }
 
 /** Fresh OAuth state: 32 random bytes, base64url. */
@@ -297,19 +369,32 @@ export async function handleCallback(
   return new Response(null, { status: 302, headers });
 }
 
+/** The room binding handleLogout needs; structural so auth never imports the doors. */
+export interface LogoutRooms {
+  idFromName(name: string): unknown;
+  get(id: unknown): { fetch(request: Request): Promise<Response> };
+}
+
+/** What handleLogout reads: auth plus, when present, the room binding. */
+export interface LogoutEnv extends AuthEnv {
+  USER_ROOM?: LogoutRooms;
+}
+
 /**
  * Revoke the session cookie and clear it. A foreign Origin is denied
  * without clearing or revoking. The revocation is best effort: a missing
  * binding, an unverifiable cookie or a KV failure still clears the cookie.
+ * The caller's room is told to close that session's sockets; a room that
+ * cannot be reached leaves the already-open sockets until they drop.
  */
-export async function handleLogout(req: Request, env: AuthEnv): Promise<Response> {
+export async function handleLogout(req: Request, env: LogoutEnv): Promise<Response> {
   if (!isOriginAllowed(req.headers.get("origin"), parseAllowedOrigins(env.ALLOWED_ORIGINS))) {
     return json({ error: "forbidden_origin" }, 403);
   }
   const revoked = env.SESSION_REVOKED;
   const sessionSecret = env.SESSION_SECRET;
   if (revoked !== undefined && sessionSecret) {
-    const value = parseCookies(req.headers.get("cookie"))[SESSION_COOKIE];
+    const value = sessionCookieValue(req);
     if (value) {
       const payload = await verifySignature(value, sessionSecret, Math.floor(Date.now() / 1000));
       if (payload !== null && typeof payload.jti === "string" && payload.jti !== "") {
@@ -318,6 +403,7 @@ export async function handleLogout(req: Request, env: AuthEnv): Promise<Response
         } catch {
           // The cookie is still cleared below: logout never fails on KV.
         }
+        await closeRevokedSockets(env, payload.uid, payload.jti);
       }
     }
   }
@@ -344,23 +430,49 @@ export async function handleLogout(req: Request, env: AuthEnv): Promise<Response
   return new Response(null, { status: 303, headers });
 }
 
-/** Who the session cookie says this browser is, or 401. */
+/**
+ * Tell the caller's room to close every socket holding `jti`. Best
+ * effort: without the room binding there is nothing to tell, and a room
+ * failure never fails the logout — the KV entry already refuses new doors.
+ */
+async function closeRevokedSockets(env: LogoutEnv, uid: number, jti: string): Promise<void> {
+  const rooms = env.USER_ROOM;
+  if (rooms === undefined) {
+    return;
+  }
+  try {
+    const stub = rooms.get(rooms.idFromName(String(uid)));
+    const params = new URLSearchParams({ jti });
+    await stub.fetch(new Request(`https://user-room${SESSION_LOGOUT_PATH}?${params}`, { method: "POST" }));
+  } catch {
+    // The KV entry already refuses new doors; open sockets drop on their own.
+  }
+}
+
+/** Who the session cookie says this browser is, or 401 — or 503 when the revocation set cannot be read. */
 export async function handleMe(req: Request, env: AuthEnv): Promise<Response> {
   const sessionSecret = env.SESSION_SECRET;
   if (!sessionSecret) {
     return misconfigured();
   }
-  const cookies = parseCookies(req.headers.get("cookie"));
-  const value = cookies[SESSION_COOKIE];
+  const value = sessionCookieValue(req);
   if (!value) {
     return json({ error: "unauthorized" }, 401);
   }
-  const session = await verifySession(
-    value,
-    sessionSecret,
-    Math.floor(Date.now() / 1000),
-    env.SESSION_REVOKED,
-  );
+  let session: Session | null;
+  try {
+    session = await verifySessionDetailed(
+      value,
+      sessionSecret,
+      Math.floor(Date.now() / 1000),
+      env.SESSION_REVOKED,
+    );
+  } catch (error) {
+    if (error instanceof RevocationUnavailableError) {
+      return json({ error: "revocation_unavailable" }, 503);
+    }
+    throw error;
+  }
   if (session === null) {
     return json({ error: "unauthorized" }, 401);
   }

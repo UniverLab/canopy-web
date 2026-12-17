@@ -20,6 +20,7 @@ import { handleTurn, type TurnEnv } from "./turn.js";
 import { applySecurityHeaders } from "./protocol.js";
 
 export { UserRoom } from "./room.js";
+export { HostRateLimit } from "./host-rate-limit.js";
 
 /**
  * The static-assets binding, narrowed to what the SPA fallback uses:

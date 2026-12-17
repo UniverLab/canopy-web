@@ -2,17 +2,27 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { signSession } from "../src/auth.js";
 import { __clearHostCache } from "../src/github.js";
+import { HOST_LOOKUP_PATH, HOST_REJECTED_PATH } from "../src/protocol.js";
 import { handleDeviceWs, handleHostWs, type RoomNamespace, type RoomStub, type WsEnv } from "../src/ws.js";
-import { fakeFetch } from "./fakes.js";
+import { fakeFetch, FakeHostRateLimitNamespace } from "./fakes.js";
 
 const ORIGIN = "https://remote.univerlab.org";
 const SECRET = "test-session-secret-that-is-long-enough";
 const HOST_ID = "0123456789abcdef";
+const TEST_IP = "203.0.113.7";
+const OTHER_IP = "198.51.100.9";
 
-/** A room binding that records which room each socket was sent to. */
+/**
+ * A room binding that routes by name: the host directory answers lookups
+ * and records seen hosts, uid rooms record rejections and forward the
+ * upgrade. Seed `directory` with known host ids before a 401 test.
+ */
 class FakeNamespace implements RoomNamespace {
   names: string[] = [];
   forwarded: Request[] = [];
+  seen: Array<Record<string, string>> = [];
+  rejected: Array<Record<string, string>> = [];
+  directory = new Map<string, { uid: number; label: string }>();
 
   idFromName(name: string): unknown {
     this.names.push(name);
@@ -20,9 +30,29 @@ class FakeNamespace implements RoomNamespace {
   }
 
   get(id: unknown): RoomStub {
-    void id;
+    if ((id as string) === "host-directory") {
+      return {
+        fetch: (request: Request): Promise<Response> => {
+          const url = new URL(request.url);
+          if (url.pathname === HOST_LOOKUP_PATH) {
+            const entry = this.directory.get(url.searchParams.get("host_id") ?? "");
+            if (entry === undefined) {
+              return Promise.resolve(new Response(JSON.stringify({ error: "unknown" }), { status: 404 }));
+            }
+            return Promise.resolve(new Response(JSON.stringify(entry), { status: 200 }));
+          }
+          this.seen.push(Object.fromEntries(url.searchParams.entries()));
+          return Promise.resolve(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+        },
+      };
+    }
     return {
       fetch: (request: Request): Promise<Response> => {
+        const url = new URL(request.url);
+        if (url.pathname === HOST_REJECTED_PATH) {
+          this.rejected.push(Object.fromEntries(url.searchParams.entries()));
+          return Promise.resolve(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+        }
         this.forwarded.push(request);
         return Promise.resolve(new Response("forwarded"));
       },
@@ -30,9 +60,20 @@ class FakeNamespace implements RoomNamespace {
   }
 }
 
-function setup(): { namespace: FakeNamespace; env: WsEnv } {
+function setup(): { namespace: FakeNamespace; limit: FakeHostRateLimitNamespace; env: WsEnv } {
   const namespace = new FakeNamespace();
-  return { namespace, env: { USER_ROOM: namespace, SESSION_SECRET: SECRET } };
+  const limit = new FakeHostRateLimitNamespace();
+  return {
+    namespace,
+    limit,
+    env: {
+      USER_ROOM: namespace,
+      SESSION_SECRET: SECRET,
+      GITHUB_CLIENT_ID: "test-client-id",
+      GITHUB_CLIENT_SECRET: "test-client-secret",
+      HOST_RATE_LIMIT: limit,
+    },
+  };
 }
 
 function deviceRequest(cookie?: string, origin: string | null = ORIGIN): Request {
@@ -46,7 +87,12 @@ function deviceRequest(cookie?: string, origin: string | null = ORIGIN): Request
   return new Request(new URL("/ws/device", ORIGIN), { headers });
 }
 
-function hostRequest(options: { token?: string; hostId?: string; label?: string }): Request {
+function hostRequest(options: {
+  token?: string;
+  hostId?: string;
+  label?: string;
+  ip?: string | null;
+}): Request {
   const headers = new Headers({ upgrade: "websocket" });
   if (options.token !== undefined) {
     headers.set("authorization", `Bearer ${options.token}`);
@@ -57,11 +103,22 @@ function hostRequest(options: { token?: string; hostId?: string; label?: string 
   if (options.label !== undefined) {
     headers.set("x-canopy-host-label", options.label);
   }
+  // Every host request carries its client address unless the test
+  // explicitly passes `ip: null`, like an edge without the header.
+  if (options.ip !== null) {
+    headers.set("CF-Connecting-IP", options.ip ?? TEST_IP);
+  }
   return new Request(new URL("/ws/host", ORIGIN), { headers });
 }
 
 const githubUser = (id = 456, login = "host-user") =>
-  fakeFetch([{ url: "api.github.com/user", status: 200, body: { id, login } }]);
+  fakeFetch([
+    { url: "api.github.com/user", status: 200, body: { id, login } },
+    { url: "applications/", status: 200, body: { user: { id, login } } },
+  ]);
+
+const githubReject = () =>
+  fakeFetch([{ url: "api.github.com/user", status: 401, body: { message: "Bad" } }]);
 
 beforeEach(() => {
   __clearHostCache();
@@ -71,7 +128,7 @@ describe("GET /ws/device", () => {
   it("forwards a valid session to its own room", async () => {
     const { namespace, env } = setup();
     const session = await signSession(789, "octo", SECRET, Math.floor(Date.now() / 1000));
-    const response = await handleDeviceWs(deviceRequest(`cr_session=${session}; other=1`), env);
+    const response = await handleDeviceWs(deviceRequest(`__Host-cr_session=${session}; other=1`), env);
     expect(response.status).toBe(200);
     expect(namespace.names).toEqual(["789"]);
     const forwarded = namespace.forwarded[0] as Request;
@@ -80,12 +137,25 @@ describe("GET /ws/device", () => {
     expect(forwarded.headers.get("authorization")).toBeNull();
   });
 
+  it("forwards a legacy cr_session cookie on plaintext http", async () => {
+    const { namespace, env } = setup();
+    const session = await signSession(789, "octo", SECRET, Math.floor(Date.now() / 1000));
+    const headers = new Headers({
+      upgrade: "websocket",
+      origin: ORIGIN,
+      cookie: `cr_session=${session}`,
+    });
+    const response = await handleDeviceWs(new Request(new URL("/ws/device", "http://127.0.0.1/"), { headers }), env);
+    expect(response.status).toBe(200);
+    expect(namespace.names).toEqual(["789"]);
+  });
+
   it("answers 401 without a session or with a forged or expired one", async () => {
     const { namespace, env } = setup();
     const now = Math.floor(Date.now() / 1000);
     const forged = await signSession(789, "octo", "wrong-secret", now);
-    const expired = await signSession(789, "octo", SECRET, now - 50000);
-    for (const cookie of [undefined, "cr_session=forged.value", `cr_session=${forged}`, `cr_session=${expired}`]) {
+    const expired = await signSession(789, "octo", SECRET, now - 2592000 - 60);
+    for (const cookie of [undefined, "__Host-cr_session=forged.value", `__Host-cr_session=${forged}`, `__Host-cr_session=${expired}`]) {
       const response = await handleDeviceWs(deviceRequest(cookie), env);
       expect(response.status).toBe(401);
       expect(await response.json()).toEqual({ error: "unauthorized" });
@@ -104,7 +174,7 @@ describe("GET /ws/host", () => {
       fake.fetchImpl,
     );
     expect(response.status).toBe(200);
-    expect(namespace.names).toEqual(["456"]);
+    expect(namespace.names).toEqual(["host-directory", "456"]);
     const forwarded = namespace.forwarded[0] as Request;
     expect(forwarded.headers.get("x-relay-role")).toBe("host");
     expect(forwarded.headers.get("x-relay-host-id")).toBe(HOST_ID);
@@ -114,8 +184,8 @@ describe("GET /ws/host", () => {
   });
 
   it("answers 401 for a missing, malformed or rejected bearer", async () => {
-    const { namespace, env } = setup();
-    const rejected = fakeFetch([{ url: "api.github.com/user", status: 401, body: { message: "Bad" } }]);
+    const { namespace, limit, env } = setup();
+    const rejected = githubReject();
     const malformed = new Request(new URL("/ws/host", ORIGIN), {
       headers: { authorization: "Token gho_valid", "x-canopy-host-id": HOST_ID, "x-canopy-host-label": "devbox" },
     });
@@ -128,7 +198,13 @@ describe("GET /ws/host", () => {
       expect(response.status).toBe(401);
       expect(await response.json()).toEqual({ error: "unauthorized" });
     }
-    expect(namespace.names).toEqual([]);
+    // Only the verified-shaped request reaches GitHub; the 401 consults
+    // the directory, which knows nothing, so no rejection is recorded.
+    expect(namespace.names).toEqual(["host-directory"]);
+    expect(namespace.rejected).toEqual([]);
+    // The malformed shapes never reach the limiter either: one check plus
+    // one record, both for the rejected bearer.
+    expect(limit.names).toEqual([TEST_IP, TEST_IP]);
   });
 
   it("answers 400 for a host id that is not 16 lowercase hex", async () => {
@@ -183,6 +259,209 @@ describe("GET /ws/host", () => {
     expect(first.status).toBe(200);
     expect(second.status).toBe(200);
     expect(fake.calls.filter((url) => url.includes("api.github.com/user"))).toHaveLength(1);
-    expect(namespace.names).toEqual(["456", "456"]);
+    expect(namespace.names).toEqual(["host-directory", "456", "host-directory", "456"]);
+  });
+});
+
+describe("host sign-in expiry", () => {
+  it("records a rejection on 401 for a known host", async () => {
+    const { namespace, env } = setup();
+    namespace.directory.set(HOST_ID, { uid: 456, label: "devbox" });
+    const rejected = githubReject();
+    const response = await handleHostWs(
+      hostRequest({ token: "gho_expired", hostId: HOST_ID, label: "devbox" }),
+      env,
+      rejected.fetchImpl,
+    );
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error: "unauthorized" });
+    expect(namespace.names).toEqual(["host-directory", "456"]);
+    expect(namespace.rejected).toHaveLength(1);
+    const row = namespace.rejected[0] as Record<string, string>;
+    expect(row["host_id"]).toBe(HOST_ID);
+    expect(row["label"]).toBe("devbox");
+    expect(Number(row["rejected_at"])).toBeGreaterThan(0);
+  });
+
+  it("answers 401 and records a rejection for a token issued to another app", async () => {
+    const { namespace, env } = setup();
+    namespace.directory.set(HOST_ID, { uid: 456, label: "devbox" });
+    const fake = fakeFetch([
+      { url: "api.github.com/user", status: 200, body: { id: 456, login: "host-user" } },
+      { url: "applications/", status: 404, body: { message: "Not Found" } },
+    ]);
+    const response = await handleHostWs(
+      hostRequest({ token: "gho_foreign", hostId: HOST_ID, label: "devbox" }),
+      env,
+      fake.fetchImpl,
+    );
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error: "unauthorized" });
+    expect(fake.missing).toEqual([]);
+    expect(namespace.rejected).toHaveLength(1);
+    expect(namespace.seen).toEqual([]);
+  });
+
+  it("records nothing on 401 for an unknown host", async () => {
+    const { namespace, env } = setup();
+    const rejected = githubReject();
+    const response = await handleHostWs(
+      hostRequest({ token: "gho_expired", hostId: HOST_ID, label: "devbox" }),
+      env,
+      rejected.fetchImpl,
+    );
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error: "unauthorized" });
+    expect(namespace.names).toEqual(["host-directory"]);
+    expect(namespace.rejected).toEqual([]);
+    expect(namespace.seen).toEqual([]);
+  });
+
+  it("answers 503 with Retry-After 30 when GitHub cannot be asked", async () => {
+    const forbidden = fakeFetch([{ url: "api.github.com/user", status: 403, body: { message: "Nope" } }]);
+    const failing = fakeFetch([{ url: "api.github.com/user", status: 500, body: { message: "Down" } }]);
+    const throwing = (async (): Promise<Response> => {
+      throw new Error("network down");
+    }) as unknown as typeof fetch;
+    for (const fetchImpl of [forbidden.fetchImpl, failing.fetchImpl, throwing]) {
+      const { namespace, limit, env } = setup();
+      const response = await handleHostWs(
+        hostRequest({ token: "gho_flaky", hostId: HOST_ID, label: "devbox" }),
+        env,
+        fetchImpl,
+      );
+      expect(response.status).toBe(503);
+      expect(await response.json()).toEqual({ error: "upstream" });
+      expect(response.headers.get("retry-after")).toBe("30");
+      expect(namespace.names).toEqual([]);
+      expect(namespace.rejected).toEqual([]);
+      expect(namespace.seen).toEqual([]);
+      // An outage counts nothing against the address.
+      expect(limit.names).toEqual([TEST_IP]);
+    }
+  });
+
+  it("records the directory on success", async () => {
+    const { namespace, env } = setup();
+    const fake = githubUser(456, "host-user");
+    const response = await handleHostWs(
+      hostRequest({ token: "gho_fresh", hostId: HOST_ID, label: "devbox" }),
+      env,
+      fake.fetchImpl,
+    );
+    expect(response.status).toBe(200);
+    expect(namespace.names).toEqual(["host-directory", "456"]);
+    expect(namespace.seen).toEqual([{ host_id: HOST_ID, uid: "456", label: "devbox" }]);
+    expect(namespace.rejected).toEqual([]);
+  });
+});
+
+describe("host bearer rate limiting", () => {
+  it("answers 429 on the 11th rejection without asking GitHub", async () => {
+    const { namespace, limit, env } = setup();
+    const rejected = githubReject();
+    for (let index = 0; index < 10; index += 1) {
+      const response = await handleHostWs(
+        hostRequest({ token: "gho_bad", hostId: HOST_ID, label: "devbox" }),
+        env,
+        rejected.fetchImpl,
+      );
+      expect(response.status).toBe(401);
+    }
+    const before = rejected.calls.length;
+    const limited = await handleHostWs(
+      hostRequest({ token: "gho_bad", hostId: HOST_ID, label: "devbox" }),
+      env,
+      rejected.fetchImpl,
+    );
+    expect(limited.status).toBe(429);
+    expect(await limited.json()).toEqual({ error: "rate_limited" });
+    const retryAfter = Number(limited.headers.get("retry-after"));
+    expect(retryAfter).toBeGreaterThan(0);
+    expect(retryAfter).toBeLessThanOrEqual(600);
+    // The 11th check never reaches GitHub and touches no room.
+    expect(rejected.calls).toHaveLength(before);
+    expect(namespace.names).toHaveLength(10);
+    expect(limit.names.length).toBeGreaterThan(0);
+  });
+
+  it("leaves a different address unaffected", async () => {
+    const { env } = setup();
+    const rejected = githubReject();
+    for (let index = 0; index < 10; index += 1) {
+      await handleHostWs(
+        hostRequest({ token: "gho_bad", hostId: HOST_ID, label: "devbox" }),
+        env,
+        rejected.fetchImpl,
+      );
+    }
+    const before = rejected.calls.length;
+    const other = await handleHostWs(
+      hostRequest({ token: "gho_bad", hostId: HOST_ID, label: "devbox", ip: OTHER_IP }),
+      env,
+      rejected.fetchImpl,
+    );
+    expect(other.status).toBe(401);
+    expect(await other.json()).toEqual({ error: "unauthorized" });
+    expect(rejected.calls).toHaveLength(before + 1);
+    // The spent address stays spent.
+    const spent = await handleHostWs(
+      hostRequest({ token: "gho_bad", hostId: HOST_ID, label: "devbox" }),
+      env,
+      rejected.fetchImpl,
+    );
+    expect(spent.status).toBe(429);
+    expect(rejected.calls).toHaveLength(before + 1);
+  });
+
+  it("counts a pass as nothing: nine failures, a success, then the tenth failure still brakes", async () => {
+    const { env } = setup();
+    const rejected = githubReject();
+    const valid = githubUser();
+    for (let index = 0; index < 9; index += 1) {
+      expect(
+        (
+          await handleHostWs(
+            hostRequest({ token: "gho_bad", hostId: HOST_ID, label: "devbox" }),
+            env,
+            rejected.fetchImpl,
+          )
+        ).status,
+      ).toBe(401);
+    }
+    const pass = await handleHostWs(
+      hostRequest({ token: "gho_valid", hostId: HOST_ID, label: "devbox" }),
+      env,
+      valid.fetchImpl,
+    );
+    expect(pass.status).toBe(200);
+    const tenth = await handleHostWs(
+      hostRequest({ token: "gho_bad", hostId: HOST_ID, label: "devbox" }),
+      env,
+      rejected.fetchImpl,
+    );
+    expect(tenth.status).toBe(401);
+    const limited = await handleHostWs(
+      hostRequest({ token: "gho_bad", hostId: HOST_ID, label: "devbox" }),
+      env,
+      rejected.fetchImpl,
+    );
+    expect(limited.status).toBe(429);
+    expect(await limited.json()).toEqual({ error: "rate_limited" });
+  });
+
+  it("skips the limiter without a client address: failures never brake", async () => {
+    const { env } = setup();
+    const rejected = githubReject();
+    for (let index = 0; index < 11; index += 1) {
+      const response = await handleHostWs(
+        hostRequest({ token: "gho_bad", hostId: HOST_ID, label: "devbox", ip: null }),
+        env,
+        rejected.fetchImpl,
+      );
+      expect(response.status).toBe(401);
+      expect(await response.json()).toEqual({ error: "unauthorized" });
+    }
+    expect(rejected.calls.filter((url) => url.includes("api.github.com/user"))).toHaveLength(11);
   });
 });

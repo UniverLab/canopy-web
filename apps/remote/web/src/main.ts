@@ -6,7 +6,13 @@
 
 import { createShell } from "./app.js";
 import type { Shell } from "./app.js";
-import { fetchLogin, signOut } from "./auth.js";
+import {
+  armSessionExpiredNotice,
+  clearSessionHint,
+  fetchLogin,
+  sessionHinted,
+  signOut,
+} from "./auth.js";
 import { CatalogStore } from "./catalog.js";
 import { createChannelHandler } from "./channel.js";
 import { generateDeviceKey } from "./crypto.js";
@@ -26,9 +32,10 @@ import {
   newReqId,
 } from "./protocol.js";
 import { runPairing } from "./pairing.js";
+import { PushController } from "./push.js";
 import { ConnectionManager } from "./reconnect.js";
 import { RelayKeepalive } from "./keepalive.js";
-import { RelaySocket, defaultRelayUrl, parseHostsList } from "./relay.js";
+import { RelaySocket, SESSION_EXPIRED_CLOSE_CODE, defaultRelayUrl, parseHostsList } from "./relay.js";
 import { createFrameRouter } from "./router.js";
 import type { OnlineHost } from "./relay.js";
 import { SessionController } from "./session.js";
@@ -79,8 +86,25 @@ async function main(): Promise<void> {
     return;
   }
   const prefill = consumePairFragment();
+  const hintBefore = sessionHinted();
   const login = await fetchLogin();
 
+  // A notification tap lands on /?graph=<id>: keep the id until the
+  // first host connection, then open it there and forget it — a refresh
+  // must not reopen it, and a later host switch is the user's own move.
+  let pendingGraph: string | null = null;
+  try {
+    const params = new URLSearchParams(globalThis.location?.search ?? "");
+    const graph = params.get("graph");
+    if (graph !== null && graph !== "") {
+      pendingGraph = graph;
+      params.delete("graph");
+      const query = params.toString();
+      globalThis.history?.replaceState(null, "", `${globalThis.location.pathname}${query === "" ? "" : `?${query}`}`);
+    }
+  } catch {
+    pendingGraph = null;
+  }
   const relay = new RelaySocket(defaultRelayUrl());
   const keepalive = new RelayKeepalive({ relay });
   const store = new SessionStore();
@@ -88,6 +112,16 @@ async function main(): Promise<void> {
   let onlineHosts: OnlineHost[] = [];
   let manager: ConnectionManager | null = null;
   // The shelf speaks only while the host's hello carries "shelf".
+  // The push control speaks only while the host's hello carries "push";
+  // its state changes repaint the sessions home in place, never leaving
+  // a terminal or graph the user is looking at.
+  let shellRef: Shell | null = null;
+  const push = new PushController({
+    send: (data) => manager?.send(data) ?? false,
+    onChange: () => {
+      shellRef?.repaintSessionsHome();
+    },
+  });
   const shelf = new ShelfController({
     send: (data) => manager?.send(data) ?? false,
     sessions: store,
@@ -118,12 +152,20 @@ async function main(): Promise<void> {
       },
       onOpenSession: (id, spawnName) => {
         shell.showSession(id, openSessionName(id, store, spawnName));
-        controller.open(id);
       },
       onLeaveSession: () => {
         // Leave the view before closing the controller so teardown's
         // fitted resize goes out while the session is still attached.
         shell.showSessions();
+        controller.close();
+      },
+      // The route owns the attach lifecycle: it mounts on a visible
+      // page and drops on unmount or hide, and the host answers every
+      // attach with a fresh snapshot that repaints the terminal.
+      onAttachSession: (id) => {
+        controller.open(id);
+      },
+      onDetachSession: () => {
         controller.close();
       },
       onSignOut: () => void doSignOut(false),
@@ -147,6 +189,7 @@ async function main(): Promise<void> {
       onDirList: (path, req) => manager?.send(buildDirList(req, path)) ?? false,
       onCompose: (draft, req) => manager?.send(buildCompose(req, draft)) ?? false,
       onSendDraft: (draft, req) => controller.sendPromptDraft(draft, req),
+      onSendTyped: (text) => controller.sendInputText(text),
       onSchedule: (draft, fireAt, req) => controller.sendPromptSchedule(draft, fireAt, req),
       onScheduledList: (req) => controller.sendScheduledList(req),
       onScheduledCancel: (scheduleId, req) => controller.sendScheduledCancel(scheduleId, req),
@@ -169,8 +212,9 @@ async function main(): Promise<void> {
         metrics.unwatch();
       },
     },
-    { catalog, shelf, graphs, metrics },
+    { catalog, shelf, graphs, metrics, push },
   );
+  shellRef = shell;
 
   const controller = new SessionController({
     send: (data) => manager?.send(data) ?? false,
@@ -185,7 +229,7 @@ async function main(): Promise<void> {
     shell.setPairedHosts(await listHosts());
   };
 
-  const router = createFrameRouter({ store, controller, shell, catalog, shelf, graphs, metrics });
+  const router = createFrameRouter({ store, controller, shell, catalog, shelf, graphs, metrics, push });
 
   function startSession(host: HostRecord): void {
     // Detach while the old connection is still open so the host sees it.
@@ -217,6 +261,13 @@ async function main(): Promise<void> {
         controller.reattach();
         graphs.rewatch();
         metrics.rewatch();
+        // A notification tap's deep link: the graph opens on the first
+        // connection, once sign-in and the host connection are behind us.
+        if (pendingGraph !== null) {
+          const graph = pendingGraph;
+          pendingGraph = null;
+          shell.openGraph(graph, graph);
+        }
       }
     });
     next.onMessage((data) => frames.push(data));
@@ -232,6 +283,12 @@ async function main(): Promise<void> {
       await relay.connect();
     } catch {
       shell.setPairBusy(false);
+      // The door answers 401 where the socket only sees an error: a dead
+      // session lands on the sign-in notice, anything else is the relay.
+      if (await sessionDied()) {
+        await handleSessionExpired();
+        return;
+      }
       shell.setPairError("Could not reach the relay");
       return;
     }
@@ -267,7 +324,49 @@ async function main(): Promise<void> {
     startSession(host);
   }
 
+  // Alive from the login check below until a sign-out ends it; a late
+  // relay close after that must not sign out twice.
+  let sessionAlive = true;
+
+  // The sign-out path for an expired session: like a manual sign-out but
+  // without the /auth/logout round trip (the cookie is already dead), and
+  // with the one-time notice armed for the sign-in paint.
+  async function handleSessionExpired(): Promise<void> {
+    if (!sessionAlive) {
+      return;
+    }
+    sessionAlive = false;
+    armSessionExpiredNotice();
+    clearSessionHint();
+    // Leave the view before closing the controller so an owned session
+    // sends its fitted resize while the session and connection are open.
+    shell.setLogin(null);
+    shell.showSignIn();
+    controller.close();
+    metrics.unwatch();
+    manager?.stop();
+    manager = null;
+    catalog.clear();
+    shelf.reset();
+    graphs.reset();
+    metrics.reset();
+    onlineHosts = [];
+    keepalive.stop();
+    relay.close();
+  }
+
+  // A 401 on /auth/me clears the hints; a hint armed before and gone after
+  // means the session died (a live session or a dead relay keeps them).
+  async function sessionDied(): Promise<boolean> {
+    if (!sessionHinted()) {
+      return false;
+    }
+    await fetchLogin();
+    return !sessionHinted();
+  }
+
   async function doSignOut(forget: boolean): Promise<void> {
+    sessionAlive = false;
     shell.setSignOutError(null);
     try {
       await signOut();
@@ -303,6 +402,7 @@ async function main(): Promise<void> {
   }
 
   async function doDisconnect(): Promise<void> {
+    sessionAlive = false;
     // Detach while the connection is still open so the host sees it.
     controller.close();
     metrics.unwatch();
@@ -332,7 +432,32 @@ async function main(): Promise<void> {
     }
   });
 
+  relay.onClose((ev) => {
+    if (!sessionAlive) {
+      return;
+    }
+    // The relay's 4401 names a dead session: sign out instead of retrying.
+    // A failed upgrade answers 401 where the socket only sees the close,
+    // so ask /auth/me whether the session died; anything else is the relay
+    // and keeps the disconnected state with its retries.
+    if (ev.code === SESSION_EXPIRED_CLOSE_CODE) {
+      void handleSessionExpired();
+      return;
+    }
+    void sessionDied().then((died) => {
+      if (died) {
+        void handleSessionExpired();
+      }
+    });
+  });
+
   if (login === null) {
+    // A 401 on /auth/me clears the hints: a hint armed before and gone
+    // after means the session died on the way in, so the sign-in paint
+    // carries the notice. A first visit never fetches and stays quiet.
+    if (hintBefore && !sessionHinted()) {
+      armSessionExpiredNotice();
+    }
     shell.showSignIn();
     return;
   }

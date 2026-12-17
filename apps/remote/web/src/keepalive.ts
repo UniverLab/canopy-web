@@ -5,6 +5,7 @@
 // or otherwise — proves the link is alive.
 
 import type { RelaySocket } from "./relay.js";
+import { SESSION_EXPIRED_CLOSE_CODE } from "./relay.js";
 
 /** How often a connected socket pings, in milliseconds. */
 export const PING_INTERVAL_MS = 20000;
@@ -67,9 +68,11 @@ export class RelayKeepalive {
       this.nextAttemptAt = 0;
     });
     // A 4003 is a terminal kick, not a dead socket: the guest's access was
-    // revoked, so stop instead of reconnecting into another kick.
+    // revoked, so stop instead of reconnecting into another kick. A 4401 is
+    // the session dying: the page signs out on the same close, so never
+    // reconnect into another kick here either.
     this.closeUnsubscribe = this.relay.onClose((ev) => {
-      if (ev.code === 4003) {
+      if (ev.code === 4003 || ev.code === SESSION_EXPIRED_CLOSE_CODE) {
         this.stop();
       }
     });

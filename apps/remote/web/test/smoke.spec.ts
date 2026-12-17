@@ -50,9 +50,7 @@ test.beforeEach(async ({ page }) => {
 test("renders the terminal and the key bar at 360x640", async ({ page }) => {
   expect(await terminalText(page)).toContain("$ muse run");
   const keys = page.locator("#keybar .key");
-  await expect(keys).toHaveCount(10);
-  await expect(page.locator(".topbar .login")).toHaveText("smoke");
-  await expect(page.locator(".topbar .host")).toHaveText("smoke host");
+  await expect(keys).toHaveCount(11);
   // Live output flows into the terminal.
   await page.evaluate(() => window.__fake.pushOut("live line\n"));
   await expect.poll(() => terminalText(page)).toContain("live line");
@@ -167,9 +165,9 @@ test("keeps the terminal text off its border at 1280x900", async ({ page }) => {
   );
 });
 
-test("shows all ten keys inside the viewport at 360x640", async ({ page }) => {
+test("shows all eleven keys inside the viewport at 360x640", async ({ page }) => {
   const keys = page.locator("#keybar .key");
-  await expect(keys).toHaveCount(10);
+  await expect(keys).toHaveCount(11);
   // The keybar follows the terminal's first fit, which lands after its
   // face loads — measuring before that blames the placeholder height
   // (the 46dvh fallback) for keys the settled layout holds in view.
@@ -180,18 +178,24 @@ test("shows all ten keys inside the viewport at 360x640", async ({ page }) => {
       return { x: r.x, y: r.y, width: r.width, height: r.height, right: r.right, bottom: r.bottom };
     }),
   );
-  // Two rows of five equal-width keys, every one a touch target in view.
+  // Two full rows: six keys up top, and four plus the double-wide Paste
+  // below, every one a touch target in view.
   const rows = [...new Set(boxes.map((box) => Math.round(box.y)))].sort((a, b) => a - b);
   expect(rows).toHaveLength(2);
   const first = boxes.filter((box) => Math.round(box.y) === rows[0]);
   const second = boxes.filter((box) => Math.round(box.y) === rows[1]);
-  expect(first).toHaveLength(5);
+  expect(first).toHaveLength(6);
   expect(second).toHaveLength(5);
-  for (const row of [first, second]) {
+  for (const row of [first, second.slice(0, 4)]) {
     for (const box of row) {
       expect(Math.abs(box.width - row[0]!.width)).toBeLessThanOrEqual(1);
     }
   }
+  // Paste spans two columns: about twice a single key plus one gap.
+  const single = second[0]!.width;
+  const paste = second[4]!.width;
+  expect(paste).toBeGreaterThan(single * 1.5);
+  expect(paste).toBeLessThan(single * 2.5);
   for (const box of boxes) {
     expect(box.width).toBeGreaterThanOrEqual(44);
     expect(box.height).toBeGreaterThanOrEqual(44);
@@ -201,6 +205,10 @@ test("shows all ten keys inside the viewport at 360x640", async ({ page }) => {
 });
 
 test("dresses the page in the Canopy surface", async ({ page }) => {
+  // The session view is full screen (no header): the surface dresses the
+  // sessions home behind it.
+  await page.locator("#session-back").click();
+  await expect(page.locator("main.sessions")).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute("data-surface", "tui");
   // The honeycomb mounts lazily after the header paints.
   await expect.poll(() => page.locator(".topbar > #fondo canvas").count()).toBeGreaterThan(0);
@@ -229,7 +237,7 @@ test("dresses the page in the Canopy surface", async ({ page }) => {
   });
   // #011d1c, the flat deep surface: the body carries no honeycomb.
   expect(look.body).toBe("rgb(1, 29, 28)");
-  expect(look.view).toBe("session");
+  expect(look.view).toBe("sessions");
   // The honeycomb lives inside the sticky header band only.
   expect(look.fondo.mounted).toBe(true);
   expect(look.fondo.inHeader).toBe(true);
@@ -265,6 +273,11 @@ for (const viewport of [
 
   test(`links home from the header banner at ${viewport.label}`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
+    // The session view carries no header; the menu's Home entry returns to
+    // the sessions list, where the header banner lives.
+    await page.locator("#session-menu").click();
+    await page.locator("#session-menu-home").click();
+    await expect(page.locator("main.sessions")).toBeVisible();
     // The header banner: an SVG on a fixed grid, one line group per art
     // line, named for assistive tech; no header link points at the
     // Canopy landing.
@@ -281,7 +294,7 @@ for (const viewport of [
     expect(Math.abs((art?.height ?? 0) - (viewport.width < 640 ? 96 : 160))).toBeLessThanOrEqual(5);
     // No body banner anywhere; the sessions start under the header.
     await expect(page.locator("main .look-banner")).toHaveCount(0);
-    // From the session, the banner goes home to the sessions list.
+    // The banner goes home to the sessions list.
     await home.click();
     await expect(page.locator("main.sessions")).toBeVisible();
     await expect(page.locator("main .look-banner")).toHaveCount(0);
@@ -299,6 +312,9 @@ test("puts the banner on its own row and keeps the login inside at 390x844", asy
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
+  // The banner lives on the sessions home; leave the full-screen session.
+  await page.locator("#session-back").click();
+  await expect(page.locator("main.sessions")).toBeVisible();
   // The banner owns the header's first row (275 px on a phone), so a long
   // GitHub login wraps below it, keeping its right edge inside the bar
   // instead of being pushed out.
@@ -325,6 +341,8 @@ test("puts the banner on its own row and keeps the login inside at 390x844", asy
 
 test("stacks the banner over a centred chips row at 390x844", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator("#session-back").click();
+  await expect(page.locator("main.sessions")).toBeVisible();
   const layout = await page.evaluate(() => {
     const banner = document.querySelector(".topbar .look-banner-header") as HTMLElement;
     const bannerBox = banner.getBoundingClientRect();
@@ -346,14 +364,16 @@ test("stacks the banner over a centred chips row at 390x844", async ({ page }) =
   // Row 1: the banner sits on the viewport's centre line.
   expect(Math.abs(layout.bannerCenter - layout.view / 2)).toBeLessThanOrEqual(3);
   // Row 2: every chip starts below the banner, and each wrapped row is
-  // centred; the page never scrolls sideways.
+  // centred; the page never scrolls sideways. Rows group by vertical
+  // centre, not top: the 44 px targets ride taller than their neighbour
+  // chips on the same flex line.
   expect(layout.chips.length).toBeGreaterThan(0);
   const rows = new Map<number, { left: number; right: number }>();
   for (const chip of layout.chips) {
     expect(chip.top).toBeGreaterThanOrEqual(layout.bannerBottom);
     expect(chip.left).toBeGreaterThanOrEqual(-1);
     expect(chip.right).toBeLessThanOrEqual(layout.view + 1);
-    const key = Math.round(chip.top);
+    const key = Math.round((chip.top + chip.bottom) / 2);
     const row = rows.get(key) ?? { left: chip.left, right: chip.right };
     row.left = Math.min(row.left, chip.left);
     row.right = Math.max(row.right, chip.right);
@@ -367,6 +387,8 @@ test("stacks the banner over a centred chips row at 390x844", async ({ page }) =
 
 test("stacks the banner over a centred chips row at 1280x900", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
+  await page.locator("#session-back").click();
+  await expect(page.locator("main.sessions")).toBeVisible();
   const layout = await page.evaluate(() => {
     const banner = document.querySelector(".topbar .look-banner-header") as HTMLElement;
     const bannerBox = banner.getBoundingClientRect();
@@ -388,14 +410,16 @@ test("stacks the banner over a centred chips row at 1280x900", async ({ page }) 
   // Row 1: the banner sits on the viewport's centre line.
   expect(Math.abs(layout.bannerCenter - layout.view / 2)).toBeLessThanOrEqual(3);
   // Row 2: every chip starts below the banner, and each wrapped row is
-  // centred; the page never scrolls sideways.
+  // centred; the page never scrolls sideways. Rows group by vertical
+  // centre, not top: the 44 px targets ride taller than their neighbour
+  // chips on the same flex line.
   expect(layout.chips.length).toBeGreaterThan(0);
   const rows = new Map<number, { left: number; right: number }>();
   for (const chip of layout.chips) {
     expect(chip.top).toBeGreaterThanOrEqual(layout.bannerBottom);
     expect(chip.left).toBeGreaterThanOrEqual(-1);
     expect(chip.right).toBeLessThanOrEqual(layout.view + 1);
-    const key = Math.round(chip.top);
+    const key = Math.round((chip.top + chip.bottom) / 2);
     const row = rows.get(key) ?? { left: chip.left, right: chip.right };
     row.left = Math.min(row.left, chip.left);
     row.right = Math.max(row.right, chip.right);
@@ -527,8 +551,8 @@ for (const viewport of [
   test(`morphs the session's icons at ${viewport.label}`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
 
-    // The host chip reads the link: wifi while connected.
-    await expect(page.locator("#conn-icon")).toHaveAttribute("data-icon", "wifi");
+    // The hamburger wears the menu icon beside the session title.
+    await expect(page.locator("#session-menu svg.icon")).toBeVisible();
     // The Builder button wears the blocks icon beside its label.
     await expect(page.locator("#term-builder svg.icon")).toBeVisible();
     await expect(page.locator("#term-builder")).toContainText("Builder");
@@ -548,9 +572,11 @@ for (const viewport of [
 
   test(`connects, kills and lists sessions with their icons at ${viewport.label}`, async ({ page }) => {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
-    // The header says the link is up.
-    await expect(page.locator("#conn-icon")).toHaveAttribute("data-icon", "wifi");
+    // The session view carries the menu beside its title.
+    await expect(page.locator("#session-menu svg.icon")).toBeVisible();
     await page.locator("#session-back").click();
+    // Back home, the header says the link is up.
+    await expect(page.locator("#conn-icon")).toHaveAttribute("data-icon", "wifi");
     // The host pushes a fourth shelf file 2 s after attach and the list
     // repaints around it, recreating New mid-click; wait it out first.
     await expect(page.locator("#shelf-row-badge")).toHaveText("1");
@@ -663,7 +689,7 @@ test("gives the terminal pane the freed height at 360x640", async ({ page }) => 
   expect(layout.visualHeight).toBeGreaterThan(0);
   expect(layout.paneHeight - layout.chrome).toBeGreaterThan(layout.visualHeight);
   // ...while every key and the whole size row stay inside the viewport.
-  expect(layout.keyBottoms).toHaveLength(10);
+  expect(layout.keyBottoms).toHaveLength(11);
   for (const bottom of layout.keyBottoms) {
     expect(bottom).toBeLessThanOrEqual(640);
   }

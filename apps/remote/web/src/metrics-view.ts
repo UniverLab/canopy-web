@@ -124,9 +124,14 @@ function bodyHtml(frame: HostMetricsFrame | null, history: MetricsHistory | null
   }
   const metrics: HostMetrics = frame.metrics;
   const samples: MetricsHistory = history ?? { cpu: [], cpuTemp: [], mem: [], gpu: [], gpuTemp: [] };
+  const cpuTemp = metrics.cpu_temperature_c;
+  const tempRow =
+    cpuTemp === null
+      ? ""
+      : sparkRow("Temp", formatTemp(cpuTemp), cpuTempLevel(cpuTemp), samples.cpuTemp, false);
   const tempHint =
-    metrics.cpu_temperature_c === null
-      ? `<p class="metrics-hint">CPU temperature unavailable — enable LibreHardwareMonitor on the host.</p>`
+    cpuTemp === null && metrics.cpu_temp_source === null
+      ? `<p class="metrics-hint">This host exposes no CPU temperature sensor.</p>`
       : "";
   const mem = `${formatMem(metrics.memory_used_mb)}/${formatMem(metrics.memory_total_mb)}`;
   const gpu = metrics.gpu;
@@ -151,7 +156,7 @@ function bodyHtml(frame: HostMetricsFrame | null, history: MetricsHistory | null
   return (
     `<section class="metric-section" aria-label="CPU"><h2>CPU</h2>` +
     sparkRow("Usage", formatPct(metrics.cpu_usage), usageLevel(metrics.cpu_usage), samples.cpu, true) +
-    sparkRow("Temp", formatTemp(metrics.cpu_temperature_c), cpuTempLevel(metrics.cpu_temperature_c), samples.cpuTemp, false) +
+    tempRow +
     plainRow("Source", metrics.cpu_temp_source ?? "n/a") +
     tempHint +
     `</section>` +
