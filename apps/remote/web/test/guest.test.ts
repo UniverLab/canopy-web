@@ -220,10 +220,9 @@ async function waitForRemoteDescription(setup: GuestSetup): Promise<void> {
 }
 
 async function answerGuestHandshake(setup: GuestSetup, sdp: string = ANSWER_SDP): Promise<void> {
-  const offer = guestOfferBody(setup);
   setup.ws.receive(
     `h:${setup.host.record.host_id}`,
-    await answerGuestOffer(setup.host, setup.device.deviceId, offer, sdp),
+    await answerGuestOffer(setup.host, GUEST_UID, sdp),
   );
   await waitForRemoteDescription(setup);
 }
@@ -391,13 +390,7 @@ describe("GuestPeer", () => {
     peer.onEvent((ev) => events.push(ev));
     pending = peer.connect();
     await waitForSend(ws);
-    const offer = ws.envelopes().find((e) => e.body.t === "offer");
-    const sig = await signTestAnswer(
-      setup.host.privateKey,
-      setup.device.deviceId,
-      String(offer?.body.sig),
-      ANSWER_SDP,
-    );
+    const sig = await signTestAnswer(setup.host.privateKey, `guest-${GUEST_UID}`, "", ANSWER_SDP);
     ws.receive(`h:${setup.host.record.host_id}`, {
       t: "answer",
       sdp: ANSWER_SDP,
@@ -845,10 +838,9 @@ describe("mountGuest", () => {
       expect(raw).not.toContain(SECRET.toLowerCase());
     }
     // A full connect still carries no secret anywhere.
-    const offer = ws.envelopes().find((e) => e.body.t === "offer");
     ws.receive(
       `h:${m.host.record.host_id}`,
-      await answerGuestOffer(m.host, m.device.deviceId, (offer?.body ?? {}) as { sig: string }, ANSWER_SDP),
+      await answerGuestOffer(m.host, IDENTITY.uid, ANSWER_SDP),
     );
     await until(() => m.peerHarness.latest().remoteDescription !== null);
     m.peerHarness.latest().firstChannel().remoteOpen();
@@ -983,9 +975,7 @@ describe("mountGuest", () => {
     const ws = m.sockets[0] as FakeWebSocket;
     ws.open();
     await waitForSend(ws);
-    const offer = ws.envelopes().find((e) => e.body.t === "offer");
-    const offerSig = (offer?.body as { sig: string }).sig;
-    const sig = await signTestAnswer(m.host.privateKey, m.device.deviceId, offerSig, ANSWER_SDP);
+    const sig = await signTestAnswer(m.host.privateKey, `guest-${IDENTITY.uid}`, "", ANSWER_SDP);
     ws.receive(`h:${m.host.record.host_id}`, {
       t: "answer",
       sdp: ANSWER_SDP,
@@ -1020,7 +1010,7 @@ describe("mountGuest", () => {
     expect(typeof firstOffer?.body.bind).toBe("string");
     ws.receive(
       `h:${m.host.record.host_id}`,
-      await answerGuestOffer(m.host, m.device.deviceId, (firstOffer?.body ?? {}) as { sig: string }, ANSWER_SDP),
+      await answerGuestOffer(m.host, IDENTITY.uid, ANSWER_SDP),
     );
     await until(() => m.peerHarness.latest().remoteDescription !== null);
     m.peerHarness.latest().firstChannel().remoteOpen();

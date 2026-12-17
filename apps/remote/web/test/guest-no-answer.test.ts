@@ -130,6 +130,23 @@ describe("guest answer timeout (F-07)", () => {
     expect(setup.events).toEqual([{ type: "failed", reason: GUEST_NO_ANSWER_MESSAGE }]);
   });
 
+  it("rejects an answer signed for another guest uid", async () => {
+    vi.useFakeTimers();
+    const setup = await setupGuest();
+    const pending = setup.peer.connect();
+    const assertion = expect(pending).rejects.toThrow("Host identity check failed");
+    await waitForOffer(setup);
+    setup.ws.receive(
+      `h:${setup.host.record.host_id}`,
+      await answerGuestOffer(setup.host, GUEST_UID + 1, ANSWER_SDP),
+    );
+    for (let i = 0; i < 500 && !setup.events.some((ev) => ev.type === "failed"); i += 1) {
+      await vi.advanceTimersByTimeAsync(0);
+    }
+    await assertion;
+    expect(setup.events).toEqual([{ type: "failed", reason: "Host identity check failed" }]);
+  });
+
   it("a retry after the timeout sends a new offer", async () => {
     vi.useFakeTimers();
     const setup = await setupGuest();
@@ -166,10 +183,9 @@ describe("guest answer timeout (F-07)", () => {
     const setup = await setupGuest();
     const pending = setup.peer.connect();
     await waitForOffer(setup);
-    const offer = setup.ws.envelopes().find((e) => e.body.t === "offer");
     setup.ws.receive(
       `h:${setup.host.record.host_id}`,
-      await answerGuestOffer(setup.host, setup.device.deviceId, (offer?.body ?? {}) as { sig: string }, ANSWER_SDP),
+      await answerGuestOffer(setup.host, GUEST_UID, ANSWER_SDP),
     );
     await waitForRemoteDescription(setup);
     await vi.advanceTimersByTimeAsync(GUEST_ANSWER_TIMEOUT_MS);

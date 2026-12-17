@@ -337,8 +337,11 @@ export class GuestPeer {
     try {
       valid = await verifyAnswer(
         hostKey,
-        this.device.deviceId,
-        this.offerSig,
+        // The host signs a guest answer for the guest, not for this browser's
+        // key: `guest-<uid>` with an empty offer-signature slot. The uid is
+        // the signed-in session's, never a field of the answer.
+        `guest-${this.uid}`,
+        "",
         answer.sdp,
         answer.sig,
       );
