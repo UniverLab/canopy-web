@@ -193,6 +193,7 @@ class StubView implements TermControlsView {
   scrollToLatest = (): void => {};
   ready = (): Promise<void> => this.readyPromise;
   ownedSize = (): TermSize | null => this.fits;
+  rowsFor = (): number | null => this.fits?.rows ?? null;
   setZoom = (zoom: number): void => {
     this.zooms.push(zoom);
   };

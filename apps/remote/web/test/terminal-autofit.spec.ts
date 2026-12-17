@@ -108,7 +108,13 @@ for (const viewport of [
 
 test("terminal_autofits_panel keeps the line start visible at 200% zoom", async ({ page }) => {
   expect(WIDE_LINE.length).toBe(80);
+  await page.evaluate(() => window.__fake.clearSent());
   await page.setViewportSize({ width: 390, height: 844 });
+  // The new viewport re-asserts the size after a debounce, and a size change
+  // resets the zoom: let that frame go out before any click.
+  await expect
+    .poll(() => page.evaluate(() => window.__fake.sent().some((f) => (f as { t?: string }).t === "resize")))
+    .toBe(true);
   await page.evaluate((line) => window.__fake.pushOut(`${line}\r\n`), WIDE_LINE);
   await expect.poll(() => terminalText(page)).toContain("|END");
   // Let the panel settle after the viewport change before zooming: the zoom

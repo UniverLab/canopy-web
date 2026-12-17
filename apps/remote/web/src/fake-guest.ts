@@ -18,6 +18,7 @@ export interface FakeGuestDeps {
   clearSent: () => void;
   failNextPrompt: (code: string, message: string) => void;
   graphTick: () => void;
+  resizeFromElsewhere: (cols: number, rows: number, id?: string) => void;
   pushMetrics: (patch?: Record<string, unknown>) => void;
 }
 
@@ -84,6 +85,7 @@ export function mountFakeGuest(deps: FakeGuestDeps): void {
     pushOutSplit: deps.pushOutSplit,
     failNextPrompt: deps.failNextPrompt,
     graphTick: deps.graphTick,
+    resizeFromElsewhere: deps.resizeFromElsewhere,
     pushMetrics: deps.pushMetrics,
     guestOpen: (id: string) => session.open(id),
     guestInvites: () => [...invites],

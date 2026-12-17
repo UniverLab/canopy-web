@@ -1027,6 +1027,41 @@ label > textarea {
     gap: 0.25rem;
   }
 
+  /* An open session fills the phone: the terminal card takes every free
+   * pixel between the session bar and the size row, so no empty band
+   * stays below the last control. The pane is flex-sized, never
+   * content-sized, so the rows ownedSize measures from it cannot feed
+   * back into themselves; the row clamp keeps the minimum on a very
+   * short screen. */
+  .session-view:has(.term-size) .term-stage {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .session-view:has(.term-size) .term-pane {
+    flex: 1;
+    min-height: 0;
+  }
+
+  /* A percentage height does not resolve against a flex-sized pane, so the
+   * fit box is a flex item: its height is the pane's, never its content's. */
+  .session-view:has(.term-size) .term-pane {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .session-view:has(.term-size) .term-pane .term-fit {
+    flex: 1 1 0;
+    height: 0;
+    min-height: 0;
+  }
+
+  main.session-view:has(.term-size) {
+    padding-bottom: 0;
+  }
+
   /* Eight 44 px controls no longer fit 328 px once the copy button
    * joins the row beside the fullscreen and both attach buttons, and a
    * wrapped second row would cost the terminal a row: the row stays one

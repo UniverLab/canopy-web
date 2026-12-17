@@ -499,6 +499,9 @@ function main(): void {
       setDeliverInto: (fn) => {
         deliverInto = fn;
       },
+      resizeFromElsewhere: (cols: number, rows: number, id = "smoke") => {
+        setPtySize(id, cols, rows);
+      },
       pushOut: (text: string) => {
         seq += 1;
         deliver({ t: "out", id: "smoke", seq, data: b64(text) });

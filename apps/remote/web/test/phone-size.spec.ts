@@ -49,6 +49,20 @@ async function releasesSent(page: import("@playwright/test").Page): Promise<unkn
   );
 }
 
+// How far the last control (the size row) ends above the viewport's
+// bottom, and how far the page scrolls past it: both near zero means the
+// terminal pane took all the free height with no empty band below it.
+async function bottomGap(page: import("@playwright/test").Page): Promise<{ gap: number; pageOverflow: number }> {
+  return page.evaluate(() => {
+    const size = document.querySelector(".term-size") as HTMLElement;
+    const doc = document.scrollingElement ?? document.documentElement;
+    return {
+      gap: window.innerHeight - size.getBoundingClientRect().bottom,
+      pageOverflow: doc.scrollHeight - doc.clientHeight,
+    };
+  });
+}
+
 test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/fake.html");
@@ -86,6 +100,9 @@ test("asserts the phone width with the fitted rows on open", async ({ page }) =>
   });
   expect(fits.paneOverflow).toBeLessThanOrEqual(1);
   expect(fits.pageOverflow).toBeLessThanOrEqual(1);
+  // The terminal fills the phone: the size row ends at the viewport's
+  // bottom, with no empty band below the last control.
+  await expect.poll(() => bottomGap(page).then(({ gap }) => gap)).toBeLessThanOrEqual(2);
   // Zooming in magnifies the rendering but never moves the asserted size.
   await page.locator("#term-zoom-in").click();
   await expect(page.locator(".term-fit")).not.toHaveAttribute("data-scale", "1");
@@ -116,6 +133,8 @@ test("a rotation resends the refitted rows at the phone width", async ({ page })
     return pane.scrollHeight - (pane.scrollTop + pane.clientHeight);
   });
   expect(tailGap).toBeLessThanOrEqual(2);
+  // The shorter panel still fills: no band below the size row.
+  await expect.poll(() => bottomGap(page).then(({ gap }) => gap)).toBeLessThanOrEqual(2);
   await expect.poll(() => page.evaluate(() => window.__fake.terminalText())).toContain("hello from the host");
 });
 
@@ -153,7 +172,10 @@ test("follows a foreign resize without answering, then takes it back", async ({ 
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
   await expect.poll(() => resizesSent(page).then((sent) => sent.length)).toBe(3);
-  expect(await resizesSent(page).then((sent) => sent.at(-1))).toEqual({ cols: 75, rows: asserted!.rows });
+  // More columns mean smaller glyphs, so the same panel holds more rows.
+  const widened = await resizesSent(page).then((sent) => sent.at(-1));
+  expect(widened!.cols).toBe(75);
+  expect(widened!.rows).toBeGreaterThan(asserted!.rows);
 });
 
 test("leaving the session sends resize_release", async ({ page }) => {

@@ -167,7 +167,7 @@ function sizeScaleHtml(value: number, max: number): string {
 /** The slice of the open TerminalView the controls drive. */
 export type TermControlsView = Pick<
   TerminalView,
-  "zoomIn" | "zoomOut" | "scrollToLatest" | "isAlternate" | "fitted" | "ready" | "ownedSize" | "setZoom"
+  "zoomIn" | "zoomOut" | "scrollToLatest" | "isAlternate" | "fitted" | "ready" | "ownedSize" | "rowsFor" | "setZoom"
 >;
 
 export interface TermControlsDeps {
@@ -302,6 +302,9 @@ export function wireTermControls(deps: TermControlsDeps): TermControls {
   // A foreign size arrived since the last assert: the next assertNow (or
   // scheduled assert) forces the send even when the size compares equal.
   let needsReassert = false;
+  // The host shows a size this device never asked for. Only the user takes
+  // it back (tap, key, slider), never a layout settling by itself.
+  let foreignSize = false;
   // Asserted at least once without a release since: dispose releases then.
   let active = false;
 
@@ -346,6 +349,8 @@ export function wireTermControls(deps: TermControlsDeps): TermControls {
         input.value = String(cols);
       }
       writeControlWidth(id, cols);
+      // Moving the slider takes a foreign size back, same value or not.
+      needsReassert = needsReassert || foreignSize;
       schedule();
     });
   };
@@ -387,11 +392,13 @@ export function wireTermControls(deps: TermControlsDeps): TermControls {
       return;
     }
     retries = 0;
-    const size = setOwnedWidth(
+    const width = setOwnedWidth(
       fitted,
       sliderCols(sessionId, fitted.cols),
       sliderMaxCols(fitted.cols),
     );
+    // Narrower glyphs fit more rows: recount them at the chosen width.
+    const size = { cols: width.cols, rows: view.rowsFor(width.cols) ?? width.rows };
     const thumb = root.querySelector<HTMLInputElement>("#term-size-scale");
     if (thumb !== null && thumb.value !== String(size.cols)) {
       thumb.value = String(size.cols);
@@ -400,6 +407,7 @@ export function wireTermControls(deps: TermControlsDeps): TermControls {
       return;
     }
     lastSent = size;
+    foreignSize = false;
     asserted.push(size);
     if (asserted.length > MAX_ASSERTED) {
       asserted.shift();
@@ -479,6 +487,7 @@ export function wireTermControls(deps: TermControlsDeps): TermControls {
     },
     schedule,
     assertNow: () => {
+      needsReassert = needsReassert || foreignSize;
       assertSize(false);
     },
     handleResized: (cols, rows) => {
@@ -494,7 +503,7 @@ export function wireTermControls(deps: TermControlsDeps): TermControls {
       // Another device (or the host's own TUI) set a size this device
       // never asked for: follow it at the fitted scale and answer nothing
       // back. The next tap, key or slider move re-asserts this device's.
-      needsReassert = true;
+      foreignSize = true;
       deps.onLocalSize(cols, rows);
       deps.terminalView()?.setZoom(1);
     },
@@ -505,6 +514,7 @@ export function wireTermControls(deps: TermControlsDeps): TermControls {
       const release = active;
       active = false;
       needsReassert = false;
+      foreignSize = false;
       lastSent = null;
       asserted = [];
       generation += 1;
