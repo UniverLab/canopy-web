@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
-import { describe, expect, it } from "vitest";
-import { SESSION_EXPIRED_CLOSE_CODE, parseHostsList, relayCloseMessage } from "../src/relay.js";
+import { describe, expect, it, vi } from "vitest";
+import {
+  OPEN_TIMEOUT_MS,
+  SESSION_EXPIRED_CLOSE_CODE,
+  parseHostsList,
+  relayCloseMessage,
+} from "../src/relay.js";
 import type { RelayFrame } from "../src/relay.js";
 import { connectRelay, createRelayHarness } from "./fakes.js";
 
@@ -43,6 +48,25 @@ describe("RelaySocket", () => {
     harness.latest().fail();
     await expect(pending).rejects.toThrow("Could not reach the relay");
     expect(harness.relay.connected).toBe(false);
+  });
+
+  it("rejects a connect stalled past the open timeout", async () => {
+    vi.useFakeTimers();
+    try {
+      const harness = createRelayHarness();
+      const pending = harness.relay.connect();
+      const verdict = pending.then(
+        () => "opened",
+        (err: unknown) => (err as Error).message,
+      );
+      await vi.advanceTimersByTimeAsync(OPEN_TIMEOUT_MS);
+      expect(await verdict).toBe("Could not reach the relay");
+      expect(harness.latest().readyState).toBe(3);
+      expect(harness.relay.connecting).toBe(false);
+      expect(harness.relay.connected).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("rejects a pre-open close with that code's message and never opens", async () => {

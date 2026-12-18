@@ -12,6 +12,14 @@ import type { HostRecord } from "./store.js";
 export const BACKOFF_SECONDS = [1, 2, 4, 8, 16, 30];
 const DISCONNECT_GRACE_MS = 5000;
 const COUNTDOWN_TICK_MS = 1000;
+// Global deadline for one attempt (relay connect + peer open). Either phase
+// can hang forever on a suspended radio — no answer, no close — so the
+// attempt itself must give up and re-enter the backoff path.
+export const ATTEMPT_TIMEOUT_MS = 25000;
+// Coming back visible after longer than this recycles the session
+// proactively instead of trusting a possibly zombie socket: a fast,
+// predictable re-signal beats a 30s+ ICE-timeout discovery.
+export const HIDDEN_RECYCLE_MS = 30000;
 
 export interface Visibility {
   isVisible: () => boolean;
@@ -52,7 +60,10 @@ export class ConnectionManager {
   private unsubscribePeer: (() => void) | null = null;
   private countdown: ReturnType<typeof setInterval> | null = null;
   private graceTimer: ReturnType<typeof setTimeout> | null = null;
+  private attemptTimer: ReturnType<typeof setTimeout> | null = null;
   private stopWatchingVisibility: (() => void) | null = null;
+  private stopWatchingRelay: (() => void) | null = null;
+  private hiddenAt = 0;
 
   constructor(deps: ManagerDeps) {
     this.deps = deps;
@@ -85,6 +96,30 @@ export class ConnectionManager {
       return;
     }
     this.failures = 0;
+    // One visibility subscription for the manager lifetime: a waiting
+    // attempt fires at once on return, and an open session left hidden too
+    // long recycles instead of trusting a possibly zombie socket.
+    this.stopWatchingVisibility?.();
+    this.stopWatchingVisibility = this.visibility.onChange(() => {
+      if (!this.visibility.isVisible()) {
+        this.hiddenAt = Date.now();
+        return;
+      }
+      if (this.phase === "waiting") {
+        void this.attempt();
+      } else if (this.phase === "open" && Date.now() - this.hiddenAt >= HIDDEN_RECYCLE_MS) {
+        this.beginWait();
+      }
+    });
+    // The relay socket dying under an open or in-flight session must
+    // re-enter backoff: without this the peer waits on answers that can
+    // never arrive, and only a fresh manager (exit and re-enter) recovers.
+    this.stopWatchingRelay?.();
+    this.stopWatchingRelay = this.deps.relay.onClose(() => {
+      if (this.phase === "attempting" || this.phase === "open") {
+        this.beginWait();
+      }
+    });
     void this.attempt();
   }
 
@@ -110,6 +145,10 @@ export class ConnectionManager {
 
   stop(): void {
     this.clearTimers();
+    this.stopWatchingVisibility?.();
+    this.stopWatchingVisibility = null;
+    this.stopWatchingRelay?.();
+    this.stopWatchingRelay = null;
     this.unsubscribePeer?.();
     this.unsubscribePeer = null;
     this.peer?.close();
@@ -124,6 +163,15 @@ export class ConnectionManager {
     this.clearTimers();
     this.phase = "attempting";
     this.emit("connecting");
+    // Either phase below can hang forever with no close and no answer.
+    // The deadline re-enters backoff so one stalled attempt never parks
+    // the manager until the user kills the page.
+    this.attemptTimer = setTimeout(() => {
+      this.attemptTimer = null;
+      if (this.phase === "attempting") {
+        this.beginWait();
+      }
+    }, ATTEMPT_TIMEOUT_MS);
     try {
       await this.deps.relay.connect();
     } catch {
@@ -156,6 +204,10 @@ export class ConnectionManager {
     if (ev.type === "open") {
       if (this.phase !== "attempting") {
         return;
+      }
+      if (this.attemptTimer !== null) {
+        clearTimeout(this.attemptTimer);
+        this.attemptTimer = null;
       }
       this.phase = "open";
       this.failures = 0;
@@ -225,12 +277,9 @@ export class ConnectionManager {
     this.failures += 1;
     let remaining = delay;
     this.emit(`retrying in ${remaining}s`);
-    this.stopWatchingVisibility?.();
-    this.stopWatchingVisibility = this.visibility.onChange(() => {
-      if (this.phase === "waiting" && this.visibility.isVisible()) {
-        void this.attempt();
-      }
-    });
+    // Visibility is watched for the manager lifetime (see start): a
+    // waiting attempt fires on return, an open session recycles after a
+    // long hide. Nothing per-wait to install here.
     this.countdown = setInterval(() => {
       if (this.phase !== "waiting" || !this.visibility.isVisible()) {
         return;
@@ -264,8 +313,10 @@ export class ConnectionManager {
       clearTimeout(this.graceTimer);
       this.graceTimer = null;
     }
-    this.stopWatchingVisibility?.();
-    this.stopWatchingVisibility = null;
+    if (this.attemptTimer !== null) {
+      clearTimeout(this.attemptTimer);
+      this.attemptTimer = null;
+    }
     this.detachPeer();
   }
 }

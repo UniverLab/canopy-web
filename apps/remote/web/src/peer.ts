@@ -110,6 +110,23 @@ export const FALLBACK_STUN_ICE_SERVERS: RTCIceServer[] = [
   { urls: "stun:stun.l.google.com:19302" },
 ];
 
+// How long the /turn fetch may hang before it counts as failed. A browser
+// fetch on a dying radio can take minutes to settle; the attempt must not
+// wait that long for ICE servers it can live without.
+export const TURN_FETCH_TIMEOUT_MS = 10000;
+
+function fetchTurnWithTimeout(fetchTurn: TurnFetcher): Promise<{ ok: boolean; json(): Promise<unknown> }> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error("/turn fetch timed out")), TURN_FETCH_TIMEOUT_MS);
+  });
+  return Promise.race([fetchTurn("/turn"), timeout]).finally(() => {
+    if (timer !== null) {
+      clearTimeout(timer);
+    }
+  });
+}
+
 // Loads TURN credentials from the relay. Never throws: on any /turn failure
 // (network error, non-2xx, malformed body) it warns and continues with the
 // backup STUN servers so one failing endpoint never aborts the connection.
@@ -117,7 +134,7 @@ export async function loadIceServers(fetchTurn: TurnFetcher): Promise<RTCIceServ
   const fallback = (): RTCIceServer[] => [...FALLBACK_STUN_ICE_SERVERS];
   let res: { ok: boolean; json(): Promise<unknown> };
   try {
-    res = await fetchTurn("/turn");
+    res = await fetchTurnWithTimeout(fetchTurn);
   } catch (err) {
     console.warn(
       `remote: /turn fetch failed (${err instanceof Error ? err.message : String(err)}); falling back to STUN`,

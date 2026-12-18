@@ -27,6 +27,14 @@ export type WebSocketFactory = (url: string) => WebSocket;
  */
 export const SESSION_EXPIRED_CLOSE_CODE = 4401;
 
+/**
+ * How long a socket may stay neither open nor closed before it is declared
+ * dead. Without this a suspended phone radio hangs connect() forever: the
+ * keepalive sees `connecting` and never retries, and the connection manager
+ * sits in "attempting" past every unlock.
+ */
+export const OPEN_TIMEOUT_MS = 10000;
+
 export function defaultRelayUrl(): string {
   const { protocol, host } = globalThis.location;
   return `${protocol === "https:" ? "wss:" : "ws:"}//${host}/ws/device`;
@@ -138,6 +146,9 @@ export class RelaySocket {
   }
 
   // Idempotent: resolves at once when already open, joins a pending attempt.
+  // A socket that neither opens nor closes (a suspended phone radio) must
+  // not hang forever: the timeout closes it and rejects, so the caller's
+  // backoff path runs instead of deadlocking on "connecting".
   connect(): Promise<void> {
     if (this.connected) {
       return Promise.resolve();
@@ -149,9 +160,26 @@ export class RelaySocket {
       let settled = false;
       const ws = this.createWs(this.url);
       this.ws = ws;
-      ws.onopen = () => {
+      const settle = (fn: () => void) => {
+        if (settled) {
+          return;
+        }
         settled = true;
-        resolve();
+        clearTimeout(timer);
+        fn();
+      };
+      const timer = setTimeout(() => {
+        settle(() => {
+          try {
+            ws.close();
+          } catch {
+            // Already gone; the close handler below still runs.
+          }
+          reject(new Error("Could not reach the relay"));
+        });
+      }, OPEN_TIMEOUT_MS);
+      ws.onopen = () => {
+        settle(() => resolve());
       };
       // An error never settles: the close that always follows it carries
       // the code the failure message is mapped from.
@@ -162,10 +190,7 @@ export class RelaySocket {
         if (this.ws === ws) {
           this.ws = null;
         }
-        if (!settled) {
-          settled = true;
-          reject(new Error(relayCloseMessage(ev.code)));
-        }
+        settle(() => reject(new Error(relayCloseMessage(ev.code))));
         for (const handler of this.closeHandlers) {
           handler(ev);
         }
