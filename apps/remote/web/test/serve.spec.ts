@@ -166,19 +166,27 @@ test("serves the installable manifest and its icons at their sizes", async ({
     "href",
     "/icons/icon-192.png",
   );
-  // Both PNGs exist with those pixel dimensions, read from the IHDR, and
-  // both are maskable so the launcher fills its shape instead of shrinking
-  // the mark inside it.
+  // The full-bleed PNGs are "any"; the padded ones are "maskable", so the
+  // launcher fills its shape with air around the mark instead of cropping
+  // a giant hexagon.
   for (const size of [192, 512]) {
-    const icon = body.icons.find((entry) => entry.sizes === `${size}x${size}`);
+    const icon = body.icons.find(
+      (entry) => entry.sizes === `${size}x${size}` && entry.purpose !== "maskable",
+    );
     expect(icon?.type).toBe("image/png");
-    expect(icon?.purpose, icon?.src).toBe("any maskable");
-    const response = await request.get(icon?.src ?? "");
-    expect(response.status(), icon?.src).toBe(200);
+    expect(icon?.purpose, icon?.src).toBe("any");
+    const maskable = body.icons.find(
+      (entry) => entry.sizes === `${size}x${size}` && entry.purpose === "maskable",
+    );
+    expect(maskable?.type).toBe("image/png");
+    const response = await request.get(maskable?.src ?? "");
+    expect(response.status(), maskable?.src).toBe(200);
     const bytes = await response.body();
-    expect(bytes.subarray(1, 4).toString(), icon?.src).toBe("PNG");
-    expect(bytes.readUInt32BE(16), `${icon?.src} width`).toBe(size);
-    expect(bytes.readUInt32BE(20), `${icon?.src} height`).toBe(size);
+    expect(bytes.subarray(1, 4).toString(), maskable?.src).toBe("PNG");
+    expect(bytes.readUInt32BE(16), `${maskable?.src} width`).toBe(size);
+    expect(bytes.readUInt32BE(20), `${maskable?.src} height`).toBe(size);
+    const plain = await request.get(icon?.src ?? "");
+    expect(plain.status(), icon?.src).toBe(200);
   }
 });
 
