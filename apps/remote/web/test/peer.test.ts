@@ -2,7 +2,13 @@
 import { describe, expect, it, vi } from "vitest";
 import { b64decode, generateDeviceKey, importSpkiVerifyKey } from "../src/crypto.js";
 import type { DeviceKey } from "../src/crypto.js";
-import { FALLBACK_STUN_ICE_SERVERS, HostPeer, asIceCandidate, loadIceServers } from "../src/peer.js";
+import {
+  FALLBACK_STUN_ICE_SERVERS,
+  HostPeer,
+  TURN_FETCH_TIMEOUT_MS,
+  asIceCandidate,
+  loadIceServers,
+} from "../src/peer.js";
 import type { PeerEvent } from "../src/peer.js";
 import {
   connectRelay,
@@ -235,6 +241,21 @@ describe("HostPeer", () => {
       expect(servers).toEqual(FALLBACK_STUN_ICE_SERVERS);
       expect(warn).toHaveBeenCalledWith(expect.stringContaining("/turn"));
     } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("falls back to STUN when the /turn fetch hangs", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.useFakeTimers();
+    try {
+      const hanging = () => new Promise<{ ok: boolean; json: () => Promise<unknown> }>(() => {});
+      const pending = loadIceServers(hanging);
+      await vi.advanceTimersByTimeAsync(TURN_FETCH_TIMEOUT_MS);
+      expect(await pending).toEqual(FALLBACK_STUN_ICE_SERVERS);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("/turn"));
+    } finally {
+      vi.useRealTimers();
       warn.mockRestore();
     }
   });

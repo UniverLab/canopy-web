@@ -143,27 +143,38 @@ describe("RelayKeepalive", () => {
     setup.keepalive.stop();
   });
 
-  it("leaves an externally started slow connect alone", async () => {
+  it("times out an externally started stalled connect", async () => {
     const setup = createSetup();
     // main.ts's initial relay.connect() racing the first ticks: still
-    // pending after 15s, and the keepalive must neither close it nor
-    // open a second socket for it.
+    // pending past the open timeout, so the relay layer closes it and
+    // rejects — the keepalive then opens a fresh socket with backoff
+    // instead of watching a dead socket forever.
     const opened = setup.harness.relay.connect();
-    await setup.advance(15000);
-    expect(setup.harness.sockets).toHaveLength(1);
-    expect(setup.harness.latest().readyState).toBe(0);
+    const verdict = opened.then(
+      () => "opened",
+      (err: unknown) => (err as Error).message,
+    );
+    await setup.advance(10000);
+    expect(await verdict).toBe("Could not reach the relay");
+    expect(setup.harness.latest().readyState).toBe(3);
+    await setup.advance(5000);
+    expect(setup.harness.sockets).toHaveLength(2);
     setup.harness.latest().open();
-    await opened;
+    await vi.advanceTimersByTimeAsync(0);
     expect(setup.harness.relay.connected).toBe(true);
     setup.keepalive.stop();
   });
 
-  it("lets its own slow reconnect attempt finish", async () => {
+  it("replaces its own stalled reconnect attempt", async () => {
     const setup = createSetup();
     await setup.advance(5000);
     expect(setup.harness.sockets).toHaveLength(1);
+    // The attempt stalls: the open timeout kills it at 15s and the next
+    // tick opens a fresh socket instead of waiting on the dead one.
     await setup.advance(10000);
-    expect(setup.harness.sockets).toHaveLength(1);
+    expect(setup.harness.latest().readyState).toBe(3);
+    await setup.advance(5000);
+    expect(setup.harness.sockets).toHaveLength(2);
     expect(setup.harness.latest().readyState).toBe(0);
     setup.harness.latest().open();
     await vi.advanceTimersByTimeAsync(0);

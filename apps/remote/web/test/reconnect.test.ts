@@ -277,6 +277,47 @@ describe("ConnectionManager", () => {
     await vi.advanceTimersByTimeAsync(60000);
     expect(offerCount(setup)).toBe(1);
   });
+
+  it("gives up a stalled handshake after the attempt timeout", async () => {
+    const setup = await createManager();
+    await startAndOffer(setup);
+    // The answer never arrives and nothing closes: the attempt deadline
+    // re-enters backoff instead of parking forever.
+    await vi.advanceTimersByTimeAsync(25000);
+    expect(lastState(setup)).toBe("retrying in 1s");
+    await vi.advanceTimersByTimeAsync(1000);
+    setup.relayHarness.latest().open();
+    await waitForOffers(setup, 2);
+  });
+
+  it("re-enters backoff when the relay socket closes under an open session", async () => {
+    const setup = await createManager();
+    await startAndOffer(setup);
+    await completeHandshake(setup);
+    expect(lastState(setup)).toBe("connected");
+    // Signaling dies while media may still look alive: the manager must
+    // not wait on answers that can never arrive.
+    setup.relayHarness.latest().close();
+    await settle(10);
+    expect(lastState(setup)).toBe("retrying in 1s");
+    await vi.advanceTimersByTimeAsync(1000);
+    setup.relayHarness.latest().open();
+    await waitForOffers(setup, 2);
+  });
+
+  it("recycles an open session hidden past the recycle threshold", async () => {
+    const setup = await createManager();
+    await startAndOffer(setup);
+    await completeHandshake(setup);
+    expect(lastState(setup)).toBe("connected");
+    setup.visibility.setVisible(false);
+    await vi.advanceTimersByTimeAsync(30000);
+    setup.visibility.setVisible(true);
+    expect(lastState(setup)).toBe("retrying in 1s");
+    await vi.advanceTimersByTimeAsync(1000);
+    setup.relayHarness.latest().open();
+    await waitForOffers(setup, 2);
+  });
 });
 
 describe("documentVisibility", () => {
