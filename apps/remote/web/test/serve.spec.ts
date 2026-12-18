@@ -151,7 +151,7 @@ test("serves the installable manifest and its icons at their sizes", async ({
     display: string;
     background_color: string;
     theme_color: string;
-    icons: { src: string; sizes: string; type: string }[];
+    icons: { src: string; sizes: string; type: string; purpose?: string }[];
   };
   expect(body.name).toBe("Canopy Remote");
   expect(body.short_name).toBe("Remote");
@@ -161,10 +161,18 @@ test("serves the installable manifest and its icons at their sizes", async ({
   expect(body.background_color).toBe("#011d1c");
   expect(body.theme_color).toBe("#011d1c");
   expect(body.icons).toContainEqual({ src: "/favicon.svg", sizes: "any", type: "image/svg+xml" });
-  // Both PNGs exist with those pixel dimensions, read from the IHDR.
+  // iOS ignores the manifest and installs this instead of the tab favicon.
+  await expect(page.locator('link[rel="apple-touch-icon"]')).toHaveAttribute(
+    "href",
+    "/icons/icon-192.png",
+  );
+  // Both PNGs exist with those pixel dimensions, read from the IHDR, and
+  // both are maskable so the launcher fills its shape instead of shrinking
+  // the mark inside it.
   for (const size of [192, 512]) {
     const icon = body.icons.find((entry) => entry.sizes === `${size}x${size}`);
     expect(icon?.type).toBe("image/png");
+    expect(icon?.purpose, icon?.src).toBe("any maskable");
     const response = await request.get(icon?.src ?? "");
     expect(response.status(), icon?.src).toBe(200);
     const bytes = await response.body();
