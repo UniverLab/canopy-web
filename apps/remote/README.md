@@ -167,10 +167,11 @@ installed no install hint appears. When the browser blocked the permission
 the row says so and how to allow it. Guests
 see no row. Signing out removes every push subscription of the browser.
 
-Above the session list, a signed-in owner on a phone browser also sees a
-short install notice with **Install app** and **Not now** buttons,
-whatever version the host has: the button opens the browser's own install
-dialog, while an iPhone or iPad shows the home-screen steps instead. The
+Above the session list, a signed-in owner also sees a
+short install notice with a **Not now** dismiss button,
+whatever version the host has: where the browser offers
+installation it carries an **Install app** button opening the browser's own
+install dialog, while an iPhone or iPad shows the home-screen steps instead. The
 notice never appears once the page runs as the installed app, while a
 session is open, or after it was dismissed on that browser.
 
