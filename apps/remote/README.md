@@ -49,7 +49,7 @@ default on a phone and the fitted columns on a wide screen, with min/max
 ends, while rows stay fitted to the panel) that sets
 the width and a readout naming the cols x rows in effect. On a wide screen
 the slider runs to the columns that fit the panel when those exceed 120. Opening a session
-sends the size that fits the panel at once, and a rotation, the keyboard,
+sends its current width at once, and a rotation, the keyboard,
 or fullscreen re-sends the refitted rows; leaving the session sends
 `resize_release`. The width is remembered per session on that device. When
 another client resizes the session, this device follows in place
