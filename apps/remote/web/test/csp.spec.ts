@@ -86,8 +86,8 @@ test("opening a session, typing, resizing and listing graphs fires zero CSP viol
   }
   await page.evaluate(() => window.__fake.pushOut("live line\n"));
   await expect.poll(() => terminalText(page)).toContain("live line");
-  // Resizing refits the terminal scale twice over; the zoom buttons drive
-  // the same refit path from the toolbar.
+  // Resizing refits the terminal scale twice over; the resize buttons
+  // drive the same refit path from the toolbar.
   await page.setViewportSize({ width: 390, height: 844 });
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.locator("#term-zoom-in").click();

@@ -507,8 +507,9 @@ test("builder picks sections by kind at 390x844", async ({ page }, testInfo) => 
   await testInfo.attach("builder-kinds-390x844", { body: shot, contentType: "image/png" });
 });
 
-test("terminal pans when zoomed", async ({ page }) => {
-  // Always fitted, so only the zoom makes it overflow.
+test("terminal stays fitted after resize steps", async ({ page }) => {
+  // Resizing re-grids the PTY instead of scaling, so the terminal always
+  // fits the pane: no step overflows it.
   await page.locator("#term-zoom-in").click();
   await page.locator("#term-zoom-in").click();
   const pan = await page.evaluate(() => {
@@ -518,8 +519,7 @@ test("terminal pans when zoomed", async ({ page }) => {
       larger: pane.scrollWidth > pane.clientWidth,
     };
   });
-  // Zoomed content exceeds the pane, and the pane lets the user pan it.
-  expect(pan.larger).toBe(true);
+  expect(pan.larger).toBe(false);
   expect(["auto", "scroll"]).toContain(pan.overflow);
 });
 
@@ -532,7 +532,7 @@ test("the Keys switch hides the bar and remembers the choice across reload", asy
   await toggle.click();
   await expect(bar).toBeHidden();
   await expect(toggle).toHaveAttribute("aria-pressed", "false");
-  // Only the key bar goes: zoom and builder stay.
+  // Only the key bar goes: resize and builder stay.
   await expect(page.locator("#term-zoom-in")).toBeVisible();
   await expect(page.locator("#term-builder")).toBeVisible();
   // The choice survives a reload.

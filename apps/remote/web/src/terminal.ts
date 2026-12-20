@@ -1,30 +1,30 @@
 // SPDX-License-Identifier: Apache-2.0
 // The host PTY on the phone: an xterm.js terminal created once with the
 // snapshot's cols and rows, then resized to the grid that fits this
-// panel and asserted to the host — scaled exactly once. .term-host
+// panel and asserted to the host — fitted exactly once. .term-host
 // keeps xterm's natural pixel size and transform:scale(s) does the
-// scaling; the surrounding .term-scale is the visual box (natural × s)
+// fitting; the surrounding .term-scale is the visual box (natural × s)
 // and .term-fit holds it. The pane itself is the scroller
-// (overflow:auto), so a zoomed session pans inside the terminal card and
-// the page never scrolls sideways. Pinch or the +/− buttons zoom on top
-// of the fit, output follows the bottom unless the user scrolled up, and
-// tapping the terminal focuses xterm's hidden textarea so the soft
-// keyboard opens and typed characters come back through onData as input.
+// (overflow:auto), so a wide session pans inside the terminal card and
+// the page never scrolls sideways. The +/− buttons resize the PTY by a
+// step of columns, output follows the bottom unless the user scrolled
+// up, and tapping the terminal focuses xterm's hidden textarea so the
+// soft keyboard opens and typed characters come back through onData as
+// input.
 //
-// The fitted scale is paneWidth / terminalWidth times the zoom while the
-// normal buffer is active; a fullscreen app switches xterm to the
-// alternate buffer, and then the whole frame — every row and column —
-// fits the panel with min(panelW/naturalW, panelH/naturalH) and
-// follow-bottom switches off until the app exits back to the shell. The
-// scale always measures the real .xterm-screen, never the .xterm wrapper.
-// The terminal fits its panel on open, on panel resize, on zoom change
-// and on buffer change. Every refit anchors the pane at scrollLeft 0, so
-// the line start stays visible and a stale scroll never clips the left
-// edge.
+// The fitted scale is paneWidth / terminalWidth while the normal buffer
+// is active; a fullscreen app switches xterm to the alternate buffer, and
+// then the whole frame — every row and column — fits the panel with
+// min(panelW/naturalW, panelH/naturalH) and follow-bottom switches off
+// until the app exits back to the shell. The scale always measures the
+// real .xterm-screen, never the .xterm wrapper. The terminal fits its
+// panel on open, on panel resize and on buffer change. Every refit
+// anchors the pane at scrollLeft 0, so the line start stays visible and a
+// stale scroll never clips the left edge.
 //
 // The grid is computed from the panel (ownedSize): the local terminal is
 // resized to it and always width-fitted, so the columns fill the panel at
-// every size and the zoom only magnifies on top of that fitted scale.
+// every size.
 
 import { openPhoneKeyboard } from "./phone-keyboard.js";
 import { BracketedPasteTracker } from "./terminal-bracketed.js";
@@ -32,17 +32,14 @@ import { terminalFontGate } from "./terminal-font.js";
 import type { TerminalFactory, TerminalHandle } from "./terminal-handle.js";
 import {
   classifyTouchGesture,
-  clampZoom,
   computeFitScale,
   computeOwnedSize,
   decayFlingVelocity,
-  fitFloor,
   flingVelocity,
   shouldContinueFling,
   shouldStartFling,
   splitTouchScroll,
   touchWheelDelta,
-  zoomFromPinch,
 } from "./terminal-geometry.js";
 import type { FlingSample, TermSize, TouchGestureKind } from "./terminal-geometry.js";
 
@@ -52,20 +49,18 @@ export {
   FLING_START_PX_PER_MS,
   FLING_STOP_PX_PER_MS,
   FLING_WINDOW_MS,
-  MAX_ZOOM,
   MIN_GLYPH_PX,
   OWNED_HARD_MAX_COLS,
   OWNED_MAX_COLS,
   OWNED_MAX_ROWS,
   OWNED_MIN_COLS,
   OWNED_MIN_ROWS,
+  RESIZE_STEP_COLS,
   TOUCH_GESTURE_PX,
   classifyTouchGesture,
-  clampZoom,
   computeFitScale,
   computeMinScale,
   computeOwnedSize,
-  computeScale,
   decayFlingVelocity,
   fitFloor,
   flingVelocity,
@@ -74,7 +69,6 @@ export {
   shouldStartFling,
   splitTouchScroll,
   touchWheelDelta,
-  zoomFromPinch,
 } from "./terminal-geometry.js";
 export type {
   FlingSample,
@@ -91,20 +85,12 @@ export interface FollowState {
   following: boolean;
 }
 
-// The zoom buttons multiply and divide by this.
-const ZOOM_STEP = 1.25;
 // Used only when xterm has not been measured yet (no layout at all).
 const FALLBACK_ROW_HEIGHT = 17;
-
-function touchDistance(a: Touch, b: Touch): number {
-  return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
-}
 
 export interface TerminalViewCallbacks {
   onUserInput: (text: string) => void;
   onFollowChange?: (state: FollowState) => void;
-  /** Fires after the zoom changed (buttons or pinch). */
-  onZoomChange?: () => void;
 }
 
 export class TerminalView {
@@ -115,7 +101,6 @@ export class TerminalView {
   private host: HTMLElement | null = null;
   private pane: HTMLElement | null = null;
   private handle: TerminalHandle | null = null;
-  private zoom = 1;
   private cols = 0;
   private rows = 0;
   private following = true;
@@ -123,7 +108,6 @@ export class TerminalView {
   private readonly pasteMode = new BracketedPasteTracker();
   private stopObserving: (() => void) | null = null;
   private paneClick: { parent: HTMLElement; handler: () => void } | null = null;
-  private pinchStart: { distance: number; zoom: number } | null = null;
   private touchGesture: {
     startX: number; startY: number; lastX: number; lastY: number;
     kind: TouchGestureKind; samples: FlingSample[];
@@ -165,7 +149,7 @@ export class TerminalView {
     this.rows = rows;
     // Always owning: the fit height is layout-fixed (the filled pane on a
     // phone, 40dvh elsewhere), never following the scaled content, so a
-    // zoom never feeds back into the asserted size and resets itself.
+    // refit never feeds back into the asserted size and resets itself.
     parent.dataset.sizeOwner = "true";
     // Tapping anywhere in the pane — the terminal or its padding — focuses
     // xterm's hidden textarea so the phone keyboard opens. The listener
@@ -243,10 +227,6 @@ export class TerminalView {
     return this.handle !== null;
   }
 
-  get currentZoom(): number {
-    return this.zoom;
-  }
-
   get isFollowing(): boolean {
     return this.following;
   }
@@ -300,22 +280,9 @@ export class TerminalView {
     return this.handle?.bufferText(maxLines) ?? "";
   }
 
-  /**
-   * Zoom on top of the fit: 1 is the fitted scale, the default, and the
-   * floor — the terminal never zooms out past the panel width. A caller
-   * with its own absolute floor (the alternate frame fit) passes it.
-   */
-  setZoom(zoom: number, minZoom = fitFloor()): void {
-    this.zoom = clampZoom(zoom, minZoom);
-    this.refit();
-    this.pinToBottom();
-    this.callbacks.onZoomChange?.();
-  }
-
   // The cols × rows that fit this device's panel at the base scale: the
   // cell is measured off the open terminal (screen / grid) times the base
-  // scale only. The zoom stays out on purpose — it magnifies the rendering
-  // (refit) but never moves the asserted size; only the slider does.
+  // scale only.
   // Null until the terminal is open and laid out.
   ownedSize(): TermSize | null {
     const fit = this.fit;
@@ -326,11 +293,11 @@ export class TerminalView {
     }
     const base = this.handle.baseScale;
     const scale = base !== undefined && base > 0 ? base : 1;
-    // The width comes from the fit (the pane's content width, stable across
-    // zoom); the height comes from the pane itself (the visible panel,
-    // stable across zoom). The fit's own height follows the scaled content
-    // (var(--term-visual-h)), so measuring rows from it would feed the zoom
-    // back into the asserted size and reset the zoom on every re-assert.
+    // The width comes from the fit (the pane's content width); the height
+    // comes from the pane itself (the visible panel). The fit's own height
+    // follows the scaled content (var(--term-visual-h)), so measuring rows
+    // from it would feed the refit back into the asserted size on every
+    // re-assert.
     return computeOwnedSize(
       fit.clientWidth,
       pane.clientHeight,
@@ -339,8 +306,8 @@ export class TerminalView {
     );
   }
 
-  // The rows that fill the panel once `cols` columns are fitted to its width,
-  // at any zoom. Null until measured, and on the wide layout.
+  // The rows that fill the panel once `cols` columns are fitted to its
+  // width. Null until measured, and on the wide layout.
   rowsFor(cols: number): number | null {
     if (globalThis.matchMedia?.("(max-width: 639px)").matches !== true) {
       return null;
@@ -362,9 +329,8 @@ export class TerminalView {
   }
 
   // Resizes the local terminal (the host's size changed, or this device
-  // asserted its own): the view returns to the fitted scale and refits. A
-  // terminal still behind the font gate opens at the new size. False when
-  // the size is invalid or unchanged.
+  // asserted its own) and refits. A terminal still behind the font gate
+  // opens at the new size. False when the size is invalid or unchanged.
   resize(cols: number, rows: number): boolean {
     if (!Number.isInteger(cols) || !Number.isInteger(rows) || cols <= 0 || rows <= 0) {
       return false;
@@ -374,7 +340,6 @@ export class TerminalView {
       this.pinToBottom();
       return false;
     }
-    this.zoom = 1;
     this.cols = cols;
     this.rows = rows;
     this.handle?.resize?.(cols, rows);
@@ -388,7 +353,7 @@ export class TerminalView {
 
   /**
    * Scroll the tail into view while following the shell — after a resize,
-   * zoom, reconnect, mount, buffer exit or keyboard layout change. A no-op
+   * reconnect, mount, buffer exit or keyboard layout change. A no-op
    * while the user reads history or a fullscreen app owns the frame.
    */
   pinToBottom(): void {
@@ -403,14 +368,6 @@ export class TerminalView {
   /** The local terminal's current grid, 0 × 0 before mount. */
   get size(): TermSize {
     return { cols: this.cols, rows: this.rows };
-  }
-
-  zoomIn(): void {
-    this.setZoom(this.zoom * ZOOM_STEP);
-  }
-
-  zoomOut(): void {
-    this.setZoom(this.zoom / ZOOM_STEP);
   }
 
   scrollToLatest(): void {
@@ -445,14 +402,12 @@ export class TerminalView {
     // height, capped at 60vh by the stylesheet). Before any layout the
     // box has no height yet, so alternate falls back to the width fit.
     const fitAll = this.alternate && fit.clientHeight > 0;
-    // Every grid width-fits the panel: the fitted scale times the zoom,
-    // and the zoom never goes below it.
+    // Every grid width-fits the panel: the fitted scale, never below it.
     const scale = computeFitScale(
       fit.clientWidth,
       fit.clientHeight,
       naturalWidth,
       naturalHeight,
-      this.zoom,
       fitAll,
     );
     // One scale, applied once: the host is natural-size and carries the
@@ -466,7 +421,7 @@ export class TerminalView {
     fit.dataset.rowHeight = `${rowHeight}`;
     this.pane?.style.setProperty("--term-visual-h", `${naturalHeight * scale}px`);
     // A stale horizontal scroll would clip the line start after the scale
-    // shrinks (open, resize, zoom out): anchor the pane at the left edge so
+    // shrinks (open, resize): anchor the pane at the left edge so
     // the line start is always visible. Panning right stays the user's own
     // move — scrolls never refit, so this never yanks a manual pan back.
     if (this.pane) {
@@ -515,7 +470,6 @@ export class TerminalView {
     this.pane = null;
     this.cols = 0;
     this.rows = 0;
-    this.pinchStart = null;
     this.touchGesture = null;
     this.following = true;
     this.alternate = false;
@@ -607,18 +561,13 @@ export class TerminalView {
   private onTouchStart(ev: TouchEvent): void {
     this.stopFling();
     if (ev.touches.length === 2) {
-      // The second finger turns the gesture into the existing pinch: drop
-      // one-finger tracking and let the event reach xterm untouched.
+      // A second finger ends one-finger tracking; the event still reaches
+      // xterm untouched.
       this.touchGesture = null;
-      const [a, b] = [ev.touches[0], ev.touches[1]];
-      if (a && b) {
-        this.pinchStart = { distance: touchDistance(a, b), zoom: this.zoom };
-      }
       return;
     }
     if (ev.touches.length !== 1) {
       this.touchGesture = null;
-      this.pinchStart = null;
       return;
     }
     const touch = ev.touches[0];
@@ -632,15 +581,7 @@ export class TerminalView {
 
   private onTouchMove(ev: TouchEvent): void {
     if (ev.touches.length === 2) {
-      // The existing pinch, untouched — xterm still sees it as before.
-      if (!this.pinchStart) {
-        return;
-      }
-      const [a, b] = [ev.touches[0], ev.touches[1]];
-      if (!a || !b) {
-        return;
-      }
-      this.setZoom(zoomFromPinch(this.pinchStart.distance, touchDistance(a, b), this.pinchStart.zoom));
+      // Two fingers belong to xterm untouched.
       return;
     }
     const gesture = this.touchGesture;
@@ -663,7 +604,7 @@ export class TerminalView {
       gesture.lastY = gesture.startY;
     }
     if (gesture.kind === "horizontal") {
-      // Left to the browser: the zoomed pane pans sideways natively.
+      // Left to the browser: a wide pane pans sideways natively.
       gesture.lastX = touch.clientX;
       gesture.lastY = touch.clientY;
       return;
@@ -677,7 +618,6 @@ export class TerminalView {
   }
 
   private onTouchEnd(ev: TouchEvent): void {
-    this.pinchStart = null;
     const gesture = this.touchGesture;
     if (ev.touches.length === 1) {
       // A lifted finger leaves one behind: it starts a fresh gesture from
@@ -703,7 +643,6 @@ export class TerminalView {
   }
 
   private onTouchCancel(): void {
-    this.pinchStart = null;
     this.touchGesture = null;
   }
 
@@ -718,8 +657,8 @@ export class TerminalView {
   }
 
   // One vertical step in finger space (positive when the finger moved down):
-  // the pane absorbs what it can while zoomed, the rest reaches xterm as a
-  // synthetic wheel on .xterm — history scroll or mouse reports, like a real wheel.
+  // the pane absorbs what it can, the rest reaches xterm as a synthetic
+  // wheel on .xterm — history scroll or mouse reports, like a real wheel.
   private applyTouchScroll(fingerDy: number, clientX: number, clientY: number): void {
     const scrollDelta = -fingerDy;
     if (scrollDelta === 0) {

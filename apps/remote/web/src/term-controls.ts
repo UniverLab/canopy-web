@@ -1,24 +1,30 @@
 // SPDX-License-Identifier: Apache-2.0
-// The session view's terminal controls: zoom, the key-bar switch, the
-// Prompt Builder button, the fullscreen button, the latest button, and
-// the per-session width slider. Rendered as HTML beside the terminal
-// pane (the latest button floats over the pane's bottom-right corner)
-// and wired to the open TerminalView plus the shell's live session state.
+// The session view's terminal controls: the resize buttons, the key-bar
+// switch, the Prompt Builder button, the fullscreen button, the latest
+// button, and the per-session width slider. Rendered as HTML beside the
+// terminal pane (the latest button floats over the pane's bottom-right
+// corner) and wired to the open TerminalView plus the shell's live
+// session state.
 //
 // This device always owns the size: it computes the cols × rows that fit
 // its own panel (TerminalView.ownedSize), resizes the local terminal to
 // them and asserts them to the host, then re-asserts (debounced) whenever
 // the panel changes — a resize, an orientation change, fullscreen. The
-// slider reaches assertSize directly; the zoom never does: ownedSize
-// measures at the base scale from a zoom-independent panel, so a zoom
-// change would compare equal and is not sent again.
+// slider and the resize buttons reach assertSize directly: the buttons
+// step the remembered width by RESIZE_STEP_COLS columns and assert at
+// once, rows always staying fitted to the panel.
 // The host's `resized` frame lands in handleResized: an echo of this
-// device's own size is ignored, anything else is followed at the fitted
-// scale with no answer back (no resize ping-pong) — the next tap, key or
-// slider move re-asserts this device's size again.
+// device's own size is ignored, anything else is followed in place with
+// no answer back (no resize ping-pong) — the next tap, key, button press
+// or slider move re-asserts this device's size again.
 
 import { icon } from "./icons-dom.js";
-import { OWNED_MAX_COLS, OWNED_MIN_COLS, setOwnedWidth } from "./terminal-geometry.js";
+import {
+  OWNED_MAX_COLS,
+  OWNED_MIN_COLS,
+  RESIZE_STEP_COLS,
+  setOwnedWidth,
+} from "./terminal-geometry.js";
 import type { TermSize, TerminalView } from "./terminal.js";
 import {
   CONTROL_WIDTH_STEP,
@@ -54,8 +60,8 @@ export function termControlsHtml(): string {
     : "";
   return `
       <div class="term-controls">
-        <button type="button" id="term-zoom-out" aria-label="Zoom out">${icon("minus")}</button>
-        <button type="button" id="term-zoom-in" aria-label="Zoom in">${icon("plus")}</button>
+        <button type="button" id="term-zoom-out" aria-label="Show fewer columns">${icon("minus")}</button>
+        <button type="button" id="term-zoom-in" aria-label="Show more columns">${icon("plus")}</button>
         <button
           type="button"
           id="term-keys"
@@ -167,7 +173,7 @@ function sizeScaleHtml(value: number, max: number): string {
 /** The slice of the open TerminalView the controls drive. */
 export type TermControlsView = Pick<
   TerminalView,
-  "zoomIn" | "zoomOut" | "scrollToLatest" | "isAlternate" | "fitted" | "ready" | "ownedSize" | "rowsFor" | "setZoom"
+  "scrollToLatest" | "isAlternate" | "fitted" | "ready" | "ownedSize" | "rowsFor"
 >;
 
 export interface TermControlsDeps {
@@ -232,12 +238,15 @@ function sameSize(a: TermSize | null, b: TermSize): boolean {
 
 export function wireTermControls(deps: TermControlsDeps): TermControls {
   const { root } = deps;
-  root.querySelector("#term-zoom-in")?.addEventListener("click", () => deps.terminalView()?.zoomIn());
-  root.querySelector("#term-zoom-out")?.addEventListener("click", () => deps.terminalView()?.zoomOut());
+  // The same +/− buttons, now resize controls: they step the remembered
+  // width and assert it at once. The ids stay, so guests (who never render
+  // this row) and old selectors keep working.
+  root.querySelector("#term-zoom-in")?.addEventListener("click", () => stepWidth(RESIZE_STEP_COLS));
+  root.querySelector("#term-zoom-out")?.addEventListener("click", () => stepWidth(-RESIZE_STEP_COLS));
   root.querySelector("#term-builder")?.addEventListener("click", () => deps.onBuilder());
   root.querySelector("#term-copy")?.addEventListener("click", () => deps.onCopy());
-  // The Keys switch hides the ten-key bar and nothing else: the zoom and
-  // the builder stay put. The choice is remembered per device.
+  // The Keys switch hides the ten-key bar and nothing else: the resize
+  // buttons and the builder stay put. The choice is remembered per device.
   const keysButton = root.querySelector<HTMLButtonElement>("#term-keys");
   const keyBar = root.querySelector<HTMLElement>("#keybar");
   const showKeyBar = (visible: boolean): void => {
@@ -360,6 +369,29 @@ export function wireTermControls(deps: TermControlsDeps): TermControls {
     bindScale(initialScale);
   }
 
+  // The +/− buttons resize the PTY by one step: the remembered width
+  // moves cols ± STEP inside the host-accepted range (40..max), and the
+  // assert sends resize{id,cols,rows} with the rows fitted to the panel at
+  // the new width. Rows come from rowsFor, so narrower glyphs fit more of
+  // them.
+  function stepWidth(delta: number): void {
+    const sessionId = deps.sessionId();
+    const view = deps.terminalView();
+    if (sessionId === null || !view) {
+      return;
+    }
+    const fitted = view.ownedSize();
+    const max = sliderMaxCols(fitted?.cols ?? null);
+    const current = sliderCols(sessionId, fitted?.cols ?? null);
+    const next = Math.min(max, Math.max(OWNED_MIN_COLS, current + delta));
+    writeControlWidth(sessionId, next);
+    // A press at the clamp changes nothing and sends nothing (the slider's
+    // own rule); after a foreign size needsReassert still forces the send,
+    // so the press takes this device's size back either way.
+    needsReassert = needsReassert || foreignSize;
+    assertSize(next !== current);
+  }
+
   // Measure and send: an unchanged size is not sent again unless forced
   // (a fresh mount, where the host may hold any size, or a foreign size
   // waiting to be taken back). The slider names the cols outright; rows
@@ -419,10 +451,8 @@ export function wireTermControls(deps: TermControlsDeps): TermControls {
   }
 
   // The panel changes that move the size: its own box (a window resize, a
-  // keyboard, the key bar), an orientation change and fullscreen. The zoom
-  // never schedules: it magnifies on top of the fitted scale and the fixed
-  // fit height keeps it out of the measured panel, so there is nothing to
-  // re-assert.
+  // keyboard, the key bar), an orientation change and fullscreen. The
+  // resize buttons never schedule: they assert at once instead.
   const watch = (): void => {
     if (unwatch !== null) {
       return;
@@ -501,11 +531,11 @@ export function wireTermControls(deps: TermControlsDeps): TermControls {
         }
       }
       // Another device (or the host's own TUI) set a size this device
-      // never asked for: follow it at the fitted scale and answer nothing
-      // back. The next tap, key or slider move re-asserts this device's.
+      // never asked for: follow it in place and answer nothing back. The
+      // next tap, key, button press or slider move re-asserts this
+      // device's.
       foreignSize = true;
       deps.onLocalSize(cols, rows);
-      deps.terminalView()?.setZoom(1);
     },
     dispose: () => {
       // Leaving the view after asserting: release the size so the host is

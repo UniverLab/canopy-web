@@ -5,8 +5,8 @@ import { expect, test } from "@playwright/test";
 // one-finger swipe landed on .term-pane (nothing to scroll) while xterm
 // only listened for wheel events. A vertical drag now scrolls the
 // terminal through a synthetic wheel on .xterm (scrollback in the normal
-// buffer, wheel reports in mouse mode), a horizontal drag still pans the
-// zoomed pane natively, and a tap still focuses the keyboard.
+// buffer, wheel reports in mouse mode), a horizontal drag never moves the
+// history, and a tap still focuses the keyboard.
 //
 // The WebGL renderer has no .xterm-rows text, so the viewport is asserted
 // through the fake host's buffer reads, never the DOM.
@@ -145,14 +145,18 @@ test("one_finger_vertical_drag_scrolls_history", async ({ page }) => {
   await expect(page.locator("#term-latest")).toBeHidden();
 });
 
-test("horizontal_drag_pans_zoomed_pane_not_history", async ({ page }) => {
+test("horizontal_drag_moves_no_history_after_resize", async ({ page }) => {
   await pushScrollback(page, 200);
-  const before = await bufferState(page);
-  // Zoom to ~2x through the + button (1.25^3 ≈ 1.95): the pane gains a
-  // horizontal scrollbar to pan.
-  for (let i = 0; i < 3; i += 1) {
-    await page.locator("#term-zoom-in").click();
-  }
+  // Widening the PTY keeps the terminal fitted: the pane gains no
+  // scrollbar, and a resize frame goes out for the new width.
+  await page.locator("#term-zoom-in").click();
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => window.__fake.sent().filter((f) => (f as { t?: string }).t === "resize").length,
+      ),
+    )
+    .toBeGreaterThanOrEqual(2);
   await expect
     .poll(() =>
       page.evaluate(() => {
@@ -160,24 +164,13 @@ test("horizontal_drag_pans_zoomed_pane_not_history", async ({ page }) => {
         return pane.scrollWidth - pane.clientWidth;
       }),
     )
-    .toBeGreaterThan(50);
-  // The refit anchors the pane at the line start before the pan.
-  expect(
-    await page.evaluate(
-      () => (document.querySelector(".term-pane") as HTMLElement).scrollLeft,
-    ),
-  ).toBeLessThanOrEqual(1);
+    .toBeLessThanOrEqual(1);
+  const before = await bufferState(page);
 
-  // A leftward drag pans right; the history never moves.
+  // A leftward drag moves no history; the latest button stays hidden.
   const center = await paneCenter(page);
   await swipe(page, center, { x: center.x - 150, y: center.y });
-  await expect
-    .poll(() =>
-      page.evaluate(
-        () => (document.querySelector(".term-pane") as HTMLElement).scrollLeft,
-      ),
-    )
-    .toBeGreaterThan(20);
+  await page.waitForTimeout(300);
   const after = await bufferState(page);
   expect(after.baseY).toBe(before.baseY);
   expect(after.viewportY).toBe(after.baseY);

@@ -453,9 +453,6 @@ export class SessionRoute {
         this.callbacks.onTerminalInput(bytes);
       },
       onFollowChange: () => this.syncLatest(),
-      // The zoom magnifies on top of the fitted scale and never moves the
-      // asserted size, so it schedules nothing: a re-assert here would
-      // resize the terminal back to the fitted grid and drop the zoom.
     });
     this.terminalView = view;
     view.mount(pane, cols, rows);

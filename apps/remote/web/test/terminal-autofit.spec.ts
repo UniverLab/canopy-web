@@ -2,9 +2,9 @@
 import { expect, test } from "@playwright/test";
 
 // Audit finding U4 (2026-11-01, second pass): terminal text clipped on the
-// right (`.../univerlab/sandbo`) until the terminal was refitted by hand,
-// and on the left at zoom. The terminal must fit its panel by itself, on
-// open, on panel resize and on zoom change.
+// right (`.../univerlab/sandbo`) until the terminal was refitted by hand.
+// The terminal must fit its panel by itself, on open, on panel resize and
+// on resize-button press.
 //
 // The WebGL renderer has no .xterm-rows text, so output is asserted through
 // the fake host's recorded writes, never the DOM — while geometry proves
@@ -59,17 +59,6 @@ async function fitGeometry(page: import("@playwright/test").Page): Promise<FitGe
   });
 }
 
-/** The terminal's zoom factor: fitted scale over pure fit-to-width. */
-async function terminalZoom(page: import("@playwright/test").Page): Promise<number> {
-  return page.evaluate(() => {
-    const fit = document.querySelector(".term-fit") as HTMLElement;
-    const host = document.querySelector(".term-host") as HTMLElement;
-    const content = host.firstElementChild ?? host;
-    const fitScale = fit.clientWidth / (content as HTMLElement).scrollWidth;
-    return Number(fit.dataset.scale) / fitScale;
-  });
-}
-
 for (const viewport of [
   { label: "390x844", width: 390, height: 844 },
   { label: "1280x800", width: 1280, height: 800 },
@@ -106,20 +95,19 @@ for (const viewport of [
   });
 }
 
-test("terminal_autofits_panel keeps the line start visible at 200% zoom", async ({ page }) => {
+test("terminal_autofits_panel keeps the line start visible after resize steps", async ({ page }) => {
   expect(WIDE_LINE.length).toBe(80);
   await page.evaluate(() => window.__fake.clearSent());
   await page.setViewportSize({ width: 390, height: 844 });
-  // The new viewport re-asserts the size after a debounce, and a size change
-  // resets the zoom: let that frame go out before any click.
+  // The new viewport re-asserts the size after a debounce: let that frame
+  // go out before any click.
   await expect
     .poll(() => page.evaluate(() => window.__fake.sent().some((f) => (f as { t?: string }).t === "resize")))
     .toBe(true);
   await page.evaluate((line) => window.__fake.pushOut(`${line}\r\n`), WIDE_LINE);
   await expect.poll(() => terminalText(page)).toContain("|END");
-  // Let the panel settle after the viewport change before zooming: the zoom
-  // ratio reads live layout, and a mid-settle refit can inflate it ~2 % and
-  // end a read-then-click loop a step early (1.25³ = 1.953 < 1.99).
+  // Let the panel settle after the viewport change before resizing: a
+  // mid-settle press would measure a stale panel.
   await expect
     .poll(async () => {
       if (await page.evaluate(() => window.innerWidth) !== 390) {
@@ -132,18 +120,24 @@ test("terminal_autofits_panel keeps the line start visible at 200% zoom", async 
       return settled.paneScroll;
     })
     .toBeLessThanOrEqual(1);
-  // Zoom to 200 % through the + button: four fixed 1.25× steps land at
-  // 2.44 (below MAX_ZOOM 3), with no mid-loop reads to break early on
-  // layout noise. Fit-to-width wins over zoom fidelity only at the left
-  // anchor — the zoom still overflows to the right, where the pane pans.
-  for (let i = 0; i < 4; i += 1) {
+  // Widen twice through the + button: each press sends a resize frame with
+  // more columns, and the terminal stays fitted — no overflow appears.
+  for (let i = 0; i < 2; i += 1) {
     await page.locator("#term-zoom-in").click();
   }
-  await expect.poll(() => terminalZoom(page)).toBeGreaterThanOrEqual(1.99);
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => window.__fake.sent().filter((f) => (f as { t?: string }).t === "resize").length,
+      ),
+    )
+    .toBeGreaterThanOrEqual(3);
   const measured = await fitGeometry(page);
-  // The zoomed line overflows to the right by design…
-  expect(measured.scalerRight).toBeGreaterThan(measured.contentRight + 1);
-  // …but the line start stays visible: the pane is anchored left.
+  // Still fitted after the steps: no pane overflow, no page overflow…
+  expect(measured.paneScroll).toBeLessThanOrEqual(1);
+  expect(measured.pageOverflow).toBeLessThanOrEqual(1);
+  // …and the line start stays visible: the pane is anchored left.
   expect(measured.scrollLeft).toBeLessThanOrEqual(1);
   expect(measured.scalerLeft).toBeGreaterThanOrEqual(measured.contentLeft - 1);
+  expect(measured.scalerRight).toBeLessThanOrEqual(measured.contentRight + 1);
 });

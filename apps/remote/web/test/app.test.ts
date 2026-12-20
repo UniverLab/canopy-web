@@ -809,19 +809,21 @@ describe("createShell", () => {
     expect(handles[1]?.resizes).toEqual([{ cols: 50, rows: 20 }]);
   });
 
-  it("never moves the asserted size on zoom", () => {
+  it("steps the asserted size with the +/− resize buttons", () => {
     shell.showSession("s1", "build");
     shell.ensureTerminal("s1", 80, 24);
     layOutAndSettle();
-    // Zooming in magnifies the rendering only: the asserted size stays put.
+    // The + button widens the PTY by a step: a resize frame goes out at once.
     query<HTMLButtonElement>("#term-zoom-in").click();
-    expect(query<HTMLElement>(".term-fit").dataset.scale).toBe("1.25");
-    expect(calls.controlSizes).toHaveLength(1);
-    vi.advanceTimersByTime(150);
-    expect(calls.controlSizes).toEqual([{ cols: 50, rows: 20 }]);
+    expect(calls.controlSizes).toEqual([
+      { cols: 50, rows: 20 },
+      { cols: 60, rows: 20 },
+    ]);
+    expect(handles[0]?.resizes.at(-1)).toEqual({ cols: 60, rows: 20 });
+    // …and the − button narrows it back.
     query<HTMLButtonElement>("#term-zoom-out").click();
-    vi.advanceTimersByTime(1000);
-    expect(calls.controlSizes).toHaveLength(1);
+    expect(calls.controlSizes.at(-1)).toEqual({ cols: 50, rows: 20 });
+    expect(handles[0]?.resizes.at(-1)).toEqual({ cols: 50, rows: 20 });
     expect(released).toBe(0);
   });
 
@@ -1021,12 +1023,16 @@ describe("createShell", () => {
     expect((badge as HTMLElement).hidden).toBe(false);
   });
 
-  it("zooms the terminal with the +/− buttons", () => {
+  it("resizes the terminal with the +/− buttons", () => {
     shell.showSession("s1", "build");
     shell.ensureTerminal("s1", 80, 24);
-    // No crash without layout; zoom state lives in the view.
+    layOutAndSettle();
+    expect(calls.controlSizes).toEqual([{ cols: 50, rows: 20 }]);
+    // The press remembers the stepped width and asserts it at once.
     query<HTMLButtonElement>("#term-zoom-in").click();
+    expect(calls.controlSizes.at(-1)).toEqual({ cols: 60, rows: 20 });
     query<HTMLButtonElement>("#term-zoom-out").click();
+    expect(calls.controlSizes.at(-1)).toEqual({ cols: 50, rows: 20 });
     expect(handles).toHaveLength(1);
   });
 
@@ -1046,7 +1052,7 @@ describe("createShell", () => {
     shell.showSession("s1", "build");
     expect(query<HTMLElement>("#keybar").hidden).toBe(true);
     expect(query<HTMLButtonElement>("#term-keys").getAttribute("aria-pressed")).toBe("false");
-    // And the switch shows it again without touching zoom or builder.
+    // And the switch shows it again without touching resize or builder.
     query<HTMLButtonElement>("#term-keys").click();
     expect(query<HTMLElement>("#keybar").hidden).toBe(false);
     expect(query("#term-zoom-in")).not.toBeNull();
