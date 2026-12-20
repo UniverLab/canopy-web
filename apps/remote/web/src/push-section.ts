@@ -3,6 +3,8 @@
 // and the install guidance. Guests never reach this shell, so everyone
 // here is an owner; the row still hides without the host's push feature.
 
+import { sharedInstallPromptStore } from "./install-banner.js";
+import type { InstallPromptStore } from "./install-banner.js";
 import type { PushController } from "./push.js";
 import { isInstalledApp, isIOSBrowser, renderPushRow, wirePushRow } from "./push-view.js";
 import type { InstallPrompt } from "./push-view.js";
@@ -16,23 +18,22 @@ export interface PushSectionState {
 }
 
 export class PushSection {
-  private installPrompt: InstallPrompt | null = null;
-
   constructor(
     private readonly root: HTMLElement,
     private readonly push: PushController | null,
     private readonly state: PushSectionState,
+    private readonly prompts: InstallPromptStore = sharedInstallPromptStore,
   ) {
     if (typeof globalThis.window !== "undefined") {
       globalThis.window.addEventListener("beforeinstallprompt", (event) => {
         event.preventDefault();
-        this.installPrompt = event as unknown as InstallPrompt;
+        this.prompts.set(event as unknown as InstallPrompt);
         if (this.state.route() === "sessions") {
           this.state.render();
         }
       });
       globalThis.window.addEventListener("appinstalled", () => {
-        this.installPrompt = null;
+        this.prompts.clear();
         if (this.state.route() === "sessions") {
           this.state.render();
         }
@@ -54,7 +55,7 @@ export class PushSection {
       status: row.status,
       note: row.note,
       iosNeedsInstall: isIOSBrowser() && !installed,
-      installable: this.installPrompt !== null,
+      installable: this.prompts.installable,
       installed,
       hostLabel: this.state.hostLabel() === "" ? this.state.hostId() : this.state.hostLabel(),
     });
@@ -70,8 +71,7 @@ export class PushSection {
         void (row.status === "on" ? this.push.turnOff(this.state.hostId()) : this.push.turnOn(this.state.hostId()));
       },
       onInstall: () => {
-        const kept = this.installPrompt;
-        this.installPrompt = null;
+        const kept = this.prompts.take();
         if (kept) {
           void kept.prompt();
         }

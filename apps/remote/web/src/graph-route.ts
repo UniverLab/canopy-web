@@ -66,6 +66,10 @@ export interface GraphRouteHooks {
   pushHtml?: () => string;
   /** Wire the push row's buttons after the home paints. */
   wirePush?: () => void;
+  /** The install banner's markup for the sessions home; "" hides it. */
+  installHtml?: () => string;
+  /** Wire the install banner's buttons after the home paints. */
+  wireInstall?: () => void;
 }
 
 export class GraphRoute {
@@ -143,6 +147,7 @@ export class GraphRoute {
       ${this.tabSwitchHtml()}
       ${this.hooks.pushHtml?.() ?? ""}
       ${flash === null ? "" : `<p class="flash-ok" role="status">${icon("check")}<span>${esc(flash)}</span></p>`}
+      ${this.hooks.installHtml?.() ?? ""}
       <div id="session-list"></div>
     </main>
     ${REMOTE_FOOTER}`;
@@ -150,6 +155,7 @@ export class GraphRoute {
     this.wireTabSwitch();
     this.paintHome();
     this.hooks.wirePush?.();
+    this.hooks.wireInstall?.();
     // Showing the Graphs tab asks the host for the list — on a tab click,
     // on the way back from a graph, or on landing here with the tab
     // already up; the 10 s poll keeps it while it stays visible.

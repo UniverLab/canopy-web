@@ -15,11 +15,19 @@ import type { EntryViewHooks, PairDraft } from "./entry-views.js";
 import { GraphRoute } from "./graph-route.js";
 import type { GraphStore } from "./graph-store.js";
 import { mountMorphSlot, type RemoteIconName, type MorphSlot } from "./icons-dom.js";
+import {
+  dismissBanner,
+  isBannerDismissed,
+  renderInstallBanner,
+  sharedInstallPromptStore,
+  wireInstallBanner,
+} from "./install-banner.js";
 import { MetricsRoute } from "./metrics-route.js";
 import type { MetricsStore } from "./metrics-store.js";
 import { NewDialog } from "./new-dialog.js";
 import type { PushController } from "./push.js";
 import { PushSection } from "./push-section.js";
+import { isInstalledApp, isIOSBrowser } from "./push-view.js";
 import { SessionMenu } from "./session-menu.js";
 import { defaultDeviceLabel } from "./pairing.js";
 import type {
@@ -337,6 +345,34 @@ export function createShell(
   );
   const pushSectionHtml = (): string => pushSection.html();
   const wirePushSection = (): void => pushSection.wire();
+  // The install banner above the session list: a signed-in owner on the
+  // sessions route, not installed, not dismissed, with something to say —
+  // the kept prompt, or the iOS steps where the browser offers none. It
+  // never waits on the host's push feature, so old hosts show it too.
+  const installBannerHtml = (): string => {
+    if (login === null || route !== "sessions" || isInstalledApp() || isBannerDismissed()) {
+      return "";
+    }
+    const ios = isIOSBrowser();
+    if (!sharedInstallPromptStore.installable && !ios) {
+      return "";
+    }
+    return renderInstallBanner({ installable: sharedInstallPromptStore.installable, ios });
+  };
+  const wireInstallBannerSection = (): void =>
+    wireInstallBanner(root, {
+      onInstall: () => {
+        const kept = sharedInstallPromptStore.take();
+        if (kept) {
+          void kept.prompt();
+        }
+        render();
+      },
+      onDismiss: () => {
+        dismissBanner();
+        render();
+      },
+    });
 
   // The header banner goes home through the session-leave path; before
   // pairing there is no home to show, so it stays put.
@@ -424,6 +460,8 @@ export function createShell(
       route: () => route,
       pushHtml: () => pushSectionHtml(),
       wirePush: () => wirePushSection(),
+      installHtml: () => installBannerHtml(),
+      wireInstall: () => wireInstallBannerSection(),
     },
   );
   const metricsRoute = new MetricsRoute(
