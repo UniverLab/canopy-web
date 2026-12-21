@@ -178,24 +178,25 @@ test("shows all eleven keys inside the viewport at 360x640", async ({ page }) =>
       return { x: r.x, y: r.y, width: r.width, height: r.height, right: r.right, bottom: r.bottom };
     }),
   );
-  // Two full rows: six keys up top, and four plus the double-wide Paste
-  // below, every one a touch target in view.
-  const rows = [...new Set(boxes.map((box) => Math.round(box.y)))].sort((a, b) => a - b);
-  expect(rows).toHaveLength(2);
-  const first = boxes.filter((box) => Math.round(box.y) === rows[0]);
-  const second = boxes.filter((box) => Math.round(box.y) === rows[1]);
-  expect(first).toHaveLength(6);
-  expect(second).toHaveLength(5);
-  for (const row of [first, second.slice(0, 4)]) {
-    for (const box of row) {
-      expect(Math.abs(box.width - row[0]!.width)).toBeLessThanOrEqual(1);
-    }
-  }
-  // Paste spans two columns: about twice a single key plus one gap.
-  const single = second[0]!.width;
-  const paste = second[4]!.width;
-  expect(paste).toBeGreaterThan(single * 1.5);
-  expect(paste).toBeLessThan(single * 2.5);
+  // Two clusters side by side: the editing keys on the left (Esc, Tab,
+  // Shift, Ctrl) and the inverted-T arrow block with Backspace, Enter and
+  // Paste on the right — every one a touch target in view.
+  const leftKeys = await page
+    .locator("#keybar .kc-left .key")
+    .evaluateAll((els) => els.map((el) => el.getAttribute("data-key")));
+  expect(leftKeys).toEqual(["esc", "tab", "shift", "ctrl"]);
+  const rightKeys = await page
+    .locator("#keybar .kc-right .key")
+    .evaluateAll((els) => els.map((el) => el.getAttribute("data-key")));
+  expect(rightKeys).toEqual(["up", "left", "down", "right", "backspace", "enter", "paste"]);
+  const clusters = await page.locator("#keybar > div").evaluateAll((els) =>
+    els.map((el) => {
+      const r = el.getBoundingClientRect();
+      return { right: r.right, left: r.left };
+    }),
+  );
+  expect(clusters).toHaveLength(2);
+  expect(clusters[0]!.right).toBeLessThanOrEqual(clusters[1]!.left + 1);
   for (const box of boxes) {
     expect(box.width).toBeGreaterThanOrEqual(44);
     expect(box.height).toBeGreaterThanOrEqual(44);

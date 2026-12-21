@@ -85,7 +85,12 @@ export function mountFakeGuest(deps: FakeGuestDeps): void {
     pushOutSplit: deps.pushOutSplit,
     failNextPrompt: deps.failNextPrompt,
     notify: () => {},
-    notifyBad: () => {},
+    // A refusal naming the live session turns the guest watch-only; the
+    // owner fake delivers these through notifyBad, so the guest fake
+    // pushes them straight into the guest's channel the same way.
+    notifyBad: (payload) => {
+      session.push(JSON.stringify(payload));
+    },
     graphTick: deps.graphTick,
     resizeFromElsewhere: deps.resizeFromElsewhere,
     pushMetrics: deps.pushMetrics,

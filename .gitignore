@@ -103,6 +103,7 @@ dist
 !apps/remote/web/src/terminal-font.css
 !apps/remote/web/src/editor/editor.css
 !apps/remote/web/src/push.css
+!apps/remote/web/src/keybar-clusters.css
 *.htm
 *.html
 !apps/remote/web/index.html

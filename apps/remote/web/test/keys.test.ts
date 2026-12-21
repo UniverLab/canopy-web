@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
+import { readFileSync } from "node:fs";
+import { isAbsolute, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { isLatchKey, keyById, keyBytes, KEY_DEFS, renderKeyBar, updateKeyBarLatches } from "../src/keys.js";
+import { BAR_ORDER, isLatchKey, keyById, keyBytes, KEY_DEFS, LEFT_ORDER, renderKeyBar, RIGHT_ORDER, updateKeyBarLatches } from "../src/keys.js";
 import type { KeyDef } from "../src/keys.js";
 
 describe("key bar bytes", () => {
@@ -45,6 +47,12 @@ describe("key bar bytes", () => {
       "enter",
       "paste",
     ]);
+    // The bar order is the left editing cluster, the right arrow block,
+    // Paste last: a drift in either cluster breaks this test.
+    expect(LEFT_ORDER).toEqual(["esc", "tab", "shift", "ctrl"]);
+    expect(RIGHT_ORDER).toEqual(["up", "left", "down", "right", "backspace", "enter"]);
+    expect(BAR_ORDER).toEqual([...LEFT_ORDER, ...RIGHT_ORDER, "paste"]);
+    expect([...KEY_DEFS.map((def) => def.id)].sort()).toEqual([...BAR_ORDER].sort());
     expect(keyById("nope")).toBeNull();
     expect(keyById("ctrl-c")).toBeNull();
     expect(keyById("y")).toBeNull();
@@ -73,10 +81,46 @@ describe("renderKeyBar", () => {
     renderKeyBar(bar, (def) => pressed.push(def));
     const buttons = [...bar.querySelectorAll<HTMLButtonElement>("button.key")];
     expect(buttons).toHaveLength(11);
+    expect(buttons.map((button) => button.dataset.key)).toEqual(BAR_ORDER);
     expect(buttons[0]?.textContent).toBe("Esc");
-    buttons[4]?.click();
+    buttons[5]?.click();
     expect(pressed.map((def) => def.id)).toEqual(["left"]);
     expect(bar.getAttribute("role")).toBe("toolbar");
+  });
+
+  it("groups the left cluster before the right arrow block", () => {
+    const bar = document.createElement("div");
+    document.body.appendChild(bar);
+    renderKeyBar(bar, () => {});
+    const clusters = [...bar.children];
+    expect(clusters.map((el) => el.className)).toEqual(["kc-left", "kc-right"]);
+    const leftKeys = [...bar.querySelectorAll(".kc-left button.key")].map((button) =>
+      button.getAttribute("data-key"),
+    );
+    expect(leftKeys).toEqual(LEFT_ORDER);
+    const rightKeys = [...bar.querySelectorAll(".kc-right button.key")].map((button) =>
+      button.getAttribute("data-key"),
+    );
+    expect(rightKeys).toEqual([...RIGHT_ORDER, "paste"]);
+  });
+
+  it("lays the right block as an inverted T through grid areas", () => {
+    const path = isAbsolute("apps/remote/web/src/keybar-clusters.css")
+      ? "apps/remote/web/src/keybar-clusters.css"
+      : join(process.cwd(), "apps/remote/web/src/keybar-clusters.css");
+    const css = readFileSync(path, "utf8");
+    // Up centered on the first row, Left/Down/Right on the second,
+    // Backspace/Enter/Paste on the third: moving a key off its area
+    // breaks the T and this test.
+    expect(css).toContain('". up ."');
+    expect(css).toContain('"left down right"');
+    expect(css).toContain('"backspace enter paste"');
+    for (const id of [...RIGHT_ORDER, "paste"]) {
+      expect(css, id).toContain(`.kc-right .key[data-key="${id}"]`);
+    }
+    // Every key keeps a 44 px touch target.
+    expect(css).toContain("min-height: 44px");
+    expect(css).toContain("min-width: 44px");
   });
 
   it("draws the paste key with its icon and words, and no latch state", () => {

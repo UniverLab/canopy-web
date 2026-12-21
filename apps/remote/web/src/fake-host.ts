@@ -42,6 +42,7 @@ import { LONG_OUTPUT, RAW_PART } from "../test/fixtures/long-snapshot.js";
 import { hostShelfImage, pushedShelfImage, smokeShelfImages } from "../test/fixtures/shelf-images.js";
 import type { ShelfImage } from "../test/fixtures/shelf-images.js";
 import "./styles.css";
+import "./keybar-clusters.css";
 
 const b64 = (text: string): string => b64encode(new TextEncoder().encode(text));
 
