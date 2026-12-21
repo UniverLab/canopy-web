@@ -6,6 +6,29 @@ or watch its graphs — over an encrypted peer-to-peer link. `web/` is the
 browser app, `worker/` the blind signaling relay that introduces the two
 ends (see its own README).
 
+## Before signing in
+
+Opening `remote.univerlab.org` while signed out shows a four-act product
+page with live, local previews of **Sessions**, **Graphs**, **Shelf**,
+and **Push** — no sign-in, WebSocket, or host connection required:
+
+- **Sessions** replays simulated **Run tests** and **Inspect diff** output
+  in the terminal log.
+- **Graphs** lets you select `spec`, `build`, or `verify` on the graph
+  overlay to read a one-line fixture summary for that step.
+- **Shelf** opens inline previews for `08-remote-mcp.spec.md` (rendered
+  as markdown), `diff.patch`, and `status-check.log`.
+- **Push** offers a simulated `Gate ready: verify` signal with **Approve**
+  (which toggles to **Reset gate** and marks it `Approved`) and **Inspect**.
+
+Both **Sign in with GitHub** actions start the normal GitHub sign-in
+flow, and the closing scene keeps the privacy and 30-day session cookie
+note. When a session expires, the notice appears right above the first
+**Sign in with GitHub** action. **Explore the demo** jumps straight to
+the **Sessions** preview. On phones the copy and controls stack below
+the artwork, and with reduced motion enabled simulated terminal output
+appears at once and the moving graph indicator stays hidden.
+
 ## Working in a session
 
 An open session fills the screen: the header and footer stay out while one
