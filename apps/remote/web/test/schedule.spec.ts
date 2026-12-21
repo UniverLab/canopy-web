@@ -23,16 +23,18 @@ test.beforeEach(async ({ page }) => {
 test("schedule a draft, see it listed, cancel it", async ({ page }) => {
   await page.locator("#term-builder").click();
   await expect(page.locator("#builder-form")).toBeVisible();
-  await page.locator(".section-content").fill("water the plants");
+  await page.locator("#builder-text").fill("water the plants");
   // A fresh host holds no schedules, so the block is absent, not empty.
   await expect(page.locator("#builder-scheduled")).toHaveCount(0);
 
+  await page.locator("#builder-send").click();
+  await expect(page.locator("#builder-choice")).toBeVisible();
   await page.locator("#builder-schedule").click();
   await expect(page.locator("#builder-schedule-row")).toBeVisible();
   // In scheduling mode Send is gone; the date sits above the actions and
   // the only primary button schedules. Every new target clears 44 px.
   await expect(page.locator("#builder-send")).toHaveCount(0);
-  for (const selector of ["#builder-schedule-confirm", "#builder-schedule-dismiss"]) {
+  for (const selector of ["#builder-schedule-confirm", "#builder-choice-back"]) {
     const box = await page.locator(selector).boundingBox();
     expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
   }
@@ -43,7 +45,7 @@ test("schedule a draft, see it listed, cancel it", async ({ page }) => {
   // The sheet stays open with a status line and a cleared draft.
   await expect(page.locator("#builder-schedule-status")).toContainText("Scheduled for");
   await expect(page.locator("#builder-form")).toBeVisible();
-  await expect(page.locator(".section-content")).toHaveValue("");
+  await expect(page.locator("#builder-text")).toHaveValue("");
   const sent = await page.evaluate(() => window.__fake.sent());
   const scheduled = (sent as Record<string, unknown>[]).find((frame) => frame.t === "prompt_schedule");
   expect(scheduled).toMatchObject({ t: "prompt_schedule", id: "smoke" });

@@ -706,9 +706,8 @@ export function createShell(
       sessionRoute.setSpawnFlash("Session started");
       callbacks.onOpenSession(id, spawnName);
     },
-    sheetComposed(req: string, text: string): void {
-      builder.handleComposed(req, text);
-    },
+    // The composer has no preview surface: composed text has nowhere to land.
+    sheetComposed(): void {},
     sheetScheduled(req: string, item: ScheduledItem): void {
       builder.handleScheduled(req, item);
     },
@@ -719,7 +718,7 @@ export function createShell(
       builder.handleOk(req);
     },
     sheetError(message: string, req: string | null, code: string): void {
-      if (!builder.handleError(message, req, code)) {
+      if (!builder.handleError(message, req)) {
         newDialog.handleError(message, req, code);
       }
     },

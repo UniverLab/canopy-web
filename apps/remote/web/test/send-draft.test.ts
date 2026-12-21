@@ -186,26 +186,22 @@ describe("Prompt Builder send through the shell", () => {
     controller.open("s1");
 
     shell.showBuilder();
-    // Opening the sheet lists the session's schedules; Send is what this
-    // test counts, so drop the list frame before clicking it.
+    // Opening the sheet lists the session's schedules; Send now is what
+    // this test counts, so drop the list frame before clicking through.
     expect(channel.sent.map((raw) => (JSON.parse(raw) as { t: string }).t)).toEqual([
       "attach",
       "scheduled_list",
     ]);
     channel.sent.length = 0;
-    const kind = root.querySelector<HTMLSelectElement>(".section-kind");
-    if (!kind) {
-      throw new Error("missing section kind");
-    }
-    kind.value = "goal";
-    kind.dispatchEvent(new Event("change", { bubbles: true }));
-    const content = root.querySelector<HTMLTextAreaElement>(".section-content");
+    const content = root.querySelector<HTMLTextAreaElement>("#builder-text");
     if (!content) {
-      throw new Error("missing section content");
+      throw new Error("missing composer text");
     }
     content.value = "ship it";
     content.dispatchEvent(new Event("input", { bubbles: true }));
     root.querySelector<HTMLButtonElement>("#builder-send")?.click();
+    expect(channel.sent).toHaveLength(0);
+    root.querySelector<HTMLButtonElement>("#builder-send-now")?.click();
 
     expect(channel.sent).toHaveLength(1);
     const frame = JSON.parse(channel.sent[0] ?? "null") as { t: string; req: string; id: string; draft: PromptDraft };
@@ -213,7 +209,7 @@ describe("Prompt Builder send through the shell", () => {
       t: "prompt",
       req: frame.req,
       id: "s1",
-      draft: { sections: [{ title: "goal", content: "ship it" }], skills: [] },
+      draft: { sections: [{ title: "instruction", content: "ship it" }], skills: [] },
     });
     expect(root.querySelector(".sheet-overlay")).not.toBeNull();
 

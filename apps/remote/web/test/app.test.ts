@@ -1171,19 +1171,22 @@ describe("createShell", () => {
     expect(root.querySelector(".sheet-overlay")).toBeNull();
   });
 
-  it("previews and sends a draft from the Builder", () => {
+  it("sends the composer's text from the Builder", () => {
     shell.showSession("s1", "build");
     query<HTMLButtonElement>("#term-builder").click();
     expect(root.querySelector("#builder-form")).not.toBeNull();
-    query<HTMLButtonElement>("#builder-preview").click();
-    expect(calls.composes).toHaveLength(1);
-    expect(calls.composes[0]?.draft).toEqual({ sections: [], skills: [] });
-    shell.sheetComposed(calls.composes[0]?.req ?? "", "composed text");
-    expect(query("#builder-composed").textContent).toBe("composed text");
-    expect((query("#builder-composed") as HTMLElement).hidden).toBe(false);
+    const area = query<HTMLTextAreaElement>("#builder-text");
+    area.value = "ship it";
+    area.dispatchEvent(new Event("input", { bubbles: true }));
     query<HTMLButtonElement>("#builder-send").click();
+    expect(root.querySelector("#builder-choice")).not.toBeNull();
+    expect(calls.draftSends).toHaveLength(0);
+    query<HTMLButtonElement>("#builder-send-now").click();
     expect(calls.draftSends).toHaveLength(1);
-    expect(calls.draftSends[0]?.draft).toEqual({ sections: [], skills: [] });
+    expect(calls.draftSends[0]?.draft).toEqual({
+      sections: [{ title: "instruction", content: "ship it" }],
+      skills: [],
+    });
     shell.sheetOk(calls.draftSends[0]?.req ?? "");
     expect(root.querySelector(".sheet-overlay")).toBeNull();
   });

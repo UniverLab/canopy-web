@@ -72,21 +72,22 @@ new size at once, so text stays legible on a phone with no pinch-zooming.
 While following output, resizing, reconnecting, or opening and closing
 the phone keyboard keeps the terminal's last row in view.
 
-The **Prompt Builder** sends now or later: Schedule enters a scheduling mode
-where Send is gone and the date field sits above the actions; the primary
-button names the delivery time in this device's time (preset to one hour from
-now) and updates as the date changes, and Enter schedules too. Back leaves the
-mode and brings back Send with the draft kept; an empty or past date schedules
-nothing and the date field shows why. The sheet lists the session's pending
-schedules, each with a Cancel. The host delivers a schedule even with no
-browser open; it needs the session still running at that time. Terminals take
-no schedules, only agent sessions do.
+The **Prompt Builder** is one composer: a multiline text field, a Raw
+toggle and a single Send button. Send opens a small choice of Send now or
+Schedule; scheduling shows the date field above the buttons with no
+immediate-send button while active. The primary button names the delivery
+time in this device's time (preset to one hour from now) and updates as the
+date changes, and Enter sends or schedules too. Back leaves the dialog with
+the draft kept; an empty or past date schedules nothing and the date field
+shows why. The draft survives closing the sheet until it is sent. The sheet
+lists the session's pending schedules, each with a Cancel. The host delivers
+a schedule even with no browser open; it needs the session still running at
+that time. Terminals take no schedules, only agent sessions do.
 
-**Send as typed** sits next to the normal send for the one line the host
-must never wrap: with it on, the text goes to the open session exactly as
-typed, followed by Enter, so a slash command runs instead of arriving as
-pasted text. It takes a single line with no attachments — anything else
-disables the choice and says why — applies to one send, and disables
+**Raw** sends the line exactly as typed for the one line the host must
+never wrap: with it on, the text goes to the open session followed by Enter,
+so a slash command runs instead of arriving as pasted text. It takes a
+single line — anything else disables the choice and says why — and disables
 Schedule while it is on.
 
 ## Starting or resuming a session

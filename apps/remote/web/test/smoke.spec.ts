@@ -432,16 +432,16 @@ test("stacks the banner over a centred chips row at 1280x900", async ({ page }) 
   expect(layout.overflow).toBeLessThanOrEqual(1);
 });
 
-test("puts the Content textarea full width in its card", async ({ page }, testInfo) => {
+test("puts the composer textarea full width in the form", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.locator("#term-builder").click();
   await expect(page.locator("#builder-form")).toBeVisible();
   const measured = await page.evaluate(() => {
-    const card = document.querySelector(".builder-section") as HTMLElement;
-    const area = document.querySelector(".section-content") as HTMLTextAreaElement;
-    const style = getComputedStyle(card);
+    const form = document.querySelector("#builder-form") as HTMLElement;
+    const area = document.querySelector("#builder-text") as HTMLTextAreaElement;
+    const style = getComputedStyle(form);
     const contentWidth =
-      card.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      form.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
     return { contentWidth, areaWidth: area.getBoundingClientRect().width };
   });
   expect(Math.abs(measured.areaWidth - measured.contentWidth)).toBeLessThanOrEqual(1);
@@ -449,63 +449,44 @@ test("puts the Content textarea full width in its card", async ({ page }, testIn
   await testInfo.attach("builder-390x844", { body: shot, contentType: "image/png" });
 });
 
-test("builder picks sections by kind at 390x844", async ({ page }, testInfo) => {
+test("builder composer stacks its controls at 390x844", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.locator("#term-builder").click();
   await expect(page.locator("#builder-form")).toBeVisible();
-  // One Instruction section, no free title field.
-  await expect(page.locator(".section-kind")).toHaveValue("instruction");
-  await expect(page.locator(".section-title")).toHaveCount(0);
-  // Add section offers the six kinds; choosing appends that kind.
-  await expect(page.locator("#builder-add-section option")).toHaveCount(7);
-  await page.locator("#builder-add-section").selectOption("goal");
-  await expect(page.locator(".builder-section")).toHaveCount(2);
-  await expect(page.locator('.section-kind[data-index="1"]')).toHaveValue("goal");
-  // The kind selector and the textarea stack full width in the card, like
-  // the preset control spans the form; move/remove stay inside the page.
+  // One textarea, a raw toggle and one Send button: nothing else.
+  await expect(page.locator("#builder-text")).toBeVisible();
+  await expect(page.locator("#builder-raw")).toBeVisible();
+  await expect(page.locator("#builder-send")).toBeVisible();
+  await expect(page.locator("#builder-preset")).toHaveCount(0);
+  await expect(page.locator(".builder-skill")).toHaveCount(0);
+  await expect(page.locator("#builder-composed")).toHaveCount(0);
+  // The textarea spans the form and the Send button stays inside the page.
   const measured = await page.evaluate(() => {
-    const card = document.querySelector(".builder-section") as HTMLElement;
-    const select = document.querySelector(".section-kind") as HTMLSelectElement;
-    const area = document.querySelector(".section-content") as HTMLTextAreaElement;
-    const preset = document.querySelector("#builder-preset") as HTMLSelectElement;
-    const add = document.querySelector("#builder-add-section") as HTMLSelectElement;
-    const cardStyle = getComputedStyle(card);
-    const cardContent =
-      card.clientWidth - parseFloat(cardStyle.paddingLeft) - parseFloat(cardStyle.paddingRight);
-    const selectBox = select.getBoundingClientRect();
-    const areaBox = area.getBoundingClientRect();
-    const presetBox = preset.getBoundingClientRect();
-    const addBox = add.getBoundingClientRect();
     const form = document.querySelector("#builder-form") as HTMLElement;
-    const actions = [...document.querySelectorAll(".section-actions button")].map((button) => {
-      const box = button.getBoundingClientRect();
-      return { left: box.left, right: box.right };
-    });
+    const area = document.querySelector("#builder-text") as HTMLTextAreaElement;
+    const send = document.querySelector("#builder-send") as HTMLButtonElement;
+    const formStyle = getComputedStyle(form);
+    const formContent =
+      form.clientWidth - parseFloat(formStyle.paddingLeft) - parseFloat(formStyle.paddingRight);
+    const areaBox = area.getBoundingClientRect();
+    const sendBox = send.getBoundingClientRect();
     return {
-      cardContent,
-      selectWidth: selectBox.width,
+      formContent,
       areaWidth: areaBox.width,
-      stacked: selectBox.bottom <= areaBox.top,
-      sameLeft: Math.abs(selectBox.left - areaBox.left),
-      presetWidth: presetBox.width,
-      addWidth: addBox.width,
-      formWidth: form.clientWidth,
-      actions,
+      stacked: areaBox.bottom <= sendBox.top,
+      sendHeight: sendBox.height,
+      sendLeft: sendBox.left,
+      sendRight: sendBox.right,
     };
   });
-  expect(Math.abs(measured.selectWidth - measured.cardContent)).toBeLessThanOrEqual(1);
-  expect(Math.abs(measured.areaWidth - measured.cardContent)).toBeLessThanOrEqual(1);
+  expect(Math.abs(measured.areaWidth - measured.formContent)).toBeLessThanOrEqual(1);
   expect(measured.stacked).toBe(true);
-  expect(measured.sameLeft).toBeLessThanOrEqual(1);
-  expect(Math.abs(measured.presetWidth - measured.formWidth)).toBeLessThanOrEqual(1);
-  expect(Math.abs(measured.addWidth - measured.formWidth)).toBeLessThanOrEqual(1);
-  for (const box of measured.actions) {
-    expect(box.left).toBeGreaterThanOrEqual(0);
-    expect(box.right).toBeLessThanOrEqual(390);
-  }
+  expect(measured.sendHeight).toBeGreaterThanOrEqual(44);
+  expect(measured.sendLeft).toBeGreaterThanOrEqual(0);
+  expect(measured.sendRight).toBeLessThanOrEqual(390);
   expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
-  const shot = await page.screenshot({ path: testInfo.outputPath("builder-kinds-390x844.png") });
-  await testInfo.attach("builder-kinds-390x844", { body: shot, contentType: "image/png" });
+  const shot = await page.screenshot({ path: testInfo.outputPath("builder-composer-390x844.png") });
+  await testInfo.attach("builder-composer-390x844", { body: shot, contentType: "image/png" });
 });
 
 test("terminal stays fitted after resize steps", async ({ page }) => {
@@ -703,9 +684,11 @@ test("gives the terminal pane the freed height at 360x640", async ({ page }) => 
 test("builder sends the draft and closes on ok", async ({ page }) => {
   await page.locator("#term-builder").click();
   await expect(page.locator("#builder-form")).toBeVisible();
-  await page.locator(".section-content").fill("ship it");
+  await page.locator("#builder-text").fill("ship it");
   await page.evaluate(() => window.__fake.clearSent());
   await page.locator("#builder-send").click();
+  await expect(page.locator("#builder-choice")).toBeVisible();
+  await page.locator("#builder-send-now").click();
   const sent = await page.evaluate(() => window.__fake.sent());
   const prompt = (sent as Record<string, unknown>[]).find((frame) => frame.t === "prompt");
   expect(prompt).toMatchObject({ t: "prompt", id: "smoke" });
@@ -721,10 +704,11 @@ test("builder keeps the draft and shows the error", async ({ page }) => {
   await page.evaluate(() => window.__fake.failNextPrompt("delivery_failed", "host is gone"));
   await page.locator("#term-builder").click();
   await expect(page.locator("#builder-form")).toBeVisible();
-  await page.locator(".section-content").fill("ship it");
+  await page.locator("#builder-text").fill("ship it");
   await page.locator("#builder-send").click();
+  await page.locator("#builder-send-now").click();
   await expect(page.locator("#builder-error")).toHaveText("host is gone");
-  await expect(page.locator(".section-content")).toHaveValue("ship it");
+  await expect(page.locator("#builder-text")).toHaveValue("ship it");
 });
 
 // --- The session shelf (hello.features "shelf") -------------------------
