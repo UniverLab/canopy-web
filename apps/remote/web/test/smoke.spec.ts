@@ -271,7 +271,13 @@ for (const viewport of [
     const shot = await page.screenshot({ path: testInfo.outputPath(`stage-${viewport.label}.png`) });
     await testInfo.attach(`stage-${viewport.label}`, { body: shot, contentType: "image/png" });
   });
+}
 
+for (const viewport of [
+  { label: "360x640", width: 360, height: 640 },
+  { label: "390x844", width: 390, height: 844 },
+  { label: "1440x900", width: 1440, height: 900 },
+] as const) {
   test(`links home from the header banner at ${viewport.label}`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     // The session view carries no header; the menu's Home entry returns to
@@ -279,20 +285,33 @@ for (const viewport of [
     await page.locator("#session-menu").click();
     await page.locator("#session-menu-home").click();
     await expect(page.locator("main.sessions")).toBeVisible();
-    // The header banner: an SVG on a fixed grid, one line group per art
-    // line, named for assistive tech; no header link points at the
-    // Canopy landing.
+    // The header banner: Canopy's 10-line SVG on a fixed grid (decorative)
+    // paired with a visually hidden title and the lowercase "remote" tag
+    // left-aligned beneath the art.
     const home = page.locator(".topbar #brand-home");
     await expect(home).toHaveAttribute("aria-label", "Canopy remote, home");
-    const banner = home.locator("svg.look-banner-header");
-    await expect(banner).toHaveAttribute("role", "img");
-    await expect(banner).toHaveAttribute("aria-label", "Canopy remote");
-    await expect(home.locator(".look-banner-line")).toHaveCount(11);
+    const banner = home.locator("svg.look-banner-header.look-banner-header-canopy");
+    await expect(banner).toHaveAttribute("aria-hidden", "true");
+    await expect(home.locator(".look-banner-vh")).toHaveText("Canopy Remote");
+    const tag = home.locator(".brand-remote-tag");
+    await expect(tag).toHaveText("remote");
+    await expect(home.locator(".look-banner-line")).toHaveCount(10);
     await expect(page.locator(".topbar a[href*='univerlab.org/canopy']")).toHaveCount(0);
-    // About 160 px tall on desktop, 96 px on the phone.
+    // About 145 px tall on desktop, 87 px on the phone.
     const art = await banner.boundingBox();
+    const tagBox = await tag.boundingBox();
     expect(art).not.toBeNull();
-    expect(Math.abs((art?.height ?? 0) - (viewport.width < 640 ? 96 : 160))).toBeLessThanOrEqual(5);
+    expect(tagBox).not.toBeNull();
+    expect(Math.abs((art?.height ?? 0) - (viewport.width < 640 ? 87 : 145))).toBeLessThanOrEqual(6);
+    expect(Math.abs((tagBox?.x ?? 0) - (art?.x ?? 0))).toBeLessThanOrEqual(2);
+    expect(tagBox?.y ?? 0).toBeGreaterThanOrEqual((art?.y ?? 0) + (art?.height ?? 0) - 1);
+    const tagStyle = await tag.evaluate((el) => {
+      const s = getComputedStyle(el);
+      return { fontFamily: s.fontFamily, fontWeight: s.fontWeight, textAlign: s.textAlign };
+    });
+    expect(tagStyle.fontFamily).toContain("Old Standard TT");
+    expect(tagStyle.fontWeight).toBe("400");
+    expect(tagStyle.textAlign).toBe("left");
     // No body banner anywhere; the sessions start under the header.
     await expect(page.locator("main .look-banner")).toHaveCount(0);
     // The banner goes home to the sessions list.
@@ -301,9 +320,14 @@ for (const viewport of [
     await expect(page.locator("main .look-banner")).toHaveCount(0);
     const fit = await page.evaluate(() => {
       const el = document.scrollingElement ?? document.documentElement;
-      return el.scrollWidth - el.clientWidth;
+      const bar = document.querySelector(".topbar") as HTMLElement;
+      return {
+        docOverflow: el.scrollWidth - el.clientWidth,
+        barOverflow: bar.scrollWidth - bar.clientWidth,
+      };
     });
-    expect(fit).toBeLessThanOrEqual(1);
+    expect(fit.docOverflow).toBeLessThanOrEqual(0);
+    expect(fit.barOverflow).toBeLessThanOrEqual(0);
     const shot = await page.screenshot({ path: testInfo.outputPath(`banner-${viewport.label}.png`) });
     await testInfo.attach(`banner-${viewport.label}`, { body: shot, contentType: "image/png" });
   });

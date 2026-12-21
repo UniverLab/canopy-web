@@ -267,8 +267,10 @@ describe("createShell", () => {
       show();
       const home = root.querySelector("#brand-home");
       expect(home?.getAttribute("aria-label")).toBe("Canopy remote, home");
-      expect(home?.querySelectorAll(".look-banner-line")).toHaveLength(11);
-      expect(home?.querySelector(".look-banner-header")?.getAttribute("role")).toBe("img");
+      expect(home?.querySelectorAll(".look-banner-line")).toHaveLength(10);
+      expect(home?.querySelector(".look-banner-header")?.getAttribute("aria-hidden")).toBe("true");
+      expect(home?.querySelector(".look-banner-vh")?.textContent).toBe("Canopy Remote");
+      expect(home?.querySelector(".brand-remote-tag")?.textContent).toBe("remote");
       expect(root.querySelector(".look-banner")).toBeNull();
     }
     // The session view is full screen: no header, so no banner home there.

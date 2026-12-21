@@ -167,3 +167,18 @@ export function renderHeaderBanner(app: BannerApp): string {
   const lines = app === "graphs" ? GRAPHS_BANNER_LINES : REMOTE_BANNER_LINES;
   return bannerSvg(lines, `look-banner-header look-banner-header-${app}`, `Canopy ${app}`);
 }
+
+/**
+ * Render the remote app's header banner: Canopy's 10-line DOS Rebel SVG
+ * hidden from assistive tech, a visually hidden "Canopy Remote" label, and
+ * the lowercase "remote" subtitle underneath in Old Standard TT.
+ */
+export function renderRemoteHomeBanner(): string {
+  return (
+    `<span class="brand-banner-col">` +
+    bannerSvg(BANNER_LINES, "look-banner-header look-banner-header-canopy") +
+    `<span class="look-banner-vh">Canopy Remote</span>` +
+    `<span class="brand-remote-tag">remote</span>` +
+    `</span>`
+  );
+}

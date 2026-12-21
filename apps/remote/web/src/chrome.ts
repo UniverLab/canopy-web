@@ -8,7 +8,7 @@
 import { icon, type RemoteIconName } from "./icons-dom.js";
 import { connectFailMessage } from "./peer.js";
 import type { OnlineHost } from "./relay.js";
-import { REMOTE_BANNER_LINES, bannerSvg } from "../../../../packages/look/banner/banner.js";
+import { renderRemoteHomeBanner } from "../../../../packages/look/banner/banner.js";
 
 function esc(text: string): string {
   return text
@@ -55,7 +55,7 @@ function accountHtml(login: string, signOutError: string | null, open: boolean):
   );
 }
 
-// The remote's own art only: `renderHeaderBanner(app)` also carries graphs.
+// Canopy's 10-line header banner + lowercase "remote" tag, without importing graphs art.
 export function renderTopbar(state: TopbarState): string {
   const host =
     state.hostLabel === ""
@@ -74,7 +74,7 @@ export function renderTopbar(state: TopbarState): string {
     `<header class="topbar" data-conn="${esc(state.connectionState)}">` +
     `<div class="fondo" id="fondo" aria-hidden="true"></div>` +
     `<div class="topbar-inner">` +
-    `<button type="button" id="brand-home" class="brand-home" aria-label="Canopy remote, home">${bannerSvg(REMOTE_BANNER_LINES, "look-banner-header look-banner-header-remote", "Canopy remote")}</button>` +
+    `<button type="button" id="brand-home" class="brand-home" aria-label="Canopy remote, home">${renderRemoteHomeBanner()}</button>` +
     (state.login === null ? "" : accountHtml(state.login, state.signOutError, state.accountOpen)) +
     host +
     disconnect +

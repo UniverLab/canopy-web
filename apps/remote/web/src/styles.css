@@ -301,11 +301,20 @@ label > textarea {
  * place through the session-leave path. */
 .topbar .brand-home {
   display: inline-flex;
-  align-items: center;
+  flex-direction: column;
+  align-items: stretch;
   flex-shrink: 0;
+  max-width: 100%;
+  min-width: 0;
   padding: 0;
   background: none;
   border: 0;
+}
+
+.topbar .brand-home svg {
+  max-width: 100%;
+  height: auto;
+  display: block;
 }
 
 .topbar .brand-home:hover {

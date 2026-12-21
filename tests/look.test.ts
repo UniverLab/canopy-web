@@ -343,8 +343,11 @@ describe("the header banners", () => {
     expect(css).toMatch(
       /@media \(max-width: 639px\) \{[\s\S]*?\.look-banner-header-graphs \{\s*width: 253px;[\s\S]*?\.look-banner-header-remote \{\s*width: 275px;/,
     );
-    // No font and no per-line colour rules any more: fills ride on the SVG.
-    expect(css).not.toContain("font-size");
+    // No font sizing on the SVG art itself: fills ride on the SVG groups.
+    // The lowercase "remote" text tag below the art is real text and owns
+    // the single font-size in this sheet.
+    const cssWithoutRemoteTag = css.replace(/\.brand-remote-tag \{[^}]*\}/s, "");
+    expect(cssWithoutRemoteTag).not.toContain("font-size");
     expect(css).not.toContain("nth-child");
   });
 });
