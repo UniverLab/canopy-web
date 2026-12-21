@@ -319,6 +319,13 @@ const HOST_STATUS_BUDGET = 1_024;
  * true delta.
  */
 const SHELF_UNION_BUDGET = 3_072;
+/**
+ * Allowance for the logged-out theatrical product home and its four local
+ * fixture demos (home-demo.ts + home-demo.css): measured +1 884 B gzip over
+ * the previous allowance (main 203 426 vs 201 542), well under the spec's
+ * 12 KiB gzip limit.
+ */
+const HOME_DEMO_BUDGET = 4_096;
 /** The budget the lazy guest chunk is allowed, gzip bytes of JS. */
 const GUEST_BUDGET = 6_144;
 /**
@@ -466,7 +473,8 @@ describe("the remote's bundle", () => {
         SHELF_INLINE_BUDGET +
         PUSH_BUDGET +
         HOST_STATUS_BUDGET +
-        SHELF_UNION_BUDGET,
+        SHELF_UNION_BUDGET +
+        HOME_DEMO_BUDGET,
     );
     expect(guestJs, JSON.stringify(report)).toBeLessThanOrEqual(GUEST_BUDGET + GUEST_INVITE_BUDGET + TAIL_PIN_BUDGET);
     expect(editorJs, JSON.stringify(report)).toBeLessThanOrEqual(EDITOR_BUDGET);

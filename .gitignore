@@ -104,6 +104,7 @@ dist
 !apps/remote/web/src/editor/editor.css
 !apps/remote/web/src/push.css
 !apps/remote/web/src/keybar-clusters.css
+!apps/remote/web/src/home-demo.css
 *.htm
 *.html
 !apps/remote/web/index.html

@@ -8,7 +8,7 @@
 import { armSessionHint, takeSessionExpiredNotice } from "./auth.js";
 import { renderHostOptions } from "./chrome.js";
 import { REMOTE_FOOTER } from "./footer.js";
-import { icon } from "./icons-dom.js";
+import { renderHomeDemoHtml, wireHomeDemo } from "./home-demo.js";
 import type { OnlineHost } from "./relay.js";
 import { TERM_COPY_FAILURE, copyText } from "./term-copy.js";
 import type { PairSubmit } from "./ui.js";
@@ -52,17 +52,8 @@ export function renderSignIn(root: HTMLElement, hooks: EntryViewHooks): void {
   // One-time: an expired session arms it on the way out, the first paint
   // after that shows it, and every later visit reads clean.
   const expired = takeSessionExpiredNotice();
-  root.innerHTML = `
-    ${hooks.header()}
-    <main class="signin">
-      <h1>Canopy remote</h1>
-      <p>Sign in with GitHub to reach your hosts.</p>
-      ${expired ? `<p class="session-expired">Your session expired. Sign in again to continue.</p>` : ""}
-      <button type="button" class="signin-github" id="signin-go">${icon("github")}Sign in with GitHub</button>
-      <p>Signing in shares your GitHub username and numeric id with this relay, kept in a 30-day session cookie. Your sessions travel encrypted between your browser and your machine. <a href="https://univerlab.org/privacy/">Privacy</a></p>
-    </main>
-    ${REMOTE_FOOTER}`;
-  root.querySelector("#signin-go")?.addEventListener("click", () => {
+  root.innerHTML = `${hooks.header()}${renderHomeDemoHtml(expired)}${REMOTE_FOOTER}`;
+  wireHomeDemo(root, () => {
     // Arm the session hint before leaving for /auth/login: the OAuth
     // landing sets the HttpOnly cookie this page cannot see, so the trip
     // back must fetch /auth/me. A cancelled login self-heals — the next

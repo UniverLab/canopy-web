@@ -281,7 +281,7 @@ describe("createShell", () => {
     // The sign-in screen carries the header too, above its heading.
     shell.showSignIn();
     expect(root.querySelector(".topbar")).not.toBeNull();
-    expect(query("main.signin").firstElementChild?.tagName).toBe("H1");
+    expect(query("main.signin h1").textContent).toBe("Canopy remote");
   });
 
   it("goes home through onLeaveSession, never before pairing", () => {
@@ -409,7 +409,7 @@ describe("createShell", () => {
 
   it("says what signing in shares before the click", () => {
     shell.showSignIn();
-    const note = query<HTMLButtonElement>("#signin-go").nextElementSibling;
+    const note = query(".home-privacy");
     expect(note?.tagName).toBe("P");
     expect(note?.textContent).toMatch(
       /^Signing in shares your GitHub username and numeric id with this relay, kept in a 30-day session cookie\./,
