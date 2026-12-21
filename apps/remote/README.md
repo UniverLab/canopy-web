@@ -15,6 +15,13 @@ and Home back to the session list. Choosing a session switches to it without
 reloading; a failed or retrying connection still shows as a one-line strip
 above the session bar. Escape or a tap outside closes the menu.
 
+A sideways swipe (at least 60 px, quick and mostly horizontal) moves
+between the session and its host's graphs list without reloading; the
+edge handle and the Session/Graphs tabs offer the same switch, and only
+the visible session stays attached. The first visit shows a one-time
+"Swipe to graphs" hint until the first swipe or Skip. Escape returns to
+the session.
+
 The key bar under the terminal carries what a phone keyboard lacks. Ctrl and
 Shift are one-shot modifiers: a tap arms the key and opens the keyboard, the
 next key goes out with it, and a second tap disarms it. On a phone, only

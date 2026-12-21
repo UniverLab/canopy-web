@@ -2892,3 +2892,212 @@ figure.plate.is-live {
   font-size: 0.85rem;
   color: var(--muted);
 }
+
+/* --- The session view's swipe panes ---------------------------------- */
+
+/* The edge handle and the tabs: the no-swipe affordance beside the
+ * gesture. Both sit in the view's own row, never widening the page,
+ * and keep the 44 px touch floor. */
+.swipe-chrome {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+#swipe-edge {
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.1rem;
+  line-height: 1;
+}
+
+.pane-tabs {
+  display: flex;
+  gap: 0.25rem;
+  margin-left: auto;
+}
+
+.pane-tabs [role="tab"] {
+  min-height: 2.75rem;
+  padding: 0.25rem 0.9rem;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.pane-tabs [role="tab"][aria-selected="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--tint-info);
+}
+
+/* The two panes sit side by side in a clipped flex row; the hidden one
+ * stays out of the way. Horizontal drags belong to the swipe, so the
+ * container only ever scrolls vertically. */
+.swipe-panes {
+  display: flex;
+  overflow: hidden;
+  flex: 1;
+  min-height: 0;
+  touch-action: pan-y;
+}
+
+.swipe-pane {
+  flex: 0 0 100%;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.swipe-pane[hidden] {
+  display: none;
+}
+
+/* The pane headings take focus after a switch, never the eye: the
+ * session bar and the graphs list already name their panes. */
+.pane-h {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The route renders its body bare inside the session host: the host's
+ * own main already carries the session-view frame (and the 100dvh the
+ * phone suites assert), so the body only lays its rows out and flexes
+ * inside the pane. It never takes the session-view class, so lookups
+ * for the view still match exactly one element; every descendant rule
+ * reaches the rows through the outer main. */
+#session-pane-host {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+#session-pane-host .session-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+  flex: 1;
+  min-height: 0;
+}
+
+/* The phone column tightens like the session view itself. */
+@media (max-width: 639px) {
+  #session-pane-host .session-body {
+    gap: 0.25rem;
+  }
+}
+
+#pane-graphs-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+/* The first-run onboarding: a fixed hint parked over the session bar's
+ * title until the first swipe or Skip. Fixed so it never moves layout
+ * (the phone suites demand no band below the size row) and transparent
+ * so it never dims terminal screenshots; the card itself never takes
+ * pointer events. Skip floats at the viewport's bottom-right, over the
+ * inert size status — the session bar's buttons, the key bar and the
+ * slider all stay clear of it. */
+.swipe-onboard {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: 3.5rem;
+  display: flex;
+  justify-content: center;
+  padding: 0 1rem;
+  background: transparent;
+  z-index: 60;
+  pointer-events: none;
+}
+
+.swipe-onboard-card {
+  pointer-events: none;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.25rem 0.75rem;
+  border: 1px solid var(--stage-line);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  max-width: 100%;
+}
+
+.swipe-onboard-text {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 0.9rem;
+  order: 1;
+}
+
+.swipe-hint {
+  position: relative;
+  width: 4rem;
+  height: 1.5rem;
+  overflow: hidden;
+  flex-shrink: 0;
+  order: 3;
+}
+
+.swipe-dot {
+  position: absolute;
+  top: 50%;
+  left: 0.75rem;
+  width: 1rem;
+  height: 1rem;
+  margin-top: -0.5rem;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: swipe-hint 1.6s ease-in-out infinite;
+}
+
+@keyframes swipe-hint {
+  0%,
+  100% {
+    transform: translateX(0);
+    opacity: 1;
+  }
+
+  50% {
+    transform: translateX(2.5rem);
+    opacity: 0.4;
+  }
+}
+
+#swipe-skip {
+  min-height: 2.75rem;
+  padding: 0.25rem 1.25rem;
+  pointer-events: auto;
+  order: 2;
+  position: fixed;
+  right: 0.5rem;
+  bottom: 0.5rem;
+  z-index: 61;
+}
+
+/* A sheet owns every tap while open: retire Skip beneath it so the
+ * hint never covers a sheet's own actions (the builder's Send lives
+ * where Skip parks). Sheets remove their overlay on close, so Skip
+ * returns with it; no suite clicks Skip with a sheet open. */
+body:has(.sheet-overlay) #swipe-skip {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .swipe-dot {
+    animation: none;
+  }
+}

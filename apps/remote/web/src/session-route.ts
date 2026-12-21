@@ -88,7 +88,15 @@ export interface SessionRouteDeps {
 }
 
 export class SessionRoute {
-  private readonly root: HTMLElement;
+  private root: HTMLElement;
+  // The pre-swipe root: setHost points render into the session pane, and
+  // leave() points it back, so the route never paints a nested main into
+  // the fullscreen session view the phone suites measure.
+  private readonly home: HTMLElement;
+  // True while render() paints into the swipe pane's host: the host's own
+  // main carries the session-view frame, so the route renders its body
+  // bare instead of nesting a second main inside it.
+  private embedded = false;
   private readonly terminalFactory: TerminalFactory;
   private readonly shelf: ShelfHandle | null;
   private readonly store: SessionStore | undefined;
@@ -123,6 +131,9 @@ export class SessionRoute {
   // send a single attach.
   private attached = false;
   private attachTimer: ReturnType<typeof setTimeout> | null = null;
+  // The swipe panes hide the session without leaving it: hidden detaches
+  // (only the visible session stays attached), shown re-attaches.
+  private paneVisible = true;
   constructor(
     root: HTMLElement,
     deps: SessionRouteDeps,
@@ -130,6 +141,7 @@ export class SessionRoute {
     hooks: SessionRouteHooks,
   ) {
     this.root = root;
+    this.home = root;
     this.terminalFactory = deps.terminalFactory;
     this.shelf = deps.shelf;
     this.store = deps.store;
@@ -168,6 +180,39 @@ export class SessionRoute {
     this.detachNow();
     globalThis.document.removeEventListener("visibilitychange", this.onVisibility);
     this.sessionId = null;
+    this.paneVisible = true;
+    // Back to the shell root for the next route: the swipe host it
+    // pointed at belongs to a layout the next render replaces.
+    this.root = this.home;
+    this.embedded = false;
+  }
+
+  /** The swipe panes host the route now: render into it, not the old root. */
+  setHost(host: HTMLElement): void {
+    this.root = host;
+    this.embedded = true;
+  }
+
+  /**
+   * The graphs pane shows instead of the session: hidden detaches at
+   * once, shown re-attaches through the coalesced timer. A no-op while
+   * no session is open or the flag already matches.
+   */
+  setPaneVisible(visible: boolean): void {
+    if (visible === this.paneVisible) {
+      return;
+    }
+    this.paneVisible = visible;
+    if (this.sessionId === null) {
+      return;
+    }
+    if (visible) {
+      if (pageVisible()) {
+        this.scheduleAttach();
+      }
+    } else {
+      this.detachNow();
+    }
   }
 
   // Hiding the page detaches at once; showing it re-attaches through the
@@ -229,8 +274,16 @@ export class SessionRoute {
     // conversation. Other routes keep their chrome, so leaving the session
     // brings it back. A failed or retrying connection still shows, as the
     // one-line strip the banner paints above the session bar.
+    // Embedded in the swipe panes, the host's own main already carries
+    // the session-view frame: render the body bare so the page never
+    // holds two session views for the same session. The body keeps its
+    // own class (never session-view) so unqualified lookups still match
+    // exactly one view; every descendant rule reaches it through the
+    // outer main.
+    const frame = this.embedded ? "div" : "main";
+    const frameClass = this.embedded ? "session-body" : "session-view";
     this.root.innerHTML = `
-    <main class="session-view">
+    <${frame} class="${frameClass}">
       ${this.hooks.banner()}
       ${flash === null ? "" : `<p class="flash-ok" role="status">${icon("check")}<span>${esc(flash)}</span></p>`}
       <div class="session-bar">
@@ -254,7 +307,7 @@ export class SessionRoute {
       <div class="upload-tray" id="upload-tray" hidden></div>
       <div class="keybar" id="keybar"></div>
       ${termSizeHtml(this.sessionId, this.terminalView?.ownedSize()?.cols ?? null)}
-    </main>`;
+    </${frame}>`;
     this.hooks.wireBanner();
     // A tap on any control button is not typing either: it drops an idle
     // focus so the phone keyboard stays closed. One delegated listener
@@ -364,7 +417,11 @@ export class SessionRoute {
     }
     // The phone keyboard pins the session view to the visual viewport:
     // the terminal and the key bar stay above it while it is open.
-    const main = this.root.querySelector<HTMLElement>("main.session-view");
+    // Embedded, the view is an ancestor of the host (the swipe panes own
+    // the main now), so look upward too; standalone, it renders inside.
+    const main =
+      this.root.querySelector<HTMLElement>("main.session-view") ??
+      this.root.closest<HTMLElement>("main.session-view");
     const pane = this.root.querySelector<HTMLElement>("#term-pane");
     // The keyboard layout change reflows the panel: pin the tail with it,
     // so the last row stays visible above the keyboard and after it closes.
@@ -374,7 +431,8 @@ export class SessionRoute {
         : null;
     // The terminal and widgets exist now, so the snapshot has somewhere
     // to paint. Idempotent through `attached`: re-renders are no-ops.
-    if (this.sessionId !== null && pageVisible()) {
+    // A hidden session pane never attaches: only the visible one does.
+    if (this.sessionId !== null && pageVisible() && this.paneVisible) {
       this.attachNow();
     }
   }
