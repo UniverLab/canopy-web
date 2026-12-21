@@ -5,7 +5,7 @@
 // dot until the host removes it.
 
 import { formatLastOutput, statusDot, workdirBasename } from "./protocol.js";
-import type { SessionItem } from "./protocol.js";
+import type { NotifyKind, SessionItem } from "./protocol.js";
 import { icon } from "./icons-dom.js";
 import { sessionTitle } from "./titles.js";
 
@@ -20,8 +20,17 @@ export function pageVisible(doc?: Document): boolean {
   return seen.visibilityState === "visible";
 }
 
+/** The latest owner notification per session, cleared when it is opened. */
+export interface SessionNotify {
+  title: string;
+  body: string;
+  kind: NotifyKind;
+  at: number;
+}
+
 export class SessionStore {
   private readonly items = new Map<string, SessionItem>();
+  private readonly notifications = new Map<string, SessionNotify>();
   private readonly listeners = new Set<() => void>();
   // False until the host's first sessions frame: an empty map before it
   // means "not heard yet", not "no sessions".
@@ -55,7 +64,9 @@ export class SessionStore {
   }
 
   remove(id: string): void {
-    if (this.items.delete(id)) {
+    const hadItem = this.items.delete(id);
+    const hadNotify = this.notifications.delete(id);
+    if (hadItem || hadNotify) {
       this.notify();
     }
   }
@@ -66,6 +77,26 @@ export class SessionStore {
       this.items.set(id, { ...item, status: "exited" });
       this.notify();
     }
+  }
+
+  setNotify(id: string, notify: SessionNotify): void {
+    this.notifications.set(id, notify);
+    this.notify();
+  }
+
+  getNotify(id: string): SessionNotify | null {
+    return this.notifications.get(id) ?? null;
+  }
+
+  clearNotify(id: string): void {
+    if (this.notifications.delete(id)) {
+      this.notify();
+    }
+  }
+
+  /** The latest owner notification per session, for the sessions list. */
+  get notifies(): ReadonlyMap<string, SessionNotify> {
+    return this.notifications;
   }
 
   loaded(): boolean {
@@ -149,7 +180,10 @@ function esc(text: string): string {
 // nowMs is injected so tests pin the relative times. The shelf argument
 // is optional: without it (or without hello.features "shelf") the list
 // carries no file affordance at all. The guest list is the same rows with
-// no New button: a guest joins what the owner granted, never spawns.
+// no New button: a guest joins what the owner granted, never spawns. The
+// notify map is optional too: with it a notified row carries a dot badge
+// plus the one-line `title — body` entry; guests never pass it, so they
+// never render notifications.
 export function renderSessions(
   root: HTMLElement,
   items: SessionItem[],
@@ -158,6 +192,7 @@ export function renderSessions(
   shelf?: SessionListShelf,
   loaded = true,
   guest = false,
+  notify?: ReadonlyMap<string, SessionNotify>,
 ): void {
   const row = (item: SessionItem): string => {
     const cliModel = [item.cli, item.model].filter((part) => part !== "").join(" · ");
@@ -169,12 +204,19 @@ export function renderSessions(
     // that is not a terminal reads as an agent, like the TUI's hub.
     const mark =
       statusDot(item.status) === "dead" ? "square" : item.kind === "terminal" ? "squareTerminal" : "bot";
+    const note = notify?.get(item.id);
     return (
       `<li><button type="button" class="session-row" data-session="${esc(item.id)}">` +
       `<span class="session-kind" data-kind="${mark}" aria-hidden="true">${icon(mark)}</span>` +
       `<span class="dot dot-${esc(statusDot(item.status))}" title="${esc(item.status)}" aria-hidden="true"></span>` +
+      (note === undefined
+        ? ""
+        : `<span class="notify-dot" title="${esc(note.title)}" aria-hidden="true"></span>`) +
       `<span class="session-main"><span class="session-name">${esc(item.name || item.id)}</span>` +
       (sub === "" ? "" : `<span class="session-sub">${esc(sub)}</span>`) +
+      (note === undefined
+        ? ""
+        : `<span class="session-notify">${esc(note.title)} — ${esc(note.body)}</span>`) +
       `</span>` +
       `<span class="session-age">${esc(formatLastOutput(nowMs, item.lastOutputAt))}</span>` +
       `</button></li>`

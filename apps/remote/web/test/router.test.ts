@@ -26,6 +26,7 @@ interface Harness {
   written: Uint8Array[];
   terminals: { id: string; cols: number; rows: number }[];
   resizes: { id: string; cols: number; rows: number }[];
+  removed: string[];
   exits: number[];
   spawned: { req: string; id: string }[];
   composed: { req: string; text: string }[];
@@ -45,6 +46,7 @@ function setup(onForbidden?: (id: string | null) => void, shelf?: ShelfFrames): 
   const written: Uint8Array[] = [];
   const terminals: Harness["terminals"] = [];
   const resizes: Harness["resizes"] = [];
+  const removed: string[] = [];
   const exits: number[] = [];
   const spawned: Harness["spawned"] = [];
   const composed: Harness["composed"] = [];
@@ -61,6 +63,9 @@ function setup(onForbidden?: (id: string | null) => void, shelf?: ShelfFrames): 
     },
     sessionResized: (id: string, cols: number, rows: number) => {
       resizes.push({ id, cols, rows });
+    },
+    sessionRemoved: (id: string) => {
+      removed.push(id);
     },
     showSessionExited: (code: number) => {
       exits.push(code);
@@ -119,6 +124,7 @@ function setup(onForbidden?: (id: string | null) => void, shelf?: ShelfFrames): 
     written,
     terminals,
     resizes,
+    removed,
     exits,
     spawned,
     composed,
@@ -373,6 +379,76 @@ describe("createFrameRouter", () => {
     });
     h.controller.open("s1");
     expect(() => bare.handleFrame({ t: "resized", id: "s1", cols: 100, rows: 30 })).not.toThrow();
+  });
+
+  it("routes a notify frame of each kind into the store", () => {
+    const h = setup();
+    const titles = {
+      approval_needed: "Needs your approval",
+      review_ready: "Board ready",
+      finished: "Render finished",
+    } as const;
+    for (const kind of ["approval_needed", "review_ready", "finished"] as const) {
+      h.hostSend({ t: "notify", id: "s1", title: titles[kind], body: "Board ready", kind, at: 1793100000_000 });
+      expect(h.store.getNotify("s1")).toEqual({
+        title: titles[kind],
+        body: "Board ready",
+        kind,
+        at: 1793100000_000,
+      });
+    }
+    expect(h.sheetErrors).toEqual([]);
+  });
+
+  it("ignores a malformed notify and keeps the session working", () => {
+    const h = setup();
+    h.controller.open("s1");
+    const raw = new TextEncoder().encode("hello");
+    h.hostSend({ t: "snapshot", id: "s1", cols: 80, rows: 24, seq: 7, data: b64encode(raw.slice(0, 3)) });
+    h.hostSend({ t: "snapshot_more", id: "s1", data: b64encode(raw.slice(3)), last: true });
+    h.hostSend({ t: "notify", id: "s1", title: "x".repeat(81), body: "b", kind: "finished", at: 1 });
+    h.hostSend({ t: "notify", id: "s1", title: "t", body: "b", kind: "push", at: 1 });
+    expect(h.store.getNotify("s1")).toBeNull();
+    expect(h.sheetErrors).toEqual([]);
+    h.hostSend({ t: "out", id: "s1", seq: 8, data: b64("!") });
+    expect(textOf(h.written)).toBe("hello!");
+  });
+
+  it("drops a notify for a guest shell", () => {
+    const store = new SessionStore();
+    const controller = new SessionController({
+      send: () => true,
+      terminal: () => ({
+        write: () => {},
+        clear: () => {},
+      }),
+      onExited: () => {},
+    });
+    const guest = createFrameRouter({
+      store,
+      controller,
+      catalog: new CatalogStore(),
+      shell: {
+        ensureTerminal: () => {},
+        sheetSpawned: () => {},
+        sheetComposed: () => {},
+        sheetScheduled: () => {},
+        sheetScheduledList: () => {},
+        sheetOk: () => {},
+        sheetError: () => {},
+      },
+    });
+    expect(() =>
+      guest.handleFrame({
+        t: "notify",
+        id: "s1",
+        title: "Render finished",
+        body: "done",
+        kind: "finished",
+        at: 1793100000_000,
+      }),
+    ).not.toThrow();
+    expect(store.getNotify("s1")).toBeNull();
   });
 
   it("ignores unknown frames without throwing", () => {

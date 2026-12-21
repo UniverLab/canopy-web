@@ -49,6 +49,7 @@ import {
   type RejectedMap,
 } from "./room-host-auth.js";
 import { closeHost, hasHostId, hostCount } from "./room-hosts.js";
+import { isNotifyFrame } from "./room-notify.js";
 import * as sessions from "./room-sessions.js";
 import {
   GUEST_ALLOW_KEY,
@@ -766,6 +767,7 @@ export class UserRoom {
     } else if (sender.role === "host" && to.startsWith("d:")) {
       const target = this.findDevice(to.slice(2));
       if (target !== null && sender.host_id !== undefined) {
+        if (target.deserializeAttachment()?.role === "guest" && isNotifyFrame(body)) return;
         target.send(JSON.stringify({ from: `h:${sender.host_id}`, body }));
         return;
       }

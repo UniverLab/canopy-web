@@ -24,6 +24,7 @@ import {
   parseGraphState,
   parseGraphs,
   parseHello,
+  parseNotify,
   parseOk,
   parseOut,
   parsePushKey,
@@ -144,6 +145,24 @@ export function createFrameRouter(deps: FrameRouterDeps): FrameRouter {
     if (exited) {
       store.markExited(exited.id);
       controller.handleExited(exited.id, exited.code);
+      return;
+    }
+    // Owner notifications: a short title/body/kind per session, kept in
+    // the store for the sessions list's badge and one-line entry. The
+    // guest shell exposes no notify path (no sessionRemoved), so a notify
+    // there is dropped before it reaches the store — guests never render
+    // it. Malformed frames fall through like any unknown frame, so the
+    // session keeps working.
+    const notify = parseNotify(frame);
+    if (notify !== null) {
+      if (shell.sessionRemoved !== undefined) {
+        store.setNotify(notify.id, {
+          title: notify.title,
+          body: notify.body,
+          kind: notify.kind,
+          at: notify.at,
+        });
+      }
       return;
     }
     const out = parseOut(frame);

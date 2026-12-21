@@ -663,6 +663,23 @@ label > textarea {
   white-space: nowrap;
 }
 
+/* An owner notification on the row: the dot badge plus the one-line
+ * `title — body` entry under the name. One line always, like the sub. */
+.notify-dot {
+  width: 0.65rem;
+  height: 0.65rem;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--accent);
+}
+
+.session-notify {
+  font-size: 0.85rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .session-age {
   font-size: 0.8rem;
   color: var(--muted);

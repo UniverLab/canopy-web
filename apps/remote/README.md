@@ -182,6 +182,11 @@ list below; the card never connects by itself. A host whose sign-in
 expired instead names the fix — run `canopy remote login` on the host —
 with a **Copy** button, and is never offered for connection.
 
+When an agent needs input or finishes, its row in the session list
+carries a dot badge plus a one-line `title — body` entry ("Needs your
+approval", "Board ready", "Render finished"). Opening the session
+clears its badge. Guests never see these notifications.
+
 ## Guests
 
 A host shares sessions with another GitHub account through an invite:

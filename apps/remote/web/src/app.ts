@@ -443,8 +443,8 @@ export function createShell(
       onGraphControl: (req, id, action) => callbacks.onGraphControl(req, id, action),
     },
     {
-      listSessions: () => store.list(),
-      sessionsLoaded: () => store.loaded(),
+      listSessions: () => store.list(), sessionsLoaded: () => store.loaded(),
+      notifies: () => store.notifies,
       openSession: (id) => callbacks.onOpenSession(id),
       newSession: () => openNew(),
       render: () => render(),
@@ -488,7 +488,7 @@ export function createShell(
   );
   const sessionRoute = new SessionRoute(
     root,
-    { terminalFactory, shelf },
+    { terminalFactory, shelf, store },
     {
       onKeyPress: (bytes) => callbacks.onKeyPress(bytes),
       onTerminalInput: (bytes) => callbacks.onTerminalInput(bytes),
@@ -587,6 +587,7 @@ export function createShell(
     showSession(id: string, name: string): void {
       closeSheets();
       graphRoute.leave();
+      store.clearNotify(id);
       sessionRoute.open(id, name);
       route = "session";
       beginRoute();

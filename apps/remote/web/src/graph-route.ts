@@ -21,6 +21,7 @@ import type { GraphControlAction } from "./protocol.js";
 import { newReqId } from "./protocol.js";
 import type { SessionItem } from "./protocol.js";
 import { renderSessions } from "./sessions.js";
+import type { SessionNotify } from "./sessions.js";
 import type { SessionListShelf } from "./sessions.js";
 import type { ShelfHandle } from "./shelf-controller.js";
 
@@ -46,6 +47,8 @@ export interface GraphRouteHooks {
   listSessions: () => SessionItem[];
   /** Whether the host has answered `list` on this page yet. */
   sessionsLoaded: () => boolean;
+  /** The latest owner notification per session; without it no row badges. */
+  notifies?: () => ReadonlyMap<string, SessionNotify>;
   /** Open a session from the Sessions tab (shell-owned). */
   openSession: (id: string) => void;
   /** Open the New dialog from the Sessions tab (shell-owned). */
@@ -209,6 +212,8 @@ export class GraphRoute {
       },
       this.shelfListArgs(),
       this.hooks.sessionsLoaded(),
+      false,
+      this.hooks.notifies?.(),
     );
   }
 

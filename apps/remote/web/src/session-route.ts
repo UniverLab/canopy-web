@@ -83,12 +83,15 @@ export interface SessionRouteDeps {
   terminalFactory: TerminalFactory;
   /** The session shelf; without it (or without the feature) no UI. */
   shelf: ShelfHandle | null;
+  /** The session list: opening a session clears its owner notification. */
+  store?: SessionStore;
 }
 
 export class SessionRoute {
   private readonly root: HTMLElement;
   private readonly terminalFactory: TerminalFactory;
   private readonly shelf: ShelfHandle | null;
+  private readonly store: SessionStore | undefined;
   private readonly callbacks: SessionRouteCallbacks;
   private readonly hooks: SessionRouteHooks;
   // The one-shot Ctrl/Shift latches for the open session, released on
@@ -129,6 +132,7 @@ export class SessionRoute {
     this.root = root;
     this.terminalFactory = deps.terminalFactory;
     this.shelf = deps.shelf;
+    this.store = deps.store;
     this.callbacks = callbacks;
     this.hooks = hooks;
   }
@@ -145,6 +149,9 @@ export class SessionRoute {
 
   /** Enter the route for one session; the shell paints after. */
   open(id: string, name: string): void {
+    // Opening clears the owner's badge: the user has seen it. The shell
+    // clears it too; both are idempotent.
+    this.store?.clearNotify(id);
     // Switching sessions detaches the old one first. The first attach
     // waits for render(): the snapshot must not arrive before the
     // terminal exists. Hidden pages wait for the show instead.

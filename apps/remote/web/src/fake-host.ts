@@ -9,6 +9,7 @@ import { signOut } from "./auth.js";
 import { CatalogStore } from "./catalog.js";
 import { createChannelHandler } from "./channel.js";
 import { b64encode } from "./crypto.js";
+import { ALT_EXIT, buildAltScreen } from "./fake-alt-screen.js";
 import { createFakeControl, fakeHelloFeatures } from "./fake-control.js";
 import { createFakeDirs } from "./fake-dirs.js";
 import { createFakeShelfDeleter } from "./fake-delete.js";
@@ -114,33 +115,6 @@ const SMOKE_OUTPUT = [
   "▁▂▃▄▅▆▇█",
   "\x1b[32m●\x1b[0m smoke · running · 80×24 · 2.3k tok",
 ].join("\r\n") + "\r\n";
-
-// The fullscreen fixture for the alternate-buffer e2e: cursor-addressed
-// numbered rows 01–24 painted into the alternate screen, the way a TUI
-// paints a frame. Row 12 fills all 80 columns so the e2e can prove the
-// right edge survives the fit.
-const ALT_ENTER = "\x1b[?1049h";
-const ALT_EXIT = "\x1b[?1049l";
-
-function altRow(n: number, cols: number, fullWidth: boolean): string {
-  const label = `alt-row ${String(n).padStart(2, "0")}`;
-  if (fullWidth) {
-    const tail = "|END";
-    const fill = Math.max(0, cols - label.length - 1 - tail.length);
-    return `\x1b[${n};1H${label}-${"w".repeat(fill)}${tail}`;
-  }
-  return `\x1b[${n};1H${label} · fullscreen ${n}`;
-}
-
-function buildAltScreen(rows: number, cols: number): string {
-  const full = Math.min(12, Math.max(1, Math.floor(rows / 2) || 1));
-  const safeRows = Math.max(1, rows);
-  const safeCols = Math.max(20, cols);
-  return (
-    ALT_ENTER +
-    Array.from({ length: safeRows }, (_, i) => altRow(i + 1, safeCols, i + 1 === full)).join("")
-  );
-}
 
 function main(): void {
   const root = document.getElementById("app");
@@ -757,6 +731,12 @@ function main(): void {
     resizeFromElsewhere: (cols: number, rows: number, id = "smoke") => {
       setPtySize(id, cols, rows);
     },
+    notify: (id, title, body, kind) => {
+      deliver({ t: "notify", id, title, body, kind, at: Date.now() });
+    },
+    notifyBad: (payload) => {
+      deliver(payload);
+    },
   };
 }
 
@@ -778,6 +758,8 @@ declare global {
       /** The bottom-most non-blank line in the active buffer, or null. */
       bufferLastLine?: () => string | null;
       failNextPrompt: (code: string, message: string) => void;
+    notify: (id: string, title: string, body: string, kind: string) => void;
+    notifyBad: (payload: unknown) => void;
       /** Advance the running graph fixture one step and push its state. */
       graphTick: () => void;
       /** Send graph_control for the watched graph, straight at the host. */

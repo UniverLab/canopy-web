@@ -84,6 +84,8 @@ export function mountFakeGuest(deps: FakeGuestDeps): void {
     pushOut: deps.pushOut,
     pushOutSplit: deps.pushOutSplit,
     failNextPrompt: deps.failNextPrompt,
+    notify: () => {},
+    notifyBad: () => {},
     graphTick: deps.graphTick,
     resizeFromElsewhere: deps.resizeFromElsewhere,
     pushMetrics: deps.pushMetrics,

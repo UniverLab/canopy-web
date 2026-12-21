@@ -643,6 +643,38 @@ describe("routing", () => {
   });
 });
 
+describe("notify routing", () => {
+  const notifyBody = {
+    t: "notify",
+    id: "s1",
+    title: "Needs your approval",
+    body: "Board ready",
+    kind: "approval_needed",
+    at: 1793100000_000,
+  };
+
+  it("forwards a notify to a device unchanged", async () => {
+    const { state, room } = await setup();
+    const device = attachFake(state, "device");
+    const host = attachFake(state, "host", { host_id: HOST_ID, label: "devbox" });
+    const deviceConn = connOf(device);
+    room.webSocketMessage(host, JSON.stringify({ to: `d:${deviceConn}`, body: notifyBody }));
+    expect(device.frames()).toEqual([{ from: `h:${HOST_ID}`, body: notifyBody }]);
+  });
+
+  it("drops a notify addressed to a guest, silently", async () => {
+    const { state, room } = await setup();
+    const guest = attachFake(state, "guest", { login: GUEST_LOGIN, uid: GUEST_UID });
+    const host = attachFake(state, "host", { host_id: HOST_ID, label: "devbox" });
+    const guestConn = connOf(guest);
+    room.webSocketMessage(host, JSON.stringify({ to: `d:${guestConn}`, body: notifyBody }));
+    expect(guest.frames()).toEqual([]);
+    // Anything else still routes: only the notify dies.
+    room.webSocketMessage(host, JSON.stringify({ to: `d:${guestConn}`, body: { t: "answer", sdp: "v=0" } }));
+    expect(guest.frames()).toEqual([{ from: `h:${HOST_ID}`, body: { t: "answer", sdp: "v=0" } }]);
+  });
+});
+
 describe("pair_init rate limit", () => {
   it("allows 20 pair_init frames per 10 minutes from either role", async () => {
     vi.useFakeTimers();
