@@ -175,6 +175,13 @@ install dialog, while an iPhone or iPad shows the home-screen steps instead. The
 notice never appears once the page runs as the installed app, while a
 session is open, or after it was dismissed on that browser.
 
+Above the session list, a **Host status** card names the connected host
+and its state (online, offline, or sign-in expired), the sign-in hint,
+and the remote app version. Tapping the host row scrolls to the session
+list below; the card never connects by itself. A host whose sign-in
+expired instead names the fix — run `canopy remote login` on the host —
+with a **Copy** button, and is never offered for connection.
+
 ## Guests
 
 A host shares sessions with another GitHub account through an invite:

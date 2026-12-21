@@ -14,6 +14,7 @@ import { renderHosts, renderPair, renderSignIn } from "./entry-views.js";
 import type { EntryViewHooks, PairDraft } from "./entry-views.js";
 import { GraphRoute } from "./graph-route.js";
 import type { GraphStore } from "./graph-store.js";
+import { hostStatusHooks, refreshHostStatus } from "./host-status.js";
 import { mountMorphSlot, type RemoteIconName, type MorphSlot } from "./icons-dom.js";
 import {
   dismissBanner,
@@ -462,6 +463,7 @@ export function createShell(
       wirePush: () => wirePushSection(),
       installHtml: () => installBannerHtml(),
       wireInstall: () => wireInstallBannerSection(),
+      ...hostStatusHooks(root, () => ({ login, hostId, hostLabel, online })),
     },
   );
   const metricsRoute = new MetricsRoute(
@@ -650,6 +652,8 @@ export function createShell(
           draft.hostId = connectable[0].host_id;
         }
         render();
+      } else if (route === "sessions") {
+        refreshHostStatus(root, { login, hostId, hostLabel, online });
       }
     },
     setPairedHosts(hosts: { host_id: string; label: string }[]): void {

@@ -475,6 +475,68 @@ label > textarea {
   padding: 0.25rem 0.75rem;
 }
 
+/* The home status card above the session list: the connected host and its
+ * state, the sign-in hint and the app version — three rows max on a phone.
+ * The host row is a bare button (a scroll to the list, never a connect),
+ * the expired line reuses the hosts screen's unstyled paragraph. */
+.host-status {
+  background: var(--surface-bg-raise);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 0.5rem 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin: 0 0 var(--gap);
+}
+
+.host-status-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: none;
+  padding: 0;
+  min-height: 2.75rem;
+}
+
+.host-status-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.host-status-name {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.host-status-sub {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.host-status-line {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.host-status .host-expired {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.host-status .host-expired button {
+  min-height: 2.25rem;
+  padding: 0.25rem 0.75rem;
+}
+
 /* The sign-in hero, in the page's display face and one line wide. */
 .signin {
   margin: auto;

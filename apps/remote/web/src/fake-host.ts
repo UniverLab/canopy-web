@@ -677,6 +677,7 @@ function main(): void {
     shell.setHostLabel("smoke host");
     shell.setHostId("smoke");
     shell.setConnectionState("connected");
+    shell.setOnlineHosts([{ host_id: "smoke", label: "smoke host" }]);
     shell.showSessions();
     send(buildList(newReqId()));
     send(buildCatalog(newReqId()));
