@@ -579,6 +579,11 @@ export function createShell(
         // The disconnect note hangs on the connection, not the frames.
         graphRoute.syncConnection();
         metricsRoute.syncConnection();
+        // The open session's wait (no terminal yet) hears it too, as the
+        // hive's quiet line — a retry remounts under the retrying mode.
+        if (route === "session") {
+          sessionRoute.setLoadingStatus(state);
+        }
       } else if (route !== "signin") {
         render();
       }

@@ -19,6 +19,7 @@ import {
   ModifierLatches,
   textBytesWithModifiers,
 } from "./modifiers.js";
+import { SessionLoadingHive } from "./session-loading.js";
 import { newReqId } from "./protocol.js";
 import { convergeOpenSessionName, pageVisible, type SessionStore } from "./sessions.js";
 import type { ShelfHandle } from "./shelf-controller.js";
@@ -126,6 +127,7 @@ export class SessionRoute {
   // killReq names the kill{req} in flight so its error can find it.
   private closeTimer: ReturnType<typeof setTimeout> | null = null;
   private killReq: string | null = null;
+  private loading = new SessionLoadingHive();
   // Attached while the route is mounted on a visible page; a show
   // re-attaches through one coalesced timer so quick hide/show toggles
   // send a single attach.
@@ -299,9 +301,7 @@ export class SessionRoute {
         ></span></button>
       </div>
       <div class="term-stage">
-        <div class="term-pane" id="term-pane">
-          <p class="term-placeholder">Attaching…</p>
-        </div>${termLatestHtml()}${termCopyFloatHtml()}
+        <div class="term-pane" id="term-pane"></div>${termLatestHtml()}${termCopyFloatHtml()}
       </div>
       ${termControlsHtml()}
       <div class="upload-tray" id="upload-tray" hidden></div>
@@ -309,6 +309,7 @@ export class SessionRoute {
       ${termSizeHtml(this.sessionId, this.terminalView?.ownedSize()?.cols ?? null)}
     </${frame}>`;
     this.hooks.wireBanner();
+    this.loading.mount(this.root, "connecting", "Attaching…");
     // A tap on any control button is not typing either: it drops an idle
     // focus so the phone keyboard stays closed. One delegated listener
     // covers the whole session view and goes with teardown.
@@ -437,7 +438,13 @@ export class SessionRoute {
     }
   }
 
+  /** The shell's connection state while no terminal paints: quiet text only. */
+  setLoadingStatus(detail: string): void {
+    this.loading.setStatus(detail, this.root);
+  }
+
   teardown(): void {
+    this.loading.drop();
     if (this.closeTimer !== null) {
       globalThis.clearTimeout(this.closeTimer);
       this.closeTimer = null;
@@ -489,6 +496,7 @@ export class SessionRoute {
     if (!pane) {
       return;
     }
+    this.loading.drop();
     pane.replaceChildren();
     this.sessionCols = cols;
     this.sessionRows = rows;
