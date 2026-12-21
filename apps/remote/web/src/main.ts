@@ -454,6 +454,35 @@ async function main(): Promise<void> {
   });
 
   if (login === null) {
+    // While offline with an active session hint and paired host, show the
+    // cached offline home instead of kicking the user to sign-in.
+    if (globalThis.navigator?.onLine === false && sessionHinted()) {
+      const offlineHosts = await listHosts();
+      const offlineHost = offlineHosts[0];
+      if (offlineHost) {
+        shell.setHostLabel(offlineHost.label);
+        shell.setHostId(offlineHost.host_id);
+        shell.setConnectionState("offline");
+        shell.showSessions();
+        globalThis.window?.addEventListener(
+          "online",
+          () => {
+            void fetchLogin().then((nextLogin) => {
+              if (nextLogin === null) {
+                shell.showSignIn();
+                return;
+              }
+              shell.setLogin(nextLogin);
+              keepalive.start();
+              startSession(offlineHost);
+              void relay.connect().catch(() => {});
+            });
+          },
+          { once: true },
+        );
+        return;
+      }
+    }
     // A 401 on /auth/me clears the hints: a hint armed before and gone
     // after means the session died on the way in, so the sign-in paint
     // carries the notice. A first visit never fetches and stays quiet.
@@ -479,6 +508,9 @@ async function main(): Promise<void> {
     await relay.connect();
   } catch {
     shell.setPairError("Could not reach the relay");
+    if (!manager) {
+      shell.setConnectionState("failed: Could not reach the relay");
+    }
   }
 }
 

@@ -837,6 +837,14 @@ label > textarea {
   overflow: hidden;
 }
 
+#offline-hive:empty {
+  display: none;
+}
+
+#offline-hive {
+  margin-bottom: var(--gap);
+}
+
 .hive-canvases {
   position: absolute;
   inset: 0;

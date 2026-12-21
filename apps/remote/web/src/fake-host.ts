@@ -626,36 +626,47 @@ function main(): void {
     controller.close();
   }
 
-  // The host greets first: hello.features is what turns the shelf UI on,
-  // and hello.harnesses is what the New dialog may offer (both installed).
-  deliver({
-    t: "hello",
-    features: fakeHelloFeatures(globalThis.location.search),
-    harnesses: ["muse", "claude"],
-  });
-
   // Playwright picks the opening screen: the sessions home by default,
   // the hosts list for the sign-out walk, the sign-in for the colophon,
   // the pair form for the header-band look.
   const screen = new URLSearchParams(globalThis.location.search).get("screen");
+  const connectFake = (): void => {
+    deliver({
+      t: "hello",
+      features: fakeHelloFeatures(globalThis.location.search),
+      harnesses: ["muse", "claude"],
+    });
+  };
   shell.setLogin("smoke");
   if (screen === "signin") {
+    connectFake();
     shell.setLogin(null);
     shell.showSignIn();
   } else if (screen === "pair") {
+    connectFake();
     shell.showPair();
     shell.setOnlineHosts([{ host_id: "0123456789abcdef", label: "demo host" }]);
   } else if (screen === "hosts") {
+    connectFake();
     shell.setPairedHosts([{ host_id: "h1", label: "demo host" }]);
     shell.showHosts();
   } else {
     shell.setHostLabel("smoke host");
     shell.setHostId("smoke");
-    shell.setConnectionState("connected");
-    shell.setOnlineHosts([{ host_id: "smoke", label: "smoke host" }]);
     shell.showSessions();
-    send(buildList(newReqId()));
-    send(buildCatalog(newReqId()));
+    const goOnline = (): void => {
+      connectFake();
+      shell.setConnectionState("connected");
+      shell.setOnlineHosts([{ host_id: "smoke", label: "smoke host" }]);
+      send(buildList(newReqId()));
+      send(buildCatalog(newReqId()));
+    };
+    if (globalThis.navigator?.onLine === false) {
+      shell.setConnectionState("offline");
+      globalThis.window?.addEventListener("online", goOnline, { once: true });
+    } else {
+      goOnline();
+    }
   }
 
   window.__fake = {

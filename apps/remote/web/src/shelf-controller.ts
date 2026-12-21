@@ -6,14 +6,19 @@
 // request out, no surface up. Every shelf is prefetched from the
 // session store, once per connection, and shown as one union sheet.
 
+import { readRawDraft, saveDraft } from "./draft.js";
+import { previewKind, resolveMime } from "./preview.js";
 import { buildShelfDelete, newReqId } from "./protocol.js";
 import type { FilePart, ReplyError, ShelfItem, ShelfList } from "./protocol.js";
 import { deleteLabel } from "./shelf-delete.js";
 import {
   BlobLru,
   LRU_MAX_BYTES,
+  OFFLINE_ITEM_BYTES,
   ShelfFetcher,
   ShelfStore,
+  loadOfflineShelf,
+  saveOfflineShelf,
   shelfListRequest,
   shelfMarker,
 } from "./shelf-store.js";
@@ -91,6 +96,10 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
   private sheet: ShelfSheet | null = null;
   /** The shell's listeners: store changes plus the sheet opening/closing. */
   private readonly uiListeners = new Set<() => void>();
+  /** Cached UTF-8 previews for lightweight offline text/markdown items. */
+  private readonly offlinePreviews = new Map<string, string>();
+  private readonly utf8Decoder = new TextDecoder();
+  private readonly utf8Encoder = new TextEncoder();
 
   constructor(deps: ShelfDeps) {
     this.send = deps.send;
@@ -103,7 +112,10 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
     this.fetcher = new ShelfFetcher({
       send: deps.send,
       lru: this.lru,
-      onBlob: (fileId, url) => this.sheet?.applyBlob(fileId, url),
+      onBlob: (fileId, url, bytes) => {
+        this.captureOfflinePreview(fileId, bytes);
+        this.sheet?.applyBlob(fileId, url);
+      },
     });
     this.stopStore = this.store.subscribe(() => {
       if (!this.store.enabled) {
@@ -116,6 +128,7 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
       }
     });
     this.stopSessions = deps.sessions?.subscribe(() => this.sync()) ?? null;
+    this.hydrateOffline(globalThis.navigator?.onLine === false);
   }
 
   subscribe(listener: () => void): () => void {
@@ -285,6 +298,7 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
       return;
     }
     this.store.replace(list);
+    this.persistOffline();
     // A reply proves the link is up: anything queued may go now.
     this.fetcher.pump();
   }
@@ -300,6 +314,7 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
       this.uploaded.add(item.file_id);
     }
     this.store.add(item, viewing);
+    this.persistOffline();
   }
 
   handleRemoved(fileId: string): void {
@@ -307,9 +322,11 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
       return;
     }
     this.store.remove(fileId);
+    this.offlinePreviews.delete(fileId);
     // Those bytes belonged to a file the host took back: a future file
     // wearing the same id must be fetched again, never served stale.
     this.lru.evict(fileId);
+    this.persistOffline();
     // A push landing ahead of its reply settles the delete it answers:
     // the file is gone, so the late ok or error is swallowed, never shown.
     for (const [req, deletion] of this.deletes) {
@@ -429,5 +446,54 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
       return;
     }
     this.requested.add(marker);
+  }
+
+  /** Hydrate cached offline shelf metadata and UTF-8 previews. */
+  hydrateOffline(enable = true): boolean {
+    const cached = loadOfflineShelf();
+    if (cached.draft && readRawDraft() === null) {
+      saveDraft(cached.draft);
+    }
+    if (cached.items.length === 0) {
+      return false;
+    }
+    for (const [id, text] of cached.previews) {
+      this.offlinePreviews.set(id, text);
+    }
+    if (enable) {
+      this.store.hydrate(cached.items);
+      for (const item of cached.items) {
+        const preview = cached.previews.get(item.file_id);
+        if (preview !== undefined) {
+          const mime = resolveMime(item.mime, item.name) || "text/plain";
+          this.lru.put(item.file_id, this.utf8Encoder.encode(preview), mime);
+        }
+      }
+      this.store.setEnabled(true);
+    }
+    return true;
+  }
+
+  private captureOfflinePreview(fileId: string, bytes: Uint8Array): void {
+    if (bytes.byteLength > OFFLINE_ITEM_BYTES) {
+      return;
+    }
+    const item = this.store.unionItems(this.sessionKinds()).find((row) => row.file_id === fileId);
+    if (!item) {
+      return;
+    }
+    const kind = previewKind(item.mime, item.name);
+    if (kind !== "text" && kind !== "markdown") {
+      return;
+    }
+    this.offlinePreviews.set(fileId, this.utf8Decoder.decode(bytes));
+    this.persistOffline();
+  }
+
+  private persistOffline(): void {
+    if (!this.store.enabled) {
+      return;
+    }
+    saveOfflineShelf(this.store.unionItems(this.sessionKinds()), this.offlinePreviews);
   }
 }

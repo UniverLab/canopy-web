@@ -216,6 +216,23 @@ carries a dot badge plus a one-line `title — body` entry ("Needs your
 approval", "Board ready", "Render finished"). Opening the session
 clears its badge. Guests never see these notifications.
 
+## Offline home
+
+When the browser is offline or the relay cannot be reached, the home
+screen mounts the same dark honeycomb with a quiet monospace line
+(`offline · cached shelf available` or `offline · waiting for network`)
+and drops it cleanly once the browser returns online. A minimal Service
+Worker (`offline-sw.js`) caches the app shell, self-hosted fonts, hive
+assets, and manifest/icons while keeping `/api/*`, `/auth/*`, `/ws/*`,
+`/mcp`, and marketing `/home/*.webp` scenes out of precache.
+
+Lightweight shelf metadata, UTF-8 text previews (up to 128 KiB per item,
+no binary blobs or auth tokens), and the active Prompt Builder draft
+persist in `localStorage` under a 1 MiB FIFO cap
+(`canopy.remote.offline-shelf.v1`), so cached shelf items remain readable
+after an offline reload and reconcile with the host shelf on reconnect
+without overwriting prompt drafts.
+
 ## Guests
 
 A host shares sessions with another GitHub account through an invite:

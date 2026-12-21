@@ -24,6 +24,7 @@ import {
 } from "./install-banner.js";
 import { MetricsRoute } from "./metrics-route.js";
 import { NewDialog } from "./new-dialog.js";
+import { OfflineHome } from "./offline-home.js";
 import { PushSection } from "./push-section.js";
 import { isInstalledApp, isIOSBrowser } from "./push-view.js";
 import { SessionMenu } from "./session-menu.js";
@@ -52,6 +53,11 @@ export function createShell(
 ): Shell {
   const terminalFactory = deps?.terminalFactory ?? createXtermHandle;
   const shelf = deps?.shelf ?? null;
+  if (typeof navigator !== "undefined" && navigator.serviceWorker?.register) {
+    navigator.serviceWorker.register("/offline-sw.js", { scope: "/" }).catch(() => {});
+  }
+  const offlineHome = new OfflineHome();
+  offlineHome.attach(root);
   let route: Route = "signin";
   let login: string | null = null;
   let hostLabel = "";
@@ -343,6 +349,9 @@ export function createShell(
     // Every route above repainted the header with innerHTML, detaching the
     // honeycomb's old host: remount the kit on the fresh one.
     syncHeaderFondo(root);
+    offlineHome.setRouteActive(
+      route === "sessions" || route === "signin" || route === "pair" || route === "hosts",
+    );
     metricsRoute.afterRender();
     root.querySelector("#brand-home")?.addEventListener("click", () => goHome());
     // The header Disconnect, present on the sessions route only; the
@@ -556,6 +565,7 @@ export function createShell(
     },
     setConnectionState(state: string): void {
       connectionState = state;
+      offlineHome.setConnectionState(state);
       if (route === "sessions" || route === "session" || route === "graph" || route === "metrics") {
         // Never a full re-render here: it would drop the terminal. Only
         // the header and the banner carry the state, so patch them in
@@ -729,6 +739,7 @@ export function createShell(
     },
     dispose(): void {
       globalThis.clearInterval(ticker);
+      offlineHome.destroy();
       graphRoute.dispose();
       metricsRoute.dispose();
       stopStore();

@@ -114,6 +114,7 @@ playwright-report/
 # The ESLint flat config is source, not a build output.
 !eslint.config.js
 !apps/remote/web/public/push-sw.js
+!apps/remote/web/public/offline-sw.js
 *.jsp
 *.php
 *.rss

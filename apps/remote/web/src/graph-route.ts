@@ -161,6 +161,7 @@ export class GraphRoute {
       ${flash === null ? "" : `<p class="flash-ok" role="status">${icon("check")}<span>${esc(flash)}</span></p>`}
       ${this.hooks.installHtml?.() ?? ""}
       ${this.hooks.statusHtml?.() ?? ""}
+      <div id="offline-hive"></div>
       <div id="session-list"></div>
     </main>
     ${REMOTE_FOOTER}`;
