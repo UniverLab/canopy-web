@@ -1,17 +1,22 @@
 // SPDX-License-Identifier: Apache-2.0
-// The sessions home's notification row and install guidance: the owner's
-// per-host push toggle plus, where the browser offers it, the install
-// button — and on an iPhone or iPad outside the installed app, the
-// home-screen steps instead, since iOS delivers pushes only to the app
-// on the home screen. Guests never mount this: their shell is separate.
+// The sessions home's notification row: the owner's per-host push toggle,
+// and on an iPhone or iPad outside the installed app, the home-screen
+// steps instead, since iOS delivers pushes only to the app on the home
+// screen. Installing the app lives in the separate install notice above
+// the session list. Guests never mount this: their shell is separate.
 
 import type { PushStatus } from "./push.js";
 import "./push.css";
 import { esc } from "./sheet.js";
 
-/** A deferred install prompt the browser fired and the page kept. */
+/**
+ * A deferred install prompt the browser fired and the page kept. The
+ * install banner runs `prompt` and then settles `userChoice` with the
+ * browser dialog's outcome.
+ */
 export interface InstallPrompt {
   prompt: () => Promise<void>;
+  userChoice?: Promise<{ outcome: "accepted" | "dismissed" }>;
 }
 
 /** Everything the row paints, decided by the shell from live state. */
@@ -22,10 +27,6 @@ export interface PushRowModel {
   note: string | null;
   /** An iPhone/iPad browser tab, not the installed app. */
   iosNeedsInstall: boolean;
-  /** The browser offered installation and the page kept the prompt. */
-  installable: boolean;
-  /** The app runs installed: no install hint ever shows. */
-  installed: boolean;
   hostLabel: string;
 }
 
@@ -90,10 +91,6 @@ export function renderPushRow(model: PushRowModel): string {
       : `<p><button type="button" id="push-toggle"${
           model.status === "busy" ? " disabled" : ""
         }>${toggleLabel(model.status)}</button></p>`;
-  const install =
-    model.installed || !model.installable
-      ? ""
-      : `<p><button type="button" id="push-install">Install app</button></p>`;
   const note = model.note === null ? "" : `<p class="push-note" role="status">${esc(model.note)}</p>`;
   return (
     `<section class="push-row" aria-label="Notifications">` +
@@ -101,18 +98,15 @@ export function renderPushRow(model: PushRowModel): string {
     `<p class="push-state">${esc(stateText)} · ${esc(model.hostLabel)}</p>` +
     toggle +
     note +
-    install +
     `</section>`
   );
 }
 
 export interface PushRowWiring {
   onToggle: () => void;
-  onInstall: () => void;
 }
 
-/** The row's two buttons; absent buttons (hidden states) wire nothing. */
+/** The row's toggle button; a hidden toggle wires nothing. */
 export function wirePushRow(root: HTMLElement, wiring: PushRowWiring): void {
   root.querySelector("#push-toggle")?.addEventListener("click", () => wiring.onToggle());
-  root.querySelector("#push-install")?.addEventListener("click", () => wiring.onInstall());
 }

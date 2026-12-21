@@ -16,8 +16,8 @@ import { GraphRoute } from "./graph-route.js";
 import { hostStatusHooks, refreshHostStatus } from "./host-status.js";
 import { mountMorphSlot, type RemoteIconName, type MorphSlot } from "./icons-dom.js";
 import {
-  dismissBanner,
-  isBannerDismissed,
+  isInstallMuted,
+  recordDismiss,
   renderInstallBanner,
   sharedInstallPromptStore,
   wireInstallBanner,
@@ -27,6 +27,7 @@ import { NewDialog } from "./new-dialog.js";
 import { PushSection } from "./push-section.js";
 import { isInstalledApp, isIOSBrowser } from "./push-view.js";
 import { SessionMenu } from "./session-menu.js";
+import { Sheet } from "./sheet.js";
 import { SessionGraphsPane } from "./session-graphs-pane.js";
 import { renderGraphsList } from "./graphs-list.js";
 import { defaultDeviceLabel } from "./pairing.js";
@@ -236,12 +237,13 @@ export function createShell(
   );
   const pushSectionHtml = (): string => pushSection.html();
   const wirePushSection = (): void => pushSection.wire();
-  // The install banner above the session list: a signed-in owner on the
-  // sessions route, not installed, not dismissed, with something to say —
-  // the kept prompt, or the iOS steps where the browser offers none. It
-  // never waits on the host's push feature, so old hosts show it too.
+  // The install row above the session list: a signed-in owner on the
+  // sessions route, not installed, not muted after two dismisses, with
+  // something to say — the kept prompt, or the iOS sheet where the
+  // browser offers none. It never waits on the host's push feature, so
+  // old hosts show it too.
   const installBannerHtml = (): string => {
-    if (login === null || route !== "sessions" || isInstalledApp() || isBannerDismissed()) {
+    if (login === null || route !== "sessions" || isInstalledApp() || isInstallMuted()) {
       return "";
     }
     const ios = isIOSBrowser();
@@ -253,14 +255,33 @@ export function createShell(
   const wireInstallBannerSection = (): void =>
     wireInstallBanner(root, {
       onInstall: () => {
+        // No kept prompt means an iPhone or iPad tab: the row opens the
+        // home-screen steps sheet instead of the browser dialog.
         const kept = sharedInstallPromptStore.take();
-        if (kept) {
-          void kept.prompt();
+        if (kept === null) {
+          const sheet = new Sheet({ kind: "install", title: "Install app" }, () =>
+            sheet.close(),
+          );
+          const body = sheet.mount(root);
+          body.innerHTML =
+            `<p>To install Canopy on your iPhone or iPad: open this page in Safari, ` +
+            `tap Share, then Add to Home Screen, and open the app from there.</p>`;
+          return;
         }
-        render();
+        // The take above already hid the row; repaint once the browser
+        // dialog settles so either outcome lands on the sessions home.
+        void (async () => {
+          try {
+            await kept.prompt();
+            await kept.userChoice;
+          } catch {
+            // A rejected prompt still leaves the row taken and hidden.
+          }
+          render();
+        })();
       },
       onDismiss: () => {
-        dismissBanner();
+        recordDismiss();
         render();
       },
     });

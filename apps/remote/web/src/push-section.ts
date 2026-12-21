@@ -55,8 +55,6 @@ export class PushSection {
       status: row.status,
       note: row.note,
       iosNeedsInstall: isIOSBrowser() && !installed,
-      installable: this.prompts.installable,
-      installed,
       hostLabel: this.state.hostLabel() === "" ? this.state.hostId() : this.state.hostLabel(),
     });
   }
@@ -69,15 +67,6 @@ export class PushSection {
         }
         const row = this.push.state(this.state.hostId());
         void (row.status === "on" ? this.push.turnOff(this.state.hostId()) : this.push.turnOn(this.state.hostId()));
-      },
-      onInstall: () => {
-        const kept = this.prompts.take();
-        if (kept) {
-          void kept.prompt();
-        }
-        if (this.state.route() === "sessions") {
-          this.state.render();
-        }
       },
     });
   }

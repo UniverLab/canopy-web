@@ -169,8 +169,8 @@ its own subscription, so one host never silences another. A tap on a
 graph notification opens the graph after sign-in and the connection; a
 notification the page cannot read appears as a generic Canopy notification.
 On an iPhone or iPad the row instead explains that notifications need
-the app on the home screen, with the steps; where the browser offers
-installation the row carries an **Install app** button instead, and once
+the app on the home screen, with the steps. Installing the app lives in
+the separate install notice above the session list, and once
 installed no install hint appears. When the browser blocked the permission
 the row says so and how to allow it. Guests
 see no row. Signing out removes every push subscription of the browser.
@@ -179,9 +179,10 @@ Above the session list, a signed-in owner also sees a
 short install notice with a **Not now** dismiss button,
 whatever version the host has: where the browser offers
 installation it carries an **Install app** button opening the browser's own
-install dialog, while an iPhone or iPad shows the home-screen steps instead. The
+install dialog, while on an iPhone or iPad the button opens a sheet with
+the home-screen steps and a **Close** button. The
 notice never appears once the page runs as the installed app, while a
-session is open, or after it was dismissed on that browser.
+session is open, or after it was dismissed twice on that browser.
 
 Above the session list, a **Host status** card names the connected host
 and its state (online, offline, or sign-in expired), the sign-in hint,

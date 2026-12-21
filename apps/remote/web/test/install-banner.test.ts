@@ -1,18 +1,21 @@
 // SPDX-License-Identifier: Apache-2.0
-// The install banner: visible to a signed-in owner on the sessions home
-// while installation is on offer (or the iOS steps apply), never when
-// installed, on another route, or after a dismiss — and never gated on
-// the host's push feature, so old hosts show it too.
+// The install row: a signed-in owner on the sessions home sees one Install
+// app row while the browser keeps a deferred prompt (or the iOS steps sheet
+// where it offers none), never when installed, on another route, or after
+// two dismisses — and never gated on the host's push feature, so old hosts
+// show it too.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createShell } from "../src/app.js";
 import type { ShellCallbacks } from "../src/app.js";
 import { CatalogStore } from "../src/catalog.js";
 import {
-  dismissBanner,
-  INSTALL_DISMISSED_KEY,
+  getDismissCount,
+  INSTALL_DISMISS_COUNT_KEY,
+  INSTALL_DISMISS_LIMIT,
   InstallPromptStore,
-  isBannerDismissed,
+  isInstallMuted,
   isPhoneBrowser,
+  recordDismiss,
   renderInstallBanner,
   sharedInstallPromptStore,
   wireInstallBanner,
@@ -81,7 +84,7 @@ describe("isPhoneBrowser", () => {
   });
 });
 
-describe("banner dismissal", () => {
+describe("dismiss counter", () => {
   beforeEach(() => {
     localStorage.clear();
   });
@@ -90,11 +93,29 @@ describe("banner dismissal", () => {
     localStorage.clear();
   });
 
-  it("starts un-dismissed and remembers the tap", () => {
-    expect(isBannerDismissed()).toBe(false);
-    dismissBanner();
-    expect(isBannerDismissed()).toBe(true);
-    expect(localStorage.getItem(INSTALL_DISMISSED_KEY)).toBe("1");
+  it("uses the documented storage key and limit", () => {
+    expect(INSTALL_DISMISS_COUNT_KEY).toBe("canopy.install-dismiss-count");
+    expect(INSTALL_DISMISS_LIMIT).toBe(2);
+  });
+
+  it("starts at zero and mutes after two taps", () => {
+    expect(getDismissCount()).toBe(0);
+    expect(isInstallMuted()).toBe(false);
+    recordDismiss();
+    expect(getDismissCount()).toBe(1);
+    expect(isInstallMuted()).toBe(false);
+    recordDismiss();
+    expect(getDismissCount()).toBe(2);
+    expect(localStorage.getItem(INSTALL_DISMISS_COUNT_KEY)).toBe("2");
+    expect(isInstallMuted()).toBe(true);
+  });
+
+  it("treats garbage as zero", () => {
+    localStorage.setItem(INSTALL_DISMISS_COUNT_KEY, "not-a-number");
+    expect(getDismissCount()).toBe(0);
+    expect(isInstallMuted()).toBe(false);
+    localStorage.setItem(INSTALL_DISMISS_COUNT_KEY, "-3");
+    expect(getDismissCount()).toBe(0);
   });
 });
 
@@ -109,14 +130,13 @@ describe("renderInstallBanner", () => {
     expect(html).toContain('id="install-banner-dismiss"');
   });
 
-  it("gives the home-screen steps with no button on iOS", () => {
+  it("offers the install button on iOS, where it opens the steps sheet", () => {
     const html = renderInstallBanner({ installable: false, ios: true });
-    expect(html).toContain("Add to Home Screen");
-    expect(html).not.toContain('id="install-banner-install"');
+    expect(html).toContain('id="install-banner-install"');
     expect(html).toContain('id="install-banner-dismiss"');
   });
 
-  it("wires install and dismiss, and tolerates the missing iOS button", () => {
+  it("wires install and dismiss", () => {
     const root = document.createElement("div");
     root.innerHTML = renderInstallBanner({ installable: true, ios: false });
     let installed = 0;
@@ -133,25 +153,10 @@ describe("renderInstallBanner", () => {
     root.querySelector<HTMLButtonElement>("#install-banner-dismiss")?.click();
     expect(installed).toBe(1);
     expect(dismissed).toBe(1);
-
-    const ios = document.createElement("div");
-    ios.innerHTML = renderInstallBanner({ installable: false, ios: true });
-    expect(() =>
-      wireInstallBanner(ios, {
-        onInstall: () => {
-          installed += 1;
-        },
-        onDismiss: () => {
-          dismissed += 1;
-        },
-      }),
-    ).not.toThrow();
-    ios.querySelector<HTMLButtonElement>("#install-banner-dismiss")?.click();
-    expect(dismissed).toBe(2);
   });
 });
 
-describe("sessions home install banner", () => {
+describe("sessions home install row", () => {
   let root: HTMLDivElement;
   let shell: ReturnType<typeof createShell>;
 
@@ -211,7 +216,7 @@ describe("sessions home install banner", () => {
 
   const banner = (): HTMLElement | null => root.querySelector(".install-banner");
 
-  it("shows the banner when installable, without the host's push feature", () => {
+  it("shows the row when installable, without the host's push feature", () => {
     shell.showSessions();
     expect(banner()).toBeNull();
     sharedInstallPromptStore.set({ prompt: async () => {} });
@@ -220,7 +225,7 @@ describe("sessions home install banner", () => {
     expect(root.querySelector("#install-banner-install")).not.toBeNull();
   });
 
-  it("hides the banner on the session route and while signed out", () => {
+  it("hides the row on the session route and while signed out", () => {
     sharedInstallPromptStore.set({ prompt: async () => {} });
     shell.showSessions();
     expect(banner()).not.toBeNull();
@@ -231,39 +236,66 @@ describe("sessions home install banner", () => {
     expect(banner()).toBeNull();
   });
 
-  it("hides the banner once installed", () => {
+  it("hides the row once installed", () => {
     sharedInstallPromptStore.set({ prompt: async () => {} });
     stubMatchMedia((query) => query === "(display-mode: standalone)");
     shell.showSessions();
     expect(banner()).toBeNull();
   });
 
-  it("shows the iOS steps with no install button", () => {
-    stubUserAgent("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Mobile/15E148");
-    shell.showSessions();
-    const found = banner();
-    expect(found).not.toBeNull();
-    expect(found?.textContent).toContain("Add to Home Screen");
-    expect(root.querySelector("#install-banner-install")).toBeNull();
-    expect(root.querySelector("#install-banner-dismiss")).not.toBeNull();
-  });
-
-  it("opens the browser dialog once on install tap", () => {
+  it("runs the kept prompt on install tap and hides the row on accept", async () => {
     const prompt = vi.fn(async () => {});
-    sharedInstallPromptStore.set({ prompt });
+    sharedInstallPromptStore.set({
+      prompt,
+      userChoice: Promise.resolve({ outcome: "accepted" }),
+    });
     shell.showSessions();
     root.querySelector<HTMLButtonElement>("#install-banner-install")?.click();
     expect(prompt).toHaveBeenCalledTimes(1);
-    expect(banner()).toBeNull();
+    await vi.waitFor(() => {
+      expect(banner()).toBeNull();
+    });
   });
 
-  it("remembers the dismiss tap and stays hidden on rerender", () => {
+  it("hides the row when the browser dialog is dismissed", async () => {
+    const prompt = vi.fn(async () => {});
+    sharedInstallPromptStore.set({
+      prompt,
+      userChoice: Promise.resolve({ outcome: "dismissed" }),
+    });
+    shell.showSessions();
+    root.querySelector<HTMLButtonElement>("#install-banner-install")?.click();
+    expect(prompt).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => {
+      expect(banner()).toBeNull();
+    });
+  });
+
+  it("mutes the row after two dismiss taps", () => {
     sharedInstallPromptStore.set({ prompt: async () => {} });
     shell.showSessions();
     root.querySelector<HTMLButtonElement>("#install-banner-dismiss")?.click();
-    expect(localStorage.getItem(INSTALL_DISMISSED_KEY)).toBe("1");
+    expect(getDismissCount()).toBe(1);
+    shell.showSessions();
+    expect(banner()).not.toBeNull();
+    root.querySelector<HTMLButtonElement>("#install-banner-dismiss")?.click();
+    expect(isInstallMuted()).toBe(true);
     expect(banner()).toBeNull();
     shell.showSessions();
     expect(banner()).toBeNull();
+  });
+
+  it("opens the steps sheet on iOS and closes it", () => {
+    stubUserAgent("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Mobile/15E148");
+    shell.showSessions();
+    expect(banner()).not.toBeNull();
+    expect(root.querySelector("#install-banner-install")).not.toBeNull();
+    root.querySelector<HTMLButtonElement>("#install-banner-install")?.click();
+    const sheet = root.querySelector('[data-sheet="install"]');
+    expect(sheet).not.toBeNull();
+    expect(sheet?.textContent).toContain("Add to Home Screen");
+    expect(sheet?.textContent).toContain("Share");
+    root.querySelector<HTMLButtonElement>("#install-close")?.click();
+    expect(root.querySelector('[data-sheet="install"]')).toBeNull();
   });
 });
