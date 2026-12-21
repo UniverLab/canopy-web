@@ -15,6 +15,11 @@ and Home back to the session list. Choosing a session switches to it without
 reloading; a failed or retrying connection still shows as a one-line strip
 above the session bar. Escape or a tap outside closes the menu.
 
+While a session is still attaching, the terminal pane shows a dark
+honeycomb instead of a spinner: tapping or dragging it sends light ripples
+across the cells, and the real connection state sits as a small quiet line
+at the bottom-left.
+
 A sideways swipe (at least 60 px, quick and mostly horizontal) moves
 between the session and its host's graphs list without reloading; the
 edge handle and the Session/Graphs tabs offer the same switch, and only
@@ -153,7 +158,10 @@ name; a row moves as its status changes, with no reload.
 Tapping a row opens the graph: the same plate the catalogue draws, with
 the running node lit, the passed and failed nodes badged, and the queue
 below it as a checklist that ticks as specs finish. The plate is a pan and
-zoom canvas at every size. Error edges (the dotted recovery links) stay
+zoom canvas at every size. While the graphs list or a graph's drawing is
+still on its way, the stage shows the same dark honeycomb with a small
+quiet status line instead of a spinner, and it answers to taps the same
+way. Error edges (the dotted recovery links) stay
 hidden unless the Show error edges checkbox above the plate is ticked;
 the choice is remembered on the device. Leaving the view (back,
 another tab, a hidden page) stops the live updates; returning resumes
