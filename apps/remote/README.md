@@ -23,8 +23,10 @@ a text field are ignored, so scrolling never switches panes. The first
 visit shows a one-time "Swipe to graphs" hint until the first swipe or
 Skip. Escape or the back button returns to the previous pane.
 
-The key bar under the terminal carries what a phone keyboard lacks. Ctrl and
-Shift are one-shot modifiers: a tap arms the key and opens the keyboard, the
+The key bar under the terminal carries what a phone keyboard lacks: Esc,
+Tab, Shift, and Ctrl on the left, and the arrows in an inverted T with
+Backspace, Enter, and Paste on the right. Ctrl and Shift are one-shot
+modifiers: a tap arms the key and opens the keyboard, the
 next key goes out with it, and a second tap disarms it. On a phone, only
 Ctrl, Shift, and a tap on the terminal pane open the keyboard; other bar keys
 keep a dismissed keyboard closed, and you can always reopen it with Ctrl,
