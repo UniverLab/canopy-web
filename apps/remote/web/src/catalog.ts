@@ -7,7 +7,7 @@
 import type { Catalog, CatalogCli, CatalogProject, CatalogPreset, CatalogSkill } from "./protocol.js";
 
 export function emptyCatalog(): Catalog {
-  return { clis: [], projects: [], presets: [], skills: [] };
+  return { clis: [], projects: [], presets: [], skills: [], stt: false };
 }
 
 export class CatalogStore {
@@ -79,6 +79,11 @@ export class CatalogStore {
 
   get skills(): CatalogSkill[] {
     return this.catalog.skills;
+  }
+
+  /** The single UI gate for dictation: only an explicit true from the host counts. */
+  get stt(): boolean {
+    return this.catalog.stt === true;
   }
 
   snapshot(): Catalog {

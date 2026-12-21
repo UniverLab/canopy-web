@@ -691,7 +691,7 @@ test("gives the terminal pane the freed height at 360x640", async ({ page }) => 
     };
   });
   // The pane stands taller than the fitted terminal it holds: the floor
-  // engaged, so the terminal took height instead of a second input.
+  // engaged, so the terminal took the freed height.
   expect(layout.visualHeight).toBeGreaterThan(0);
   expect(layout.paneHeight - layout.chrome).toBeGreaterThan(layout.visualHeight);
   // ...while every key and the whole size row stay inside the viewport.
@@ -700,8 +700,9 @@ test("gives the terminal pane the freed height at 360x640", async ({ page }) => 
     expect(bottom).toBeLessThanOrEqual(640);
   }
   expect(layout.sizeBottom).toBeLessThanOrEqual(640);
-  // xterm's hidden textarea is the only text input left in the view.
-  expect(layout.textareas).toBe(1);
+  // Two text inputs share the view: xterm's hidden helper textarea and
+  // the quick input's native textarea above the keybar.
+  expect(layout.textareas).toBe(2);
   expect(layout.helperTextareas).toBe(1);
 });
 

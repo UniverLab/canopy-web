@@ -326,6 +326,16 @@ const SHELF_UNION_BUDGET = 3_072;
  * 12 KiB gzip limit.
  */
 const HOME_DEMO_BUDGET = 4_096;
+/**
+ * Allowance for the mobile quick-input and dictation spec (the transcribe
+ * and transcribed frames, the MediaRecorder capture with its 120 s cap
+ * and 2 MiB guard, the quick-input bar with its Send path, and the mic
+ * beside Send here and in the Prompt Builder): added in the feature
+ * commit like HOME_DEMO_BUDGET — the controller, the bar and their
+ * styles all ride the main bundle. The deterministic gate measures the
+ * true delta.
+ */
+const DICTATION_BUDGET = 6_144;
 /** The budget the lazy guest chunk is allowed, gzip bytes of JS. */
 const GUEST_BUDGET = 6_144;
 /**
@@ -474,7 +484,8 @@ describe("the remote's bundle", () => {
         PUSH_BUDGET +
         HOST_STATUS_BUDGET +
         SHELF_UNION_BUDGET +
-        HOME_DEMO_BUDGET,
+        HOME_DEMO_BUDGET +
+        DICTATION_BUDGET,
     );
     expect(guestJs, JSON.stringify(report)).toBeLessThanOrEqual(GUEST_BUDGET + GUEST_INVITE_BUDGET + TAIL_PIN_BUDGET);
     expect(editorJs, JSON.stringify(report)).toBeLessThanOrEqual(EDITOR_BUDGET);

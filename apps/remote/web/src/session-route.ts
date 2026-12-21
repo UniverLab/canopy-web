@@ -19,14 +19,16 @@ import {
   ModifierLatches,
   textBytesWithModifiers,
 } from "./modifiers.js";
+import type { CatalogStore } from "./catalog.js";
+import { SessionClose } from "./session-close.js";
 import { SessionLoadingHive } from "./session-loading.js";
-import { newReqId } from "./protocol.js";
 import { convergeOpenSessionName, pageVisible, type SessionStore } from "./sessions.js";
 import type { ShelfHandle } from "./shelf-controller.js";
 import { esc } from "./sheet.js";
 import { dropIdleFocus, followKeyboard, openPhoneKeyboard } from "./phone-keyboard.js";
 import { TerminalView } from "./terminal.js";
 import type { TerminalFactory } from "./terminal.js";
+import { QuickInputBar } from "./quick-input.js";
 import {
   latestHidden,
   termControlsHtml,
@@ -61,6 +63,10 @@ export interface SessionRouteCallbacks {
    * connected" and re-arms the confirm.
    */
   onKill: (req: string) => boolean;
+  /** The quick bar's Send: one line exactly as typed; absent without a channel. */
+  onSendTyped?: (text: string) => boolean;
+  /** The quick bar's mic: a transcribe frame for the host's BYO STT. */
+  onTranscribe?: (req: string, mime: string, dataB64: string) => boolean;
   onLeaveSession: () => void;
   /** The route mounted on a visible page: send attach for the open session. */
   onAttach: (id: string) => void;
@@ -86,6 +92,10 @@ export interface SessionRouteDeps {
   shelf: ShelfHandle | null;
   /** The session list: opening a session clears its owner notification. */
   store?: SessionStore;
+  /** The host catalog: its stt flag gates the quick bar's mic. */
+  catalog?: CatalogStore | null;
+  /** Guests never see the mic; the owner shell leaves this unset. */
+  guest?: boolean;
 }
 
 export class SessionRoute {
@@ -101,6 +111,7 @@ export class SessionRoute {
   private readonly terminalFactory: TerminalFactory;
   private readonly shelf: ShelfHandle | null;
   private readonly store: SessionStore | undefined;
+  private readonly quickBar: QuickInputBar;
   private readonly callbacks: SessionRouteCallbacks;
   private readonly hooks: SessionRouteHooks;
   // The one-shot Ctrl/Shift latches for the open session, released on
@@ -123,10 +134,8 @@ export class SessionRoute {
   // The one-shot spawn confirmation: set by sheetSpawned, consumed by the
   // session view's first render, so it shows exactly once.
   private spawnFlash: string | null = null;
-  // The Close button's two-tap confirm: closeTimer runs the 4 s window,
-  // killReq names the kill{req} in flight so its error can find it.
-  private closeTimer: ReturnType<typeof setTimeout> | null = null;
-  private killReq: string | null = null;
+  // The Close button's two-tap confirm and the kill{req} in flight.
+  private readonly closer: SessionClose;
   private loading = new SessionLoadingHive();
   // Attached while the route is mounted on a visible page; a show
   // re-attaches through one coalesced timer so quick hide/show toggles
@@ -147,6 +156,22 @@ export class SessionRoute {
     this.terminalFactory = deps.terminalFactory;
     this.shelf = deps.shelf;
     this.store = deps.store;
+    // The quick input above the keybar: its bar owns the pinned-open
+    // state, so a tap pins it open or shut across renders.
+    this.quickBar = new QuickInputBar({
+      catalog: deps.catalog ?? null,
+      guest: deps.guest ?? false,
+      onSend: (text) => {
+        this.termControls?.assertNow();
+        return this.callbacks.onSendTyped?.(text) ?? false;
+      },
+      onTranscribe: (req, mime, dataB64) => this.callbacks.onTranscribe?.(req, mime, dataB64) ?? false,
+    });
+    this.closer = new SessionClose({
+      root: () => this.root,
+      onKill: (req) => this.callbacks.onKill(req),
+      exitText: (text) => this.exitText(text),
+    });
     this.callbacks = callbacks;
     this.hooks = hooks;
   }
@@ -305,6 +330,7 @@ export class SessionRoute {
       </div>
       ${termControlsHtml()}
       <div class="upload-tray" id="upload-tray" hidden></div>
+      ${this.quickBar.html()}
       <div class="keybar" id="keybar"></div>
       ${termSizeHtml(this.sessionId, this.terminalView?.ownedSize()?.cols ?? null)}
     </${frame}>`;
@@ -333,7 +359,7 @@ export class SessionRoute {
       this.shelfIcon = mountMorphSlot(filesIcon, "folder");
     }
     this.root.querySelector("#session-back")?.addEventListener("click", () => this.callbacks.onLeaveSession());
-    this.root.querySelector("#session-close")?.addEventListener("click", () => this.onCloseTap());
+    this.root.querySelector("#session-close")?.addEventListener("click", () => this.closer.tap());
     // The Files sheet only exists behind hello.features "shelf"; the
     // button itself is rendered hidden and syncFilesBadge reveals it.
     this.root.querySelector("#session-files")?.addEventListener("click", () => {
@@ -351,6 +377,8 @@ export class SessionRoute {
       onCopy: () => this.openCopy(),
     });
     this.termControls = controls;
+    // The quick input wires its toggle and bar after every render.
+    this.quickBar.wire(this.root);
     // A tap on the terminal takes the size back after a foreign one (and
     // is a no-op otherwise): the pane outlives terminal remounts, so one
     // delegated listener covers the whole session view.
@@ -445,11 +473,10 @@ export class SessionRoute {
 
   teardown(): void {
     this.loading.drop();
-    if (this.closeTimer !== null) {
-      globalThis.clearTimeout(this.closeTimer);
-      this.closeTimer = null;
-    }
-    this.killReq = null;
+    this.closer.reset();
+    // Leaving the view stops any dictation in flight: the mic releases
+    // and nothing is sent.
+    this.quickBar.dispose();
     this.keyboardDispose?.();
     this.keyboardDispose = null;
     this.termControls?.dispose();
@@ -481,6 +508,20 @@ export class SessionRoute {
       return;
     }
     this.hooks.openBuilder();
+  }
+
+  /**
+   * A `transcribed` reply for the quick bar: true when it answers the
+   * bar's pending request — the text lands in its textarea for review,
+   * never in the terminal.
+   */
+  handleTranscribed(req: string, text: string): boolean {
+    return this.quickBar.handleTranscribed(req, text);
+  }
+
+  /** An `error` reply matching the quick bar's pending transcribe request. */
+  handleTranscribeError(req: string | null, message: string): boolean {
+    return this.quickBar.handleError(req, message);
   }
 
   ensureTerminal(id: string, cols: number, rows: number): void {
@@ -588,78 +629,17 @@ export class SessionRoute {
     this.exitText(`exited (${code})`);
   }
 
-  // The Close button's two taps: the first arms the "Close?" confirm for
-  // four seconds, the second sends kill{req,id} and holds the button
-  // disabled until the host answers or the session leaves. A send that
-  // never left re-arms with "Not connected".
-  private onCloseTap(): void {
-    const button = this.root.querySelector<HTMLButtonElement>("#session-close");
-    if (button === null || button.disabled) {
-      return;
-    }
-    if (this.closeTimer === null) {
-      this.armClose();
-      return;
-    }
-    globalThis.clearTimeout(this.closeTimer);
-    this.closeTimer = null;
-    button.disabled = true;
-    const req = newReqId();
-    // Set before the send: a fast host answers ok/exited/session_removed
-    // or the error synchronously, and the reply must find its req.
-    this.killReq = req;
-    if (this.callbacks.onKill(req)) {
-      return;
-    }
-    this.killReq = null;
-    this.exitText("Not connected");
-    this.armClose();
-  }
-
-  private armClose(): void {
-    const button = this.root.querySelector<HTMLButtonElement>("#session-close");
-    if (button === null) {
-      return;
-    }
-    button.disabled = false;
-    button.classList.add("confirm");
-    button.innerHTML = `${icon("x")}<span>Close?</span>`;
-    this.closeTimer = globalThis.setTimeout(() => this.disarmClose(), 4000);
-  }
-
-  private disarmClose(): void {
-    if (this.closeTimer !== null) {
-      globalThis.clearTimeout(this.closeTimer);
-      this.closeTimer = null;
-    }
-    const button = this.root.querySelector<HTMLButtonElement>("#session-close");
-    if (button === null) {
-      return;
-    }
-    button.classList.remove("confirm");
-    button.innerHTML = icon("x");
-    button.disabled = false;
-  }
-
   /**
    * An error frame matching the pending kill's req: the button re-arms
    * and the host's message lands on the exit badge. True when consumed.
    */
   killError(req: string | null, message: string): boolean {
-    if (this.killReq === null || req !== this.killReq) {
-      return false;
-    }
-    this.killReq = null;
-    this.disarmClose();
-    this.exitText(message);
-    return true;
+    return this.closer.consumeError(req, message);
   }
 
   /** This device sent the kill whose session_removed just arrived. */
   wasKillPending(): boolean {
-    const pending = this.killReq !== null;
-    this.killReq = null;
-    return pending;
+    return this.closer.takePending();
   }
 
   private exitText(text: string): void {

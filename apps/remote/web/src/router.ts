@@ -39,6 +39,7 @@ import {
   parseShelfAdded,
   parseShelfRemoved,
   parseSpawned,
+  parseTranscribed,
 } from "./protocol.js";
 import type { ResumableSession, ScheduledItem } from "./protocol.js";
 import type { SessionController } from "./session.js";
@@ -61,6 +62,8 @@ export interface RouterShell {
   sessionResized?: (id: string, cols: number, rows: number) => void;
   sheetSpawned: (req: string, id: string) => void;
   sheetComposed: (req: string, text: string) => void;
+  /** A `transcribed` reply to a dictation request; absent on the guest view. */
+  sheetTranscribed?: (req: string, text: string) => void;
   sheetScheduled: (req: string, item: ScheduledItem) => void;
   sheetScheduledList: (req: string, items: ScheduledItem[]) => void;
   sheetOk: (req: string) => void;
@@ -216,6 +219,14 @@ export function createFrameRouter(deps: FrameRouterDeps): FrameRouter {
     const composed = parseComposed(frame);
     if (composed) {
       shell.sheetComposed(composed.req, composed.text);
+      return;
+    }
+    // Dictation answers its own pending request: the consumer whose req
+    // matches fills its textarea for review. Guests never send dictation,
+    // so their stub drops it here.
+    const transcribed = parseTranscribed(frame);
+    if (transcribed) {
+      shell.sheetTranscribed?.(transcribed.req, transcribed.text);
       return;
     }
     const scheduled = parseScheduled(frame);

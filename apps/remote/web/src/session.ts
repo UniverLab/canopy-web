@@ -18,6 +18,7 @@ import {
   buildResizeRelease,
   buildScheduledCancel,
   buildScheduledList,
+  encodeTranscribe,
 } from "./protocol.js";
 import type { OutFrame, PromptDraft } from "./protocol.js";
 
@@ -100,6 +101,13 @@ export class SessionController {
       return false;
     }
     return this.callbacks.send(buildPromptDraft(req, this.openId, draft));
+  }
+
+  // Browser dictation: captured audio goes out over this same E2E
+  // channel as a transcribe frame — never through a Worker — and the
+  // host answers transcribed{req,text}. Channel-level, not session-bound.
+  sendTranscribe(req: string, mime: string, dataB64: string): boolean {
+    return this.callbacks.send(encodeTranscribe(req, mime, dataB64));
   }
 
   // The Builder's scheduling path: the same draft, delivered at fireAt.

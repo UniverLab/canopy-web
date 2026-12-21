@@ -67,6 +67,7 @@ const joinBytes = (chunks: Uint8Array[]): Uint8Array => {
 const textOf = (chunks: Uint8Array[]): string => new TextDecoder().decode(joinBytes(chunks));
 
 const CATALOG = {
+  stt: true,
   clis: [
     { cli: "muse", label: "Muse", models: ["spark", "core"], yolo: true },
     { cli: "claude", label: "Claude", models: [] },
@@ -293,6 +294,7 @@ function main(): void {
       mime?: string;
       part?: number;
       data?: string;
+      data_b64?: string;
       cols?: number;
       rows?: number;
       fire_at?: string;
@@ -450,6 +452,10 @@ function main(): void {
     } else if (frame.t === "compose") {
       const draft = frame.draft ?? { sections: [], skills: [] };
       deliver({ t: "composed", req: frame.req, text: composeText(draft) });
+    } else if (frame.t === "transcribe" && typeof frame.req === "string") {
+      // The fake host's BYO STT: a fixed reply for the browser's audio,
+      // answered on the same E2E channel like the real host.
+      deliver({ t: "transcribed", req: frame.req, text: "smoke dictation" });
     } else if (frame.t === "prompt" && typeof frame.req === "string") {
       if (promptError) {
         deliver({ t: "error", req: frame.req, code: promptError.code, message: promptError.message });
@@ -560,6 +566,7 @@ function main(): void {
       onCompose: (draft, req) => send(JSON.stringify({ t: "compose", req, draft })),
       onSendDraft: (draft, req) => controller.sendPromptDraft(draft, req),
       onSendTyped: (text) => controller.sendInputText(text),
+      onTranscribe: (req, mime, dataB64) => controller.sendTranscribe(req, mime, dataB64),
       onSchedule: (draft, fireAt, req) => controller.sendPromptSchedule(draft, fireAt, req),
       onScheduledList: (req) => controller.sendScheduledList(req),
       onScheduledCancel: (scheduleId, req) => controller.sendScheduledCancel(scheduleId, req),

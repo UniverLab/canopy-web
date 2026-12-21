@@ -67,6 +67,8 @@ export interface ShellCallbacks {
   onSendDraft: (draft: PromptDraft, req: string) => boolean;
   /** One line exactly as typed, through the input frame (no req lands). */
   onSendTyped: (text: string, req: string) => boolean;
+  /** Browser dictation audio for the host's BYO STT; false when unsent. */
+  onTranscribe?: (req: string, mime: string, dataB64: string) => boolean;
   onSchedule: (draft: PromptDraft, fireAt: string, req: string) => boolean;
   onScheduledList: (req: string) => boolean;
   onScheduledCancel: (scheduleId: string, req: string) => boolean;
@@ -136,6 +138,8 @@ export interface Shell {
   graphControlError: (req: string | null, message: string) => boolean;
   sheetSpawned: (req: string, id: string) => void;
   sheetComposed: (req: string, text: string) => void;
+  /** A `transcribed` reply to a dictation request, routed by pending req. */
+  sheetTranscribed: (req: string, text: string) => void;
   sheetScheduled: (req: string, item: ScheduledItem) => void;
   sheetScheduledList: (req: string, items: ScheduledItem[]) => void;
   sheetOk: (req: string) => void;

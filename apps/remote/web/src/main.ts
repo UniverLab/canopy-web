@@ -192,6 +192,7 @@ async function main(): Promise<void> {
       onCompose: (draft, req) => manager?.send(buildCompose(req, draft)) ?? false,
       onSendDraft: (draft, req) => controller.sendPromptDraft(draft, req),
       onSendTyped: (text) => controller.sendInputText(text),
+      onTranscribe: (req, mime, dataB64) => controller.sendTranscribe(req, mime, dataB64),
       onSchedule: (draft, fireAt, req) => controller.sendPromptSchedule(draft, fireAt, req),
       onScheduledList: (req) => controller.sendScheduledList(req),
       onScheduledCancel: (scheduleId, req) => controller.sendScheduledCancel(scheduleId, req),

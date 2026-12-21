@@ -17,6 +17,7 @@ import {
   readRawComposer,
   saveComposer,
 } from "./builder-composer.js";
+import { MicControl, micVisible } from "./dictation.js";
 import { TYPED_NO_SCHEDULE } from "./builder-typed.js";
 import { wireDraft } from "./draft.js";
 import type { DraftStorage } from "./draft.js";
@@ -43,6 +44,8 @@ export interface BuilderCallbacks {
   /** List the open session's pending schedules; the shell knows the id. */
   onScheduledList: (req: string) => boolean;
   onScheduledCancel: (scheduleId: string, req: string) => boolean;
+  /** The composer's mic: a transcribe frame for the host's BYO STT. */
+  onTranscribe?: (req: string, mime: string, dataB64: string) => boolean;
 }
 
 interface BuilderState {
@@ -100,13 +103,25 @@ export class Builder {
   private readonly callbacks: BuilderCallbacks;
   private readonly storage: DraftStorage | null | undefined;
   private readonly sheet: Sheet;
+  // The host catalog gates the composer's mic; the guest flow never
+  // constructs a Builder, and its tests pass guest explicitly.
+  private readonly catalog: CatalogStore;
+  private readonly guest: boolean;
+  private mic: MicControl | null = null;
+  private micRendered = false;
+  private unsubscribeCatalog: (() => void) | null = null;
   private state: BuilderState = freshState();
   private body: HTMLElement | null = null;
   private initialized = false;
 
-  // The catalog stays a constructor argument (ignored): the callers in
-  // app.ts, main.ts and fake-host.ts pass it unchanged.
-  constructor(_catalog: CatalogStore, callbacks: BuilderCallbacks, storage?: DraftStorage | null) {
+  constructor(
+    catalog: CatalogStore,
+    callbacks: BuilderCallbacks,
+    storage?: DraftStorage | null,
+    opts?: { guest?: boolean },
+  ) {
+    this.catalog = catalog;
+    this.guest = opts?.guest ?? false;
     this.callbacks = callbacks;
     this.storage = storage;
     this.sheet = new Sheet({ kind: "builder", title: "Prompt Builder" }, () => this.close());
@@ -142,19 +157,42 @@ export class Builder {
     this.initialized = true;
     this.body = this.sheet.mount(parent);
     this.render();
+    this.unsubscribeCatalog?.();
+    this.unsubscribeCatalog = this.catalog.subscribe(() => {
+      if (!this.sheet.isOpen) {
+        return;
+      }
+      if (this.micRendered !== micVisible(this.catalog.stt, this.guest)) {
+        this.render();
+      }
+    });
     this.requestScheduledList();
   }
 
   // Closing keeps the draft: memory and sessionStorage both still hold it.
+  // A recording in flight stops and discards: unmount releases the mic.
   close(): void {
+    this.unsubscribeCatalog?.();
+    this.unsubscribeCatalog = null;
     this.state.choiceOpen = false;
     this.state.scheduleRow = false;
     this.state.sendReq = null;
     this.state.scheduleReq = null;
     this.state.listReq = null;
     this.state.cancelReq = null;
+    this.mic?.dispose();
+    this.mic = null;
     this.body = null;
     this.sheet.close();
+  }
+
+  /**
+   * A `transcribed` reply for the composer: true when it answers the
+   * mic's pending request — the text lands in the textarea for review,
+   * never in the terminal.
+   */
+  handleTranscribed(req: string, text: string): boolean {
+    return this.mic?.handleTranscribed(req, text) ?? false;
   }
 
   handleOk(req: string): boolean {
@@ -207,6 +245,9 @@ export class Builder {
   }
 
   handleError(message: string, req: string | null): boolean {
+    if (this.mic?.handleError(req, message)) {
+      return true;
+    }
     const sendMatch = this.state.sendReq !== null && (req === null || this.state.sendReq === req);
     const scheduleMatch =
       this.state.scheduleReq !== null && (req === null || this.state.scheduleReq === req);
@@ -263,9 +304,53 @@ export class Builder {
         ${this.scheduledHtml()}
         <p class="sheet-error" id="builder-error" role="alert"${this.state.error === null ? " hidden" : ""}>${esc(this.state.error ?? "")}</p>
         ${this.choiceHtml()}
+        ${this.micStatusHtml()}
         <p class="builder-status" id="builder-schedule-status" role="status"${this.state.scheduleStatus === null ? " hidden" : ""}>${esc(this.state.scheduleStatus ?? "")}</p>
       </form>`;
     this.wire();
+    this.syncMic();
+  }
+
+  // The mic beside Send: only behind the dictation gate (host stt, never
+  // a guest, MediaRecorder present). Guests never reach the composer at
+  // all; the flag keeps the gate testable and explicit.
+  private micHtml(): string {
+    if (!micVisible(this.catalog.stt, this.guest)) {
+      return "";
+    }
+    return `<button type="button" id="builder-mic" aria-label="Dictate with microphone">Mic</button>
+          <button type="button" id="builder-mic-cancel" hidden>Cancel</button>`;
+  }
+
+  private micStatusHtml(): string {
+    if (!micVisible(this.catalog.stt, this.guest)) {
+      return "";
+    }
+    return `<p class="builder-status" id="builder-mic-status" role="status" hidden></p>`;
+  }
+
+  private syncMic(): void {
+    if (this.body === null) {
+      return;
+    }
+    const visible = micVisible(this.catalog.stt, this.guest);
+    this.micRendered = visible;
+    if (!visible) {
+      this.mic?.dispose();
+      this.mic = null;
+      return;
+    }
+    if (this.mic === null) {
+      this.mic = new MicControl(
+        (req, mime, dataB64) => this.callbacks.onTranscribe?.(req, mime, dataB64) ?? false,
+      );
+    }
+    this.mic.bind({
+      button: this.body.querySelector<HTMLButtonElement>("#builder-mic"),
+      cancel: this.body.querySelector<HTMLButtonElement>("#builder-mic-cancel"),
+      status: this.body.querySelector<HTMLElement>("#builder-mic-status"),
+      input: this.body.querySelector<HTMLTextAreaElement>("#builder-text"),
+    });
   }
 
   // The session's pending schedules, once the list has loaded with
@@ -295,11 +380,13 @@ export class Builder {
   // The Send choice dialog: Send now or Schedule, with the scheduling
   // date row above the buttons once scheduling starts. While it is open,
   // Send itself is gone, so the schedule path never sends immediately.
-  // Closed, the form holds only the one Send button.
+  // Closed, the form holds only the one Send button. The mic sits beside
+  // Send in both states so dictation is one tap away.
   private choiceHtml(): string {
     if (!this.state.choiceOpen) {
       return `
         <div class="sheet-actions">
+          ${this.micHtml()}
           <button type="button" class="primary" id="builder-send">Send</button>
         </div>`;
     }
@@ -307,6 +394,7 @@ export class Builder {
         <div class="builder-choice" id="builder-choice" role="dialog" aria-label="Send or schedule">
           ${this.scheduleRowHtml()}
           <div class="sheet-actions">
+            ${this.micHtml()}
             ${this.choiceActionsHtml()}
           </div>
         </div>`;

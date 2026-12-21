@@ -69,6 +69,7 @@ export function termControlsHtml(): string {
           aria-label="Show terminal keys"
           title="Show or hide the terminal keys"
         >${icon("keyboard")}<span>Keys</span></button>
+        <button type="button" id="term-quickinput" aria-pressed="false" aria-label="Show quick input" title="Show or hide the quick input">${icon("cornerDownLeft")}<span>Quick</span></button>
         <button type="button" id="term-builder" aria-label="Builder">${icon("blocks")}<span>Builder</span></button>
         <button type="button" id="term-copy" aria-label="Copy text" title="Copy text from the terminal">${icon("copy")}</button>${fullscreen}
       </div>`;

@@ -62,6 +62,16 @@ Shift, or a pane tap. While the keyboard is up the session view follows it:
 the terminal and the key bar stay above it and the pane keeps its last rows in
 view, with the session bar, terminal controls and size row stepping aside.
 
+**Quick input** is a one-line native text area above the key bar, open on
+phones and behind the Quick toggle on wide screens: type (or dictate with
+the phone keyboard's own key) and Send submits the line exactly as typed,
+then clears. When the host transcribes browser audio, a Mic button sits
+beside Send here and in the Prompt Builder: one tap records with a live
+timer (two minutes at most, Cancel discards), the audio travels peer to
+peer over the session channel to the host's own transcription, and the
+returned text lands in the text area for review — never straight into the
+session. Guests never see the Mic.
+
 **Paste text** reads the clipboard and types it into the session with nothing
 submitted, so you can review it before pressing Enter. Pasted text with line
 breaks goes out wrapped while the session has bracketed paste on, and asks

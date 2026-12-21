@@ -33,6 +33,7 @@ import { SessionGraphsPane } from "./session-graphs-pane.js";
 import { renderGraphsList } from "./graphs-list.js";
 import { defaultDeviceLabel } from "./pairing.js";
 import type { ResumableSession, ScheduledItem } from "./protocol.js";
+import { newReqId } from "./protocol.js";
 import type { OnlineHost } from "./relay.js";
 import type { SessionStore } from "./sessions.js";
 import { SessionRoute } from "./session-route.js";
@@ -90,6 +91,7 @@ export function createShell(
     onCompose: (draft, req) => callbacks.onCompose(draft, req),
     onSend: (draft, req) => callbacks.onSendDraft(draft, req),
     onSendTyped: (text, req) => callbacks.onSendTyped(text, req),
+    onTranscribe: (req, mime, dataB64) => callbacks.onTranscribe?.(req, mime, dataB64) ?? false,
     onSchedule: (draft, fireAt, req) => callbacks.onSchedule(draft, fireAt, req),
     onScheduledList: (req) => callbacks.onScheduledList(req),
     onScheduledCancel: (scheduleId, req) => callbacks.onScheduledCancel(scheduleId, req),
@@ -424,13 +426,15 @@ export function createShell(
   );
   const sessionRoute = new SessionRoute(
     root,
-    { terminalFactory, shelf, store },
+    { terminalFactory, shelf, store, catalog },
     {
       onKeyPress: (bytes) => callbacks.onKeyPress(bytes),
       onTerminalInput: (bytes) => callbacks.onTerminalInput(bytes),
       onControlSize: (cols, rows) => callbacks.onControlSize(cols, rows),
       onReleaseSize: () => callbacks.onReleaseSize(),
       onKill: (req) => callbacks.onKill(req),
+      onSendTyped: (text) => callbacks.onSendTyped(text, newReqId()),
+      onTranscribe: (req, mime, dataB64) => callbacks.onTranscribe?.(req, mime, dataB64) ?? false,
       onLeaveSession: () => callbacks.onLeaveSession(),
       onAttach: (id) => callbacks.onAttachSession?.(id),
       onDetach: (id) => callbacks.onDetachSession?.(id),
@@ -723,6 +727,13 @@ export function createShell(
     },
     // The composer has no preview surface: composed text has nowhere to land.
     sheetComposed(): void {},
+    // Dictation answers its own pending request: the quick bar or the
+    // composer whose req matches fills its textarea for review.
+    sheetTranscribed(req: string, text: string): void {
+      if (!builder.handleTranscribed(req, text)) {
+        sessionRoute.handleTranscribed(req, text);
+      }
+    },
     sheetScheduled(req: string, item: ScheduledItem): void {
       builder.handleScheduled(req, item);
     },
@@ -733,7 +744,7 @@ export function createShell(
       builder.handleOk(req);
     },
     sheetError(message: string, req: string | null, code: string): void {
-      if (!builder.handleError(message, req)) {
+      if (!builder.handleError(message, req) && !sessionRoute.handleTranscribeError(req, message)) {
         newDialog.handleError(message, req, code);
       }
     },

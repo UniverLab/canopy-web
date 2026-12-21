@@ -398,8 +398,9 @@ describe("createShell", () => {
     expect(main.querySelector("#term-pane")).not.toBeNull();
     expect(main.querySelectorAll("#keybar .key").length).toBe(11);
     expect(main.querySelector("#term-builder")).not.toBeNull();
-    // The terminal is the only text input: no textarea below it.
-    expect(main.querySelector("textarea")).toBeNull();
+    // The quick input sits above the keybar with its native textarea and Send.
+    expect(main.querySelector("#quick-input-text")).not.toBeNull();
+    expect(main.querySelector("#quick-input-send")).not.toBeNull();
     // Full screen: the header and the footer stay out while a session is
     // open, and the hamburger opens the session menu.
     expect(root.querySelector(".topbar")).toBeNull();
@@ -523,8 +524,9 @@ describe("createShell", () => {
     keys[0]?.click();
     expect(calls.keys.map((bytes) => [...bytes])).toEqual([[0x1b]]);
 
-    // The terminal is the only text input: no textarea below it.
-    expect(root.querySelector("textarea")).toBeNull();
+    // The quick input sits above the keybar with its native textarea and Send.
+    expect(root.querySelector("#quick-input-text")).not.toBeNull();
+    expect(root.querySelector("#quick-input-send")).not.toBeNull();
 
     // The Builder button lives in the controls row and opens the sheet.
     const builder = query<HTMLButtonElement>("#term-builder");

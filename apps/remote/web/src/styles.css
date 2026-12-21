@@ -940,6 +940,54 @@ label > textarea {
   white-space: nowrap;
 }
 
+/* The mobile quick input directly above the keybar: a native textarea for
+ * typed or keyboard-dictated prompts, Send through the onSendTyped path,
+ * and the optional mic slot (Mic/Stop plus Cancel) with its timer line.
+ * Hidden until the phone layout or the Quick toggle opens it. */
+.quick-input {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.4rem;
+}
+
+.quick-input[hidden] {
+  display: none;
+}
+
+.quick-input-field {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+.quick-input-label {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.quick-input textarea {
+  min-height: 2.75rem;
+  resize: none;
+}
+
+.quick-input button {
+  flex: none;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+}
+
+.quick-input-status {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.quick-input-status[hidden] {
+  display: none;
+}
+
 /* The terminal card plus the latest button floating over its
  * bottom-right corner: the stage is the positioning box, so the button
  * stays put while the pane scrolls beneath it. It only shows once the view
@@ -1205,11 +1253,11 @@ label > textarea {
     padding-bottom: 0;
   }
 
-  /* Eight 44 px controls no longer fit 328 px once the copy button
-   * joins the row beside the fullscreen and both attach buttons, and a
-   * wrapped second row would cost the terminal a row: the row stays one
-   * row tall and scrolls sideways instead, reaching the last button with
-   * a swipe. The tight gap keeps the swipe to a stub. */
+  /* Nine 44 px controls no longer fit 328 px once the copy and quick
+   * buttons join the row beside the fullscreen and both attach buttons,
+   * and a wrapped second row would cost the terminal a row: the row stays
+   * one row tall and scrolls sideways instead, reaching the last button
+   * with a swipe. The tight gap keeps the swipe to a stub. */
   .term-controls {
     gap: 0.15rem;
     flex-wrap: nowrap;
@@ -1219,8 +1267,16 @@ label > textarea {
   /* The labelled controls go icon-only on a phone: the aria-label (and
    * the title tooltip) names them, so no word overflows its button. */
   #term-builder span,
-  #term-keys span {
+  #term-keys span,
+  #term-quickinput span {
     display: none;
+  }
+
+  /* The quick input keeps the phone's tight rhythm: the textarea fills
+   * the row with Send beside it, the mic pair under them, and the timer
+   * line full-width below. */
+  .quick-input {
+    gap: 0.4rem;
   }
 
   .keybar {
