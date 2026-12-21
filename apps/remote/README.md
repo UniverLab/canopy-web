@@ -18,9 +18,10 @@ above the session bar. Escape or a tap outside closes the menu.
 A sideways swipe (at least 60 px, quick and mostly horizontal) moves
 between the session and its host's graphs list without reloading; the
 edge handle and the Session/Graphs tabs offer the same switch, and only
-the visible session stays attached. The first visit shows a one-time
-"Swipe to graphs" hint until the first swipe or Skip. Escape returns to
-the session.
+the visible session stays attached. Swipes starting in the terminal or
+a text field are ignored, so scrolling never switches panes. The first
+visit shows a one-time "Swipe to graphs" hint until the first swipe or
+Skip. Escape or the back button returns to the previous pane.
 
 The key bar under the terminal carries what a phone keyboard lacks. Ctrl and
 Shift are one-shot modifiers: a tap arms the key and opens the keyboard, the
