@@ -124,9 +124,16 @@ and `?resume=error` refuses the request.
 
 ## Files
 
-The **Files** sheet lists the session's files oldest first, like a chat,
-and opening it jumps to the newest file. The viewer plays videos and
-audio with the native controls, animates GIFs, renders markdown as
+The **Files** sheet lists the host's and every session's files as one
+union oldest first, like a chat, and opening it jumps to the newest file.
+New arrivals badge the union row and the session bar until the sheet is
+opened, which clears the badge. A List/Mosaic switch above the grid
+changes the layout and the choice is remembered on the device. Small
+files are fetched ahead so their previews are local; larger ones load as
+their cells come into view. A failed upload offers **Retry** beside its
+dismiss, re-sending without reselecting the file, and files dropped
+together get unique names (`a.txt`, `a (2).txt`). The viewer plays videos
+and audio with the native controls, animates GIFs, renders markdown as
 formatted text (links open in a new tab), and shows HTML pages sandboxed
 with no scripts; a file the browser cannot play or read falls back to a
 download card. Download and Delete stay available for every file, and

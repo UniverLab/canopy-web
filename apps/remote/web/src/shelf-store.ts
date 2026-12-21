@@ -145,16 +145,21 @@ export class ShelfStore {
    * Every shelf's items as one list, deduped by file_id (the host's copy
    * wins, then the earliest session's) and oldest first, so the sheet
    * reads like a chat and swipe/arrows step in list order — the same
-   * merge rule parseShelf applies within one reply.
+   * merge rule parseShelf applies within one reply. A session the kinds
+   * map calls `terminal` contributes nothing: the union rule excludes
+   * terminal-kind files, so a stale terminal row never reaches the sheet.
    */
-  unionItems(): ShelfItem[] {
+  unionItems(kinds?: Map<string, string>): ShelfItem[] {
     const seen = new Map<string, ShelfItem>();
     for (const row of this.hostItems) {
       if (!seen.has(row.file_id)) {
         seen.set(row.file_id, row);
       }
     }
-    for (const rows of this.sessionItems.values()) {
+    for (const [sessionId, rows] of this.sessionItems) {
+      if (kinds?.get(sessionId) === "terminal") {
+        continue;
+      }
       for (const row of rows) {
         if (!seen.has(row.file_id)) {
           seen.set(row.file_id, row);
@@ -364,6 +369,15 @@ export class ShelfFetcher {
     }
     this.pump();
     return true;
+  }
+
+  /** The files a reconnect must ask for again: queued plus in flight. */
+  suspendedItems(): ShelfItem[] {
+    const items = [...this.queue];
+    for (const transfer of this.inFlight.values()) {
+      items.push(transfer.item);
+    }
+    return items;
   }
 
   /** A new connection (hello) invalidates every request in flight. */

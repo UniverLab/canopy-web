@@ -311,6 +311,14 @@ const PUSH_BUDGET = 6_144;
  * like PUSH_BUDGET — the deterministic gate measures the true delta.
  */
 const HOST_STATUS_BUDGET = 1_024;
+/**
+ * Allowance for the union-shelf fixes (the arrival badge, the reconnect
+ * resume, the retry button, the mosaic/list toggle and its stylesheet, the
+ * unique batch names and the eager small-file preview): added in the
+ * feature commit like PUSH_BUDGET — the deterministic gate measures the
+ * true delta.
+ */
+const SHELF_UNION_BUDGET = 3_072;
 /** The budget the lazy guest chunk is allowed, gzip bytes of JS. */
 const GUEST_BUDGET = 6_144;
 /**
@@ -457,7 +465,8 @@ describe("the remote's bundle", () => {
         SIGNIN_BUTTON_BUDGET +
         SHELF_INLINE_BUDGET +
         PUSH_BUDGET +
-        HOST_STATUS_BUDGET,
+        HOST_STATUS_BUDGET +
+        SHELF_UNION_BUDGET,
     );
     expect(guestJs, JSON.stringify(report)).toBeLessThanOrEqual(GUEST_BUDGET + GUEST_INVITE_BUDGET + TAIL_PIN_BUDGET);
     expect(editorJs, JSON.stringify(report)).toBeLessThanOrEqual(EDITOR_BUDGET);

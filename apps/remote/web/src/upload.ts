@@ -147,6 +147,30 @@ function uploadId(): string {
   return newReqId();
 }
 
+/**
+ * One batch's unique display name: the first `a.txt` keeps its name, the
+ * next becomes `a (2).txt`, then `a (3).txt`, the suffix before the
+ * extension. Comparison is case-insensitive, so `A.TXT` collides with
+ * `a.txt` — a batch of same-named drops no longer shares one name.
+ */
+function uniqueUploadName(name: string, used: Set<string>): string {
+  const lower = name.toLowerCase();
+  if (!used.has(lower)) {
+    used.add(lower);
+    return name;
+  }
+  const dot = name.lastIndexOf(".");
+  const base = dot > 0 ? name.slice(0, dot) : name;
+  const ext = dot > 0 ? name.slice(dot) : "";
+  let next = 2;
+  while (used.has(`${base} (${next})${ext}`.toLowerCase())) {
+    next += 1;
+  }
+  const unique = `${base} (${next})${ext}`;
+  used.add(unique.toLowerCase());
+  return unique;
+}
+
 export class UploadQueue {
   private readonly deps: UploadDeps;
   private readonly maxActive: number;
@@ -158,12 +182,13 @@ export class UploadQueue {
   }
 
   add(files: File[], sessionId: string | null): void {
+    const used = new Set<string>(this.tasks.map((task) => task.name.toLowerCase()));
     for (const file of files) {
       this.tasks.push({
         id: uploadId(),
         file,
         sessionId,
-        name: file.name,
+        name: uniqueUploadName(file.name, used),
         size: file.size,
         mime: file.type,
         bytes: new Uint8Array(0),
@@ -270,6 +295,39 @@ export class UploadQueue {
     this.tasks = this.tasks.filter((row) => row.id !== id);
     this.deps.notify();
     this.pump();
+  }
+
+  /**
+   * A dropped upload tries again without reselecting the file: the hashed
+   * bytes, the sha and the part count stay, so only a fresh begin goes
+   * out. A task that never finished hashing re-queues from the file.
+   */
+  retry(id: string): void {
+    const task = this.tasks.find((row) => row.id === id);
+    if (!task || task.status !== "error") {
+      return;
+    }
+    if (task.sha256 === "") {
+      task.status = "queued";
+      task.error = null;
+      this.deps.notify();
+      this.pump();
+      return;
+    }
+    task.req = newReqId();
+    task.fileId = null;
+    task.sent = 0;
+    task.acked = -1;
+    task.ended = false;
+    task.status = "waiting";
+    task.error = null;
+    this.deps.notify();
+    const sent = this.deps.send(
+      buildShelfPutBegin(task.req, task.sessionId, task.name, task.size, task.mime, task.sha256),
+    );
+    if (!sent) {
+      this.fail(task, "not_connected");
+    }
   }
 
   /** The chip was tapped: its text is about to be typed, then it goes. */

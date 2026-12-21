@@ -43,6 +43,8 @@ export interface ShelfHandle {
   uploads: () => UploadTaskView[];
   startUploads: (files: File[], target: string | null) => void;
   cancelUpload: (id: string) => void;
+  /** Re-send a dropped upload's begin with its own sha and parts. */
+  retryUpload: (id: string) => void;
   takeAttachment: (id: string) => UploadAttachment | null;
 }
 
@@ -110,7 +112,7 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
       }
       const sheet = this.sheet;
       if (sheet?.isOpen) {
-        sheet.refresh(this.store.unionItems());
+        sheet.refresh(this.store.unionItems(this.sessionKinds()));
       }
     });
     this.stopSessions = deps.sessions?.subscribe(() => this.sync()) ?? null;
@@ -161,6 +163,12 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
     this.queue.cancel(id);
   }
 
+  retryUpload(id: string): void {
+    if (this.uploadEnabled()) {
+      this.queue.retry(id);
+    }
+  }
+
   takeAttachment(id: string): UploadAttachment | null {
     return this.queue.takeAttachment(id);
   }
@@ -187,9 +195,18 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
     this.notifyUi();
   }
 
+  /** The session kinds the union reads, so terminal shelves stay out. */
+  private sessionKinds(): Map<string, string> {
+    const kinds = new Map<string, string>();
+    for (const item of this.sessions?.list() ?? []) {
+      kinds.set(item.id, item.kind);
+    }
+    return kinds;
+  }
+
   private createSheet(): ShelfSheet {
     const sheet = new ShelfSheet({
-      items: () => this.store.unionItems(),
+      items: () => this.store.unionItems(this.sessionKinds()),
       ensure: (item) => this.fetcher.ensure(item),
       requestAll: () => this.requestShelves(false),
       markSeen: () => this.store.markSeen(),
@@ -232,7 +249,11 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
   handleHello(features: string[]): void {
     const on = features.includes("shelf");
     this.uploadsEnabled = features.includes("shelf_upload");
-    // Everything below belonged to the previous connection.
+    // Everything below belonged to the previous connection. The wanted
+    // files survive the reset: the new connection asks for them again,
+    // so a chunk download interrupted by a reconnect resumes instead of
+    // stalling with nothing in flight.
+    const suspended = this.fetcher.suspendedItems();
     this.fetcher.reset();
     this.queue.reset();
     this.uploaded.clear();
@@ -253,6 +274,9 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
     this.store.setEnabled(on);
     if (on) {
       this.sync();
+      for (const item of suspended) {
+        this.fetcher.ensure(item);
+      }
     }
   }
 
