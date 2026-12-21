@@ -16,6 +16,11 @@
   --ink: var(--surface-ink);
   --muted: var(--surface-ink-dim);
   --line: var(--surface-line);
+  /* The sessions-home palette, pinned to the TUI tokens: the dark deep
+   * surface under the light surface ink (#edfffe on #011d1c, ~16:1, past
+   * the 7:1 floor). Teal stays an accent (links, focus, buttons, dots). */
+  --home-bg: var(--bg-deep);
+  --home-ink: var(--surface-ink);
   --accent: var(--teal);
   --accent-ink: #011d1c;
   --danger: #e08086;
@@ -46,8 +51,8 @@ html {
 }
 
 body {
-  background: var(--bg-deep);
-  color: var(--ink);
+  background: var(--home-bg);
+  color: var(--home-ink);
   font-family: var(--font-body);
   font-size: 1.0625rem;
   line-height: 1.5;

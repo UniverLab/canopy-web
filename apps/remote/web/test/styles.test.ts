@@ -38,8 +38,8 @@ describe("web/src/styles.css", () => {
   });
 
   it("confines the honeycomb to the header band over a flat body", () => {
-    // The body is the flat deep surface, never the honeycomb's stage.
-    expect(styles).toContain("body {\n  background: var(--bg-deep);");
+    // The body is the flat home surface, never the honeycomb's stage.
+    expect(styles).toContain("body {\n  background: var(--home-bg);");
     // The host rides the sticky band, clipping its own canvas — the bar
     // itself must not clip, or the account menu is cut off.
     const fondo = styles.slice(styles.indexOf(".fondo {"));
@@ -64,5 +64,46 @@ describe("web/src/styles.css", () => {
   it("sets the colophon link gap to match the 0.85rem site link face", () => {
     expect(styles).toContain("column-gap: 1.275rem;");
     expect(styles).toContain("content: none;");
+  });
+
+  it("pins the home palette to the dark TUI surface past 7:1", () => {
+    // The home tokens alias the TUI surface tokens, never a wash.
+    expect(styles).toContain("--home-bg: var(--bg-deep);");
+    expect(styles).toContain("--home-ink: var(--surface-ink);");
+    // The body paints the home pair.
+    const body = styles.slice(styles.indexOf("body {\n  background: var(--home-bg);"));
+    expect(body.slice(0, body.indexOf("}"))).toContain("color: var(--home-ink);");
+    // Session rows and the status card keep the raised surface.
+    for (const selector of [".session-row {", ".host-status {"]) {
+      const rule = styles.slice(styles.indexOf(selector));
+      const block = rule.slice(0, rule.indexOf("}"));
+      expect(block, selector).toContain("background: var(--surface-bg-raise);");
+      expect(block, selector).not.toContain("teal");
+      expect(block, selector).not.toContain("accent");
+      expect(block, selector).not.toContain("gradient");
+    }
+    // The resolved pair clears the 7:1 body floor (WCAG relative
+    // luminance over the sRGB channel linearization).
+    const tokens = readFileSync(resolveFromRoot("packages/look/tokens.css"), "utf8");
+    const vars = new Map<string, string>();
+    for (const source of [tokens, styles]) {
+      for (const match of source.matchAll(/--([\w-]+)\s*:\s*([^;]+);/g)) {
+        vars.set(match[1], match[2].trim());
+      }
+    }
+    const resolve = (value: string): string => {
+      const ref = value.match(/^var\(--([\w-]+)\)$/);
+      return ref !== null && vars.has(ref[1]) ? resolve(vars.get(ref[1]) as string) : value;
+    };
+    const channel = (hex: string, at: number): number => {
+      const v = parseInt(hex.slice(at, at + 2), 16) / 255;
+      return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+    };
+    const luminance = (hex: string): number =>
+      0.2126 * channel(hex, 1) + 0.7152 * channel(hex, 3) + 0.0722 * channel(hex, 5);
+    const bg = luminance(resolve("var(--home-bg)"));
+    const ink = luminance(resolve("var(--home-ink)"));
+    const contrast = (Math.max(bg, ink) + 0.05) / (Math.min(bg, ink) + 0.05);
+    expect(contrast).toBeGreaterThanOrEqual(7);
   });
 });

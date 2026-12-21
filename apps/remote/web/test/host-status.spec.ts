@@ -43,4 +43,39 @@ for (const viewport of [
     expect(page.url()).toContain("/fake.html");
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
   });
+
+  test(`keeps the dark home contrast under a light scheme at ${viewport.label}`, async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ width: viewport.width, height: viewport.height });
+    // The app is dark-only: a light OS preference must not wash the home.
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.goto("/fake.html");
+    await expect(page.locator("#host-status")).toBeVisible();
+    await expect(page.locator("#session-list")).toBeVisible();
+    // Body text on the home background clears the 7:1 floor.
+    const contrast = await page.evaluate((): number => {
+      const channels = (color: string): [number, number, number] => {
+        const [r = 0, g = 0, b = 0] = (color.match(/[\d.]+/g) ?? []).map(Number);
+        return [r, g, b];
+      };
+      const linear = (v: number): number => {
+        const s = v / 255;
+        return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+      };
+      const luminance = (color: string): number => {
+        const [r, g, b] = channels(color);
+        return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+      };
+      const style = getComputedStyle(document.body);
+      const hi = Math.max(luminance(style.backgroundColor), luminance(style.color));
+      const lo = Math.min(luminance(style.backgroundColor), luminance(style.color));
+      return (hi + 0.05) / (lo + 0.05);
+    });
+    expect(contrast).toBeGreaterThanOrEqual(7);
+    const shot = await page.screenshot({
+      path: testInfo.outputPath(`home-${viewport.label}.png`),
+    });
+    await testInfo.attach(`home-${viewport.label}`, { body: shot, contentType: "image/png" });
+  });
 }
