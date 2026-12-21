@@ -126,11 +126,13 @@ and `?resume=error` refuses the request.
 
 The **Files** sheet lists the host's and every session's files as one
 union oldest first, like a chat, and opening it jumps to the newest file.
-New arrivals badge the union row and the session bar until the sheet is
+Terminal sessions contribute none of their files to the union. New
+arrivals badge the union row and the session bar until the sheet is
 opened, which clears the badge. A List/Mosaic switch above the grid
 changes the layout and the choice is remembered on the device. Small
-files are fetched ahead so their previews are local; larger ones load as
-their cells come into view. A failed upload offers **Retry** beside its
+files (256 KiB or less) are fetched ahead so their previews are local;
+larger ones load as their cells come into view. A reconnect re-asks for
+downloads still in flight, so they resume instead of stalling. A failed upload offers **Retry** beside its
 dismiss, re-sending without reselecting the file, and files dropped
 together get unique names (`a.txt`, `a (2).txt`). The viewer plays videos
 and audio with the native controls, animates GIFs, renders markdown as
