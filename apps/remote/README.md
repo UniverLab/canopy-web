@@ -49,7 +49,9 @@ edge handle and the Session/Graphs tabs offer the same switch, and only
 the visible session stays attached. Swipes starting in the terminal or
 a text field are ignored, so scrolling never switches panes. The first
 visit shows a one-time "Swipe to graphs" hint until the first swipe or
-Skip. Escape or the back button returns to the previous pane.
+Skip. The hint sits in its own row and never covers the session title,
+its buttons, or the size row. Escape or the back button returns to the
+previous pane.
 
 The key bar under the terminal carries what a phone keyboard lacks: Esc,
 Tab, Shift, and Ctrl on the left, and the arrows in an inverted T with
@@ -60,7 +62,8 @@ Ctrl, Shift, and a tap on the terminal pane open the keyboard; other bar keys
 keep a dismissed keyboard closed, and you can always reopen it with Ctrl,
 Shift, or a pane tap. While the keyboard is up the session view follows it:
 the terminal and the key bar stay above it and the pane keeps its last rows in
-view, with the session bar, terminal controls and size row stepping aside.
+view, with the session bar, terminal controls, size row, and first-run
+hint stepping aside.
 
 **Quick input** is a one-line native text area above the key bar, open on
 phones and behind the Quick toggle on wide screens: type (or dictate with
