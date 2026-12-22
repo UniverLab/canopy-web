@@ -22,12 +22,18 @@ and **Push** — no sign-in, WebSocket, or host connection required:
   (which toggles to **Reset gate** and marks it `Approved`) and **Inspect**.
 
 Both **Sign in with GitHub** actions start the normal GitHub sign-in
-flow, and the closing scene keeps the privacy and 30-day session cookie
-note. When a session expires, the notice appears right above the first
-**Sign in with GitHub** action. **Explore the demo** jumps straight to
-the **Sessions** preview. On phones the copy and controls stack below
-the artwork, and with reduced motion enabled simulated terminal output
-appears at once and the moving graph indicator stays hidden.
+flow; the hero button is styled as the primary bordered control (no
+accent fill) alongside the underlined **Explore the demo** link, and the
+closing scene keeps the privacy and 30-day session cookie note. When a
+session expires, the notice appears right above the first **Sign in with
+GitHub** action. **Explore the demo** jumps straight to the **Sessions**
+preview. A one-line headline sits at the top of the opening copy above
+the fold on phones and desktops. On wide desktops (from 1280 px) the
+**Sessions** preview sits inside the drawn terminal screen; on narrower
+widths it stacks below the artwork (and on phones the copy and controls
+stack below the artwork too). With reduced motion enabled, simulated
+terminal output appears at once and the moving graph indicator stays
+hidden.
 
 ## Working in a session
 

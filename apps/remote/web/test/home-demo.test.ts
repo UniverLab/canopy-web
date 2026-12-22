@@ -4,6 +4,8 @@
 // fixtures (Sessions, Graphs, Shelf, Push), sign-in wiring, session-expiry
 // notice ordering, and strictly zero network calls (fetch / WebSocket).
 
+import { readFileSync } from "node:fs";
+import { isAbsolute, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SESSION_HINT_KEY, armSessionExpiredNotice } from "../src/auth.js";
 import { renderSignIn, type EntryViewHooks } from "../src/entry-views.js";
@@ -62,7 +64,11 @@ describe("logged-out home demo", () => {
 
     expect(root.querySelector("main.signin.home-stage")).not.toBeNull();
     expect(root.querySelector("svg.home-grain[aria-hidden='true']")).not.toBeNull();
-    expect(root.querySelector("h1.sr-only")?.textContent).toBe("Canopy remote");
+    const headline = root.querySelector("h1.home-title");
+    expect(headline).not.toBeNull();
+    expect(headline?.classList.contains("sr-only")).toBe(false);
+    expect(headline?.textContent?.startsWith("Canopy remote")).toBe(true);
+    expect(root.querySelector(".home-act1-copy")?.firstElementChild).toBe(headline);
 
     const act1Img = root.querySelector<HTMLImageElement>('img[src="/home/hero-terminal-stage.webp"]');
     expect(act1Img?.getAttribute("fetchpriority")).toBe("high");
@@ -211,6 +217,63 @@ describe("logged-out home demo", () => {
       expect(localStorage.getItem(SESSION_HINT_KEY)).toBe("1");
       expect(fakeLoc.href).toBe("/auth/login");
     }
+  });
+
+  it("keeps #signin-go the sober first primary action", () => {
+    renderSignIn(root, entryHooks());
+    const button = root.querySelector<HTMLButtonElement>("#signin-go");
+    expect(button).not.toBeNull();
+    expect(button?.classList.contains("signin-github")).toBe(true);
+    expect(button?.classList.contains("primary")).toBe(false);
+    const actions = [...root.querySelectorAll<HTMLElement>(".home-act1-actions .home-action")];
+    expect(actions[0]).toBe(button);
+    expect(root.querySelector(".home-act1-actions a.home-action")?.textContent).toContain("Explore the demo");
+    const cssPath = isAbsolute("apps/remote/web/src/home-demo.css")
+      ? "apps/remote/web/src/home-demo.css"
+      : join(process.cwd(), "apps/remote/web/src/home-demo.css");
+    const css = readFileSync(cssPath, "utf8");
+    const start = css.indexOf("main.signin.home-stage #signin-go.home-action {");
+    expect(start).toBeGreaterThan(-1);
+    const rule = css.slice(start, css.indexOf("}", start) + 1);
+    expect(rule).toContain("background: var(--surface-bg)");
+    expect(rule).toContain("border: 1px solid var(--muted)");
+    expect(rule).toContain("color: var(--ink)");
+    expect(rule).toContain("box-shadow: none");
+    expect(rule).toContain("text-decoration: none");
+  });
+
+  it("keeps the sessions overlay inside the drawn act-1 CRT screen", () => {
+    renderSignIn(root, entryHooks());
+    const img = root.querySelector(".home-act1-img");
+    const overlay = root.querySelector("#home-sessions-demo");
+    expect(img).not.toBeNull();
+    expect(overlay).not.toBeNull();
+    const cssPath = isAbsolute("apps/remote/web/src/home-demo.css")
+      ? "apps/remote/web/src/home-demo.css"
+      : join(process.cwd(), "apps/remote/web/src/home-demo.css");
+    const css = readFileSync(cssPath, "utf8");
+    const mqStart = css.indexOf("@media (min-width: 1280px)");
+    expect(mqStart).toBeGreaterThan(-1);
+    const ruleStart = css.indexOf(".home-sessions-overlay {", mqStart);
+    expect(ruleStart).toBeGreaterThan(-1);
+    const overlayRule = css.slice(ruleStart, css.indexOf("}", ruleStart) + 1);
+    const pct = (prop: string): number => {
+      const m = overlayRule.match(new RegExp(`${prop}:\\s*([0-9.]+)%`));
+      expect(m, `missing ${prop}%`).not.toBeNull();
+      return Number(m![1]);
+    };
+    const left = pct("left");
+    const top = pct("top");
+    const width = pct("width");
+    const height = pct("height");
+    // Measured CRT glass bounds in hero-terminal-stage.webp (1344x756):
+    // X: 58.0%..72.8%, Y: 39.2%..60.8%.
+    expect(left).toBeGreaterThanOrEqual(58);
+    expect(left + width).toBeLessThanOrEqual(73);
+    expect(top).toBeGreaterThanOrEqual(39);
+    expect(top + height).toBeLessThanOrEqual(61);
+    expect(overlayRule).toContain("box-sizing: border-box");
+    expect(overlayRule).toContain("overflow: hidden");
   });
 
   it("shows the one-time session-expired notice directly before #signin-go", () => {

@@ -62,6 +62,17 @@ main.signin.home-stage .home-stage-img {
   border-radius: 0;
 }
 
+main.signin.home-stage .home-title {
+  margin: 0 0 0.75rem;
+  font-family: var(--font-display);
+  font-size: clamp(0.95rem, 4.1vw, 1.55rem);
+  font-weight: 400;
+  line-height: 1.15;
+  letter-spacing: 0;
+  color: var(--surface-ink);
+  white-space: nowrap;
+}
+
 main.signin.home-stage .home-prose {
   margin: 0;
   font-family: var(--font-body);
@@ -114,6 +125,33 @@ main.signin.home-stage button.signin-github.home-action:active {
   color: var(--phosphor);
 }
 
+/* #signin-go is the sober primary: the styles.css signin-github box
+ * (surface background, 1px muted stroke, ink text, no shadow), not an
+ * underline link and never an accent fill. It stays first in
+ * .home-act1-actions so order plus box mark it primary. */
+main.signin.home-stage #signin-go.home-action {
+  background: var(--surface-bg);
+  border: 1px solid var(--muted);
+  border-radius: var(--radius);
+  box-shadow: none;
+  color: var(--ink);
+  padding: 0.6rem 1rem;
+  text-decoration: none;
+}
+
+main.signin.home-stage #signin-go.home-action:hover,
+main.signin.home-stage #signin-go.home-action:focus-visible {
+  background: var(--surface-bg);
+  border: 1px solid var(--ink);
+  color: var(--ink);
+}
+
+main.signin.home-stage #signin-go.home-action:active {
+  background: var(--page);
+  border: 1px solid var(--muted);
+  color: var(--ink);
+}
+
 main.signin.home-stage .home-action-mono {
   font-family: var(--font-mono);
   font-size: 13px;
@@ -130,6 +168,7 @@ main.signin.home-stage .home-act4-copy {
 main.signin.home-stage .home-act1-actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 0.25rem 1.5rem;
   margin-top: 24px;
 }
@@ -367,28 +406,17 @@ main.signin.home-stage .home-privacy a {
 }
 
 @media (min-width: 768px) {
+  main.signin.home-stage .home-title {
+    font-size: clamp(1rem, 2.15vw, 1.9rem);
+  }
+
   main.signin.home-stage .home-act1-copy {
     position: absolute;
     left: clamp(2rem, 6vw, 5.5rem);
-    top: clamp(2rem, 18%, 8rem);
-    max-width: 34ch;
+    top: clamp(1.25rem, 14%, 7rem);
+    max-width: calc(53% - clamp(2rem, 6vw, 5.5rem));
     padding: 0;
     background: transparent;
-  }
-
-  main.signin.home-stage .home-sessions-overlay {
-    position: absolute;
-    left: 55%;
-    top: 37%;
-    width: clamp(14rem, 23%, 20.5rem);
-    padding: 0.65rem 0.75rem;
-    background: rgba(1, 29, 28, 0.76);
-    border-top: 0;
-  }
-
-  main.signin.home-stage .home-sessions-log {
-    font-size: clamp(10px, 0.85vw, 12px);
-    min-height: 4.5em;
   }
 
   main.signin.home-stage .home-graph-overlay {
@@ -420,6 +448,63 @@ main.signin.home-stage .home-privacy a {
     max-width: 38ch;
     padding: 0;
     background: transparent;
+  }
+}
+
+/* Keep the sample terminal strictly inside the drawn CRT glass screen
+ * (hero-terminal-stage.webp: 58.6%..72.5% X, 40%..60% Y). Below 1280px
+ * the glass is too small for readable live output, so the terminal stays
+ * stacked cleanly below the artwork in normal flow. */
+@media (min-width: 1280px) {
+  main.signin.home-stage .home-sessions-overlay {
+    position: absolute;
+    left: 58.6%;
+    top: 40%;
+    width: 13.9%;
+    height: 20%;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    padding: 0.25rem 0.35rem;
+    background: rgba(1, 29, 28, 0.82);
+    border-top: 0;
+    border-radius: 6px;
+  }
+
+  main.signin.home-stage .home-sessions-status {
+    flex: none;
+    font-size: 8.5px;
+    line-height: 1.2;
+    gap: 0.3rem;
+    margin-bottom: 0.15rem;
+  }
+
+  main.signin.home-stage .home-live-dot {
+    width: 5px;
+    height: 5px;
+  }
+
+  main.signin.home-stage .home-sessions-log {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    font-size: clamp(7px, 0.55vw, 8px);
+    line-height: 1.25;
+  }
+
+  main.signin.home-stage .home-sessions-actions {
+    flex: none;
+    flex-wrap: nowrap;
+    gap: 0.45rem;
+    margin-top: 0.1rem;
+  }
+
+  main.signin.home-stage .home-sessions-actions .home-action-mono {
+    font-size: clamp(8px, 0.62vw, 8.5px);
+    min-height: 24px;
+    padding: 0.1rem 0;
+    white-space: nowrap;
   }
 }
 

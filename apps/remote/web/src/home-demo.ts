@@ -138,7 +138,7 @@ export function renderHomeDemoHtml(expired: boolean): string {
           <img class="home-stage-img home-act1-img" src="/home/hero-terminal-stage.webp" alt="" width="1344" height="756" fetchpriority="high" decoding="async">
         </div>
         <div class="home-act1-copy">
-          <h1 class="sr-only">Canopy remote</h1>
+          <h1 class="home-title">Canopy remote: your machine in any browser</h1>
           <p class="home-prose">Your terminals, graphs, and build artifacts stay on your own machine, reached over end-to-end encrypted WebRTC with zero open ports. Open a quiet window from any browser and keep the work running where it lives.</p>
           <div class="home-act1-actions">
             ${notice}

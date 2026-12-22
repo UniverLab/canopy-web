@@ -281,7 +281,9 @@ describe("createShell", () => {
     // The sign-in screen carries the header too, above its heading.
     shell.showSignIn();
     expect(root.querySelector(".topbar")).not.toBeNull();
-    expect(query("main.signin h1").textContent).toBe("Canopy remote");
+    expect(query("main.signin h1.home-title").textContent).toBe(
+      "Canopy remote: your machine in any browser",
+    );
   });
 
   it("goes home through onLeaveSession, never before pairing", () => {
