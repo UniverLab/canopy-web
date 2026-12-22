@@ -27,8 +27,9 @@ accent fill) alongside the underlined **Explore the demo** link, and the
 closing scene keeps the privacy and 30-day session cookie note. When a
 session expires, the notice appears right above the first **Sign in with
 GitHub** action. **Explore the demo** jumps straight to the **Sessions**
-preview. A one-line headline sits at the top of the opening copy above
-the fold on phones and desktops. On wide desktops (from 1280 px) the
+preview. A one-line headline ("Canopy remote: your machine in any
+browser") sits at the top of the opening copy above the fold on phones
+and desktops. On wide desktops (from 1280 px) the
 **Sessions** preview sits inside the drawn terminal screen; on narrower
 widths it stacks below the artwork (and on phones the copy and controls
 stack below the artwork too). With reduced motion enabled, simulated
