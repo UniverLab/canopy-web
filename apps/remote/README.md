@@ -117,6 +117,8 @@ the text is smaller. Each press steps the width by 10 columns inside the
 wide screen when those exceed 120), starting at 40 by default on a phone
 and the fitted columns on a wide screen, while rows stay fitted to the
 panel. At either end the button that can do nothing more is disabled.
+For screen readers each button is named by what it does to the text:
+`+` is "Show larger text" and `−` is "Show smaller text".
 Opening a session sends its current width at once, and a rotation, the
 keyboard, or fullscreen re-sends the refitted rows; leaving the session
 sends `resize_release`. The width is remembered per session on that
