@@ -148,7 +148,9 @@ When a host's GitHub sign-in expires, its row on the host list names the fix —
 
 Signing in keeps a 30-day session cookie. When it expires, the page signs
 out on its own and the sign-in screen says the session expired — a host that
-reads as disconnected instead is still a host problem.
+reads as disconnected instead is still a host problem. A session cookie
+without a session id is refused everywhere the relay checks sessions, the
+same way an expired one is, so the browser returns to sign-in.
 
 **New session** starts one on the host: pick Agent or Terminal, then the
 harness and directory (the host's last one is prefilled), optionally yolo, a
