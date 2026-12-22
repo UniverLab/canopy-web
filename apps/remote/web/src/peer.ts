@@ -179,8 +179,11 @@ function fetchTurnWithTimeout(fetchTurn: TurnFetcher): Promise<{ ok: boolean; js
 // that lifetime as `ttl` in its answer. New connections reuse them while at
 // least half of it remains, so a session on a TURN-bound network survives
 // past the old quarter-hour expiry and reconnects stop spending an hourly
-// grant each. Memory only, never disk or logs: sign-out, an ended session,
-// or a change of account or host clears the map (see clearTurnCache).
+// grant each. Held in memory and in the tab's `sessionStorage` (key
+// `canopy.remote.turn`) so a reload of the same tab reuses them; never
+// written to logs or long-lived storage. Dropped when the tab closes, and
+// cleared on sign-out, an ended session, or a change of account or host
+// (see clearTurnCache).
 interface TurnCacheEntry {
   servers: RTCIceServer[];
   fetchedAtMs: number;

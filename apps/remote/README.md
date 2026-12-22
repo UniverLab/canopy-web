@@ -153,12 +153,13 @@ without a session id is refused everywhere the relay checks sessions, the
 same way an expired one is, so the browser returns to sign-in.
 
 When a connection needs the relay's TURN server, the issued credentials last
-four hours. The browser keeps them in memory and reuses them for
-reconnects and new connections while at least half of that lifetime remains,
-so reconnects do not spend another grant from the hourly limit; a page
-reload in the same tab reuses the same credential. It discards
-them on sign-out, session expiry, an ended or refused session, or a change
-of account or host.
+four hours. The browser keeps them in memory and in the tab's `sessionStorage`
+and reuses them for reconnects and new connections while at least half of
+that lifetime remains, so reconnects and reloads of the same tab do not
+spend another grant from the hourly limit. They are never written to logs or
+to long-lived storage, and they are dropped when the tab closes, on sign-out,
+on session expiry, when a session ends or is refused, or on a change of
+account or host.
 
 The relay also caps TURN credentials per UTC day: 200 in total across the
 whole service and 40 per account. When either cap is hit the browser still
