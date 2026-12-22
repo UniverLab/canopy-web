@@ -37,6 +37,26 @@ export function documentVisibility(): Visibility {
   };
 }
 
+export interface Network {
+  onOnline: (callback: () => void) => () => void;
+}
+
+export function windowNetwork(): Network {
+  return {
+    onOnline: (callback) => {
+      if (
+        typeof globalThis.window === "undefined" ||
+        typeof globalThis.window.addEventListener !== "function"
+      ) {
+        return () => {};
+      }
+      const listener = () => callback();
+      globalThis.window.addEventListener("online", listener);
+      return () => globalThis.window.removeEventListener("online", listener);
+    },
+  };
+}
+
 export interface ManagerDeps {
   relay: RelaySocket;
   host: HostRecord;
@@ -45,6 +65,7 @@ export interface ManagerDeps {
   createConnection?: PeerConnectionFactory;
   createPeer?: (deps: PeerDeps) => HostPeer;
   visibility?: Visibility;
+  network?: Network;
 }
 
 type Phase = "idle" | "attempting" | "open" | "waiting" | "failed";
@@ -63,7 +84,9 @@ export class ConnectionManager {
   private attemptTimer: ReturnType<typeof setTimeout> | null = null;
   private stopWatchingVisibility: (() => void) | null = null;
   private stopWatchingRelay: (() => void) | null = null;
+  private stopWatchingNetwork: (() => void) | null = null;
   private hiddenAt = 0;
+  private attemptId = 0;
 
   constructor(deps: ManagerDeps) {
     this.deps = deps;
@@ -97,18 +120,35 @@ export class ConnectionManager {
     }
     this.failures = 0;
     // One visibility subscription for the manager lifetime: a waiting
-    // attempt fires at once on return, and an open session left hidden too
-    // long recycles instead of trusting a possibly zombie socket.
+    // attempt fires at once on return, and a session left hidden too long
+    // recycles instead of trusting a possibly zombie socket.
     this.stopWatchingVisibility?.();
     this.stopWatchingVisibility = this.visibility.onChange(() => {
       if (!this.visibility.isVisible()) {
         this.hiddenAt = Date.now();
         return;
       }
-      if (this.phase === "waiting") {
+      const hiddenFor = this.hiddenAt > 0 ? Date.now() - this.hiddenAt : 0;
+      this.hiddenAt = 0;
+      if (this.phase !== "waiting" && this.phase !== "open" && this.phase !== "attempting") {
+        return;
+      }
+      if (hiddenFor >= HIDDEN_RECYCLE_MS) {
+        this.reconnectFresh();
+      } else if (this.phase === "waiting") {
         void this.attempt();
-      } else if (this.phase === "open" && Date.now() - this.hiddenAt >= HIDDEN_RECYCLE_MS) {
-        this.beginWait();
+      }
+    });
+    // Coming back online also restarts at once over a fresh socket: the
+    // radio was gone, so whatever is open is a zombie by definition.
+    this.stopWatchingNetwork?.();
+    const network = this.deps.network ?? windowNetwork();
+    this.stopWatchingNetwork = network.onOnline(() => {
+      if (!this.visibility.isVisible()) {
+        return;
+      }
+      if (this.phase === "waiting" || this.phase === "open" || this.phase === "attempting") {
+        this.reconnectFresh();
       }
     });
     // The relay socket dying under an open or in-flight session must
@@ -147,11 +187,16 @@ export class ConnectionManager {
     // The host session is over or the host is changing: credentials cached
     // for it must not leak into the next one.
     clearTurnCache();
+    // Invalidate every in-flight attempt so its late settlement stays silent.
+    this.attemptId += 1;
+    this.hiddenAt = 0;
     this.clearTimers();
     this.stopWatchingVisibility?.();
     this.stopWatchingVisibility = null;
     this.stopWatchingRelay?.();
     this.stopWatchingRelay = null;
+    this.stopWatchingNetwork?.();
+    this.stopWatchingNetwork = null;
     this.unsubscribePeer?.();
     this.unsubscribePeer = null;
     this.peer?.close();
@@ -159,10 +204,27 @@ export class ConnectionManager {
     this.phase = "idle";
   }
 
+  // Drop everything and start over at once on a fresh relay socket,
+  // with the backoff reset. The phase check after close() covers a sync
+  // stop (a 4401 close handled elsewhere stops the manager outright).
+  private reconnectFresh(): void {
+    this.failures = 0;
+    this.clearTimers();
+    this.attemptId += 1;
+    this.phase = "waiting";
+    this.deps.relay.close();
+    if (this.phase !== "waiting") {
+      return;
+    }
+    void this.attempt();
+  }
+
   private async attempt(): Promise<void> {
     if (this.phase === "attempting" || this.phase === "open") {
       return;
     }
+    const id = this.attemptId + 1;
+    this.attemptId = id;
     this.clearTimers();
     this.phase = "attempting";
     this.emit("connecting");
@@ -171,6 +233,9 @@ export class ConnectionManager {
     // the manager until the user kills the page.
     this.attemptTimer = setTimeout(() => {
       this.attemptTimer = null;
+      if (id !== this.attemptId) {
+        return;
+      }
       if (this.phase === "attempting") {
         const cap = this.peer?.getTurnCapMessage?.() ?? null;
         if (cap !== null) {
@@ -185,10 +250,13 @@ export class ConnectionManager {
     try {
       await this.deps.relay.connect();
     } catch {
+      if (id !== this.attemptId) {
+        return;
+      }
       this.beginWait();
       return;
     }
-    if (this.phase !== "attempting") {
+    if (id !== this.attemptId || this.phase !== "attempting") {
       return;
     }
     const createPeer = this.deps.createPeer ?? ((peerDeps) => new HostPeer(peerDeps));
@@ -204,20 +272,21 @@ export class ConnectionManager {
     try {
       await peer.connect();
     } catch (err) {
-      if (this.phase === "attempting") {
-        const cap = peer.getTurnCapMessage?.() ?? null;
-        if (cap !== null && err instanceof Error && err.message === cap) {
-          if (this.attemptTimer !== null) {
-            clearTimeout(this.attemptTimer);
-            this.attemptTimer = null;
-          }
-          this.detachPeer();
-          this.phase = "failed";
-          this.emit(`failed: ${cap}`);
-          return;
-        }
-        this.beginWait();
+      if (id !== this.attemptId || this.phase !== "attempting") {
+        return;
       }
+      const cap = peer.getTurnCapMessage?.() ?? null;
+      if (cap !== null && err instanceof Error && err.message === cap) {
+        if (this.attemptTimer !== null) {
+          clearTimeout(this.attemptTimer);
+          this.attemptTimer = null;
+        }
+        this.detachPeer();
+        this.phase = "failed";
+        this.emit(`failed: ${cap}`);
+        return;
+      }
+      this.beginWait();
     }
   }
 

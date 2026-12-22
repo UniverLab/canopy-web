@@ -130,6 +130,91 @@ describe("relayCloseMessage", () => {
   });
 });
 
+describe("RelaySocket replaced-socket handling", () => {
+  // A real browser delivers the old socket's close asynchronously; the
+  // fake fires it synchronously, so defer it to simulate a late arrival.
+  function deferClose(harness: { latest: () => { close: () => void; readyState: number } }): void {
+    const ws = harness.latest();
+    ws.close = () => {
+      ws.readyState = 3;
+    };
+  }
+
+  it("close-while-connecting opens a fresh socket on the next connect", async () => {
+    const harness = createRelayHarness();
+    const first = harness.relay.connect();
+    deferClose(harness);
+    harness.relay.close();
+    await expect(first).rejects.toThrow("Could not reach the relay");
+    const second = harness.relay.connect();
+    expect(harness.sockets).toHaveLength(2);
+    harness.latest().open();
+    await second;
+    expect(harness.relay.connected).toBe(true);
+  });
+
+  it.each([1006, 4000, 4003])("ignores a late %i close from a replaced socket", async (code) => {
+    const harness = createRelayHarness();
+    const first = harness.relay.connect();
+    const old = harness.latest();
+    deferClose(harness);
+    harness.relay.close();
+    await expect(first).rejects.toThrow("Could not reach the relay");
+    let closed = 0;
+    harness.relay.onClose(() => {
+      closed += 1;
+    });
+    const second = harness.relay.connect();
+    old.onclose?.(new CloseEvent("close", { code }));
+    expect(closed).toBe(0);
+    expect(harness.relay.connecting).toBe(true);
+    harness.latest().open();
+    await second;
+    expect(closed).toBe(0);
+    expect(harness.relay.connected).toBe(true);
+  });
+
+  it("still reports a late session-expiry close from a replaced socket", async () => {
+    const harness = createRelayHarness();
+    const first = harness.relay.connect();
+    const old = harness.latest();
+    deferClose(harness);
+    harness.relay.close();
+    await expect(first).rejects.toThrow("Could not reach the relay");
+    const codes: number[] = [];
+    harness.relay.onClose((ev) => {
+      codes.push(ev.code);
+    });
+    const second = harness.relay.connect();
+    old.onclose?.(new CloseEvent("close", { code: SESSION_EXPIRED_CLOSE_CODE }));
+    expect(codes).toEqual([SESSION_EXPIRED_CLOSE_CODE]);
+    harness.latest().open();
+    await second;
+    expect(harness.relay.connected).toBe(true);
+  });
+
+  it("ignores open and frames from a replaced socket", async () => {
+    const harness = createRelayHarness();
+    const first = harness.relay.connect();
+    const old = harness.latest();
+    deferClose(harness);
+    harness.relay.close();
+    await expect(first).rejects.toThrow("Could not reach the relay");
+    const frames: RelayFrame[] = [];
+    harness.relay.onFrame((frame) => frames.push(frame));
+    const second = harness.relay.connect();
+    old.onopen?.(new Event("open"));
+    expect(harness.relay.connecting).toBe(true);
+    old.onmessage?.(
+      new MessageEvent("message", { data: JSON.stringify({ from: "h:abc", body: {} }) }),
+    );
+    expect(frames).toEqual([]);
+    harness.latest().open();
+    await second;
+    expect(harness.relay.connected).toBe(true);
+  });
+});
+
 describe("parseHostsList", () => {
   it("parses the relay hosts notice", () => {
     expect(parseHostsList({ t: "hosts", items: [{ host_id: "a", label: "A" }] })).toEqual([

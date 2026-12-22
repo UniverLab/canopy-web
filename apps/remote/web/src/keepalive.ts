@@ -42,6 +42,7 @@ export class RelayKeepalive {
   private timer: ReturnType<typeof setInterval> | null = null;
   private unsubscribe: (() => void) | null = null;
   private closeUnsubscribe: (() => void) | null = null;
+  private openUnsubscribe: (() => void) | null = null;
   private lastFrameAt = 0;
   private lastPingAt = 0;
   private failures = 0;
@@ -76,6 +77,12 @@ export class RelayKeepalive {
         this.stop();
       }
     });
+    // A socket opened by anyone — our own reconnect or an external one —
+    // gets a full silence budget to prove itself.
+    this.openUnsubscribe = this.relay.onOpen(() => {
+      this.lastFrameAt = this.now();
+      this.lastPingAt = this.now();
+    });
     this.timer = setInterval(() => this.tick(), TICK_MS);
   }
 
@@ -88,6 +95,8 @@ export class RelayKeepalive {
     this.unsubscribe = null;
     this.closeUnsubscribe?.();
     this.closeUnsubscribe = null;
+    this.openUnsubscribe?.();
+    this.openUnsubscribe = null;
   }
 
   private tick(): void {
@@ -121,16 +130,11 @@ export class RelayKeepalive {
     this.nextAttemptAt = now + this.backoffMs();
     this.failures += 1;
     this.relay.close();
-    void this.relay
-      .connect()
-      .then(() => {
-        // The new socket gets a full silence budget to prove itself;
-        // the failures stand until a frame actually arrives.
-        this.lastFrameAt = this.now();
-      })
-      .catch(() => {
-        // The next tick retries with a larger backoff.
-      });
+    // The onOpen subscription above gives the new socket its full silence
+    // budget; the failures stand until a frame actually arrives.
+    void this.relay.connect().catch(() => {
+      // The next tick retries with a larger backoff.
+    });
   }
 
   /** The next reconnect delay, jittered and clamped to [1s, 30s]. */

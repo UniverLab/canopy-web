@@ -221,6 +221,28 @@ describe("RelayKeepalive", () => {
     setup.keepalive.stop();
   });
 
+  it("gives an externally opened socket a full silence budget", async () => {
+    const setup = createSetup();
+    await openRelay(setup);
+    await setup.advance(40000);
+    expect(setup.harness.sockets).toHaveLength(1);
+    // Someone else (the connection manager on a returning phone) recycles
+    // the socket without telling the keepalive: close, then a fresh open.
+    setup.harness.relay.close();
+    const reopened = setup.harness.relay.connect();
+    await setup.advance(1000);
+    setup.harness.latest().open();
+    await reopened;
+    await vi.advanceTimersByTimeAsync(0);
+    // 40s of further silence: still the same socket, no reconnect.
+    await setup.advance(40000);
+    expect(setup.harness.sockets).toHaveLength(2);
+    // But the budget is finite: once 45s pass with no frame, it reconnects.
+    await setup.advance(10000);
+    expect(setup.harness.sockets).toHaveLength(3);
+    setup.keepalive.stop();
+  });
+
   it("still reconnects after a close that is not a kick", async () => {
     const setup = createSetup();
     await openRelay(setup);
