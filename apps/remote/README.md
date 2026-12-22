@@ -53,7 +53,9 @@ at the bottom-left.
 A sideways swipe (at least 60 px, quick and mostly horizontal) moves
 between the session and its host's graphs list without reloading; the
 edge handle and the Session/Graphs tabs offer the same switch, and only
-the visible session stays attached. Swipes starting in the terminal or
+the visible session stays attached. Returning to the session keeps its
+terminal mounted, showing the last screen at once until the fresh state
+replaces it. Swipes starting in the terminal or
 a text field are ignored, so scrolling never switches panes. The first
 visit shows a one-time "Swipe to graphs" hint until the first swipe or
 Skip. The hint sits in its own row and never covers the session title,

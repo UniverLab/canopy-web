@@ -249,7 +249,9 @@ export class SessionRoute {
       return;
     }
     if (pageVisible()) {
-      this.scheduleAttach();
+      if (this.paneVisible) {
+        this.scheduleAttach();
+      }
     } else {
       this.detachNow();
     }

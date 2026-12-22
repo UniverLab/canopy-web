@@ -164,6 +164,22 @@ describe("visible-session attach", () => {
     expect(h.sent()).toContainEqual({ t: "detach", id: "s1" });
   });
 
+  it("visibilitychange while the session pane is hidden stays detached", async () => {
+    const h = setup();
+    h.route.open("s1", "s1");
+    h.route.render();
+    expect(h.sent()).toEqual([{ t: "attach", id: "s1" }]);
+
+    h.route.setPaneVisible(false);
+    expect(h.sent()).toEqual([{ t: "attach", id: "s1" }, { t: "detach", id: "s1" }]);
+
+    setVisible(false);
+    setVisible(true);
+    await flush();
+    expect(h.sent()).toEqual([{ t: "attach", id: "s1" }, { t: "detach", id: "s1" }]);
+    h.route.dispose();
+  });
+
   it("the sessions list works from metadata and never attaches", () => {
     const h = setup();
     h.hostSend({

@@ -239,3 +239,74 @@ test("onboarding covers no controls at 360px portrait or landscape and Skip pers
   await expect(page.locator("#session-pane")).toBeVisible();
   await expect(page.locator("#swipe-onboard")).toBeHidden();
 });
+
+test("returning from graphs keeps the terminal mounted and shows old text before the snapshot", async ({
+  page,
+}) => {
+  // No trailing newline: the marker sits on the active cursor line so a
+  // snapshot replacement must reset the buffer, not only clear scrollback.
+  const marker = "stale-before-graphs-marker";
+  await page.evaluate((text) => window.__fake.pushOut(text), marker);
+  await expect
+    .poll(() => page.evaluate(() => window.__fake.bufferState?.()?.rows.join("\n") ?? ""))
+    .toContain(marker);
+
+  // Remember the live terminal node and xterm instance before leaving the pane.
+  await page.evaluate(() => {
+    const host = document.querySelector(".term-host") as (HTMLElement & { __xterm?: unknown }) | null;
+    (window as unknown as { __keptTermHost?: HTMLElement | null; __keptXterm?: unknown }).__keptTermHost =
+      host;
+    (window as unknown as { __keptXterm?: unknown }).__keptXterm = host?.__xterm;
+    window.__fake.clearSent();
+  });
+
+  // Hide the session pane: one detach, terminal DOM stays in place.
+  await page.locator("#pane-tab-graphs").click();
+  await expect(page.locator("#graphs-pane")).toBeVisible();
+  await expect(page.locator("#session-pane")).toBeHidden();
+  await expect.poll(async () => detachCount(await sentFrames(page))).toBe(1);
+  expect(attachCount(await sentFrames(page))).toBe(0);
+
+  const whileHidden = await page.evaluate(() => {
+    const w = window as unknown as { __keptTermHost?: HTMLElement | null; __keptXterm?: unknown };
+    const host = document.querySelector(".term-host") as (HTMLElement & { __xterm?: unknown }) | null;
+    return { sameHost: host === w.__keptTermHost, sameXterm: host?.__xterm === w.__keptXterm };
+  });
+  expect(whileHidden).toEqual({ sameHost: true, sameXterm: true });
+
+  // Return to the session pane and inspect synchronously before the coalesced
+  // attach timer fires: the old buffer is already visible and no attach went out.
+  const preSnapshot = await page.evaluate(() => {
+    const w = window as unknown as { __keptTermHost?: HTMLElement | null; __keptXterm?: unknown };
+    document.querySelector<HTMLElement>("#pane-tab-session")?.click();
+    const host = document.querySelector(".term-host") as (HTMLElement & { __xterm?: unknown }) | null;
+    const sessionPane = document.querySelector<HTMLElement>("#session-pane");
+    const rows = window.__fake.bufferState?.()?.rows.join("\n") ?? "";
+    const attaches = window.__fake
+      .sent()
+      .filter((frame) => (frame as { t?: string }).t === "attach").length;
+    return {
+      hidden: sessionPane?.hidden ?? true,
+      sameHost: host === w.__keptTermHost,
+      sameXterm: host?.__xterm === w.__keptXterm,
+      rows,
+      attaches,
+    };
+  });
+  expect(preSnapshot.hidden).toBe(false);
+  expect(preSnapshot.sameHost).toBe(true);
+  expect(preSnapshot.sameXterm).toBe(true);
+  expect(preSnapshot.rows).toContain(marker);
+  expect(preSnapshot.attaches).toBe(0);
+
+  // Once the attach fires, the fresh snapshot replaces the stale buffer:
+  // one detach and one attach total for the round trip.
+  await expect.poll(async () => attachCount(await sentFrames(page))).toBe(1);
+  expect(detachCount(await sentFrames(page))).toBe(1);
+  await expect
+    .poll(() => page.evaluate(() => window.__fake.bufferState?.()?.rows.join("\n") ?? ""))
+    .toContain("hello from the host");
+  await expect
+    .poll(() => page.evaluate(() => window.__fake.bufferState?.()?.rows.join("\n") ?? ""))
+    .not.toContain(marker);
+});

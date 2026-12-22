@@ -84,7 +84,7 @@ export function createXtermHandle(
   (host as unknown as { __xterm?: Terminal }).__xterm = terminal;
   return {
     write: (data) => terminal.write(data),
-    clear: () => terminal.clear(),
+    clear: () => terminal.reset(),
     focus: () => terminal.focus(),
     blur: () => terminal.blur(),
     scrollToBottom: () => terminal.scrollToBottom(),

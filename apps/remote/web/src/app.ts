@@ -22,6 +22,7 @@ import { OfflineHome } from "./offline-home.js";
 import { PushSection } from "./push-section.js";
 import { SessionMenu } from "./session-menu.js";
 import { SessionGraphsPane } from "./session-graphs-pane.js";
+import { switchSessionPane } from "./session-pane-switch.js";
 import { renderGraphsList } from "./graphs-list.js";
 import { defaultDeviceLabel } from "./pairing.js";
 import type { ResumableSession, ScheduledItem } from "./protocol.js";
@@ -91,14 +92,17 @@ export function createShell(
   const termCopy = new TermCopySheet();
   // The session view's swipe panes: the terminal and the graphs list of
   // the same host behind one swipe. One instance across renders so the
-  // current pane survives repaints; a switch re-renders through the
-  // shell and lands focus on the new pane's heading.
+  // current pane survives repaints; a switch toggles the panes in place
+  // so the terminal DOM and buffer stay mounted while hidden.
   const graphsStore = deps?.graphs ?? null;
   const sessionPane = new SessionGraphsPane({
     onGraphsRequest: () => callbacks.onGraphsRequest(),
-    onPaneChange: () => {
-      beginRoute();
-      render();
+    onPaneChange: (pane) => {
+      switchSessionPane(root, pane);
+      sessionRoute.setPaneVisible(pane === "session");
+      if (pane === "graphs") {
+        paintPaneGraphs();
+      }
       sessionPane.focusHeading(root);
     },
   });
@@ -290,24 +294,29 @@ export function createShell(
     } else {
       // Full screen: the session view carries no header, so the hamburger
       // the route rendered wires to the menu here. The view is two swipe
-      // panes (the terminal, the graphs list): the session route renders
-      // into the session host, and only the visible session pane attaches.
-      const hosts = sessionPane.mount(root);
-      sessionRoute.setHost(hosts.sessionHost);
-      sessionRoute.setPaneVisible(sessionPane.pane === "session");
-      if (sessionPane.pane === "session") {
-        sessionRoute.render();
+      // panes (the terminal, the graphs list): mount once so repaints
+      // and pane switches never tear the terminal down.
+      if (root.querySelector("#swipe-session-view")) {
+        paintPaneGraphs();
+        sessionMenu.attach(root, sessionRoute.openId);
+      } else {
+        const hosts = sessionPane.mount(root);
+        sessionRoute.setHost(hosts.sessionHost);
+        sessionRoute.setPaneVisible(sessionPane.pane === "session");
+        if (sessionPane.pane === "session") {
+          sessionRoute.render();
+        }
+        // The spawn flash belongs to the fullscreen view, not the pane
+        // body: lift it above the panes so it stays a direct child of
+        // the session view.
+        const swipeView = root.querySelector<HTMLElement>("#swipe-session-view");
+        const spawnFlash = hosts.sessionHost.querySelector<HTMLElement>(".flash-ok");
+        if (swipeView && spawnFlash && spawnFlash.parentElement !== swipeView) {
+          swipeView.prepend(spawnFlash);
+        }
+        paintPaneGraphs(hosts.graphsHost);
+        sessionMenu.attach(root, sessionRoute.openId);
       }
-      // The spawn flash belongs to the fullscreen view, not the pane
-      // body: lift it above the panes so it stays a direct child of
-      // the session view.
-      const swipeView = root.querySelector<HTMLElement>("#swipe-session-view");
-      const spawnFlash = hosts.sessionHost.querySelector<HTMLElement>(".flash-ok");
-      if (swipeView && spawnFlash && spawnFlash.parentElement !== swipeView) {
-        swipeView.prepend(spawnFlash);
-      }
-      paintPaneGraphs(hosts.graphsHost);
-      sessionMenu.attach(root, sessionRoute.openId);
     }
     mountHeaderIcon();
     // Every route above repainted the header with innerHTML, detaching the
@@ -503,6 +512,10 @@ export function createShell(
       graphRoute.leave();
       store.clearNotify(id);
       sessionPane.reset();
+      // A fresh showSession replaces the mounted session view (switching
+      // sessions or clearing a one-shot spawn flash); pane switches never
+      // enter here and keep #swipe-session-view alive.
+      root.querySelector("#swipe-session-view")?.remove();
       sessionRoute.open(id, name);
       route = "session";
       beginRoute();

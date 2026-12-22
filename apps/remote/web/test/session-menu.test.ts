@@ -161,6 +161,16 @@ describe("SessionMenu", () => {
     expect(menu.isOpen).toBe(true);
     expect(root.querySelector('[data-sheet="session-menu"]')).not.toBeNull();
   });
+
+  it("binds only one click listener when attached repeatedly to the same button", () => {
+    const { root, menu } = setup([item(), item({ id: "s2", name: "docs" })]);
+    const openSpy = vi.spyOn(menu, "open");
+    menu.attach(root, "s1");
+    menu.attach(root, "s2");
+    root.querySelector<HTMLButtonElement>("#session-menu")?.click();
+    expect(openSpy).toHaveBeenCalledTimes(1);
+    expect(root.querySelector('[data-session="s2"]')?.getAttribute("aria-current")).toBe("true");
+  });
 });
 
 describe("switching sessions detaches the old one first", () => {

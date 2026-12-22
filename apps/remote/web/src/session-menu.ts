@@ -29,6 +29,8 @@ export class SessionMenu {
   private readonly sheet: Sheet;
   private root: HTMLElement | null = null;
   private currentId: string | null = null;
+  private menuButton: Element | null = null;
+  private readonly onMenuClick = (): void => this.open();
 
   constructor(sessions: SessionMenuSessions, callbacks: SessionMenuCallbacks) {
     this.sessions = sessions;
@@ -41,13 +43,18 @@ export class SessionMenu {
   }
 
   /**
-   * Wire the hamburger the session route rendered. The session view
-   * repaints on every render, so the shell calls this after each one.
+   * Wire the hamburger the session route rendered. The shell may call this
+   * again while the same view stays mounted, so keep one listener per button.
    */
   attach(root: HTMLElement, currentId: string | null): void {
     this.root = root;
     this.currentId = currentId;
-    root.querySelector("#session-menu")?.addEventListener("click", () => this.open());
+    const button = root.querySelector("#session-menu");
+    if (this.menuButton !== button) {
+      this.menuButton?.removeEventListener("click", this.onMenuClick);
+      button?.addEventListener("click", this.onMenuClick);
+      this.menuButton = button;
+    }
   }
 
   open(): void {
