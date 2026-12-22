@@ -66,13 +66,12 @@ swipe or Skip. The hint sits in its own row and never covers the session
 title or its buttons. Escape or the back button returns
 to the previous pane.
 
-The key bar under the terminal carries what a phone keyboard lacks: Esc,
-Tab, Shift, and Ctrl on the left, and the arrows in an inverted T with
-Backspace, Enter, and Paste on the right. On narrow phones (up to 639 px
-wide), Paste stacks its icon above its two-word label so every key stays
-whole and tappable inside the screen from 360 px without clipping or
-sideways scrolling. Ctrl and Shift are one-shot
-modifiers: a tap arms the key and opens the keyboard, the
+The key bar under the terminal carries what a phone keyboard lacks in two
+rows of five keys: Esc, Tab, Backspace, up, and Enter on the first row;
+Shift, Ctrl, left, down, and right on the second. Every key keeps a 44 px
+touch target inside the screen from 360 px wide without sideways scrolling,
+freeing the third row's height for the terminal. Ctrl and Shift are
+one-shot modifiers: a tap arms the key and opens the keyboard, the
 next key goes out with it, and a second tap disarms it. On a phone, only
 Ctrl, Shift, and a tap on the terminal pane open the keyboard; other bar keys
 keep a dismissed keyboard closed, and you can always reopen it with Ctrl,
@@ -80,6 +79,10 @@ Shift, or a pane tap. While the keyboard is up the session view follows it:
 the terminal and the key bar stay above it and the pane keeps its last rows in
 view, with the session bar, terminal controls, and first-run
 hint stepping aside.
+
+On phones (up to 639 px wide), the toolbar row above the key bar shows
+every tool as an icon-only 44 px-tall button that fits across 360 px
+without sliding the row; pressing or focusing a tool reveals its name.
 
 **Quick input** is a one-line native text area above the key bar, open on
 phones and behind the Quick toggle on wide screens: type (or dictate with
@@ -91,13 +94,13 @@ peer over the session channel to the host's own transcription, and the
 returned text lands in the text area for review — never straight into the
 session. Guests never see the Mic.
 
-**Paste text** reads the clipboard and types it into the session with nothing
-submitted, so you can review it before pressing Enter. Pasted text with line
-breaks goes out wrapped while the session has bracketed paste on, and asks
-first otherwise. When the browser refuses clipboard access the key opens a
-one-field box to paste into by hand. Pasting into the terminal with the
-system gesture or `Ctrl+V` works the same way, while image pastes still
-start an upload as before.
+**Paste text** (the icon beside Copy) reads the clipboard and types it into
+the session with nothing submitted, so you can review it before pressing
+Enter. Pasted text with line breaks goes out wrapped while the session has
+bracketed paste on, and asks first otherwise. When the browser refuses
+clipboard access the button opens a one-field box to paste into by hand.
+Pasting into the terminal with the system gesture or `Ctrl+V` works the
+same way, while image pastes still start an upload as before.
 
 **Copy** opens the terminal's text in a sheet where the phone's own long-press
 selection works, with Copy selection and Copy all. With a mouse, drag over the

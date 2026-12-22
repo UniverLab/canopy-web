@@ -50,7 +50,7 @@ test.beforeEach(async ({ page }) => {
 test("renders the terminal and the key bar at 360x640", async ({ page }) => {
   expect(await terminalText(page)).toContain("$ muse run");
   const keys = page.locator("#keybar .key");
-  await expect(keys).toHaveCount(11);
+  await expect(keys).toHaveCount(10);
   // Live output flows into the terminal.
   await page.evaluate(() => window.__fake.pushOut("live line\n"));
   await expect.poll(() => terminalText(page)).toContain("live line");
@@ -165,9 +165,9 @@ test("keeps the terminal text off its border at 1280x900", async ({ page }) => {
   );
 });
 
-test("shows all eleven keys inside the viewport at 360x640", async ({ page }) => {
+test("shows all ten keys inside the viewport at 360x640", async ({ page }) => {
   const keys = page.locator("#keybar .key");
-  await expect(keys).toHaveCount(11);
+  await expect(keys).toHaveCount(10);
   // The keybar follows the terminal's first fit, which lands after its
   // face loads — measuring before that blames the placeholder height
   // (the 46dvh fallback) for keys the settled layout holds in view.
@@ -178,25 +178,24 @@ test("shows all eleven keys inside the viewport at 360x640", async ({ page }) =>
       return { x: r.x, y: r.y, width: r.width, height: r.height, right: r.right, bottom: r.bottom };
     }),
   );
-  // Two clusters side by side: the editing keys on the left (Esc, Tab,
-  // Shift, Ctrl) and the inverted-T arrow block with Backspace, Enter and
-  // Paste on the right — every one a touch target in view.
-  const leftKeys = await page
-    .locator("#keybar .kc-left .key")
+  // Two rows of five equal keys: Esc, Tab, Backspace, up, Enter; then
+  // Shift, Ctrl, left, down, right — every one a touch target in view.
+  const row1Keys = await page
+    .locator("#keybar .kc-row1 .key")
     .evaluateAll((els) => els.map((el) => el.getAttribute("data-key")));
-  expect(leftKeys).toEqual(["esc", "tab", "shift", "ctrl"]);
-  const rightKeys = await page
-    .locator("#keybar .kc-right .key")
+  expect(row1Keys).toEqual(["esc", "tab", "backspace", "up", "enter"]);
+  const row2Keys = await page
+    .locator("#keybar .kc-row2 .key")
     .evaluateAll((els) => els.map((el) => el.getAttribute("data-key")));
-  expect(rightKeys).toEqual(["up", "left", "down", "right", "backspace", "enter", "paste"]);
-  const clusters = await page.locator("#keybar > div").evaluateAll((els) =>
+  expect(row2Keys).toEqual(["shift", "ctrl", "left", "down", "right"]);
+  const rows = await page.locator("#keybar > div").evaluateAll((els) =>
     els.map((el) => {
       const r = el.getBoundingClientRect();
-      return { right: r.right, left: r.left };
+      return { top: r.top, bottom: r.bottom };
     }),
   );
-  expect(clusters).toHaveLength(2);
-  expect(clusters[0]!.right).toBeLessThanOrEqual(clusters[1]!.left + 1);
+  expect(rows).toHaveLength(2);
+  expect(rows[0]!.bottom).toBeLessThanOrEqual(rows[1]!.top + 1);
   for (const box of boxes) {
     expect(box.width).toBeGreaterThanOrEqual(44);
     expect(box.height).toBeGreaterThanOrEqual(44);
@@ -695,7 +694,7 @@ test("gives the terminal pane the freed height at 360x640", async ({ page }) => 
   expect(layout.visualHeight).toBeGreaterThan(0);
   expect(layout.paneHeight - layout.chrome).toBeGreaterThan(layout.visualHeight);
   // ...while every key and the whole keybar stay inside the viewport.
-  expect(layout.keyBottoms).toHaveLength(11);
+  expect(layout.keyBottoms).toHaveLength(10);
   for (const bottom of layout.keyBottoms) {
     expect(bottom).toBeLessThanOrEqual(640);
   }

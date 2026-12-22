@@ -55,12 +55,12 @@ function fullscreenAvailable(): boolean {
 export function termControlsHtml(): string {
   const fullscreen = fullscreenAvailable()
     ? `
-        <button type="button" id="term-fullscreen" aria-pressed="false" aria-label="Enter fullscreen">${icon("maximize")}</button>`
+        <button type="button" id="term-fullscreen" aria-pressed="false" aria-label="Enter fullscreen" title="Enter fullscreen">${icon("maximize")}</button>`
     : "";
   return `
       <div class="term-controls">
-        <button type="button" id="term-zoom-out" aria-label="Show smaller text">${icon("minus")}</button>
-        <button type="button" id="term-zoom-in" aria-label="Show larger text">${icon("plus")}</button>
+        <button type="button" id="term-zoom-out" aria-label="Show smaller text" title="Show smaller text">${icon("minus")}</button>
+        <button type="button" id="term-zoom-in" aria-label="Show larger text" title="Show larger text">${icon("plus")}</button>
         <button
           type="button"
           id="term-keys"
@@ -68,9 +68,10 @@ export function termControlsHtml(): string {
           aria-label="Show terminal keys"
           title="Show or hide the terminal keys"
         >${icon("keyboard")}<span>Keys</span></button>
-        <button type="button" id="term-quickinput" aria-pressed="false" aria-label="Show quick input" title="Show or hide the quick input">${icon("cornerDownLeft")}<span>Quick</span></button>
-        <button type="button" id="term-builder" aria-label="Builder">${icon("blocks")}<span>Builder</span></button>
-        <button type="button" id="term-copy" aria-label="Copy text" title="Copy text from the terminal">${icon("copy")}</button>${fullscreen}
+        <button type="button" id="term-quickinput" aria-pressed="false" aria-label="Show quick input" title="Show or hide the quick input">${icon("pencilRuler")}<span>Quick</span></button>
+        <button type="button" id="term-builder" aria-label="Builder" title="Builder">${icon("blocks")}<span>Builder</span></button>
+        <button type="button" id="term-copy" aria-label="Copy text" title="Copy text from the terminal">${icon("copy")}</button>
+        <button type="button" id="term-paste" aria-label="Paste text" title="Paste text">${icon("clipboardPaste")}</button>${fullscreen}
       </div>`;
 }
 
@@ -172,6 +173,8 @@ export interface TermControlsDeps {
   onBuilder: () => void;
   /** Open the Copy sheet; the controls row owns its button. */
   onCopy: () => void;
+  /** Paste from the clipboard (or open the hand-paste box); the controls row owns its button. */
+  onPaste: () => void;
 }
 
 export interface TermControls {
@@ -228,6 +231,7 @@ export function wireTermControls(deps: TermControlsDeps): TermControls {
   root.querySelector("#term-zoom-out")?.addEventListener("click", () => stepWidth(RESIZE_STEP_COLS));
   root.querySelector("#term-builder")?.addEventListener("click", () => deps.onBuilder());
   root.querySelector("#term-copy")?.addEventListener("click", () => deps.onCopy());
+  root.querySelector("#term-paste")?.addEventListener("click", () => deps.onPaste());
   // The Keys switch hides the ten-key bar and nothing else: the resize
   // buttons and the builder stay put. The choice is remembered per device.
   const keysButton = root.querySelector<HTMLButtonElement>("#term-keys");
@@ -260,6 +264,7 @@ export function wireTermControls(deps: TermControlsDeps): TermControls {
       const active = document.fullscreenElement !== null;
       fsButton.setAttribute("aria-pressed", active ? "true" : "false");
       fsButton.setAttribute("aria-label", active ? "Exit fullscreen" : "Enter fullscreen");
+      fsButton.title = active ? "Exit fullscreen" : "Enter fullscreen";
       fsButton.innerHTML = icon(active ? "minimize" : "maximize");
     };
     fsButton.addEventListener("click", () => {

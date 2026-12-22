@@ -398,7 +398,7 @@ describe("createShell", () => {
     shell.showSession("s1", "build");
     const main = query("main.session-view");
     expect(main.querySelector("#term-pane")).not.toBeNull();
-    expect(main.querySelectorAll("#keybar .key").length).toBe(11);
+    expect(main.querySelectorAll("#keybar .key").length).toBe(10);
     expect(main.querySelector("#term-builder")).not.toBeNull();
     // The quick input sits above the keybar with its native textarea and Send.
     expect(main.querySelector("#quick-input-text")).not.toBeNull();
@@ -522,7 +522,7 @@ describe("createShell", () => {
     shell.showSession("s1", "build");
     expect(query(".session-title").textContent).toBe("build");
     const keys = [...root.querySelectorAll<HTMLButtonElement>("#keybar .key")];
-    expect(keys).toHaveLength(11);
+    expect(keys).toHaveLength(10);
     keys[0]?.click();
     expect(calls.keys.map((bytes) => [...bytes])).toEqual([[0x1b]]);
 
@@ -552,7 +552,8 @@ describe("createShell", () => {
       writable: true,
     });
     try {
-      query<HTMLButtonElement>('#keybar .key[data-key="paste"]').click();
+      expect(query("#term-copy").nextElementSibling).toBe(query("#term-paste"));
+      query<HTMLButtonElement>("#term-paste").click();
       for (let i = 0; i < 10; i += 1) {
         await Promise.resolve();
       }
@@ -574,7 +575,7 @@ describe("createShell", () => {
     const had = "clipboard" in navigator;
     Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true, writable: true });
     try {
-      query<HTMLButtonElement>('#keybar .key[data-key="paste"]').click();
+      query<HTMLButtonElement>("#term-paste").click();
       for (let i = 0; i < 10; i += 1) {
         await Promise.resolve();
       }

@@ -4,10 +4,9 @@
 // Shift are one-shot latching modifiers (see modifiers.ts) with no bytes
 // of their own. Esc, Ctrl and Shift stay words — a phone reader knows
 // them — while Tab, the arrows, Backspace and Enter wear their Lucide
-// icon. An armed latch is a
-// filled teal button: no indicator, icon or text marks it. Rendering is
-// plain buttons; the bytes table is exported so the session layer and the
-// tests share one definition.
+// icon. An armed latch is a filled teal button: no indicator, icon or
+// text marks it. Rendering is plain buttons; the bytes table is exported
+// so the session layer and the tests share one definition.
 
 import { icon, type RemoteIconName } from "./icons-dom.js";
 import type { ModifierState } from "./modifiers.js";
@@ -33,34 +32,20 @@ export const KEY_DEFS: readonly KeyDef[] = [
   { id: "right", label: "", ariaLabel: "Arrow right", bytes: [0x1b, 0x5b, 0x43], icon: "arrowRight" },
   { id: "backspace", label: "", ariaLabel: "Backspace", bytes: [0x7f], icon: "deleteLeft" },
   { id: "enter", label: "", ariaLabel: "Enter", bytes: [0x0d], icon: "cornerDownLeft" },
-  // Paste reads the clipboard and types it through the input frame with no
-  // carriage return; a plain word key, never a latch, with no bytes of its
-  // own — the shell pastes instead of sending.
-  { id: "paste", label: "Paste text", ariaLabel: "Paste text", bytes: [], icon: "clipboardPaste" },
 ];
 
 export function isLatchKey(id: string): boolean {
   return id === "ctrl" || id === "shift";
 }
 
-/** The left editing cluster, in bar order. */
-export const LEFT_ORDER: readonly string[] = ["esc", "tab", "shift", "ctrl"];
+/** First row of the key bar: Esc, Tab, Backspace, up, Enter. */
+export const ROW1_ORDER: readonly string[] = ["esc", "tab", "backspace", "up", "enter"];
 
-/**
- * The right arrow block, in bar order: the inverted-T arrows, then
- * Backspace and Enter on the same block.
- */
-export const RIGHT_ORDER: readonly string[] = [
-  "up",
-  "left",
-  "down",
-  "right",
-  "backspace",
-  "enter",
-];
+/** Second row of the key bar: Shift, Ctrl, left, down, right. */
+export const ROW2_ORDER: readonly string[] = ["shift", "ctrl", "left", "down", "right"];
 
-/** Every key id in bar order: left cluster, right block, Paste last. */
-export const BAR_ORDER: readonly string[] = [...LEFT_ORDER, ...RIGHT_ORDER, "paste"];
+/** Every key id in bar order: row 1 then row 2. */
+export const BAR_ORDER: readonly string[] = [...ROW1_ORDER, ...ROW2_ORDER];
 
 export function keyBytes(def: KeyDef): Uint8Array {
   return new Uint8Array(def.bytes);
@@ -115,22 +100,21 @@ export function renderKeyBar(bar: HTMLElement, onKey: (def: KeyDef) => void): vo
   // touchstart and pointerdown stay untouched — preventing those kills
   // the tap's click.
   bar.addEventListener("mousedown", (event) => event.preventDefault());
-  const left = document.createElement("div");
-  left.className = "kc-left";
-  left.setAttribute("role", "group");
-  left.setAttribute("aria-label", "Editing keys");
-  for (const id of LEFT_ORDER) {
-    left.appendChild(keyButton(keyByIdOrThrow(id), onKey));
+  const row1 = document.createElement("div");
+  row1.className = "kc-row1";
+  row1.setAttribute("role", "group");
+  row1.setAttribute("aria-label", "Editing and primary keys");
+  for (const id of ROW1_ORDER) {
+    row1.appendChild(keyButton(keyByIdOrThrow(id), onKey));
   }
-  const right = document.createElement("div");
-  right.className = "kc-right";
-  right.setAttribute("role", "group");
-  right.setAttribute("aria-label", "Arrow keys");
-  for (const id of RIGHT_ORDER) {
-    right.appendChild(keyButton(keyByIdOrThrow(id), onKey));
+  const row2 = document.createElement("div");
+  row2.className = "kc-row2";
+  row2.setAttribute("role", "group");
+  row2.setAttribute("aria-label", "Modifiers and arrow keys");
+  for (const id of ROW2_ORDER) {
+    row2.appendChild(keyButton(keyByIdOrThrow(id), onKey));
   }
-  right.appendChild(keyButton(keyByIdOrThrow("paste"), onKey));
-  bar.append(left, right);
+  bar.append(row1, row2);
 }
 
 // A latched modifier shows pressed until the next key (or a second tap)

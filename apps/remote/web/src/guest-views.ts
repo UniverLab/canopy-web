@@ -335,9 +335,9 @@ export function createGuestView(
     });
   }
 
-  // The key bar's Paste key, like the owner's: clipboard text through
+  // The toolbar's Paste button, like the owner's: clipboard text through
   // the input frame with no carriage return, or the hand-paste box when
-  // the browser refuses. Watch-only guests never reach it (no key bar).
+  // the browser refuses. Watch-only guests never reach it.
   async function pasteFromClipboard(): Promise<void> {
     const bracketed = (): boolean => terminalView?.bracketedPasteOn() ?? false;
     const write = (text: string): void => {
@@ -367,6 +367,7 @@ export function createGuestView(
         <span class="session-title">${esc(sessionName || sessionId)}</span>
         <span class="session-exit" id="guest-exit" hidden></span>
         <button type="button" id="term-copy" aria-label="Copy text" title="Copy text from the terminal">${icon("copy")}</button>
+        <button type="button" id="term-paste" aria-label="Paste text" title="Paste text"${readOnly ? " hidden" : ""}>${icon("clipboardPaste")}</button>
       </div>
       <div class="term-stage">
         <div class="term-pane" id="term-pane">
@@ -401,17 +402,15 @@ export function createGuestView(
         termCopy.open(root, { bufferText: (maxLines) => terminalView?.bufferText(maxLines) ?? "" });
       }
     });
+    root.querySelector("#term-paste")?.addEventListener("click", () => {
+      if (!readOnly) {
+        void pasteFromClipboard();
+      }
+    });
     const bar = root.querySelector<HTMLElement>("#keybar");
     if (bar) {
       renderKeyBar(bar, (def) => {
         if (readOnly) {
-          return;
-        }
-        // Paste is outside the latch path: the clipboard through the
-        // input frame with no carriage return. Refused access opens the
-        // one-field box instead.
-        if (def.id === "paste") {
-          void pasteFromClipboard();
           return;
         }
         if (def.id === "ctrl") {
@@ -499,6 +498,10 @@ export function createGuestView(
         const bar = root.querySelector<HTMLElement>("#keybar");
         if (bar) {
           bar.hidden = readOnly;
+        }
+        const paste = root.querySelector<HTMLButtonElement>("#term-paste");
+        if (paste) {
+          paste.hidden = readOnly;
         }
       }
     },

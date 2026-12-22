@@ -375,6 +375,9 @@ export class SessionRoute {
       onLocalSize: (cols, rows) => this.resizeLocalTerminal(cols, rows),
       onBuilder: () => this.openBuilder(),
       onCopy: () => this.openCopy(),
+      onPaste: () => {
+        void this.pasteFromClipboard();
+      },
     });
     this.termControls = controls;
     // The quick input wires its toggle and bar after every render.
@@ -407,13 +410,6 @@ export class SessionRoute {
         // A key re-asserts this device's size after a foreign one (and is
         // a no-op otherwise) before it goes out.
         this.termControls?.assertNow();
-        // Paste is outside the latch path: the latches stay as they are
-        // and the clipboard goes out through the input frame with no
-        // carriage return, so the user reviews it before submitting.
-        if (def.id === "paste") {
-          void this.pasteFromClipboard();
-          return;
-        }
         // A latch toggles and shows pressed; a second tap releases it
         // without sending. Arming also focuses the terminal, in the same
         // tap, so the phone keyboard opens. Any other key goes out with
@@ -680,7 +676,7 @@ export class SessionRoute {
     this.hooks.openCopy((maxLines) => this.terminalView?.bufferText(maxLines) ?? "");
   }
 
-  // The key bar's Paste key: the clipboard through the input frame with no
+  // The toolbar's Paste button: the clipboard through the input frame with no
   // carriage return. A refused clipboard opens the one-field box, whose
   // Insert runs the same rule.
   private async pasteFromClipboard(): Promise<void> {

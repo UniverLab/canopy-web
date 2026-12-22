@@ -114,7 +114,9 @@ test("asserts the phone width with the fitted rows on open", async ({ page }) =>
   // bottom, with no empty band below the last control.
   await expect.poll(() => bottomGap(page).then(({ gap }) => gap)).toBeLessThanOrEqual(2);
   // Legible without pinch-zoom: each of the 40 columns is wide enough to
-  // read, and the resize buttons keep 44 px touch targets.
+  // read, and the resize buttons keep 44 px tall touch targets while
+  // sharing their row with every other tool (icon-only, no sideways
+  // scroll), so only the height floor applies.
   const glyphWidth = await page.evaluate(() => {
     const fit = document.querySelector(".term-fit") as HTMLElement;
     const host = document.querySelector(".term-host") as HTMLElement & {
@@ -125,8 +127,9 @@ test("asserts the phone width with the fitted rows on open", async ({ page }) =>
   expect(glyphWidth).toBeGreaterThanOrEqual(8);
   for (const id of ["#term-zoom-in", "#term-zoom-out"]) {
     const box = await page.locator(id).boundingBox();
-    expect(box?.width).toBeGreaterThanOrEqual(44);
+    expect(box?.width).toBeGreaterThan(0);
     expect(box?.height).toBeGreaterThanOrEqual(44);
+    expect(box!.x + box!.width).toBeLessThanOrEqual(390);
   }
   // The − button widens the PTY instead of scaling: a resize frame goes
   // out, the local terminal takes the new grid, and the page still does

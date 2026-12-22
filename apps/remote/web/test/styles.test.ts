@@ -153,4 +153,28 @@ describe("web/src/styles.css", () => {
     expect(docStageBlock).toContain("overflow: auto;");
     expect(docStageBlock).toContain("touch-action: pan-y;");
   });
+
+  it("reveals toolbar tool names on press and keyboard focus, and fits one row on phones", () => {
+    const tooltipStart = styles.indexOf(".term-controls button:active::after");
+    expect(tooltipStart).toBeGreaterThanOrEqual(0);
+    const tooltipSelector = styles.slice(tooltipStart, styles.indexOf("{", tooltipStart));
+    const tooltipBlock = styles.slice(styles.indexOf("{", tooltipStart), styles.indexOf("}", tooltipStart));
+    expect(tooltipSelector).toContain(".term-controls button:focus-visible::after");
+    expect(tooltipBlock).toContain("content: attr(aria-label);");
+
+    const phoneStart = styles.indexOf("  .term-controls {");
+    expect(phoneStart).toBeGreaterThanOrEqual(0);
+    const phoneRow = styles.slice(phoneStart, styles.indexOf("}", phoneStart));
+    expect(phoneRow).toContain("flex-wrap: nowrap;");
+    expect(phoneRow).toContain("overflow-x: visible;");
+    expect(phoneRow).not.toContain("overflow-x: auto;");
+
+    const phoneBtnStart = styles.indexOf("  .term-controls button {", phoneStart);
+    expect(phoneBtnStart).toBeGreaterThanOrEqual(0);
+    const phoneBtn = styles.slice(phoneBtnStart, styles.indexOf("}", phoneBtnStart));
+    expect(phoneBtn).toContain("flex: 1 1 0;");
+    expect(phoneBtn).toContain("min-width: 0;");
+    expect(phoneBtn).toContain("min-height: 44px;");
+    expect(styles).toContain(".term-controls button span {\n    display: none;");
+  });
 });

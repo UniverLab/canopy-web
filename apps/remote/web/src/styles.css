@@ -924,8 +924,8 @@ label > textarea {
 
 /* The row wraps rather than clips as a last resort: the latest button
  * floats over the terminal (below) instead of taking a toolbar slot. On a
- * phone the row never wraps (a second row would cost the terminal a row):
- * it scrolls sideways instead (see the phone breakpoint below). */
+ * phone every tool turns icon-only and shares the single row equally so
+ * nothing wraps or scrolls sideways (see the phone breakpoint below). */
 .term-controls {
   display: flex;
   flex-wrap: wrap;
@@ -935,8 +935,10 @@ label > textarea {
 /* Every control beside the terminal keeps the 44x44 touch floor: the base
  * button height is 2.75rem and this widens the short icon buttons. A
  * labelled button grows to its label (icon and word side by side, never
- * stacked) instead of squeezing it past its border. */
+ * stacked) instead of squeezing it past its border. Pressing (or focusing
+ * with the keyboard) reveals its aria-label as a tooltip. */
 .term-controls button {
+  position: relative;
   min-width: 2.75rem;
   flex: none;
   display: inline-flex;
@@ -945,6 +947,36 @@ label > textarea {
   gap: 0.35rem;
   padding-inline: 0.6rem;
   white-space: nowrap;
+}
+
+.term-controls button:active::after,
+.term-controls button:focus-visible::after {
+  content: attr(aria-label);
+  position: absolute;
+  bottom: calc(100% + 0.35rem);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 0.25rem 0.5rem;
+  background: var(--surface-bg-raise);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font-size: 0.75rem;
+  line-height: 1.2;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 20;
+}
+
+.term-controls button:first-of-type::after {
+  left: 0;
+  transform: none;
+}
+
+.term-controls button:last-of-type::after {
+  left: auto;
+  right: 0;
+  transform: none;
 }
 
 .term-controls button:disabled {
@@ -1066,14 +1098,14 @@ label > textarea {
   display: none;
 }
 
-/* Eleven keys, all visible: the bar is one info block and the keys inside
- * stay flat so the tint reads once. The column layout lives in
- * keybar-clusters.css (the editing keys left, the inverted-T arrow block
- * right), which loads after this sheet and owns grid-template-columns;
- * the columns below are only the pre-cluster fallback. */
+/* Ten keys, all visible: the bar is one info block and the keys inside
+ * stay flat so the tint reads once. The two-row layout lives in
+ * keybar-clusters.css, which loads after this sheet and owns
+ * grid-template-columns; the columns below are only the pre-cluster
+ * fallback. */
 .keybar {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: var(--gap);
   background: var(--tint-info);
   border: 1px solid var(--tint-line);
@@ -1092,18 +1124,6 @@ label > textarea {
   align-items: center;
   justify-content: center;
   gap: 0.3rem;
-}
-
-/* Paste is the eleventh key: "Paste text" and its icon stay on one line.
- * Its grid cell comes from keybar-clusters.css (third row of the right
- * block). The tight inline padding and nowrap keep the words beside the
- * icon where the cell fits; on a phone (max-width: 639px) the cell is
- * ~55 px, so keybar-clusters.css wraps the words to two lines there to
- * keep the key inside the viewport. */
-.keybar .key[data-key="paste"] {
-  white-space: nowrap;
-  padding-inline: 0.15rem;
-  gap: 0.25rem;
 }
 
 /* The Keys switch hides the bar without touching the zoom or the builder. */
@@ -1171,7 +1191,7 @@ label > textarea {
 }
 
 /* A 360x640 phone: the 96 px banner leaves no slack in the session column,
- * and the eleven keys must sit inside the viewport without scrolling. The
+ * and the ten keys must sit inside the viewport without scrolling. The
  * terminal keeps its 24 rows, so the chrome around it tightens instead:
  * topbar padding and row gap, the column gaps, the keybar padding and gap,
  * and the terminal floor above leaves the second key row ending near
@@ -1222,22 +1242,25 @@ label > textarea {
     padding-bottom: 0;
   }
 
-  /* Nine 44 px controls no longer fit 328 px once the copy and quick
-   * buttons join the row beside the fullscreen and both attach buttons,
-   * and a wrapped second row would cost the terminal a row: the row stays
-   * one row tall and scrolls sideways instead, reaching the last button
-   * with a swipe. The tight gap keeps the swipe to a stub. */
+  /* Ten icon-only tools fit one 328 px row at 360 px wide with no
+   * sideways scroll: each shares the width equally while keeping the
+   * 44 px touch-target height, so no row is lost from the terminal. */
   .term-controls {
     gap: 0.15rem;
     flex-wrap: nowrap;
-    overflow-x: auto;
+    overflow-x: visible;
+  }
+
+  .term-controls button {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 44px;
+    padding-inline: 0;
   }
 
   /* The labelled controls go icon-only on a phone: the aria-label (and
    * the title tooltip) names them, so no word overflows its button. */
-  #term-builder span,
-  #term-keys span,
-  #term-quickinput span {
+  .term-controls button span {
     display: none;
   }
 

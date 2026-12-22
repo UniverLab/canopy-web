@@ -7,6 +7,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { createShell } from "../src/app.js";
 import type { Shell, ShellCallbacks } from "../src/app.js";
+import { icon } from "../src/icons-dom.js";
 import type { SessionItem, ShelfItem } from "../src/protocol.js";
 import { ShelfController } from "../src/shelf-controller.js";
 import { SessionStore } from "../src/sessions.js";
@@ -149,6 +150,14 @@ describe("attach from the shelf", () => {
     h.shell.showSession("s1", "build");
     expect(h.root.querySelector("#term-attach")).not.toBeNull();
     expect(h.root.querySelector("#term-attach-shelf")).not.toBeNull();
+    // Attach from shelf wears the box icon while Files keeps the folder.
+    const boxSlot = document.createElement("span");
+    boxSlot.innerHTML = icon("box");
+    const folderSlot = document.createElement("span");
+    folderSlot.innerHTML = icon("folder");
+    expect(h.root.querySelector("#term-attach-shelf svg")?.outerHTML).toBe(boxSlot.innerHTML);
+    expect(h.root.querySelector("#term-attach-shelf svg")?.outerHTML).not.toBe(folderSlot.innerHTML);
+    expect(h.root.querySelector("#session-files-icon")?.getAttribute("data-icon")).toBe("folder");
 
     // FEAT-28's landed path: an upload finishes and its chip types.
     const path = "/home/u/demo/notes.txt";

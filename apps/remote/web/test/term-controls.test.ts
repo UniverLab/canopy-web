@@ -39,6 +39,7 @@ function deps(root: HTMLElement): TermControlsDeps {
     onLocalSize: () => {},
     onBuilder: () => {},
     onCopy: () => {},
+    onPaste: () => {},
   };
 }
 
@@ -102,6 +103,44 @@ describe("term fullscreen button", () => {
     cleanups.push(stubFullscreenEnabled(true), stubMatchMedia(true));
     const { root } = mount();
     expect(root.querySelector("#term-fullscreen")).toBeNull();
+  });
+
+  it("places Paste beside Copy with clipboardPaste icon and wires onPaste", () => {
+    cleanups.push(stubFullscreenEnabled(true), stubMatchMedia(false));
+    const root = document.createElement("div");
+    document.body.appendChild(root);
+    root.innerHTML = termControlsHtml();
+    const onPaste = vi.fn();
+    wireTermControls({ ...deps(root), onPaste });
+
+    const copy = root.querySelector<HTMLButtonElement>("#term-copy");
+    const paste = root.querySelector<HTMLButtonElement>("#term-paste");
+    expect(copy).not.toBeNull();
+    expect(paste).not.toBeNull();
+    expect(copy?.nextElementSibling).toBe(paste);
+    expect(paste?.getAttribute("aria-label")).toBe("Paste text");
+    expect(paste?.getAttribute("title")).toBe("Paste text");
+    expect(paste?.querySelector("svg")?.outerHTML).toBe(rendered("clipboardPaste"));
+
+    paste?.click();
+    expect(onPaste).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives Quick input a distinct writing icon and names every tool", () => {
+    cleanups.push(stubFullscreenEnabled(true), stubMatchMedia(false));
+    const { root } = mount();
+
+    const quickSvg = root.querySelector("#term-quickinput svg")?.outerHTML;
+    expect(quickSvg).toBe(rendered("pencilRuler"));
+    expect(quickSvg).not.toBe(rendered("cornerDownLeft"));
+    expect(quickSvg).not.toBe(rendered("keyboard"));
+
+    const buttons = [...root.querySelectorAll<HTMLButtonElement>(".term-controls button")];
+    expect(buttons.length).toBeGreaterThan(0);
+    for (const button of buttons) {
+      expect(button.getAttribute("aria-label"), button.id).toBeTruthy();
+      expect(button.getAttribute("title"), button.id).toBeTruthy();
+    }
   });
 
   it("toggles through the stubbed API and follows fullscreenchange", () => {

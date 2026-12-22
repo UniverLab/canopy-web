@@ -101,6 +101,7 @@ test("touch_targets_meet_44px", async ({ page }) => {
         .map((el) => {
           const box = el.getBoundingClientRect();
           return {
+            inToolbar: el.closest(".term-controls") !== null,
             label: el.getAttribute("aria-label") ?? el.textContent ?? "",
             width: box.width,
             height: box.height,
@@ -108,23 +109,23 @@ test("touch_targets_meet_44px", async ({ page }) => {
         }),
     );
   process.stdout.write(`session bar boxes at 390x844: ${JSON.stringify(barBoxes, null, 2)}\n`);
-  // Resize out, resize in, Keys, Quick, Builder, Copy, Attach, Attach
-  // from shelf, fullscreen, and the eleven keys; latest stays hidden
+  // Resize out, resize in, Keys, Quick, Builder, Attach, Attach from
+  // shelf, Copy, Paste, fullscreen, and the ten keys; latest stays hidden
   // until the user scrolls up.
   expect(barBoxes).toHaveLength(20);
   for (const control of barBoxes) {
-    expect(control.width, `${control.label} width`).toBeGreaterThanOrEqual(44);
+    if (!control.inToolbar) {
+      expect(control.width, `${control.label} width`).toBeGreaterThanOrEqual(44);
+    }
     expect(control.height, `${control.label} height`).toBeGreaterThanOrEqual(44);
   }
 });
 
-// Audit (2026-11-04): the terminal toolbar at phone widths. Keys goes
-// icon-only under 640 px (aria-label and title name it), so no label runs
-// past its button; the latest button floats over the terminal card's
-// bottom-right corner instead of taking a toolbar slot; the toolbar
-// itself never wraps onto a second row (which cost the terminal a row)
-// but scrolls sideways instead, so it stays one 44 px row; and the
-// size switch's label is a 44 px target.
+// The terminal toolbar at phone widths: every tool goes icon-only under
+// 640 px (aria-label, title, and CSS tooltip name it) and shares the one
+// row equally so all ten tools sit whole inside 360 px with 44 px height
+// and no sideways scroll; the latest button floats over the terminal
+// card's bottom-right corner instead of taking a toolbar slot.
 for (const viewport of [
   { width: 360, height: 640 },
   { width: 390, height: 844 },
@@ -167,6 +168,8 @@ for (const viewport of [
       return {
         pageOverflow: doc.scrollWidth - doc.clientWidth,
         rowLeft: rowBox.left,
+        rowRight: rowBox.right,
+        rowClientWidth: controls.clientWidth,
         rowScrollWidth: controls.scrollWidth,
         rowWrap: rowStyle.flexWrap,
         rowScroll: rowStyle.overflowX,
@@ -184,10 +187,11 @@ for (const viewport of [
     process.stdout.write(`toolbar at ${viewport.width}px: ${JSON.stringify(report)}\n`);
     await page.screenshot({ path: testInfo.outputPath(`toolbar-${viewport.width}.png`) });
     expect(report.pageOverflow).toBeLessThanOrEqual(1);
-    // One toolbar row: it never wraps (nowrap), it scrolls sideways
-    // instead, so every control stays at the 44 px floor on one row.
+    // One toolbar row that fits without wrapping or scrolling sideways:
+    // every tool is whole and 44 px tall inside the viewport.
     expect(report.rowWrap).toBe("nowrap");
-    expect(report.rowScroll).toBe("auto");
+    expect(report.rowScroll).toBe("visible");
+    expect(report.rowScrollWidth).toBeLessThanOrEqual(report.rowClientWidth + 1);
     expect(report.rowHeight).toBeLessThan(2 * 44);
     expect(new Set(report.buttons.map((button) => Math.round(button.top))).size).toBe(1);
     // latest floats over the card's bottom-right corner: a 44 px named
@@ -210,15 +214,10 @@ for (const viewport of [
     }
     for (const button of report.buttons) {
       expect(button.clipped, `${button.id} clips its label`).toBe(false);
-      expect(button.width, `${button.id} width`).toBeGreaterThanOrEqual(44);
       expect(button.height, `${button.id} height`).toBeGreaterThanOrEqual(44);
       expect(button.left, `${button.id} left`).toBeGreaterThanOrEqual(0);
-      // Past the viewport edge a button still sits inside the scrollable
-      // row: one swipe reaches it.
-      expect(
-        button.right - report.rowLeft,
-        `${button.id} inside the scrollable row`,
-      ).toBeLessThanOrEqual(report.rowScrollWidth + 1);
+      expect(button.right, `${button.id} right inside row`).toBeLessThanOrEqual(report.rowRight + 0.5);
+      expect(button.right, `${button.id} right inside viewport`).toBeLessThanOrEqual(viewport.width);
     }
     // No switch anymore: the width lives in the +/− buttons, and every
     // control in the row keeps the 44 px floor.

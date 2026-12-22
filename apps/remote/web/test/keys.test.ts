@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { BAR_ORDER, isLatchKey, keyById, keyBytes, KEY_DEFS, LEFT_ORDER, renderKeyBar, RIGHT_ORDER, updateKeyBarLatches } from "../src/keys.js";
+import { BAR_ORDER, isLatchKey, keyById, keyBytes, KEY_DEFS, renderKeyBar, ROW1_ORDER, ROW2_ORDER, updateKeyBarLatches } from "../src/keys.js";
 import type { KeyDef } from "../src/keys.js";
 
 describe("key bar bytes", () => {
@@ -33,7 +33,7 @@ describe("key bar bytes", () => {
     expect(isLatchKey("tab")).toBe(false);
   });
 
-  it("defines eleven keys in bar order", () => {
+  it("defines ten keys in two rows", () => {
     expect(KEY_DEFS.map((def) => def.id)).toEqual([
       "esc",
       "ctrl",
@@ -45,27 +45,18 @@ describe("key bar bytes", () => {
       "right",
       "backspace",
       "enter",
-      "paste",
     ]);
-    // The bar order is the left editing cluster, the right arrow block,
-    // Paste last: a drift in either cluster breaks this test.
-    expect(LEFT_ORDER).toEqual(["esc", "tab", "shift", "ctrl"]);
-    expect(RIGHT_ORDER).toEqual(["up", "left", "down", "right", "backspace", "enter"]);
-    expect(BAR_ORDER).toEqual([...LEFT_ORDER, ...RIGHT_ORDER, "paste"]);
+    // Row 1: Esc, Tab, Backspace, up, Enter.
+    // Row 2: Shift, Ctrl, left, down, right.
+    expect(ROW1_ORDER).toEqual(["esc", "tab", "backspace", "up", "enter"]);
+    expect(ROW2_ORDER).toEqual(["shift", "ctrl", "left", "down", "right"]);
+    expect(BAR_ORDER).toEqual([...ROW1_ORDER, ...ROW2_ORDER]);
     expect([...KEY_DEFS.map((def) => def.id)].sort()).toEqual([...BAR_ORDER].sort());
+    expect(keyById("paste")).toBeNull();
     expect(keyById("nope")).toBeNull();
     expect(keyById("ctrl-c")).toBeNull();
     expect(keyById("y")).toBeNull();
     expect(keyById("n")).toBeNull();
-  });
-
-  it("gives the paste key no bytes and a plain word label", () => {
-    expect(bytesOf("paste")).toEqual([]);
-    expect(isLatchKey("paste")).toBe(false);
-    const def = keyById("paste");
-    expect(def?.label).toBe("Paste text");
-    expect(def?.ariaLabel).toBe("Paste text");
-    expect(def?.icon).toBe("clipboardPaste");
   });
 });
 
@@ -80,65 +71,49 @@ describe("renderKeyBar", () => {
     const pressed: KeyDef[] = [];
     renderKeyBar(bar, (def) => pressed.push(def));
     const buttons = [...bar.querySelectorAll<HTMLButtonElement>("button.key")];
-    expect(buttons).toHaveLength(11);
+    expect(buttons).toHaveLength(10);
     expect(buttons.map((button) => button.dataset.key)).toEqual(BAR_ORDER);
     expect(buttons[0]?.textContent).toBe("Esc");
-    buttons[5]?.click();
+    buttons[7]?.click();
     expect(pressed.map((def) => def.id)).toEqual(["left"]);
     expect(bar.getAttribute("role")).toBe("toolbar");
   });
 
-  it("groups the left cluster before the right arrow block", () => {
+  it("groups row 1 above row 2", () => {
     const bar = document.createElement("div");
     document.body.appendChild(bar);
     renderKeyBar(bar, () => {});
     const clusters = [...bar.children];
-    expect(clusters.map((el) => el.className)).toEqual(["kc-left", "kc-right"]);
-    const leftKeys = [...bar.querySelectorAll(".kc-left button.key")].map((button) =>
+    expect(clusters.map((el) => el.className)).toEqual(["kc-row1", "kc-row2"]);
+    const row1Keys = [...bar.querySelectorAll(".kc-row1 button.key")].map((button) =>
       button.getAttribute("data-key"),
     );
-    expect(leftKeys).toEqual(LEFT_ORDER);
-    const rightKeys = [...bar.querySelectorAll(".kc-right button.key")].map((button) =>
+    expect(row1Keys).toEqual(ROW1_ORDER);
+    const row2Keys = [...bar.querySelectorAll(".kc-row2 button.key")].map((button) =>
       button.getAttribute("data-key"),
     );
-    expect(rightKeys).toEqual([...RIGHT_ORDER, "paste"]);
+    expect(row2Keys).toEqual(ROW2_ORDER);
+    expect(bar.querySelector('button.key[data-key="paste"]')).toBeNull();
   });
 
-  it("lays the right block as an inverted T through grid areas", () => {
+  it("lays out two five-column rows through grid areas", () => {
     const path = isAbsolute("apps/remote/web/src/keybar-clusters.css")
       ? "apps/remote/web/src/keybar-clusters.css"
       : join(process.cwd(), "apps/remote/web/src/keybar-clusters.css");
     const css = readFileSync(path, "utf8");
-    // Up centered on the first row, Left/Down/Right on the second,
-    // Backspace/Enter/Paste on the third: moving a key off its area
-    // breaks the T and this test.
-    expect(css).toContain('". up ."');
-    expect(css).toContain('"left down right"');
-    expect(css).toContain('"backspace enter paste"');
-    for (const id of [...RIGHT_ORDER, "paste"]) {
-      expect(css, id).toContain(`.kc-right .key[data-key="${id}"]`);
+    expect(css).toContain('grid-template-areas: "esc tab backspace up enter"');
+    expect(css).toContain('grid-template-areas: "shift ctrl left down right"');
+    for (const id of ROW1_ORDER) {
+      expect(css, id).toContain(`.kc-row1 .key[data-key="${id}"]`);
+    }
+    for (const id of ROW2_ORDER) {
+      expect(css, id).toContain(`.kc-row2 .key[data-key="${id}"]`);
     }
     // Every key keeps a 44 px touch target.
     expect(css).toContain("min-height: 44px");
     expect(css).toContain("min-width: 44px");
-    // On a phone the Paste cell is ~54 px at 360 px (~60 px at 390 px),
-    // so the icon stacks above the two-word label instead of squeezing
-    // beside it and breaking words or spilling past the right edge.
-    expect(css).toContain('.keybar .kc-right .key[data-key="paste"]');
-    expect(css).toContain("flex-direction: column");
-    expect(css).toContain("white-space: normal");
-    expect(css).not.toContain("overflow-wrap: break-word");
-  });
-
-  it("draws the paste key with its icon and words, and no latch state", () => {
-    const bar = document.createElement("div");
-    document.body.appendChild(bar);
-    renderKeyBar(bar, () => {});
-    const button = bar.querySelector<HTMLButtonElement>('button.key[data-key="paste"]');
-    expect(button?.querySelector("svg")).not.toBeNull();
-    expect(button?.textContent).toContain("Paste text");
-    expect(button?.getAttribute("aria-label")).toBe("Paste text");
-    expect(button?.hasAttribute("aria-pressed")).toBe(false);
+    // Paste no longer lives in the key bar.
+    expect(css).not.toContain('data-key="paste"');
   });
 
   it("draws Tab, the arrows, Backspace and Enter as icons", () => {
