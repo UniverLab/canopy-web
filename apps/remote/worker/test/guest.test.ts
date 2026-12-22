@@ -715,7 +715,7 @@ describe("invite door", () => {
     const env: WsEnv = { USER_ROOM: namespace, SESSION_SECRET: SECRET };
     const response = await handleDeviceWs(await guestRequest(String(OWNER_UID), undefined, INVITE_CODE), env);
     expect(response.status).toBe(101);
-    expect(namespace.names).toEqual([String(OWNER_UID)]);
+    expect(namespace.names).toEqual([String(OWNER_UID), String(GUEST_UID)]);
   });
 
   it("invite_door_rejects_unknown_code", async () => {

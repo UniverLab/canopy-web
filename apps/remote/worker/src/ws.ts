@@ -23,6 +23,7 @@ import {
 } from "./host-rate-limit.js";
 import { isOriginAllowed, parseAllowedOrigins } from "./origin.js";
 import {
+  GUEST_SESSION_PATH,
   HOST_DIRECTORY_ROOM_NAME,
   HOST_LOOKUP_PATH,
   HOST_REJECTED_PATH,
@@ -198,7 +199,7 @@ export async function handleDeviceWs(req: Request, env: WsEnv): Promise<Response
   }
   // The room compares hashes; the cleartext code never leaves this door.
   const inviteHash = await sha256Hex(invite);
-  return forward(
+  const response = await forward(
     req,
     roomFor(env, ownerUid),
     "guest",
@@ -207,7 +208,38 @@ export async function handleDeviceWs(req: Request, env: WsEnv): Promise<Response
     session.login,
     session.uid,
     inviteHash,
+    session.jti,
+    session.exp,
   );
+  if (response.status === 101 && session.jti !== undefined && session.exp !== undefined) {
+    await recordGuestSession(env, session.uid, session.jti, ownerUid, session.exp);
+  }
+  return response;
+}
+
+/**
+ * Record the joined owner room in the guest's own room so logout reaches
+ * it. Best effort: a failure never refuses an accepted guest socket.
+ */
+async function recordGuestSession(
+  env: WsEnv,
+  guestUid: number,
+  jti: string,
+  ownerUid: number,
+  exp: number,
+): Promise<void> {
+  try {
+    const params = new URLSearchParams({
+      jti,
+      owner_uid: String(ownerUid),
+      exp: String(exp),
+    });
+    await roomFor(env, guestUid).fetch(
+      new Request(`https://user-room${GUEST_SESSION_PATH}?${params}`, { method: "POST" }),
+    );
+  } catch {
+    // The guest room is only for logout fan-out; the socket stays open.
+  }
 }
 
 /**

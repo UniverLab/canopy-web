@@ -54,7 +54,7 @@ import * as sessions from "./room-sessions.js";
 import {
   GUEST_ALLOW_KEY,
   GUEST_INVITES_KEY,
-  INVITE_HASH_PATTERN,
+  hasLiveInvite,
   parseGuestAllow,
   parseStoredInvites,
   parseStoredUids,
@@ -212,6 +212,8 @@ export class UserRoom {
   directory: DirectoryMap = {};
   /** Granted-at TURN stamps per uid, newest last; pruned on read and write. */
   turnGrants: Map<number, number[]> = new Map();
+  /** Owner rooms each guest session joined, kept in the guest's own room. */
+  guestSessions: sessions.GuestSessionsMap = {};
   /** Resolves once the stored guest lists and pair counters have loaded. */
   readonly ready: Promise<void>;
 
@@ -231,12 +233,15 @@ export class UserRoom {
         HOST_REJECTED_KEY,
         HOST_DIRECTORY_KEY,
         TURN_GRANTS_KEY,
+        sessions.GUEST_SESSIONS_KEY,
       ]);
       this.guestAllow = parseStoredUids(stored.get(GUEST_ALLOW_KEY));
       this.guestInvites = parseStoredInvites(stored.get(GUEST_INVITES_KEY));
       this.pairInit = parseStoredStamps(stored.get(PAIR_INIT_KEY));
       this.turnGrants = parseStoredGrants(stored.get(TURN_GRANTS_KEY));
       pruneTurnGrants(this.turnGrants, Date.now());
+      this.guestSessions = sessions.parseGuestSessions(stored.get(sessions.GUEST_SESSIONS_KEY));
+      sessions.pruneGuestSessions(this.guestSessions, Math.floor(Date.now() / 1000));
       this.rejected = parseStoredRejected(stored.get(HOST_REJECTED_KEY));
       this.directory = parseStoredDirectory(stored.get(HOST_DIRECTORY_KEY));
     });
@@ -273,9 +278,9 @@ export class UserRoom {
     if (internal !== null) {
       return internal;
     }
-    const sessionLogout = sessions.handleSessionLogout(request, this.state);
-    if (sessionLogout !== null) {
-      return sessionLogout;
+    const sessionReply = sessions.handleSessionRequest(request, this.state, this, () => this.save());
+    if (sessionReply !== null) {
+      return sessionReply;
     }
     if ((request.headers.get("upgrade") ?? "").toLowerCase() !== "websocket") {
       return json({ error: "upgrade_required" }, 426);
@@ -297,7 +302,7 @@ export class UserRoom {
     }
     // Strangers cannot squat a room: the invite hash must match a live
     // invite bound to this uid. One error for every failure, no oracle.
-    if (role === "guest" && !this.hasLiveInvite(request, uid as number)) {
+    if (role === "guest" && !hasLiveInvite(this.guestInvites, request.headers.get(RELAY_INVITE_HASH_HEADER), uid as number)) {
       return this.refuse("bad_invite", 403);
     }
     // One socket per guest login: the newest duplicate is refused, the
@@ -360,6 +365,7 @@ export class UserRoom {
     } else {
       // Guests never see the hosts list; the hosts see the guest instead.
       this.broadcastToHosts(identityFrame("device_identity", attachment));
+      sessions.scheduleSessionExpiry(this.state);
     }
     return upgradeResponse(pair[0]);
   }
@@ -539,28 +545,11 @@ export class UserRoom {
       [GUEST_INVITES_KEY]: this.guestInvites.map((invite) => ({ ...invite })),
       [PAIR_INIT_KEY]: [...this.pairInit],
       [TURN_GRANTS_KEY]: serializeTurnGrants(this.turnGrants),
+      [sessions.GUEST_SESSIONS_KEY]: sessions.serializeGuestSessions(this.guestSessions),
       [HOST_REJECTED_KEY]: { ...this.rejected },
       [HOST_DIRECTORY_KEY]: { ...this.directory },
     });
     this.state.waitUntil(write);
-  }
-
-  /**
-   * True when the invite hash header matches a live invite bound to `uid`.
-   * O(invites) per guest door hit; every failure looks the same.
-   */
-  private hasLiveInvite(request: Request, uid: number): boolean {
-    const hash = request.headers.get(RELAY_INVITE_HASH_HEADER);
-    if (hash === null || !INVITE_HASH_PATTERN.test(hash)) {
-      return false;
-    }
-    const nowSec = Math.floor(Date.now() / 1000);
-    for (const invite of this.guestInvites) {
-      if (invite.code_hash === hash && invite.uid === uid && invite.expires > nowSec) {
-        return true;
-      }
-    }
-    return false;
   }
 
   /**

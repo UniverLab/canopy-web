@@ -141,3 +141,24 @@ export function parseGuestAllow(body: unknown): { uids: number[]; invites: Guest
   }
   return { uids, invites };
 }
+
+/**
+ * True when `hash` matches a live invite bound to `uid`.
+ * O(invites) per guest door hit; every failure looks the same.
+ */
+export function hasLiveInvite(
+  invites: GuestInvite[],
+  hash: string | null,
+  uid: number,
+  nowSec: number = Math.floor(Date.now() / 1000),
+): boolean {
+  if (hash === null || !INVITE_HASH_PATTERN.test(hash)) {
+    return false;
+  }
+  for (const invite of invites) {
+    if (invite.code_hash === hash && invite.uid === uid && invite.expires > nowSec) {
+      return true;
+    }
+  }
+  return false;
+}

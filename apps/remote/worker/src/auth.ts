@@ -431,22 +431,69 @@ export async function handleLogout(req: Request, env: LogoutEnv): Promise<Respon
 }
 
 /**
- * Tell the caller's room to close every socket holding `jti`. Best
- * effort: without the room binding there is nothing to tell, and a room
- * failure never fails the logout — the KV entry already refuses new doors.
+ * Send `POST /internal/session-logout` to one room and return any unique
+ * positive safe-integer owner uids reported in `guestRooms`.
+ */
+async function postSessionLogout(
+  rooms: LogoutRooms,
+  name: string,
+  params: URLSearchParams,
+): Promise<number[]> {
+  const stub = rooms.get(rooms.idFromName(name));
+  const response = await stub.fetch(
+    new Request(`https://user-room${SESSION_LOGOUT_PATH}?${params}`, { method: "POST" }),
+  );
+  if (!response.ok) {
+    return [];
+  }
+  let body: unknown;
+  try {
+    body = await response.json();
+  } catch {
+    return [];
+  }
+  if (typeof body !== "object" || body === null || Array.isArray(body)) {
+    return [];
+  }
+  const raw = (body as Record<string, unknown>)["guestRooms"];
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  const unique = new Set<number>();
+  for (const ownerUid of raw) {
+    if (typeof ownerUid === "number" && Number.isSafeInteger(ownerUid) && ownerUid > 0) {
+      unique.add(ownerUid);
+    }
+  }
+  return [...unique];
+}
+
+/**
+ * Tell the caller's room — and every owner room its guest session had
+ * joined — to close every socket holding `jti`. Best effort: without the
+ * room binding there is nothing to tell, and a room failure never fails
+ * the logout — the KV entry already refuses new doors.
  */
 async function closeRevokedSockets(env: LogoutEnv, uid: number, jti: string): Promise<void> {
   const rooms = env.USER_ROOM;
   if (rooms === undefined) {
     return;
   }
+  const params = new URLSearchParams({ jti });
+  let guestRooms: number[];
   try {
-    const stub = rooms.get(rooms.idFromName(String(uid)));
-    const params = new URLSearchParams({ jti });
-    await stub.fetch(new Request(`https://user-room${SESSION_LOGOUT_PATH}?${params}`, { method: "POST" }));
+    guestRooms = await postSessionLogout(rooms, String(uid), params);
   } catch {
     // The KV entry already refuses new doors; open sockets drop on their own.
+    return;
   }
+  const targets = guestRooms.filter((ownerUid) => ownerUid !== uid);
+  if (targets.length === 0) {
+    return;
+  }
+  await Promise.allSettled(
+    targets.map((ownerUid) => postSessionLogout(rooms, String(ownerUid), params)),
+  );
 }
 
 /** Who the session cookie says this browser is, or 401 — or 503 when the revocation set cannot be read. */
