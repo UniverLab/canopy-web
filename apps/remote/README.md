@@ -55,7 +55,10 @@ previous pane.
 
 The key bar under the terminal carries what a phone keyboard lacks: Esc,
 Tab, Shift, and Ctrl on the left, and the arrows in an inverted T with
-Backspace, Enter, and Paste on the right. Ctrl and Shift are one-shot
+Backspace, Enter, and Paste on the right. On narrow phones (up to 639 px
+wide), Paste stacks its icon above its two-word label so every key stays
+whole and tappable inside the screen from 360 px without clipping or
+sideways scrolling. Ctrl and Shift are one-shot
 modifiers: a tap arms the key and opens the keyboard, the
 next key goes out with it, and a second tap disarms it. On a phone, only
 Ctrl, Shift, and a tap on the terminal pane open the keyboard; other bar keys
