@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { signSession } from "../src/auth.js";
+import { b64urlEncode } from "../src/codec.js";
 import { __clearHostCache } from "../src/github.js";
 import { TURN_GRANT_PATH, TURN_PROBE_PATH } from "../src/room.js";
 import { handleTurn, type TurnEnv } from "../src/turn.js";
@@ -66,6 +67,22 @@ function recording(fake: FakeFetch): { fetchImpl: typeof fetch; seen: Array<Reco
 async function sessionCookie(uid: number, login: string): Promise<string> {
   const session = await signSession(uid, login, SECRET, Math.floor(Date.now() / 1000));
   return `__Host-cr_session=${session}`;
+}
+
+/** A pre-jti session: {uid, login, exp} signed the same way signSession signs. */
+async function signLegacy(uid: number, login: string, secret: string, nowSec: number): Promise<string> {
+  const payload = b64urlEncode(
+    new TextEncoder().encode(JSON.stringify({ uid, login, exp: nowSec + 43200 })),
+  );
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payload));
+  return `${payload}.${b64urlEncode(new Uint8Array(signature))}`;
 }
 
 function githubStubs(user: { id: number; login: string }) {
@@ -425,6 +442,18 @@ describe("GET /turn", () => {
     expect(await response.json()).toEqual({ error: "unauthorized" });
     expect(fake.calls).toEqual([]);
     expect(rooms.names).toEqual([]);
+  });
+
+  it("answers 401 for a signed session without a jti", async () => {
+    const rooms = new FakeTurnNamespace(true, {
+      "123": { devices: [{ uid: 123, login: "octo" }], hasHost: true },
+    });
+    const fake = fakeFetch([]);
+    const legacy = await signLegacy(123, "octo", SECRET, Math.floor(Date.now() / 1000));
+    const response = await handleTurn(request(`__Host-cr_session=${legacy}`), turnEnv(rooms), fake.fetchImpl);
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error: "unauthorized" });
+    expect(fake.calls).toEqual([]);
   });
 
   it("turn_accepts_same_origin_get_without_origin", async () => {

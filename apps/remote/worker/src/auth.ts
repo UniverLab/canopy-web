@@ -53,7 +53,7 @@ export class RevocationUnavailableError extends Error {
   }
 }
 
-/** A verified session plus the cookie's jti and unix expiry, when it carries them. */
+/** A verified session plus the cookie's jti and unix expiry. */
 export interface DetailedSession extends Session {
   jti?: string;
   exp?: number;
@@ -100,12 +100,12 @@ export async function signSession(
   return `${payload}.${signature}`;
 }
 
-/** A session whose signature and expiry checked out, before the revocation consult. */
+/** A session whose signature, expiry and jti checked out, before the revocation consult. */
 interface VerifiedPayload {
   uid: number;
   login: string;
   exp: number;
-  jti: unknown;
+  jti: string;
 }
 
 /** Check the signature and the shape; null when forged, expired or malformed. */
@@ -147,18 +147,21 @@ async function verifySignature(
   if (typeof exp !== "number" || !(exp > nowSec)) {
     return null;
   }
+  if (typeof jti !== "string" || jti === "") {
+    return null;
+  }
   return { uid, login, exp, jti };
 }
 
 /**
- * Verify a session cookie, or null when it is forged, expired, malformed
- * or revoked — carrying the cookie's jti and expiry when it has them, for
- * the device door to record on the socket. Sessions minted before jti
- * existed carry no jti and validate until natural expiry; a revoked jti
- * fails unless its entry proves the session already expired, so expired
- * entries are ignored while a present but unreadable entry still refuses.
- * A SESSION_REVOKED read failure throws RevocationUnavailableError instead
- * of passing: the consult fails closed, never open.
+ * Verify a session cookie, or null when it is forged, expired, malformed,
+ * missing a valid string jti, or revoked — carrying the cookie's jti and
+ * expiry for the device door to record on the socket. A missing, non-string
+ * or empty jti is refused; a revoked jti fails unless its entry proves the
+ * session already expired, so expired entries are ignored while a present
+ * but unreadable entry still refuses. A SESSION_REVOKED read failure throws
+ * RevocationUnavailableError instead of passing: the consult fails closed,
+ * never open.
  */
 export async function verifySessionDetailed(
   value: string,
@@ -168,12 +171,6 @@ export async function verifySessionDetailed(
 ): Promise<DetailedSession | null> {
   const payload = await verifySignature(value, secret, nowSec);
   if (payload === null) {
-    return null;
-  }
-  if (payload.jti === undefined) {
-    return { uid: payload.uid, login: payload.login };
-  }
-  if (typeof payload.jti !== "string" || payload.jti === "") {
     return null;
   }
   if (revoked === undefined) {
@@ -397,7 +394,7 @@ export async function handleLogout(req: Request, env: LogoutEnv): Promise<Respon
     const value = sessionCookieValue(req);
     if (value) {
       const payload = await verifySignature(value, sessionSecret, Math.floor(Date.now() / 1000));
-      if (payload !== null && typeof payload.jti === "string" && payload.jti !== "") {
+      if (payload !== null) {
         try {
           await revoked.put(payload.jti, String(payload.exp), { expirationTtl: SESSION_TTL_S });
         } catch {

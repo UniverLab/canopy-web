@@ -383,7 +383,7 @@ describe("revocation outage fails closed", () => {
 });
 
 describe("the device door forwards the session", () => {
-  it("passes jti and exp to the room, and nothing for a pre-jti cookie", async () => {
+  it("passes jti and exp to the room, and refuses a cookie without jti", async () => {
     const now = Math.floor(Date.now() / 1000);
     const namespace = new RecordingNamespace();
     const env: WsEnv = {
@@ -400,9 +400,21 @@ describe("the device door forwards the session", () => {
 
     const legacy = await signLegacy(123, "octo", SECRET, now);
     const legacyResponse = await handleDeviceWs(deviceRequest(`__Host-cr_session=${legacy}`), env);
-    expect(legacyResponse.status).toBe(200);
-    expect(namespace.forwarded[1]?.headers.get("x-relay-jti")).toBeNull();
-    expect(namespace.forwarded[1]?.headers.get("x-relay-exp")).toBeNull();
+    expect(legacyResponse.status).toBe(401);
+    expect(await legacyResponse.json()).toEqual({ error: "unauthorized" });
+
+    const guestRequest = new Request(new URL("/ws/device?guest_of=999&invite=code", ORIGIN), {
+      headers: {
+        upgrade: "websocket",
+        origin: ORIGIN,
+        cookie: `__Host-cr_session=${legacy}`,
+      },
+    });
+    const guestResponse = await handleDeviceWs(guestRequest, env);
+    expect(guestResponse.status).toBe(401);
+    expect(await guestResponse.json()).toEqual({ error: "unauthorized" });
+
+    expect(namespace.forwarded).toHaveLength(1);
   });
 
   it("answers 401 for a forged or expired cookie and forwards nothing", async () => {
