@@ -100,6 +100,8 @@ export interface RoomAttachment {
   /** The browser's GitHub login and id; set on device and guest sockets. */
   login?: string;
   uid?: number;
+  /** The host_id whose invite admitted this guest; absent for legacy guests. */
+  invited_by?: string;
   /** The session jti and unix expiry; set on device and guest sockets whose cookie carries them. */
   jti?: string;
   exp?: number;

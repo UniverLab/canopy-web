@@ -36,10 +36,12 @@ at most, 8 host ids at most (a ninth is refused; reconnecting an attached
 id replaces its socket and never counts twice), 20 `pair_init` bodies per
 10 minutes, and 30 frames per 10
 seconds per socket — past the budget the socket closes with 4009. Guests
-connect only when the host invited their uid (`{"t":"guest_allow",
-"uids":[...]}` over the host-to-room path, empty denies all), one socket
-per guest login, and a republished list closes every connected guest it
-drops with 4003 (`not_invited`), announced to the hosts as `device_left`.
+connect only when a host invited their uid (`{"t":"guest_allow",
+"uids":[...]}` over the host-to-room path, empty denies all). Each host
+keeps its own list: one socket per guest login per host, a guest routes
+only with the host that invited it, and a republished list closes only
+that host's connected guests it drops with 4003 (`not_invited`),
+announced to that host as `device_left`.
 A replaced host socket closes with 4000 (`replaced`).
 
 ## What it stores
@@ -49,7 +51,7 @@ One KV namespace, `SESSION_REVOKED`: logout writes the session's jti here
 revoked jtis; a revocation read failure refuses instead of passing.
 The room closes sockets whose session expired on its alarm (`4401
 session_expired`) and re-arms to the nearest expiry still open. Nothing else persists — no D1, no R2. Room state is
-per-socket attachments plus the guest allowlist, pair-init counters,
+per-socket attachments plus the per-host guest allowlists, pair-init counters,
 per-uid TURN grant stamps, the host directory (host id → owner uid,
 registered label, last seen time, and SHA-256 hash of the last verified
 host token — never the token itself), and the owner rooms each guest

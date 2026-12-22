@@ -3,7 +3,14 @@ import { describe, expect, it } from "vitest";
 import { signSession } from "../src/auth.js";
 import { sha256Hex } from "../src/codec.js";
 import type { RoomAttachment } from "../src/protocol.js";
-import { UserRoom, newConnId } from "../src/room.js";
+import {
+  GUEST_ALLOW_BY_HOST_KEY,
+  GUEST_ALLOW_KEY,
+  GUEST_INVITES_BY_HOST_KEY,
+  GUEST_INVITES_KEY,
+  LEGACY_HOST_KEY,
+} from "../src/room-guests.js";
+import { TURN_PROBE_PATH, UserRoom, newConnId } from "../src/room.js";
 import { handleDeviceWs, type RoomNamespace, type RoomStub, type WsEnv } from "../src/ws.js";
 import { FakeRoomState, FakeRoomSocket } from "./fakes.js";
 
@@ -81,7 +88,7 @@ async function setup(): Promise<{ state: FakeRoomState; room: UserRoom }> {
 function attachFake(
   state: FakeRoomState,
   role: "device" | "host" | "guest",
-  extra: { host_id?: string; label?: string; login?: string; uid?: number } = {},
+  extra: { host_id?: string; label?: string; login?: string; uid?: number; invited_by?: string } = {},
 ): FakeRoomSocket {
   const socket = state.makeSocket();
   state.acceptWebSocket(socket);
@@ -750,5 +757,227 @@ describe("invite door", () => {
     const response = await handleDeviceWs(await guestRequest(String(OWNER_UID), undefined, INVITE_CODE), env);
     expect(response.status).toBe(403);
     expect(await response.json()).toEqual({ error: "bad_invite" });
+  });
+});
+
+describe("two hosts guest isolation", () => {
+  const HOST_1 = "1111111111111111";
+  const HOST_2 = "2222222222222222";
+  const SECOND_UID = 333;
+
+  function publishGuestAllow(
+    room: UserRoom,
+    host: FakeRoomSocket,
+    uids: number[],
+    invites: Array<{ code_hash: string; uid: number; expires: number }>,
+  ): void {
+    room.webSocketMessage(host, JSON.stringify({ to: "room", body: { t: "guest_allow", uids, invites } }));
+  }
+
+  it("keeps H1 invites, connected guest, and TURN membership when H2 publishes empty lists", async () => {
+    const { state, room } = await setup();
+    const h1 = attachFake(state, "host", { host_id: HOST_1, label: "box-1" });
+    const h2 = attachFake(state, "host", { host_id: HOST_2, label: "box-2" });
+    publishGuestAllow(room, h1, [GUEST_UID, SECOND_UID], [
+      { code_hash: INVITE_HASH_A, uid: GUEST_UID, expires: FAR_FUTURE },
+      { code_hash: INVITE_HASH_B, uid: SECOND_UID, expires: FAR_FUTURE },
+    ]);
+    const g1 = attachFake(state, "guest", { invited_by: HOST_1 });
+    const g1FetchedResp = room.fetch(
+      upgradeRequest("guest", inviteHeaders(INVITE_HASH_A, { "x-relay-login": "fetched-g1", "x-relay-uid": String(GUEST_UID) })),
+    );
+    expect(g1FetchedResp.status).toBe(101);
+    const g1Fetched = state
+      .getWebSockets()
+      .find((socket) => socket.deserializeAttachment()?.login === "fetched-g1") as FakeRoomSocket;
+    expect(g1Fetched.deserializeAttachment()?.invited_by).toBe(HOST_1);
+
+    publishGuestAllow(room, h2, [], []);
+
+    expect(g1.closed).toEqual([]);
+    expect(state.getWebSockets()).toContain(g1);
+    expect(state.getWebSockets()).toContain(g1Fetched);
+    const g2Resp = room.fetch(
+      upgradeRequest("guest", inviteHeaders(INVITE_HASH_B, { "x-relay-login": "second", "x-relay-uid": String(SECOND_UID) })),
+    );
+    expect(g2Resp.status).toBe(101);
+    const turnH1Guest = room.fetch(new Request(`https://user-room${TURN_PROBE_PATH}?uid=${GUEST_UID}`));
+    expect(await turnH1Guest.json()).toEqual({ inRoom: true, hasPairedDevice: false, hasHost: true });
+    const turnH1Only = room.fetch(new Request(`https://user-room${TURN_PROBE_PATH}?uid=${SECOND_UID}`));
+    expect(await turnH1Only.json()).toEqual({ inRoom: true, hasPairedDevice: false, hasHost: true });
+  });
+
+  it("routes guest traffic only between the guest and its admitting host", async () => {
+    const { state, room } = await setup();
+    const h1 = attachFake(state, "host", { host_id: HOST_1, label: "box-1" });
+    const h2 = attachFake(state, "host", { host_id: HOST_2, label: "box-2" });
+    const guest = attachFake(state, "guest", { invited_by: HOST_1 });
+    const gConn = connOf(guest);
+
+    room.webSocketMessage(guest, JSON.stringify({ to: `h:${HOST_2}`, body: { t: "offer" } }));
+    expect(h2.sent).toEqual([]);
+    expect(guest.frames()).toEqual([{ from: "relay", body: { t: "error", code: "no_target" } }]);
+    guest.sent = [];
+
+    room.webSocketMessage(h2, JSON.stringify({ to: `d:${gConn}`, body: { t: "answer" } }));
+    expect(guest.sent).toEqual([]);
+    expect(h2.frames()).toEqual([{ from: "relay", body: { t: "error", code: "no_target" } }]);
+
+    room.webSocketMessage(guest, JSON.stringify({ to: `h:${HOST_1}`, body: { t: "offer" } }));
+    expect(h1.frames()).toEqual([{ from: `d:${gConn}`, login: GUEST_LOGIN, uid: GUEST_UID, body: { t: "offer" } }]);
+    room.webSocketMessage(h1, JSON.stringify({ to: `d:${gConn}`, body: { t: "answer" } }));
+    expect(guest.frames()).toEqual([{ from: `h:${HOST_1}`, body: { t: "answer" } }]);
+  });
+
+  it("sends device_identity and device_left only to the admitting host, including on reconnect", async () => {
+    const { state, room } = await setup();
+    const h1 = attachFake(state, "host", { host_id: HOST_1, label: "box-1" });
+    const h2 = attachFake(state, "host", { host_id: HOST_2, label: "box-2" });
+    publishGuestAllow(room, h1, [GUEST_UID], [{ code_hash: INVITE_HASH_A, uid: GUEST_UID, expires: FAR_FUTURE }]);
+
+    expect(room.fetch(upgradeRequest("guest", inviteHeaders(INVITE_HASH_A))).status).toBe(101);
+    const guest = state.getWebSockets().find((socket) => socket.deserializeAttachment()?.role === "guest") as FakeRoomSocket;
+    const gConn = connOf(guest);
+    expect(h1.frames()).toEqual([
+      { from: "relay", body: { t: "device_identity", conn: gConn, role: "guest", login: GUEST_LOGIN, uid: GUEST_UID } },
+    ]);
+    expect(h2.sent).toEqual([]);
+
+    const h2Reconnect = clientOf(room.fetch(upgradeRequest("host", { "x-relay-host-id": HOST_2 })));
+    h2Reconnect.accept();
+    expect(await collectMessages(h2Reconnect)).toEqual([]);
+
+    const h1Reconnect = clientOf(room.fetch(upgradeRequest("host", { "x-relay-host-id": HOST_1 })));
+    h1Reconnect.accept();
+    expect(JSON.parse(await nextMessage(h1Reconnect))).toEqual({
+      from: "relay",
+      body: { t: "device_identity", conn: gConn, role: "guest", login: GUEST_LOGIN, uid: GUEST_UID },
+    });
+
+    const h1Fresh = attachFake(state, "host", { host_id: HOST_1, label: "box-1" });
+    const h2Fresh = attachFake(state, "host", { host_id: HOST_2, label: "box-2" });
+    guest.close(1000, "gone");
+    room.webSocketClose(guest);
+    expect(h1Fresh.frames()).toEqual([
+      { from: "relay", body: { t: "device_left", conn: gConn, role: "guest", login: GUEST_LOGIN, uid: GUEST_UID } },
+    ]);
+    expect(h2Fresh.sent).toEqual([]);
+  });
+
+  it("closes only H1's guest with 4003 when H1 revokes the shared uid", async () => {
+    const { state, room } = await setup();
+    const h1 = attachFake(state, "host", { host_id: HOST_1, label: "box-1" });
+    const h2 = attachFake(state, "host", { host_id: HOST_2, label: "box-2" });
+    publishGuestAllow(room, h1, [GUEST_UID], [{ code_hash: INVITE_HASH_A, uid: GUEST_UID, expires: FAR_FUTURE }]);
+    publishGuestAllow(room, h2, [GUEST_UID], [{ code_hash: INVITE_HASH_B, uid: GUEST_UID, expires: FAR_FUTURE }]);
+
+    const g1 = attachFake(state, "guest", { invited_by: HOST_1 });
+    const g2 = attachFake(state, "guest", { invited_by: HOST_2 });
+
+    publishGuestAllow(room, h1, [], []);
+
+    expect(g1.closed).toEqual([{ code: 4003, reason: "not_invited" }]);
+    expect(g2.closed).toEqual([]);
+    expect(state.getWebSockets()).not.toContain(g1);
+    expect(state.getWebSockets()).toContain(g2);
+  });
+
+  it("allows the same guest login on H1 and H2 while rejecting a duplicate on H1", async () => {
+    const { state, room } = await setup();
+    const h1 = attachFake(state, "host", { host_id: HOST_1, label: "box-1" });
+    const h2 = attachFake(state, "host", { host_id: HOST_2, label: "box-2" });
+    publishGuestAllow(room, h1, [GUEST_UID], [{ code_hash: INVITE_HASH_A, uid: GUEST_UID, expires: FAR_FUTURE }]);
+    publishGuestAllow(room, h2, [GUEST_UID], [{ code_hash: INVITE_HASH_B, uid: GUEST_UID, expires: FAR_FUTURE }]);
+
+    expect(room.fetch(upgradeRequest("guest", inviteHeaders(INVITE_HASH_A))).status).toBe(101);
+    expect(room.fetch(upgradeRequest("guest", inviteHeaders(INVITE_HASH_B))).status).toBe(101);
+    const dup = room.fetch(upgradeRequest("guest", inviteHeaders(INVITE_HASH_A)));
+    expect(dup.status).toBe(409);
+    expect(await dup.json()).toEqual({ error: "guest_duplicate" });
+  });
+
+  it("preserves per-host guest maps across eviction", async () => {
+    const shared = new Map<string, unknown>();
+    const firstState = new FakeRoomState(shared);
+    const first = new UserRoom(firstState);
+    await first.ready;
+    const h1 = attachFake(firstState, "host", { host_id: HOST_1, label: "box-1" });
+    const h2 = attachFake(firstState, "host", { host_id: HOST_2, label: "box-2" });
+    publishGuestAllow(first, h1, [GUEST_UID], [{ code_hash: INVITE_HASH_A, uid: GUEST_UID, expires: FAR_FUTURE }]);
+    publishGuestAllow(first, h2, [SECOND_UID], [{ code_hash: INVITE_HASH_B, uid: SECOND_UID, expires: FAR_FUTURE }]);
+    const g1 = attachFake(firstState, "guest", { invited_by: HOST_1 });
+    await firstState.drainWrites();
+
+    const secondState = new FakeRoomState(shared);
+    secondState.adopt(firstState.getWebSockets());
+    const second = new UserRoom(secondState);
+    await second.ready;
+
+    expect(second.hasPerHostGuestState).toBe(true);
+    expect(second.guestAllowByHost.get(HOST_1)).toEqual([GUEST_UID]);
+    expect(second.guestAllowByHost.get(HOST_2)).toEqual([SECOND_UID]);
+    expect(second.guestInvitesByHost.get(HOST_1)).toEqual([
+      { code_hash: INVITE_HASH_A, uid: GUEST_UID, expires: FAR_FUTURE },
+    ]);
+    expect(second.guestInvitesByHost.get(HOST_2)).toEqual([
+      { code_hash: INVITE_HASH_B, uid: SECOND_UID, expires: FAR_FUTURE },
+    ]);
+    publishGuestAllow(second, h2, [], []);
+    expect(g1.closed).toEqual([]);
+    expect(second.guestInvitesByHost.has(HOST_2)).toBe(false);
+    expect(second.guestInvitesByHost.get(HOST_1)).toHaveLength(1);
+  });
+
+  it("keeps legacy guest state across pair_init saves and clears it on the first guest_allow", async () => {
+    const shared = new Map<string, unknown>([
+      [GUEST_ALLOW_KEY, [GUEST_UID]],
+      [GUEST_INVITES_KEY, [{ code_hash: INVITE_HASH_A, uid: GUEST_UID, expires: FAR_FUTURE }]],
+    ]);
+    const firstState = new FakeRoomState(shared);
+    const first = new UserRoom(firstState);
+    await first.ready;
+    expect(first.hasPerHostGuestState).toBe(false);
+    const h1 = attachFake(firstState, "host", { host_id: HOST_1, label: "box-1" });
+    const device = attachFake(firstState, "device");
+    const legacyGuest = attachFake(firstState, "guest");
+    expect(
+      first.fetch(
+        upgradeRequest("guest", inviteHeaders(INVITE_HASH_A, { "x-relay-login": "legacy-2", "x-relay-uid": String(GUEST_UID) })),
+      ).status,
+    ).toBe(101);
+    const legacyFetched = firstState
+      .getWebSockets()
+      .find((socket) => socket.deserializeAttachment()?.login === "legacy-2");
+    expect(legacyFetched?.deserializeAttachment()?.invited_by).toBeUndefined();
+
+    // pair_init persists storage without switching the room to per-host keys.
+    first.webSocketMessage(device, JSON.stringify({ to: `h:${HOST_1}`, body: { t: "pair_init" } }));
+    await firstState.drainWrites();
+    expect(shared.has(GUEST_ALLOW_BY_HOST_KEY)).toBe(false);
+    expect(shared.has(GUEST_INVITES_BY_HOST_KEY)).toBe(false);
+    expect(shared.get(GUEST_ALLOW_KEY)).toEqual([GUEST_UID]);
+
+    const secondState = new FakeRoomState(shared);
+    secondState.adopt(firstState.getWebSockets());
+    const second = new UserRoom(secondState);
+    await second.ready;
+    expect(second.hasPerHostGuestState).toBe(false);
+    expect(second.guestAllowByHost.get(LEGACY_HOST_KEY)).toEqual([GUEST_UID]);
+    expect(second.guestInvitesByHost.get(LEGACY_HOST_KEY)).toEqual([
+      { code_hash: INVITE_HASH_A, uid: GUEST_UID, expires: FAR_FUTURE },
+    ]);
+
+    publishGuestAllow(second, h1, [SECOND_UID], [{ code_hash: INVITE_HASH_B, uid: SECOND_UID, expires: FAR_FUTURE }]);
+    await secondState.drainWrites();
+    expect(second.hasPerHostGuestState).toBe(true);
+    expect(second.guestAllowByHost.has(LEGACY_HOST_KEY)).toBe(false);
+    expect(second.guestInvitesByHost.has(LEGACY_HOST_KEY)).toBe(false);
+    expect(second.guestAllow).toEqual([SECOND_UID]);
+    expect(legacyGuest.closed).toEqual([{ code: 4003, reason: "not_invited" }]);
+    expect(second.fetch(upgradeRequest("guest", inviteHeaders(INVITE_HASH_A))).status).toBe(403);
+    expect(shared.get(GUEST_ALLOW_BY_HOST_KEY)).toEqual({ [HOST_1]: [SECOND_UID] });
+    expect(shared.get(GUEST_INVITES_BY_HOST_KEY)).toEqual({
+      [HOST_1]: [{ code_hash: INVITE_HASH_B, uid: SECOND_UID, expires: FAR_FUTURE }],
+    });
   });
 });
