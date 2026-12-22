@@ -358,5 +358,5 @@ Against the fake host, `/fake.html?screen=guest` starts connected,
 first code.
 
 A guest the host leaves watch-only stays on the session with no key bar
-and no prompt builder: typing, the Paste key and sends are dropped for
+and no prompt builder: typing, the Paste button and sends are dropped for
 that session.
