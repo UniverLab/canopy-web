@@ -74,6 +74,27 @@ export class ShelfStore {
     this.notify();
   }
 
+  /** A reconnect with the shelf still on: drop badges, keep rows until replaced. */
+  clearUnseen(): void {
+    if (this.unseenFiles.size === 0) {
+      return;
+    }
+    this.unseenFiles.clear();
+    this.notify();
+  }
+
+  /** Session ids currently holding cached rows. */
+  sessionKeys(): string[] {
+    return [...this.sessionItems.keys()];
+  }
+
+  /** Drop one session shelf whose session no longer exists on the host. */
+  dropSession(sessionId: string): void {
+    if (this.sessionItems.delete(sessionId)) {
+      this.notify();
+    }
+  }
+
   /** Hydrate cached offline items without wiping unseen state. */
   hydrate(items: ShelfItem[]): void {
     this.hostItems = [];
@@ -215,6 +236,8 @@ export class BlobLru {
   private readonly maxBytes: number;
   private readonly entries = new Map<string, BlobEntry>();
   private totalBytes = 0;
+  /** Files on screen in the viewer: eviction skips them until they close. */
+  private readonly pinned = new Set<string>();
 
   constructor(maxBytes: number = LRU_MAX_BYTES) {
     this.maxBytes = maxBytes;
@@ -245,7 +268,9 @@ export class BlobLru {
     this.entries.set(fileId, { url, blob, bytes: data.byteLength });
     this.totalBytes += data.byteLength;
     while (this.totalBytes > this.maxBytes && this.entries.size > 1) {
-      const oldest = this.entries.keys().next().value;
+      // The file on screen is never the price of room: it stays past the
+      // cap while every other file follows the normal rule.
+      const oldest = [...this.entries.keys()].find((id) => !this.pinned.has(id));
       if (oldest === undefined) {
         break;
       }
@@ -254,10 +279,21 @@ export class BlobLru {
     return url;
   }
 
+  /** Keep this file's url alive while the viewer shows it. */
+  pin(fileId: string): void {
+    this.pinned.add(fileId);
+  }
+
+  /** The viewer moved on: the file follows the normal rule again. */
+  unpin(fileId: string): void {
+    this.pinned.delete(fileId);
+  }
+
   clear(): void {
     for (const fileId of [...this.entries.keys()]) {
       this.drop(fileId);
     }
+    this.pinned.clear();
   }
 
   /**
@@ -266,6 +302,7 @@ export class BlobLru {
    * instead of being served from the cache.
    */
   evict(fileId: string): void {
+    this.pinned.delete(fileId);
     this.drop(fileId);
   }
 

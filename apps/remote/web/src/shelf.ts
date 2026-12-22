@@ -20,6 +20,9 @@ interface SheetOwner {
   markSeen: () => void;
   blobUrl: (fileId: string) => string | null;
   blob: (fileId: string) => Blob | null;
+  /** Keep the viewed file's url alive while the viewer shows it. */
+  pin?: (fileId: string) => void;
+  unpin?: (fileId: string) => void;
   /** True for a file this device uploaded on this connection. */
   isYours: (item: ShelfItem) => boolean;
   onDelete: ((item: ShelfItem) => void) | null;
@@ -425,6 +428,8 @@ export class ShelfSheet {
       ensure: this.owner.ensure,
       blobUrl: this.owner.blobUrl,
       blob: this.owner.blob,
+      pin: (fileId) => this.owner.pin?.(fileId),
+      unpin: (fileId) => this.owner.unpin?.(fileId),
       onDelete: this.owner.onDelete,
       isDeletePending: (fileId) => this.deleteUi.isPending(fileId),
       onClose: () => {

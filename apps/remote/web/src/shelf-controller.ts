@@ -96,6 +96,10 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
   private sheet: ShelfSheet | null = null;
   /** The shell's listeners: store changes plus the sheet opening/closing. */
   private readonly uiListeners = new Set<() => void>();
+  /** While a hello swaps the shelves, the sheet keeps showing the old list. */
+  private applyingHello = false;
+  /** Session shelves kept across a reconnect until their fresh reply or session list lands. */
+  private readonly staleSessions = new Set<string>();
   /** Cached UTF-8 previews for lightweight offline text/markdown items. */
   private readonly offlinePreviews = new Map<string, string>();
   private readonly utf8Decoder = new TextDecoder();
@@ -118,6 +122,11 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
       },
     });
     this.stopStore = this.store.subscribe(() => {
+      // A hello clears the lists before the fresh replies land: the sheet
+      // keeps the old rows until they do, so the viewer never blinks.
+      if (this.applyingHello) {
+        return;
+      }
       if (!this.store.enabled) {
         this.close();
         return;
@@ -127,7 +136,11 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
         sheet.refresh(this.store.unionItems(this.sessionKinds()));
       }
     });
-    this.stopSessions = deps.sessions?.subscribe(() => this.sync()) ?? null;
+    this.stopSessions =
+      deps.sessions?.subscribe(() => {
+        this.pruneStaleSessions();
+        this.sync();
+      }) ?? null;
     this.hydrateOffline(globalThis.navigator?.onLine === false);
   }
 
@@ -225,6 +238,8 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
       markSeen: () => this.store.markSeen(),
       blobUrl: (fileId) => this.lru.get(fileId),
       blob: (fileId) => this.lru.blob(fileId),
+      pin: (fileId) => this.lru.pin(fileId),
+      unpin: (fileId) => this.lru.unpin(fileId),
       isYours: (item) =>
         this.uploaded.has(item.file_id) || item.origin === "device" || item.origin === "upload",
       onDelete: (item) => this.deleteFile(item),
@@ -261,6 +276,15 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
 
   handleHello(features: string[]): void {
     const on = features.includes("shelf");
+    this.applyingHello = true;
+    try {
+      this.applyHello(features, on);
+    } finally {
+      this.applyingHello = false;
+    }
+  }
+
+  private applyHello(features: string[], on: boolean): void {
     this.uploadsEnabled = features.includes("shelf_upload");
     // Everything below belonged to the previous connection. The wanted
     // files survive the reset: the new connection asks for them again,
@@ -279,7 +303,18 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
       this.sheet?.deleteState(fileId, false, null);
     }
     this.pendingDeletes.clear();
-    this.store.reset();
+    if (on && this.store.enabled) {
+      // Keep the previous connection's rows until each shelf's fresh reply
+      // replaces it, so an early empty host reply never closes the viewer.
+      this.staleSessions.clear();
+      for (const id of this.store.sessionKeys()) {
+        this.staleSessions.add(id);
+      }
+      this.store.clearUnseen();
+    } else {
+      this.staleSessions.clear();
+      this.store.reset();
+    }
     if (!on) {
       this.close();
       this.lru.clear();
@@ -296,6 +331,9 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
   handleList(list: ShelfList): void {
     if (!this.store.enabled) {
       return;
+    }
+    if (list.id !== null) {
+      this.staleSessions.delete(list.id);
     }
     this.store.replace(list);
     this.persistOffline();
@@ -414,6 +452,7 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
     this.fetcher.reset();
     this.queue.reset();
     this.lru.clear();
+    this.staleSessions.clear();
     this.stopStore?.();
     this.stopStore = null;
     this.stopSessions?.();
@@ -421,6 +460,20 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
   }
 
   // --- outbound -------------------------------------------------------
+
+  /** Drop session shelves from a prior connection once a fresh session list omits them. */
+  private pruneStaleSessions(): void {
+    if (!this.store.enabled || this.staleSessions.size === 0 || !this.sessions) {
+      return;
+    }
+    const live = new Set(this.sessions.list().map((item) => item.id));
+    for (const id of [...this.staleSessions]) {
+      if (!live.has(id)) {
+        this.staleSessions.delete(id);
+        this.store.dropSession(id);
+      }
+    }
+  }
 
   /** Ask for every shelf the union needs, once per connection. */
   private sync(): void {
