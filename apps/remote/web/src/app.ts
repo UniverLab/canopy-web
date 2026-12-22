@@ -21,7 +21,7 @@ import { NewDialog } from "./new-dialog.js";
 import { OfflineHome } from "./offline-home.js";
 import { PushSection } from "./push-section.js";
 import { SessionMenu } from "./session-menu.js";
-import { SessionGraphsPane } from "./session-graphs-pane.js";
+import { SessionGraphsPane, type SessionGraphsPaneCallbacks } from "./session-graphs-pane.js";
 import { switchSessionPane } from "./session-pane-switch.js";
 import { renderGraphsList } from "./graphs-list.js";
 import { defaultDeviceLabel } from "./pairing.js";
@@ -95,7 +95,7 @@ export function createShell(
   // current pane survives repaints; a switch toggles the panes in place
   // so the terminal DOM and buffer stay mounted while hidden.
   const graphsStore = deps?.graphs ?? null;
-  const sessionPane = new SessionGraphsPane({
+  const sessionPaneCallbacks: SessionGraphsPaneCallbacks = {
     onGraphsRequest: () => callbacks.onGraphsRequest(),
     onPaneChange: (pane) => {
       switchSessionPane(root, pane);
@@ -105,7 +105,8 @@ export function createShell(
       }
       sessionPane.focusHeading(root);
     },
-  });
+  };
+  const sessionPane = new SessionGraphsPane(sessionPaneCallbacks);
   // The graphs half of the session view's swipe panes, painted in place
   // (a full render would tear the terminal down with it).
   const paintPaneGraphs = (host?: HTMLElement | null): void => {
@@ -428,6 +429,9 @@ export function createShell(
       },
     },
   );
+  // The swipe reads the live selection: assigned here, read when a pane
+  // mounts, so the route exists before the first gesture does.
+  sessionPaneCallbacks.hasSelection = () => sessionRoute.hasSelection();
   graphRoute.start();
   metricsRoute.start();
 

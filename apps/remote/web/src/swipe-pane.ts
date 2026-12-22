@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // The swipe gesture between the session pane and the graphs pane: a
-// horizontal swipe (min 60 px, max 500 ms, mostly horizontal) reports its
-// direction, and the once-only onboarding flag remembers that the user
-// has seen the gesture. Vertical scrolling inside the terminal never
-// triggers a pane switch: starts inside the terminal or a field are
-// ignored.
+// clearly horizontal swipe (min 60 px, max 500 ms, wider than 1.5x the
+// vertical drift) reports its direction, and the once-only onboarding
+// flag remembers that the user has seen the gesture. The pane follows
+// the finger past an 8 px lock and springs back when the swipe is
+// abandoned. Swipes may start on the terminal; vertical scrolls, text
+// selection and sideways pans of a wide or zoomed terminal win over
+// the swipe instead.
 
 /** A swipe must travel at least this far horizontally to switch panes. */
 export const SWIPE_MIN = 60;
@@ -12,12 +14,16 @@ export const SWIPE_MIN = 60;
 export const SWIPE_MAX_MS = 500;
 /** localStorage flag: the onboarding animation showed or a swipe landed. */
 export const ONBOARD_KEY = "canopy.swipe.onboarded";
+/** The px of travel that locks a gesture's direction: below it undecided. */
+export const LOCK_PX = 8;
 
 /** A swipe must be this much wider than tall: vertical scrolls never move panes. */
 const HORIZONTAL_RATIO = 1.5;
 
-/** Starts here never begin a pane swipe: the terminal, fields, or an opt-out. */
-const EXCLUDED = ".xterm,.terminal,textarea,input,[data-noswipe]";
+/** Starts here never begin a pane swipe: fields or an opt-out. */
+const ALWAYS_EXCLUDED = 'textarea,input,select,[contenteditable="true"],[data-noswipe]';
+/** The terminal: touch swipes may start here, mouse selection never does. */
+const TERM_EXCLUDED = ".xterm,.terminal";
 
 /** True once the user completed a swipe or skipped the onboarding. */
 export function isOnboarded(storage?: Storage): boolean {
@@ -41,10 +47,17 @@ export function setOnboarded(storage?: Storage): void {
 
 export type SwipeDirection = "left" | "right";
 
+export interface AttachSwipeOptions {
+  /** The terminal's drag selection: a swipe never steals a selection. */
+  hasSelection?: () => boolean;
+}
+
 interface TouchPoint {
   clientX: number;
   clientY: number;
 }
+
+type SwipeState = "idle" | "undecided" | "dragging" | "blocked";
 
 function pointOf(event: Event): TouchPoint | null {
   const anyEvent = event as unknown as {
@@ -63,78 +76,310 @@ function pointOf(event: Event): TouchPoint | null {
   return null;
 }
 
-function startExcluded(target: EventTarget | null): boolean {
+function touchCountOf(event: Event): number | null {
+  const touches = (event as unknown as { touches?: ArrayLike<unknown> }).touches;
+  return touches ? touches.length : null;
+}
+
+function startExcluded(target: EventTarget | null, touch: boolean): boolean {
   if (!(target instanceof Element)) {
     return false;
   }
-  return target.closest(EXCLUDED) !== null;
+  if (target.closest(ALWAYS_EXCLUDED) !== null) {
+    return true;
+  }
+  // The terminal's own drag selection stays with the mouse; a finger may
+  // still swipe from over the terminal.
+  return !touch && target.closest(TERM_EXCLUDED) !== null;
+}
+
+/** True while the page (or the terminal, via `extra`) holds a selection. */
+function hasSelectionNow(extra?: () => boolean): boolean {
+  if (extra?.() === true) {
+    return true;
+  }
+  const selection = typeof document !== "undefined" ? document.getSelection?.() : null;
+  return !!selection && !selection.isCollapsed;
+}
+
+/** True while the page is pinch-zoomed: a swipe never fights the zoom. */
+function isZoomed(): boolean {
+  const scale = (globalThis as unknown as { visualViewport?: { scale?: number } }).visualViewport
+    ?.scale;
+  return (typeof scale === "number" ? scale : 1) > 1.01;
+}
+
+/**
+ * True while an ancestor up to `el` can still pan sideways in the swipe's
+ * direction: a wide or zoomed terminal keeps its own pan. Walks from the
+ * touch target up so a nested scroller wins before the panes do.
+ */
+function canPanX(target: EventTarget | null, el: HTMLElement, dx: number): boolean {
+  let node: Element | null = target instanceof Element ? target : null;
+  while (node) {
+    if (node instanceof HTMLElement) {
+      const overflow = node.style.overflowX || getComputedStyle(node).overflowX || "";
+      if (overflow === "auto" || overflow === "scroll") {
+        const room = node.scrollWidth - node.clientWidth;
+        if (room > 1) {
+          if (dx < 0 ? node.scrollLeft < room - 1 : node.scrollLeft > 1) {
+            return true;
+          }
+        }
+      }
+    }
+    if (node === el) {
+      break;
+    }
+    node = node.parentElement;
+  }
+  return false;
 }
 
 /**
  * Report horizontal swipes on `el` through `onSwipe`: left when the
  * finger travelled left (|dx| >= 60 px in at most 500 ms, wider than
  * 1.5x the vertical drift), right mirrored. Touch events carry the
- * gesture; pointer events cover the mouse and the tests. Returns the
- * disposer that removes every listener it added.
+ * gesture (capture, so the terminal's own capture stopPropagation never
+ * hides the start); pointer events cover the mouse and the tests. Past
+ * the 8 px lock the panes follow the finger and spring back when the
+ * swipe is abandoned. Returns the disposer that removes every listener
+ * it added and clears any drag it left behind.
  */
-export function attachSwipe(el: HTMLElement, onSwipe: (direction: SwipeDirection) => void): () => void {
+export function attachSwipe(
+  el: HTMLElement,
+  onSwipe: (direction: SwipeDirection) => void,
+  options?: AttachSwipeOptions,
+): () => void {
+  let state: SwipeState = "idle";
   let startX = 0;
   let startY = 0;
   let startAt = 0;
-  let tracking = false;
+  let startTarget: EventTarget | null = null;
   let lastTouchAt = 0;
+  let settleTimer: ReturnType<typeof setTimeout> | null = null;
 
-  const begin = (point: TouchPoint, target: EventTarget | null, touch: boolean): void => {
-    if (startExcluded(target)) {
-      tracking = false;
+  const paneEls = (): HTMLElement[] =>
+    [...el.querySelectorAll<HTMLElement>(".swipe-pane")];
+
+  const paneWidth = (): number => el.clientWidth || el.getBoundingClientRect().width || 0;
+
+  const currentPane = (): string | null => el.getAttribute("data-pane");
+
+  /** The resting offset: session shows at 0, graphs (second in the row) at -w. */
+  const baseFor = (width: number): number => (currentPane() === "graphs" ? -width : 0);
+
+  const clampDx = (dx: number, width: number): number => {
+    if (currentPane() === "graphs") {
+      return Math.min(width, Math.max(0, dx));
+    }
+    if (currentPane() === "session") {
+      return Math.max(-width, Math.min(0, dx));
+    }
+    return dx;
+  };
+
+  /** Swiping past the outer edge never commits: session goes left, graphs right. */
+  const dirOk = (dx: number): boolean => {
+    if (currentPane() === "graphs") {
+      return dx > 0;
+    }
+    if (currentPane() === "session") {
+      return dx < 0;
+    }
+    return dx !== 0;
+  };
+
+  const blockedByGuards = (dx: number, target: EventTarget | null): boolean =>
+    hasSelectionNow(options?.hasSelection) || isZoomed() || canPanX(target, el, dx);
+
+  const clearSettleTimer = (): void => {
+    if (settleTimer !== null) {
+      clearTimeout(settleTimer);
+      settleTimer = null;
+    }
+  };
+
+  const clearDragVisuals = (): void => {
+    clearSettleTimer();
+    if ("swiping" in el.dataset) {
+      delete el.dataset.swiping;
+    }
+    for (const pane of paneEls()) {
+      pane.style.transition = "";
+      pane.style.transform = "";
+    }
+  };
+
+  const paintDrag = (dx: number): void => {
+    const width = paneWidth();
+    const offset = baseFor(width) + clampDx(dx, width);
+    for (const pane of paneEls()) {
+      pane.style.transition = "none";
+      pane.style.transform = `translate3d(${offset}px, 0, 0)`;
+    }
+  };
+
+  /** The swipe is abandoned: spring the panes back, then clear. */
+  const abandonDrag = (): void => {
+    const reduce =
+      typeof matchMedia !== "undefined" &&
+      matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduce) {
+      clearDragVisuals();
       return;
     }
+    const offset = baseFor(paneWidth());
+    const panes = paneEls();
+    for (const pane of panes) {
+      pane.style.transition = "transform 180ms ease-out";
+      pane.style.transform = `translate3d(${offset}px, 0, 0)`;
+    }
+    let done = false;
+    const finish = (): void => {
+      if (done) {
+        return;
+      }
+      done = true;
+      const first = panes[0];
+      if (first) {
+        first.removeEventListener("transitionend", finish);
+      }
+      clearDragVisuals();
+    };
+    panes[0]?.addEventListener("transitionend", finish);
+    clearSettleTimer();
+    settleTimer = setTimeout(finish, 220);
+  };
+
+  const cancelSwipe = (): void => {
+    if (state === "dragging") {
+      abandonDrag();
+    }
+    state = "idle";
+  };
+
+  const begin = (point: TouchPoint, target: EventTarget | null, touch: boolean): void => {
+    if (startExcluded(target, touch)) {
+      state = "idle";
+      return;
+    }
+    clearDragVisuals();
     startX = point.clientX;
     startY = point.clientY;
     startAt = Date.now();
-    tracking = true;
+    startTarget = target;
+    state = "undecided";
     if (touch) {
       lastTouchAt = startAt;
     }
   };
 
-  const end = (point: TouchPoint, touch: boolean): void => {
-    if (!tracking) {
+  const move = (point: TouchPoint, target: EventTarget | null): void => {
+    if (state !== "undecided" && state !== "dragging") {
       return;
     }
-    tracking = false;
+    const dx = point.clientX - startX;
+    const dy = point.clientY - startY;
+    if (state === "undecided") {
+      if (Math.max(Math.abs(dx), Math.abs(dy)) < LOCK_PX) {
+        return;
+      }
+      // The lock decides once: vertical-first, a selection, a zoom or a
+      // sideways pan belongs to someone else, never the panes.
+      if (Math.abs(dx) <= Math.abs(dy) * HORIZONTAL_RATIO || blockedByGuards(dx, target)) {
+        state = "blocked";
+        return;
+      }
+      state = "dragging";
+      el.dataset.swiping = "";
+      paintDrag(dx);
+      return;
+    }
+    // A guard that appears mid-drag (a selection growing under the
+    // finger, a pan reaching room) hands the gesture back.
+    if (blockedByGuards(dx, target)) {
+      state = "blocked";
+      abandonDrag();
+      return;
+    }
+    paintDrag(dx);
+  };
+
+  const commit = (direction: SwipeDirection): void => {
+    clearDragVisuals();
+    onSwipe(direction);
+  };
+
+  const end = (point: TouchPoint, target: EventTarget | null, touch: boolean): void => {
+    if (state !== "undecided" && state !== "dragging") {
+      state = "idle";
+      return;
+    }
+    const wasDragging = state === "dragging";
+    state = "idle";
     if (touch) {
       lastTouchAt = Date.now();
     } else if (Date.now() - lastTouchAt < 1000) {
       // The pointer echo of a touch already handled: never swipe twice.
+      if (wasDragging) {
+        abandonDrag();
+      }
       return;
     }
     const dx = point.clientX - startX;
     const dy = point.clientY - startY;
     const dt = Date.now() - startAt;
-    if (Math.abs(dx) < SWIPE_MIN || dt > SWIPE_MAX_MS) {
+    const anchor = startTarget ?? target;
+    if (
+      Math.abs(dx) >= SWIPE_MIN &&
+      dt <= SWIPE_MAX_MS &&
+      Math.abs(dx) > Math.abs(dy) * HORIZONTAL_RATIO &&
+      dirOk(dx) &&
+      !blockedByGuards(dx, anchor)
+    ) {
+      commit(dx < 0 ? "left" : "right");
       return;
     }
-    if (Math.abs(dx) <= Math.abs(dy) * HORIZONTAL_RATIO) {
-      return;
+    if (wasDragging) {
+      abandonDrag();
+    } else {
+      clearDragVisuals();
     }
-    onSwipe(dx < 0 ? "left" : "right");
   };
 
   const onTouchStart = (event: Event): void => {
+    if ((touchCountOf(event) ?? 1) > 1) {
+      cancelSwipe();
+      return;
+    }
     const point = pointOf(event);
     if (!point) {
       return;
     }
     begin(point, event.target, true);
   };
+  const onTouchMove = (event: Event): void => {
+    if ((touchCountOf(event) ?? 1) > 1) {
+      cancelSwipe();
+      return;
+    }
+    const point = pointOf(event);
+    if (!point) {
+      return;
+    }
+    move(point, event.target);
+  };
   const onTouchEnd = (event: Event): void => {
     const point = pointOf(event);
     if (!point) {
-      tracking = false;
+      cancelSwipe();
       return;
     }
-    end(point, true);
+    end(point, event.target, true);
+  };
+  const onTouchCancel = (): void => {
+    cancelSwipe();
   };
   const onPointerDown = (event: Event): void => {
     const pointer = event as PointerEvent;
@@ -147,6 +392,17 @@ export function attachSwipe(el: HTMLElement, onSwipe: (direction: SwipeDirection
     }
     begin(point, event.target, false);
   };
+  const onPointerMove = (event: Event): void => {
+    const pointer = event as PointerEvent;
+    if (pointer.pointerType === "touch") {
+      return;
+    }
+    const point = pointOf(event);
+    if (!point) {
+      return;
+    }
+    move(point, event.target);
+  };
   const onPointerUp = (event: Event): void => {
     const pointer = event as PointerEvent;
     if (pointer.pointerType === "touch") {
@@ -154,25 +410,38 @@ export function attachSwipe(el: HTMLElement, onSwipe: (direction: SwipeDirection
     }
     const point = pointOf(event);
     if (!point) {
-      tracking = false;
+      cancelSwipe();
       return;
     }
-    end(point, false);
+    end(point, event.target, false);
   };
-  const onTouchCancel = (): void => {
-    tracking = false;
+  const onPointerCancel = (event: Event): void => {
+    // A touch pointercancel (the browser claiming the scroll) never ends
+    // the touch gesture: the touch sequence still reports its own end.
+    if ((event as PointerEvent).pointerType === "touch") {
+      return;
+    }
+    cancelSwipe();
   };
 
-  el.addEventListener("touchstart", onTouchStart, { passive: true });
-  el.addEventListener("touchend", onTouchEnd, { passive: true });
-  el.addEventListener("touchcancel", onTouchCancel, { passive: true });
+  el.addEventListener("touchstart", onTouchStart, { capture: true, passive: true });
+  el.addEventListener("touchmove", onTouchMove, { capture: true, passive: true });
+  el.addEventListener("touchend", onTouchEnd, { capture: true, passive: true });
+  el.addEventListener("touchcancel", onTouchCancel, { capture: true, passive: true });
   el.addEventListener("pointerdown", onPointerDown);
+  el.addEventListener("pointermove", onPointerMove);
   el.addEventListener("pointerup", onPointerUp);
+  el.addEventListener("pointercancel", onPointerCancel);
   return () => {
-    el.removeEventListener("touchstart", onTouchStart);
-    el.removeEventListener("touchend", onTouchEnd);
-    el.removeEventListener("touchcancel", onTouchCancel);
+    el.removeEventListener("touchstart", onTouchStart, { capture: true });
+    el.removeEventListener("touchmove", onTouchMove, { capture: true });
+    el.removeEventListener("touchend", onTouchEnd, { capture: true });
+    el.removeEventListener("touchcancel", onTouchCancel, { capture: true });
     el.removeEventListener("pointerdown", onPointerDown);
+    el.removeEventListener("pointermove", onPointerMove);
     el.removeEventListener("pointerup", onPointerUp);
+    el.removeEventListener("pointercancel", onPointerCancel);
+    clearDragVisuals();
+    state = "idle";
   };
 }

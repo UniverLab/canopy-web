@@ -627,6 +627,11 @@ export class SessionRoute {
     this.terminalView?.clear();
   }
 
+  /** The terminal's drag selection, or "": a swipe never steals a selection. */
+  hasSelection(): boolean {
+    return (this.terminalView?.getSelection() ?? "") !== "";
+  }
+
   showSessionExited(code: number): void {
     this.exitText(`exited (${code})`);
   }

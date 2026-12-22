@@ -14,6 +14,8 @@ export interface SessionGraphsPaneCallbacks {
   onGraphsRequest: () => void;
   /** The pane changed: repaint and move the attach with it. */
   onPaneChange: (pane: SessionPane) => void;
+  /** The terminal's drag selection: a swipe never steals a selection. */
+  hasSelection?: () => boolean;
 }
 
 /**
@@ -120,10 +122,15 @@ export class SessionGraphsPane {
 
     const panes = root.querySelector<HTMLElement>(".swipe-panes");
     if (panes) {
-      this.disposeSwipe = attachSwipe(panes, (direction) => {
-        this.setPane(direction === "left" ? "graphs" : "session");
-        this.dismissOnboarding(root);
-      });
+      const hasSelection = this.callbacks.hasSelection;
+      this.disposeSwipe = attachSwipe(
+        panes,
+        (direction) => {
+          this.setPane(direction === "left" ? "graphs" : "session");
+          this.dismissOnboarding(root);
+        },
+        hasSelection ? { hasSelection } : undefined,
+      );
     }
 
     const keyDown = (event: KeyboardEvent): void => {

@@ -310,3 +310,123 @@ test("returning from graphs keeps the terminal mounted and shows old text before
     .poll(() => page.evaluate(() => window.__fake.bufferState?.()?.rows.join("\n") ?? ""))
     .not.toContain(marker);
 });
+
+test("a horizontal swipe starting on the terminal switches panes both ways", async ({
+  page,
+}) => {
+  // The gesture starts inside the terminal the thumb is already on.
+  const term = await center(page, ".term-pane");
+  await swipe(page, term, { x: term.x - 150, y: term.y });
+  await expect(page.locator("#graphs-pane")).toBeVisible();
+  await expect(page.locator("#session-pane")).toBeHidden();
+
+  // And back from the graphs list.
+  const back = await center(page, ".graph-row >> nth=0");
+  await swipe(page, back, { x: back.x + 150, y: back.y });
+  await expect(page.locator("#session-pane")).toBeVisible();
+  await expect(page.locator("#graphs-pane")).toBeHidden();
+});
+
+test("the pane follows the finger and springs back when abandoned", async ({ page }) => {
+  const term = await center(page, ".term-pane");
+  // The panes rest inside the padded session view: home is wherever the
+  // pane sits before the gesture, not the viewport edge.
+  const home = await page
+    .locator("#session-pane")
+    .evaluate((node) => node.getBoundingClientRect().x);
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [{ x: term.x, y: term.y, id: 1 }],
+    });
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: [{ x: term.x - 60, y: term.y, id: 1 }],
+    });
+    await page.waitForTimeout(60);
+    const shifted = await page
+      .locator("#session-pane")
+      .evaluate((node) => node.getBoundingClientRect().x);
+    expect(shifted).toBeLessThan(-5);
+    // Back to the start and lift: no switch, the pane rests at home.
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: [{ x: term.x, y: term.y, id: 1 }],
+    });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  } finally {
+    await cdp.detach().catch(() => {});
+  }
+  await expect(page.locator("#session-pane")).toBeVisible();
+  await expect(page.locator("#graphs-pane")).toBeHidden();
+  await expect
+    .poll(() =>
+      page.locator("#session-pane").evaluate((node) => node.getBoundingClientRect().x),
+    )
+    .toBe(home);
+});
+
+test("a vertical drag over the terminal scrolls, never switches", async ({ page }) => {
+  await page.evaluate(() => {
+    const rows: string[] = [];
+    for (let i = 1; i <= 200; i += 1) {
+      rows.push(`scroll-${String(i).padStart(3, "0")}`);
+    }
+    window.__fake.pushOut(rows.join("\r\n"));
+  });
+  await expect
+    .poll(() => page.evaluate(() => window.__fake.bufferState?.()?.baseY ?? 0))
+    .toBeGreaterThan(50);
+  const baseY = await page.evaluate(() => window.__fake.bufferState?.()?.baseY ?? 0);
+
+  const term = await center(page, ".term-pane");
+  await swipe(page, term, { x: term.x, y: term.y + 200 });
+  // The history scrolled down to older lines; the pane never moved.
+  await expect
+    .poll(() => page.evaluate(() => window.__fake.bufferState?.()?.viewportY ?? baseY))
+    .toBeLessThan(baseY - 5);
+  await expect(page.locator("#session-pane")).toBeVisible();
+  await expect(page.locator("#graphs-pane")).toBeHidden();
+});
+
+test("a wide terminal pans sideways, switching only at its edge", async ({ page }) => {
+  // Force pan room the fitted terminal never has on its own.
+  await page.evaluate(() => {
+    const fit = document.querySelector(".term-fit") as HTMLElement | null;
+    if (!fit) {
+      throw new Error("no .term-fit");
+    }
+    fit.style.width = "800px";
+  });
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const pane = document.querySelector(".term-pane") as HTMLElement;
+        return pane.scrollWidth - pane.clientWidth;
+      }),
+    )
+    .toBeGreaterThan(1);
+  await page.evaluate(() => {
+    (document.querySelector(".term-pane") as HTMLElement).scrollLeft = 0;
+  });
+
+  // Room to pan: the terminal slides under the finger, the pane stays.
+  const term = await center(page, ".term-pane");
+  await swipe(page, term, { x: term.x - 150, y: term.y });
+  await expect
+    .poll(() => page.evaluate(() => (document.querySelector(".term-pane") as HTMLElement).scrollLeft))
+    .toBeGreaterThan(0);
+  await expect(page.locator("#session-pane")).toBeVisible();
+  await expect(page.locator("#graphs-pane")).toBeHidden();
+
+  // At the pan edge there is nowhere left to go: the swipe switches.
+  await page.evaluate(() => {
+    const pane = document.querySelector(".term-pane") as HTMLElement;
+    pane.scrollLeft = pane.scrollWidth - pane.clientWidth;
+  });
+  const edge = await center(page, ".term-pane");
+  await swipe(page, edge, { x: edge.x - 150, y: edge.y });
+  await expect(page.locator("#graphs-pane")).toBeVisible();
+  await expect(page.locator("#session-pane")).toBeHidden();
+});

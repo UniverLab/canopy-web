@@ -3088,6 +3088,16 @@ figure.plate.is-live {
   display: none;
 }
 
+/* A drag shows both panes side by side so the row follows the finger;
+ * the hidden one flexes back into the row until the gesture settles. */
+.swipe-panes[data-swiping] .swipe-pane[hidden] {
+  display: flex;
+}
+
+.swipe-panes[data-swiping] .swipe-pane {
+  will-change: transform;
+}
+
 /* The pane headings take focus after a switch, never the eye: the
  * session bar and the graphs list already name their panes. */
 .pane-h {
