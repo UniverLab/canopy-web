@@ -53,16 +53,18 @@ at the bottom-left.
 A sideways swipe (at least 60 px, quick and mostly horizontal) moves
 between the session and its host's graphs list without reloading; the
 pane follows the finger past a short lock and springs back when the
-swipe is abandoned. The edge handle and the Session/Graphs tabs offer
-the same switch, and only the visible session stays attached. Returning
-to the session keeps its terminal mounted, showing the last screen at
-once until the fresh state replaces it. Swipes may start on the
-terminal: vertical scrolls, text selection, and sideways pans of a wide
-or zoomed terminal win over the swipe, while swipes starting in a text
-field are ignored. The first visit shows a one-time "Swipe to graphs"
-hint until the first swipe or Skip. The hint sits in its own row and
-never covers the session title, its buttons, or the size row. Escape or
-the back button returns to the previous pane.
+swipe is abandoned (or returns at once with reduced motion). The edge
+handle and the Session/Graphs tabs offer the same switch, and only the
+visible session stays attached. Returning to the session keeps its
+terminal mounted, showing the last screen at once until the fresh state
+replaces it. Touch swipes may start on the terminal, while mouse drags
+there stay text selection and swipes starting in a text field are
+ignored. Vertical scrolls, text selection, multi-touch gestures,
+pinch-zoom, and sideways pans of a wide terminal win over the swipe.
+The first visit shows a one-time "Swipe to graphs" hint until the first
+swipe or Skip. The hint sits in its own row and never covers the session
+title, its buttons, or the size row. Escape or the back button returns
+to the previous pane.
 
 The key bar under the terminal carries what a phone keyboard lacks: Esc,
 Tab, Shift, and Ctrl on the left, and the arrows in an inverted T with
