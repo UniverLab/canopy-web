@@ -616,6 +616,13 @@ label > textarea {
   gap: 1rem;
 }
 
+/* The owner's head holds only the New button: the home's own block gap
+ * below it, so the Shelf card sits apart like the other blocks. Scoped to
+ * the New button's presence — the guest and Graphs headings keep theirs. */
+.sessions-head:has(#session-new) {
+  margin-bottom: var(--gap);
+}
+
 .sessions-head h2 {
   margin: 0.75rem 0;
 }
