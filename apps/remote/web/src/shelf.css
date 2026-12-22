@@ -1,0 +1,75 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* The union shelf's second stylesheet: the mosaic/list toggle and the
+ * list rows. The mosaic grid, the badge and the tray stay in styles.css;
+ * this file holds only what the list layout adds, one thumb high and
+ * usable with one thumb at 360 px wide. */
+
+/* The row above the grid carrying the mosaic/list switch. */
+.shelf-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0.25rem 0 0;
+}
+
+.shelf-view-toggle {
+  min-height: 2.75rem;
+  padding: 0.3rem 0.8rem;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.shelf-view-toggle[aria-pressed="true"] {
+  color: var(--accent-ink);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+/* The list layout: one full-width row per file, thumb left, text right,
+ * a single column even on wide screens — and always at 360 px. */
+.shelf-list .shelf-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.shelf-list .shelf-item {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.45rem;
+  border: 1px solid var(--tint-line);
+  border-radius: var(--radius);
+  background: var(--surface-bg-raise);
+}
+
+.shelf-list .shelf-cell {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 3.5rem minmax(0, 1fr);
+  gap: 0.6rem;
+  align-items: center;
+  padding: 0;
+  background: none;
+}
+
+.shelf-list .shelf-thumb {
+  aspect-ratio: 1;
+}
+
+.shelf-list .shelf-caption {
+  -webkit-line-clamp: 1;
+}
+
+.shelf-list .shelf-download {
+  flex-shrink: 0;
+}
+
+/* The retry on a failed upload row: same hand size as the dismiss. */
+.upload-retry {
+  min-height: 2rem;
+  padding: 0 0.6rem;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+}

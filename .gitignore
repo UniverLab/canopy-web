@@ -99,12 +99,8 @@ dist
 *.cer
 *.csr
 *.css
-!apps/remote/web/src/styles.css
-!apps/remote/web/src/terminal-font.css
-!apps/remote/web/src/editor/editor.css
-!apps/remote/web/src/push.css
-!apps/remote/web/src/keybar-clusters.css
-!apps/remote/web/src/home-demo.css
+# Stylesheets under a src folder are source: without this a new one passes locally and breaks CI.
+!**/src/**/*.css
 *.htm
 *.html
 !apps/remote/web/index.html
