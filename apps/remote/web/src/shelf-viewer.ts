@@ -27,6 +27,8 @@ interface ViewerDeps {
   ensure: (item: ShelfItem) => void;
   blobUrl: (fileId: string) => string | null;
   blob: (fileId: string) => Blob | null;
+  pin: (fileId: string) => void;
+  unpin: (fileId: string) => void;
   onClose: () => void;
   onDelete: ((item: ShelfItem) => void) | null;
   isDeletePending: (fileId: string) => boolean;
@@ -51,6 +53,7 @@ export class ShelfViewer {
   private note: HTMLElement | null = null;
   private kind: PreviewKind = "image";
   private shownFileId = "";
+  private shownUrl: string | null = null;
   private caption: HTMLElement | null = null;
   private meta: HTMLElement | null = null;
   private counter: HTMLElement | null = null;
@@ -214,6 +217,9 @@ export class ShelfViewer {
 
   close(): void {
     const overlay = this.overlay;
+    if (this.shownFileId !== "") {
+      this.deps.unpin(this.shownFileId);
+    }
     this.clearMedia();
     this.overlay = null;
     this.stage = null;
@@ -226,6 +232,7 @@ export class ShelfViewer {
     this.card = null;
     this.note = null;
     this.shownFileId = "";
+    this.shownUrl = null;
     this.caption = null;
     this.meta = null;
     this.counter = null;
@@ -370,8 +377,20 @@ export class ShelfViewer {
     }
     const kind = previewKind(item.mime, item.name);
     const url = this.deps.blobUrl(item.file_id);
+    // The shelf changed under the file on screen — an arrival, a fresh
+    // list, a reconnect — while the same blob is still cached: the media
+    // keeps playing untouched and only the chrome follows the new list.
+    if (item.file_id === this.shownFileId && url === this.shownUrl) {
+      this.renderChrome(item, url);
+      return;
+    }
+    if (this.shownFileId !== "" && this.shownFileId !== item.file_id) {
+      this.deps.unpin(this.shownFileId);
+    }
+    this.deps.pin(item.file_id);
     this.kind = kind;
     this.shownFileId = item.file_id;
+    this.shownUrl = url;
     this.stage.dataset.kind = kind;
     this.img.alt = item.caption ?? item.name;
     if (url === null) {
@@ -414,6 +433,11 @@ export class ShelfViewer {
       this.note.hidden = true;
       this.fillCard(item, url);
     }
+    this.renderChrome(item, url);
+  }
+
+  /** Caption, counter, download link and buttons follow the list. */
+  private renderChrome(item: ShelfItem, url: string | null): void {
     if (this.caption) {
       this.caption.textContent = item.caption ?? item.name;
     }

@@ -98,7 +98,7 @@ interface ShellHarness {
   sent: string[];
 }
 
-function shellHarness(): ShellHarness {
+function shellHarness(lruBytes?: number): ShellHarness {
   const root = document.createElement("div");
   document.body.appendChild(root);
   const sessions = new SessionStore();
@@ -109,6 +109,7 @@ function shellHarness(): ShellHarness {
       return true;
     },
     sessions,
+    lruBytes,
   });
   const shell = createShell(root, sessions, CALLBACKS, { shelf });
   return { root, sessions, shelf, shell, sent };
@@ -277,6 +278,53 @@ describe("blob url cache", () => {
     }
   });
 
+  it("keeps a pinned file past the cap until it is unpinned", () => {
+    const revoked: string[] = [];
+    const spy = vi
+      .spyOn(URL, "revokeObjectURL")
+      .mockImplementation((url: string) => {
+        revoked.push(url);
+      });
+    try {
+      const lru = new BlobLru(1000);
+      const a = lru.put("a", new Uint8Array(100), "image/png");
+      lru.pin("a");
+      const b = lru.put("b", new Uint8Array(500), "image/png");
+      const c = lru.put("c", new Uint8Array(500), "image/png");
+      // Over the cap, but the file on screen stays; the others go first.
+      expect(revoked).toEqual([b]);
+      expect(lru.get("a")).toBe(a);
+      expect(lru.get("c")).toBe(c);
+
+      // The viewer moved on: the file follows the normal rule again.
+      lru.unpin("a");
+      lru.put("d", new Uint8Array(500), "image/png");
+      expect(revoked).toHaveLength(2);
+      expect(revoked[1]).toBe(a);
+      expect(lru.get("a")).toBeNull();
+
+      // A removed file goes at once, even pinned, and leaves no pin behind.
+      lru.pin("c");
+      lru.evict("c");
+      expect(revoked).toHaveLength(3);
+      expect(revoked[2]).toBe(c);
+      expect(lru.get("c")).toBeNull();
+
+      // Signing out releases every file, pins included.
+      lru.pin("d");
+      lru.clear();
+      expect(lru.bytes).toBe(0);
+      expect(revoked).toHaveLength(4);
+      // Pin was cleared too, so a new file under the same id evicts normally.
+      const d2 = lru.put("d", new Uint8Array(600), "image/png");
+      lru.put("e", new Uint8Array(600), "image/png");
+      expect(revoked).toHaveLength(5);
+      expect(revoked[4]).toBe(d2);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it("evicts one file's url on request and ignores an unknown id", () => {
     const revoked: string[] = [];
     const spy = vi
@@ -298,6 +346,176 @@ describe("blob url cache", () => {
       expect(revoked).toEqual([a]);
     } finally {
       spy.mockRestore();
+    }
+  });
+});
+
+describe("viewer pinned playback", () => {
+  const BASE = 1793100000_000;
+
+  function clip(overrides: Partial<ShelfItem> = {}): ShelfItem {
+    return shelfItem({
+      file_id: "v",
+      name: "clip.mp4",
+      mime: "video/mp4",
+      size: 4,
+      caption: null,
+      created_at: BASE,
+      ...overrides,
+    });
+  }
+
+  function fillerBytes(seed: number): Uint8Array {
+    const bytes = new Uint8Array(400);
+    bytes.fill(seed);
+    return bytes;
+  }
+
+  /** Complete one file's transfer through the controller, oldest first. */
+  function feedBytes(harness: ShellHarness, fileId: string, bytes: Uint8Array): void {
+    const frame = (line: string): { t: string; req: string; file_id: string } => JSON.parse(line);
+    const get = harness.sent
+      .map(frame)
+      .filter((entry) => entry.t === "shelf_get" && entry.file_id === fileId)
+      .pop();
+    expect(get).toBeDefined();
+    harness.shelf.handlePart({ req: get!.req, file_id: fileId, part: 0, data: bytes, last: true });
+  }
+
+  function openClip(harness: ShellHarness): string {
+    const { root, shelf } = harness;
+    shelf.handleHello(["shelf"]);
+    shelf.open(root);
+    shelf.handleList({ req: null, id: "s1", items: [clip()] });
+    root.querySelector<HTMLButtonElement>('.shelf-cell[data-file-id="v"]')?.click();
+    feedBytes(harness, "v", new Uint8Array([0, 1, 2, 3]));
+    const src = document.querySelector<HTMLVideoElement>("#shelf-viewer-video")?.getAttribute("src");
+    expect(src).toMatch(/^blob:/);
+    return src ?? "";
+  }
+
+  it("keeps the open file cached while later arrivals overflow the cap", () => {
+    const harness = shellHarness(1000);
+    const { root, shelf } = harness;
+    const revoked: string[] = [];
+    const spy = vi
+      .spyOn(URL, "revokeObjectURL")
+      .mockImplementation((url: string) => {
+        revoked.push(url);
+      });
+    try {
+      const src = openClip(harness);
+      // Enough other files arrive to fill the cache past its cap.
+      shelf.handleList({
+        req: null,
+        id: "s1",
+        items: [
+          clip(),
+          ...[1, 2, 3, 4].map((n) =>
+            shelfItem({
+              file_id: `f${n}`,
+              name: `still-${n}.png`,
+              mime: "image/png",
+              size: 400,
+              caption: null,
+              created_at: BASE + n * 60_000,
+            }),
+          ),
+        ],
+      });
+      for (const n of [1, 2, 3, 4]) {
+        feedBytes(harness, `f${n}`, fillerBytes(n));
+      }
+      // The playing file's url is never the price of room.
+      expect(revoked).not.toContain(src);
+      const video = document.querySelector<HTMLVideoElement>("#shelf-viewer-video");
+      expect(video?.hidden).toBe(false);
+      expect(video?.getAttribute("src")).toBe(src);
+
+      // Closing the viewer returns the file to the normal rule.
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+      expect(document.querySelector("#shelf-viewer")).toBeNull();
+      expect(root.querySelector('[data-sheet="shelf"]')).not.toBeNull();
+      shelf.handleList({
+        req: null,
+        id: "s1",
+        items: [
+          clip(),
+          ...[5, 6, 7].map((n) =>
+            shelfItem({
+              file_id: `f${n}`,
+              name: `still-${n}.png`,
+              mime: "image/png",
+              size: 400,
+              caption: null,
+              created_at: BASE + n * 60_000,
+            }),
+          ),
+        ],
+      });
+      for (const n of [5, 6, 7]) {
+        feedBytes(harness, `f${n}`, fillerBytes(n));
+      }
+      // Unpinned, the old file goes like any other once the cap fills.
+      expect(revoked).toContain(src);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("keeps playing across list changes and a reconnect, and follows a delete", () => {
+    const harness = shellHarness();
+    const { sessions, shelf } = harness;
+    sessions.replace([session("s1", "build")]);
+    const src = openClip(harness);
+    const overlay = document.querySelector("#shelf-viewer");
+    expect(overlay).not.toBeNull();
+    const pauseSpy = vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+    const loadSpy = vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
+    try {
+      const late = shelfItem({
+        file_id: "f2",
+        name: "long.mp4",
+        mime: "video/mp4",
+        size: 10 * 1024 * 1024,
+        caption: null,
+        created_at: BASE + 60_000,
+      });
+
+      // An arrival, a fresh list and a reconnect (empty host reply first)
+      // leave the media alone.
+      shelf.handleAdded(late);
+      shelf.handleList({ req: null, id: "s1", items: [clip(), late] });
+      shelf.handleHello(["shelf"]);
+      shelf.handleList({ req: null, id: null, items: [] });
+      expect(document.querySelector("#shelf-viewer")).toBe(overlay);
+      expect(document.querySelector<HTMLVideoElement>("#shelf-viewer-video")?.getAttribute("src")).toBe(src);
+      expect(pauseSpy).not.toHaveBeenCalled();
+      expect(loadSpy).not.toHaveBeenCalled();
+      shelf.handleList({ req: null, id: "s1", items: [clip(), late] });
+      expect(document.querySelector("#shelf-viewer")).toBe(overlay);
+      const video = document.querySelector<HTMLVideoElement>("#shelf-viewer-video");
+      expect(video?.hidden).toBe(false);
+      expect(video?.getAttribute("src")).toBe(src);
+      expect(document.querySelector<HTMLElement>("#shelf-count")?.textContent).toBe("1 / 2");
+      expect(pauseSpy).not.toHaveBeenCalled();
+      expect(loadSpy).not.toHaveBeenCalled();
+
+      // A delete still moves the viewer, as today: the next file, then out.
+      shelf.handleRemoved("v");
+      expect(document.querySelector("#shelf-viewer")).not.toBeNull();
+      expect(document.querySelector<HTMLElement>("#shelf-count")?.textContent).toBe("1 / 1");
+      shelf.handleRemoved("f2");
+      expect(document.querySelector("#shelf-viewer")).toBeNull();
+
+      // A session gone after reconnect drops its stale shelf.
+      shelf.handleList({ req: null, id: "s1", items: [clip()] });
+      shelf.handleHello(["shelf"]);
+      sessions.replace([]);
+      expect(harness.root.querySelectorAll(".shelf-cell")).toHaveLength(0);
+    } finally {
+      pauseSpy.mockRestore();
+      loadSpy.mockRestore();
     }
   });
 });
