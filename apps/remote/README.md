@@ -6,6 +6,36 @@ or watch its graphs — over an encrypted peer-to-peer link. `web/` is the
 browser app, `worker/` the blind signaling relay that introduces the two
 ends (see its own README).
 
+## Before signing in
+
+Opening `remote.univerlab.org` while signed out shows a four-act product
+page with live, local previews of **Sessions**, **Graphs**, **Shelf**,
+and **Push** — no sign-in, WebSocket, or host connection required:
+
+- **Sessions** replays simulated **Run tests** and **Inspect diff** output
+  in the terminal log.
+- **Graphs** lets you select `spec`, `build`, or `verify` on the graph
+  overlay to read a one-line fixture summary for that step.
+- **Shelf** opens inline previews for `08-remote-mcp.spec.md` (rendered
+  as markdown), `diff.patch`, and `status-check.log`.
+- **Push** offers a simulated `Gate ready: verify` signal with **Approve**
+  (which toggles to **Reset gate** and marks it `Approved`) and **Inspect**.
+
+Both **Sign in with GitHub** actions start the normal GitHub sign-in
+flow; the hero button is styled as the primary bordered control (no
+accent fill) alongside the underlined **Explore the demo** link, and the
+closing scene keeps the privacy and 30-day session cookie note. When a
+session expires, the notice appears right above the first **Sign in with
+GitHub** action. **Explore the demo** jumps straight to the **Sessions**
+preview. A one-line headline ("Canopy remote: your machine in any
+browser") sits at the top of the opening copy above the fold on phones
+and desktops. On wide desktops (from 1280 px) the
+**Sessions** preview sits inside the drawn terminal screen; on narrower
+widths it stacks below the artwork (and on phones the copy and controls
+stack below the artwork too). With reduced motion enabled, simulated
+terminal output appears at once and the moving graph indicator stays
+hidden.
+
 ## Working in a session
 
 An open session fills the screen: the header and footer stay out while one
@@ -15,14 +45,45 @@ and Home back to the session list. Choosing a session switches to it without
 reloading; a failed or retrying connection still shows as a one-line strip
 above the session bar. Escape or a tap outside closes the menu.
 
-The key bar under the terminal carries what a phone keyboard lacks. Ctrl and
-Shift are one-shot modifiers: a tap arms the key and opens the keyboard, the
+While a session is still attaching, the terminal pane shows a dark
+honeycomb instead of a spinner: tapping or dragging it sends light ripples
+across the cells, and the real connection state sits as a small quiet line
+at the bottom-left.
+
+A sideways swipe (at least 60 px, quick and mostly horizontal) moves
+between the session and its host's graphs list without reloading; the
+edge handle and the Session/Graphs tabs offer the same switch, and only
+the visible session stays attached. Swipes starting in the terminal or
+a text field are ignored, so scrolling never switches panes. The first
+visit shows a one-time "Swipe to graphs" hint until the first swipe or
+Skip. The hint sits in its own row and never covers the session title,
+its buttons, or the size row. Escape or the back button returns to the
+previous pane.
+
+The key bar under the terminal carries what a phone keyboard lacks: Esc,
+Tab, Shift, and Ctrl on the left, and the arrows in an inverted T with
+Backspace, Enter, and Paste on the right. On narrow phones (up to 639 px
+wide), Paste stacks its icon above its two-word label so every key stays
+whole and tappable inside the screen from 360 px without clipping or
+sideways scrolling. Ctrl and Shift are one-shot
+modifiers: a tap arms the key and opens the keyboard, the
 next key goes out with it, and a second tap disarms it. On a phone, only
 Ctrl, Shift, and a tap on the terminal pane open the keyboard; other bar keys
 keep a dismissed keyboard closed, and you can always reopen it with Ctrl,
 Shift, or a pane tap. While the keyboard is up the session view follows it:
 the terminal and the key bar stay above it and the pane keeps its last rows in
-view, with the session bar, terminal controls and size row stepping aside.
+view, with the session bar, terminal controls, size row, and first-run
+hint stepping aside.
+
+**Quick input** is a one-line native text area above the key bar, open on
+phones and behind the Quick toggle on wide screens: type (or dictate with
+the phone keyboard's own key) and Send submits the line exactly as typed,
+then clears. When the host transcribes browser audio, a Mic button sits
+beside Send here and in the Prompt Builder: one tap records with a live
+timer (two minutes at most, Cancel discards), the audio travels peer to
+peer over the session channel to the host's own transcription, and the
+returned text lands in the text area for review — never straight into the
+session. Guests never see the Mic.
 
 **Paste text** reads the clipboard and types it into the session with nothing
 submitted, so you can review it before pressing Enter. Pasted text with line
@@ -44,39 +105,40 @@ closed" note. A host refusal shows its message beside the title and the
 button re-arms.
 
 **Size** controls the terminal width from this device: the size row below
-the key bar holds a Size slider (40 to 120 columns in steps of 5, 50 by
+the key bar holds a Size slider (40 to 120 columns in steps of 5, 40 by
 default on a phone and the fitted columns on a wide screen, with min/max
 ends, while rows stay fitted to the panel) that sets
 the width and a readout naming the cols x rows in effect. On a wide screen
 the slider runs to the columns that fit the panel when those exceed 120. Opening a session
-sends the size that fits the panel at once, and a rotation, the keyboard,
+sends its current width at once, and a rotation, the keyboard,
 or fullscreen re-sends the refitted rows; leaving the session sends
 `resize_release`. The width is remembered per session on that device. When
-another client resizes the session, this device follows at the fitted scale
-and takes its own size back on the next tap, key, or slider move. Guests
-never send a size: they follow the host's with no slider.
+another client resizes the session, this device follows in place
+and takes its own size back on the next tap, key, button press, or slider
+move. Guests never send a size: they follow the host's with no slider.
 
-**Zoom** (`+`, `−`, or two-finger pinch) defaults to fitting the panel width
-and scales up to 3×; zooming out stops at that fitted width so text never
-shrinks narrower than the panel. While following output, resizing, zooming,
-reconnecting, or opening and closing the phone keyboard keeps the terminal's
-last row in view.
+**Resize** (`+`, `−`) steps the PTY width by 10 columns inside the
+40-to-120 range (rows stay fitted to the panel) and asks the host for the
+new size at once, so text stays legible on a phone with no pinch-zooming.
+While following output, resizing, reconnecting, or opening and closing
+the phone keyboard keeps the terminal's last row in view.
 
-The **Prompt Builder** sends now or later: Schedule enters a scheduling mode
-where Send is gone and the date field sits above the actions; the primary
-button names the delivery time in this device's time (preset to one hour from
-now) and updates as the date changes, and Enter schedules too. Back leaves the
-mode and brings back Send with the draft kept; an empty or past date schedules
-nothing and the date field shows why. The sheet lists the session's pending
-schedules, each with a Cancel. The host delivers a schedule even with no
-browser open; it needs the session still running at that time. Terminals take
-no schedules, only agent sessions do.
+The **Prompt Builder** is one composer: a multiline text field, a Raw
+toggle and a single Send button. Send opens a small choice of Send now or
+Schedule; scheduling shows the date field above the buttons with no
+immediate-send button while active. The primary button names the delivery
+time in this device's time (preset to one hour from now) and updates as the
+date changes, and Enter sends or schedules too. Back leaves the dialog with
+the draft kept; an empty or past date schedules nothing and the date field
+shows why. The draft survives closing the sheet until it is sent. The sheet
+lists the session's pending schedules, each with a Cancel. The host delivers
+a schedule even with no browser open; it needs the session still running at
+that time. Terminals take no schedules, only agent sessions do.
 
-**Send as typed** sits next to the normal send for the one line the host
-must never wrap: with it on, the text goes to the open session exactly as
-typed, followed by Enter, so a slash command runs instead of arriving as
-pasted text. It takes a single line with no attachments — anything else
-disables the choice and says why — applies to one send, and disables
+**Raw** sends the line exactly as typed for the one line the host must
+never wrap: with it on, the text goes to the open session followed by Enter,
+so a slash command runs instead of arriving as pasted text. It takes a
+single line — anything else disables the choice and says why — and disables
 Schedule while it is on.
 
 ## Starting or resuming a session
@@ -86,7 +148,9 @@ When a host's GitHub sign-in expires, its row on the host list names the fix —
 
 Signing in keeps a 30-day session cookie. When it expires, the page signs
 out on its own and the sign-in screen says the session expired — a host that
-reads as disconnected instead is still a host problem.
+reads as disconnected instead is still a host problem. A session cookie
+without a session id is refused everywhere the relay checks sessions, the
+same way an expired one is, so the browser returns to sign-in.
 
 **New session** starts one on the host: pick Agent or Terminal, then the
 harness and directory (the host's last one is prefilled), optionally yolo, a
@@ -113,9 +177,18 @@ and `?resume=error` refuses the request.
 
 ## Files
 
-The **Files** sheet lists the session's files oldest first, like a chat,
-and opening it jumps to the newest file. The viewer plays videos and
-audio with the native controls, animates GIFs, renders markdown as
+The **Files** sheet lists the host's and every session's files as one
+union oldest first, like a chat, and opening it jumps to the newest file.
+Terminal sessions contribute none of their files to the union. New
+arrivals badge the union row and the session bar until the sheet is
+opened, which clears the badge. A List/Mosaic switch above the grid
+changes the layout and the choice is remembered on the device. Small
+files (256 KiB or less) are fetched ahead so their previews are local;
+larger ones load as their cells come into view. A reconnect re-asks for
+downloads still in flight, so they resume instead of stalling. A failed upload offers **Retry** beside its
+dismiss, re-sending without reselecting the file, and files dropped
+together get unique names (`a.txt`, `a (2).txt`). The viewer plays videos
+and audio with the native controls, animates GIFs, renders markdown as
 formatted text (links open in a new tab), and shows HTML pages sandboxed
 with no scripts; a file the browser cannot play or read falls back to a
 download card. Download and Delete stay available for every file, and
@@ -133,7 +206,10 @@ name; a row moves as its status changes, with no reload.
 Tapping a row opens the graph: the same plate the catalogue draws, with
 the running node lit, the passed and failed nodes badged, and the queue
 below it as a checklist that ticks as specs finish. The plate is a pan and
-zoom canvas at every size. Error edges (the dotted recovery links) stay
+zoom canvas at every size. While the graphs list or a graph's drawing is
+still on its way, the stage shows the same dark honeycomb with a small
+quiet status line instead of a spinner, and it answers to taps the same
+way. Error edges (the dotted recovery links) stay
 hidden unless the Show error edges checkbox above the plate is ticked;
 the choice is remembered on the device. Leaving the view (back,
 another tab, a hidden page) stops the live updates; returning resumes
@@ -161,11 +237,61 @@ its own subscription, so one host never silences another. A tap on a
 graph notification opens the graph after sign-in and the connection; a
 notification the page cannot read appears as a generic Canopy notification.
 On an iPhone or iPad the row instead explains that notifications need
-the app on the home screen, with the steps; where the browser offers
-installation the row carries an **Install app** button instead, and once
-installed no install hint appears. When the browser blocked the permission
+the app on the home screen, with the steps. Installing the app lives in
+the separate install notice above the session list and in the header
+account menu, and once installed no install hint appears. When the browser blocked the permission
 the row says so and how to allow it. Guests
 see no row. Signing out removes every push subscription of the browser.
+
+Above the session list, a signed-in owner also sees a
+short install notice with a **Not now** dismiss button,
+whatever version the host has: where the browser offers
+installation it carries an **Install app** button opening the browser's own
+install dialog, while on an iPhone or iPad the button opens a sheet with
+the home-screen steps and a **Close** button. The
+notice never appears once the page runs as the installed app, while a
+session is open, or after it was dismissed twice on that browser.
+
+The header account menu carries a fixed **Install app** entry (above
+**Sign out**) on every signed-in screen where the menu exists —
+sessions, hosts, pair, graphs, and metrics — for as long as the page is
+not installed and the browser offers installation (or the device is an
+iPhone or iPad, where it opens the same home-screen steps sheet). In
+browsers that offer no way to install, the entry is hidden. It shares
+the notice's install prompt, so there is only one prompt to accept;
+dismissing or muting the notice never hides it, and it disappears
+without a reload once the app is installed or detected as installed. It
+never appears on the sign-in screen, in the guest view, or over an open
+session.
+
+Above the session list, a **Host status** card names the connected host
+and its state (online, offline, or sign-in expired), the sign-in hint,
+and the remote app version. Tapping the host row scrolls to the session
+list below; the card never connects by itself. A host whose sign-in
+expired instead names the fix — run `canopy remote login` on the host —
+with a **Copy** button, and is never offered for connection.
+
+When an agent needs input or finishes, its row in the session list
+carries a dot badge plus a one-line `title — body` entry ("Needs your
+approval", "Board ready", "Render finished"). Opening the session
+clears its badge. Guests never see these notifications.
+
+## Offline home
+
+When the browser is offline or the relay cannot be reached, the home
+screen mounts the same dark honeycomb with a quiet monospace line
+(`offline · cached shelf available` or `offline · waiting for network`)
+and drops it cleanly once the browser returns online. A minimal Service
+Worker (`offline-sw.js`) caches the app shell, self-hosted fonts, hive
+assets, and manifest/icons while keeping `/api/*`, `/auth/*`, `/ws/*`,
+`/mcp`, and marketing `/home/*.webp` scenes out of precache.
+
+Lightweight shelf metadata, UTF-8 text previews (up to 128 KiB per item,
+no binary blobs or auth tokens), and the active Prompt Builder draft
+persist in `localStorage` under a 1 MiB FIFO cap
+(`canopy.remote.offline-shelf.v1`), so cached shelf items remain readable
+after an offline reload and reconcile with the host shelf on reconnect
+without overwriting prompt drafts.
 
 ## Guests
 
@@ -190,6 +316,12 @@ also stops retrying: both cases ask for a new invite link. The relay
 refuses a wrong, expired, revoked or used code before the socket opens;
 the page says so and asks again. Each code opens the door once, so a
 guest whose relay socket closes after joining needs a fresh invite.
+Logging out or letting that session expire also closes the guest's open
+relay sockets (other sessions of the same account and other accounts
+stay connected). Each host of an owner keeps its own guest list and
+invites: an invite admits a guest only to that host (one socket per
+login per host), and revoking trust or publishing an empty list on one
+host leaves another host's guests and invites untouched.
 If the host never answers the offer — nothing back within 20 seconds,
 or an answer the page cannot read — the page leaves the loading screen,
 says the host did not answer, and offers a Try again button that sends

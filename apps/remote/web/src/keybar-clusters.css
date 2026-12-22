@@ -1,0 +1,101 @@
+/* SPDX-License-Identifier: Apache-2.0
+ * The phone key bar's two clusters: the editing keys on the left (Esc,
+ * Tab, Shift, Ctrl) and the inverted-T arrow block with Backspace and
+ * Enter on the right. The order and grouping changed; the tokens
+ * (--tint-*, --gap, --radius-card, --accent) and the flat key look stay
+ * the ones styles.css defines. */
+
+/* Two clusters side by side: the editing keys keep their width, the
+ * arrow block takes the rest. */
+.keybar {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+}
+
+/* Left cluster: Esc, Tab, Shift, Ctrl in a two-by-two grid. */
+.kc-left {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--gap);
+}
+
+/* Right block: Up centered on the first row, Left/Down/Right on the
+ * second, Backspace/Enter/Paste on the third. The grid areas draw the
+ * inverted T with no measuring in script. */
+.kc-right {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-areas:
+    ". up ."
+    "left down right"
+    "backspace enter paste";
+  gap: var(--gap);
+}
+
+.kc-right .key[data-key="up"] {
+  grid-area: up;
+}
+
+.kc-right .key[data-key="left"] {
+  grid-area: left;
+}
+
+.kc-right .key[data-key="down"] {
+  grid-area: down;
+}
+
+.kc-right .key[data-key="right"] {
+  grid-area: right;
+}
+
+.kc-right .key[data-key="backspace"] {
+  grid-area: backspace;
+}
+
+.kc-right .key[data-key="enter"] {
+  grid-area: enter;
+}
+
+.kc-right .key[data-key="paste"] {
+  grid-area: paste;
+  grid-column: auto;
+}
+
+/* Every key stays a 44 px touch target. */
+.keybar .key {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+/* A 360 px phone: the clusters keep their two columns side by side, the
+ * page never scrolls sideways, and only the terminal pane scrolls. The
+ * Paste key's icon plus "Paste text" needs ~95 px on one line but its
+ * third-row cell is ~54 px at 360 px (~60 px at 390 px): stacking the
+ * icon above the two-word label gives the full cell width to the text
+ * so "Paste" and "text" sit cleanly on two lines without clipping or
+ * splitting words, and the flex-sized terminal absorbs the taller row. */
+@media (max-width: 639px) {
+  .keybar {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  }
+
+  .keybar .kc-right .key[data-key="paste"] {
+    flex-direction: column;
+    gap: 0.1rem;
+    padding-block: 0.15rem;
+    white-space: normal;
+    text-align: center;
+    line-height: 1.05;
+    font-size: 0.72rem;
+  }
+
+  html,
+  body {
+    overflow-x: hidden;
+  }
+
+  #term-pane {
+    overflow: auto;
+  }
+}

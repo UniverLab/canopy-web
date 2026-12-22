@@ -36,9 +36,9 @@ export const RELAY_LOGIN_HEADER = "X-Relay-Login";
 export const RELAY_UID_HEADER = "X-Relay-Uid";
 /** SHA-256 hex of the guest's invite code; set only on guest forwards. */
 export const RELAY_INVITE_HASH_HEADER = "X-Relay-Invite-Hash";
-/** The session's jti, set on device forwards whose cookie carries one. */
+/** The session's jti, set on device and guest forwards whose cookie carries one. */
 export const RELAY_JTI_HEADER = "X-Relay-Jti";
-/** The session's unix expiry, set beside the jti on device forwards. */
+/** The session's unix expiry, set beside the jti on device and guest forwards. */
 export const RELAY_EXP_HEADER = "X-Relay-Exp";
 
 /** Largest accepted WebSocket frame, in bytes. */
@@ -100,7 +100,9 @@ export interface RoomAttachment {
   /** The browser's GitHub login and id; set on device and guest sockets. */
   login?: string;
   uid?: number;
-  /** The session jti and unix expiry; set on device sockets whose cookie carries them. */
+  /** The host_id whose invite admitted this guest; absent for legacy guests. */
+  invited_by?: string;
+  /** The session jti and unix expiry; set on device and guest sockets whose cookie carries them. */
   jti?: string;
   exp?: number;
   /** The frame budget, lazily set at the first frame: tokens left and when. */
@@ -119,14 +121,15 @@ export interface HostItem {
 }
 
 /**
- * The fixed-name UserRoom holding the host directory: host_id to uid and
- * label. A 401 carries no uid, so the Worker cannot address the owner's
- * room; it reads this room first, then writes the rejection to the uid
- * room. Success writes here.
+ * The fixed-name UserRoom holding the host directory: host_id to uid,
+ * label, and the SHA-256 hash of the host's last verified bearer token.
+ * A bare 401 carries no uid, so the Worker checks the presented token's
+ * hash against this room before marking the host rejected; a foreign-app
+ * rejection checks the attested uid instead. Success writes here.
  */
 export const HOST_DIRECTORY_ROOM_NAME = "host-directory";
 
-/** The Worker records a verified host here: `{host_id, uid, label}`. */
+/** The Worker records a verified host here: `{host_id, uid, label, token_hash?}`. */
 export const HOST_SEEN_PATH = "/internal/host-seen";
 
 /** The Worker records a rejected host here: `{host_id, label, rejected_at}`. */
@@ -135,7 +138,14 @@ export const HOST_REJECTED_PATH = "/internal/host-rejected";
 /** Logout tells the caller's room to close one session: `POST ?jti=...`. */
 export const SESSION_LOGOUT_PATH = "/internal/session-logout";
 
-/** The Worker looks a host id up here: `GET ?host_id=...` answers `{uid, label}` or 404. */
+/** The guest door records a joined owner room on the guest's room: `POST ?jti=...&owner_uid=...&exp=...`. */
+export const GUEST_SESSION_PATH = "/internal/guest-session";
+
+/**
+ * The Worker looks a host id up here: `GET ?host_id=...&token_hash=...`
+ * answers `{uid, label}` (plus `token_matched` when `token_hash` is sent)
+ * or 404.
+ */
 export const HOST_LOOKUP_PATH = "/internal/host-lookup";
 
 /** Storage key holding the rejected hosts map in a uid room. */

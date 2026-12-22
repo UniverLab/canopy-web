@@ -224,6 +224,7 @@ export interface FakeTurnRoomConfig {
   guests?: Array<{ uid: number; login?: string }>;
   guestAllow?: number[];
   invites?: Array<{ uid: number; expires: number }>;
+  hasHost?: boolean;
 }
 
 /**
@@ -237,7 +238,8 @@ export interface FakeTurnRoomConfig {
 export class FakeTurnNamespace implements RoomNamespace {
   names: string[] = [];
   probed: string[] = [];
-  private readonly grants = new Map<number, number[]>();
+  grantCalls: Array<{ room: string; method: string; uid: number | null }> = [];
+  private readonly grants = new Map<string, number[]>();
 
   constructor(
     private readonly behavior: TurnRoomBehavior = true,
@@ -289,7 +291,7 @@ export class FakeTurnNamespace implements RoomNamespace {
           );
         }
         return Promise.resolve(
-          new Response(JSON.stringify(this.grant(url, request.method)), {
+          new Response(JSON.stringify(this.grant(name, url, request.method)), {
             status: 200,
             headers: { "content-type": "application/json" },
           }),
@@ -298,17 +300,19 @@ export class FakeTurnNamespace implements RoomNamespace {
     };
   }
 
-  /** Membership for `name` from its config entry, or from `behavior` without one. */
-  private probe(name: string, url: URL): { inRoom: boolean; hasPairedDevice: boolean } {
+  /** Membership and host presence for `name` from its config entry, or from `behavior` without one. */
+  private probe(name: string, url: URL): { inRoom: boolean; hasPairedDevice: boolean; hasHost: boolean } {
     const config = this.rooms[name];
     if (config === undefined) {
       const pass = this.behavior === true;
-      return { inRoom: pass, hasPairedDevice: pass };
+      return { inRoom: pass, hasPairedDevice: pass, hasHost: pass };
     }
+    const hasPairedDevice = (config.devices?.length ?? 0) > 0;
+    const hasHost = config.hasHost === true;
     const raw = url.searchParams.get("uid");
     const uid = raw !== null && /^[1-9][0-9]*$/.test(raw) ? Number(raw) : null;
     if (uid === null) {
-      return { inRoom: false, hasPairedDevice: (config.devices?.length ?? 0) > 0 };
+      return { inRoom: false, hasPairedDevice, hasHost };
     }
     const nowSec = Math.floor(Date.now() / 1000);
     const inRoom =
@@ -316,22 +320,24 @@ export class FakeTurnNamespace implements RoomNamespace {
       (config.guestAllow ?? []).includes(uid) ||
       (config.invites ?? []).some((invite) => invite.uid === uid && invite.expires > nowSec) ||
       (config.guests ?? []).some((guest) => guest.uid === uid);
-    return { inRoom, hasPairedDevice: (config.devices?.length ?? 0) > 0 };
+    return { inRoom, hasPairedDevice, hasHost };
   }
 
-  /** The quota check (GET) and record (POST) for one `uid`. */
-  private grant(url: URL, method: string): { limited: boolean } {
+  /** The quota check (GET) and record (POST) for one `uid` in room `name`. */
+  private grant(name: string, url: URL, method: string): { limited: boolean } {
     const raw = url.searchParams.get("uid");
     const uid = raw !== null && /^[1-9][0-9]*$/.test(raw) ? Number(raw) : null;
+    this.grantCalls.push({ room: name, method, uid });
     if (uid === null) {
       return { limited: true };
     }
+    const key = `${name}:${uid}`;
     const now = Date.now();
-    const fresh = (this.grants.get(uid) ?? []).filter((stamp) => now - stamp < TURN_GRANTS_WINDOW_MS);
+    const fresh = (this.grants.get(key) ?? []).filter((stamp) => now - stamp < TURN_GRANTS_WINDOW_MS);
     if (fresh.length === 0) {
-      this.grants.delete(uid);
+      this.grants.delete(key);
     } else {
-      this.grants.set(uid, fresh);
+      this.grants.set(key, fresh);
     }
     if (method !== "POST") {
       return { limited: fresh.length >= TURN_GRANTS_MAX };
@@ -340,7 +346,7 @@ export class FakeTurnNamespace implements RoomNamespace {
       return { limited: true };
     }
     fresh.push(now);
-    this.grants.set(uid, fresh);
+    this.grants.set(key, fresh);
     return { limited: false };
   }
 }

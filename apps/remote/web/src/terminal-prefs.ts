@@ -62,7 +62,7 @@ export function writeKeyBarVisible(value: boolean): void {
 export const CONTROL_WIDTH_KEY_PREFIX = "canopy.remote.term.controlWidth.";
 export const CONTROL_WIDTH_STEP = 5;
 /** The slider width on a phone with nothing remembered yet. */
-export const PHONE_DEFAULT_COLS = 50;
+export const PHONE_DEFAULT_COLS = 40;
 
 export function controlWidthKey(sessionId: string): string {
   return `${CONTROL_WIDTH_KEY_PREFIX}${sessionId}`;

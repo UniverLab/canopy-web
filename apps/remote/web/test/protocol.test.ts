@@ -40,6 +40,7 @@ import {
   parseGraphState,
   parseGraphs,
   parseHello,
+  parseNotify,
   parseOk,
   parseOut,
   parsePushKey,
@@ -967,5 +968,50 @@ describe("push frames", () => {
     expect(parsePushPayload({ t: "push", v: 1, kind: "graph_failed", title: "t", body: "b" })?.graph_id).toBeNull();
     expect(parsePushPayload(null)).toBeNull();
     expect(parsePushPayload("nope")).toBeNull();
+  });
+});
+
+// Owner notifications: `notify{id,title,body,kind,at}` carries short text
+// only — never terminal output or file bytes.
+describe("notify frames", () => {
+  const frame = {
+    t: "notify",
+    id: "s1",
+    title: "Needs your approval",
+    body: "Board ready",
+    kind: "approval_needed",
+    at: 1793100000_000,
+  };
+
+  it("parses each of the three kinds", () => {
+    for (const kind of ["approval_needed", "review_ready", "finished"] as const) {
+      expect(parseNotify({ ...frame, kind })).toEqual({
+        id: "s1",
+        title: "Needs your approval",
+        body: "Board ready",
+        kind,
+        at: 1793100000_000,
+      });
+    }
+  });
+
+  it("accepts the boundary lengths, 80 title chars and 200 body chars", () => {
+    expect(parseNotify({ ...frame, title: "t".repeat(80), body: "b".repeat(200) })).not.toBeNull();
+    expect(parseNotify({ ...frame, at: 1793100000_001.7 })?.at).toBe(1793100000_001);
+  });
+
+  it("rejects over-long, unknown-kind and bad-id frames", () => {
+    expect(parseNotify({ ...frame, title: "t".repeat(81) })).toBeNull();
+    expect(parseNotify({ ...frame, title: "" })).toBeNull();
+    expect(parseNotify({ ...frame, body: "b".repeat(201) })).toBeNull();
+    expect(parseNotify({ ...frame, body: "" })).toBeNull();
+    expect(parseNotify({ ...frame, kind: "push" })).toBeNull();
+    expect(parseNotify({ ...frame, kind: "" })).toBeNull();
+    expect(parseNotify({ ...frame, id: "" })).toBeNull();
+    expect(parseNotify({ ...frame, at: "1793100000_000" })).toBeNull();
+    expect(parseNotify({ ...frame, at: Number.NaN })).toBeNull();
+    expect(parseNotify({ t: "notify" })).toBeNull();
+    expect(parseNotify({ t: "out", id: "s1", seq: 1, data: "eQ==" })).toBeNull();
+    expect(parseNotify(null)).toBeNull();
   });
 });

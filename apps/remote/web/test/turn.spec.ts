@@ -10,10 +10,9 @@ import { expect, test } from "@playwright/test";
 //
 // Runs under playwright.serve.config.ts: the built app served from the real
 // Worker (`wrangler dev`), driven in real Chromium. A signed session cookie
-// stands in for the GitHub login. The app connects its device socket on
-// load, so the session is in-room and past the origin gate /turn dials the
-// fake TURN keys and answers turn_unavailable — that answer IS the proof the
-// gate passed, since before the fix the same fetch answered
+// stands in for the GitHub login. No host is connected in this serve suite,
+// so past the origin gate /turn answers 403 not_in_room — that answer IS
+// the proof the gate passed, since before the fix the same fetch answered
 // forbidden_origin.
 
 /** Must match the --var SESSION_SECRET in playwright.serve.config.ts. */
@@ -73,11 +72,11 @@ test("a real browser connects past /turn with no forbidden_origin", async ({ pag
   expect(me.body).toEqual({ login: LOGIN, uid: UID });
 
   // The audit's 02a fetch from the real browser: a same-origin GET sends no
-  // Origin, but Sec-Fetch-Site: same-origin. The app connected its device
-  // socket on load, so the session is in-room: /turn dials the fake TURN
-  // keys and fails upstream with turn_unavailable — which proves the origin
-  // gate passed, since pre-fix this was forbidden_origin. Polled because
-  // the device socket lands after the pair view renders.
+  // Origin, but Sec-Fetch-Site: same-origin. No host is connected in this
+  // serve suite, so past the origin gate /turn refuses with not_in_room —
+  // which proves the origin gate passed, since pre-fix this was
+  // forbidden_origin. Polled because the device socket lands after the pair
+  // view renders.
   await expect
     .poll(
       async (): Promise<{ status: number; body: unknown }> =>
@@ -87,7 +86,7 @@ test("a real browser connects past /turn with no forbidden_origin", async ({ pag
         }),
       { timeout: 10_000 },
     )
-    .toEqual({ status: 502, body: { error: "turn_unavailable" } });
+    .toEqual({ status: 403, body: { error: "not_in_room" } });
 
   // The relay session opens over the same origin.
   const relayOpened = await page.evaluate(

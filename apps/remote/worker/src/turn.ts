@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
  * Short-lived TURN credentials for room members only. A session cookie
- * mints only for a paired device of the room of its uid or an admitted
- * guest of that room; a host bearer mints only while the room of its uid
- * holds at least one paired device. A valid session alone mints nothing.
+ * mints for its own room only when that room holds a connected host that
+ * passed token verification, or for another room named by `?owner=` when
+ * the caller is an admitted guest there and that room holds a connected
+ * host. A host bearer mints only while its own room holds a paired device
+ * and a connected host. A device socket alone mints nothing.
  * The per-uid grant counter lives in the room Durable Object, so restarts
  * and fresh isolates share it. The credentials come from Cloudflare's
  * TURN API and are never stored.
@@ -21,6 +23,7 @@ import {
   type HostRateLimitNamespace,
 } from "./host-rate-limit.js";
 import { TURN_GRANT_PATH, TURN_PROBE_PATH } from "./room.js";
+import { parseOwnerParam, type TurnProbeResult } from "./room-turn.js";
 import type { RoomNamespace, RoomStub } from "./ws.js";
 import { isOriginAllowed, parseAllowedOrigins } from "./origin.js";
 import { applySecurityHeaders } from "./protocol.js";
@@ -60,13 +63,13 @@ interface TurnCaller {
   via: "session" | "bearer";
 }
 
-/** Room membership for a TURN caller: in-room callers and paired devices. Errors mean no. */
+/** Room membership and host presence for a TURN caller. Errors mean no. */
 async function probeTurnRoom(
   stub: RoomStub,
   uid: number,
   login: string,
-): Promise<{ inRoom: boolean; hasPairedDevice: boolean }> {
-  const none = { inRoom: false, hasPairedDevice: false };
+): Promise<TurnProbeResult> {
+  const none: TurnProbeResult = { inRoom: false, hasPairedDevice: false, hasHost: false };
   try {
     const params = new URLSearchParams({ uid: String(uid), login });
     const response = await stub.fetch(new Request(`https://user-room${TURN_PROBE_PATH}?${params}`));
@@ -77,6 +80,7 @@ async function probeTurnRoom(
     return {
       inRoom: parsed["inRoom"] === true,
       hasPairedDevice: parsed["hasPairedDevice"] === true,
+      hasHost: parsed["hasHost"] === true,
     };
   } catch {
     return none;
@@ -221,12 +225,15 @@ export async function handleTurn(
   if (rooms === undefined) {
     return json({ error: "misconfigured" }, 500);
   }
-  const stub = rooms.get(rooms.idFromName(String(caller.uid)));
+  const owner = parseOwnerParam(new URL(req.url));
+  const targetRoom =
+    caller.via === "session" && owner !== null && owner !== caller.uid ? owner : caller.uid;
+  const stub = rooms.get(rooms.idFromName(String(targetRoom)));
   const membership = await probeTurnRoom(stub, caller.uid, caller.login);
-  if (caller.via === "session" && !membership.inRoom) {
+  if (caller.via === "session" && (!membership.inRoom || !membership.hasHost)) {
     return json({ error: "not_in_room" }, 403);
   }
-  if (caller.via === "bearer" && !membership.hasPairedDevice) {
+  if (caller.via === "bearer" && (!membership.hasPairedDevice || !membership.hasHost)) {
     return json({ error: "no_paired_device" }, 403);
   }
   if (await turnLimited(stub, caller.uid)) {

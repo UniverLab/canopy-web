@@ -1,42 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Builder } from "../src/builder.js";
+import { COMPOSER_STORAGE_KEY } from "../src/builder-composer.js";
 import { CatalogStore } from "../src/catalog.js";
-import { DRAFT_STORAGE_KEY, saveDraft } from "../src/draft.js";
-import type { SectionKind } from "../src/draft.js";
 import type { PromptDraft } from "../src/protocol.js";
-import type { Catalog } from "../src/protocol.js";
 import { FakeStorage } from "./fakes.js";
-
-const CATALOG: Catalog = {
-  clis: [{ cli: "muse", label: "Muse", models: ["spark"] }],
-  projects: [
-    { name: "demo", path: "/home/u/demo" },
-    { name: "other", path: "/home/u/other" },
-  ],
-  presets: [
-    { name: "review", preview: "Review the diff." },
-    { name: "plan", preview: "Plan it first." },
-  ],
-  skills: [
-    { name: "tdd", label: "TDD" },
-    { name: "docs", label: "Docs" },
-  ],
-};
-
-const STORED: PromptDraft = {
-  sections: [
-    { title: "goal", content: "ship it" },
-    { title: "instruction", content: "" },
-  ],
-  preset: "review",
-  skills: ["tdd"],
-  project: "demo",
-};
 
 describe("Builder", () => {
   let root: HTMLDivElement;
-  let catalog: CatalogStore;
   let builder: Builder;
   let storage: FakeStorage;
   let composed: { draft: PromptDraft; req: string }[];
@@ -59,55 +30,48 @@ describe("Builder", () => {
     builder.open(root);
   };
 
-  const setContent = (selector: string, value: string): void => {
-    const el = query<HTMLTextAreaElement>(selector);
+  const setText = (value: string): void => {
+    const el = query<HTMLTextAreaElement>("#builder-text");
     el.value = value;
     el.dispatchEvent(new Event("input", { bubbles: true }));
   };
 
-  const setKind = (index: number, kind: SectionKind): void => {
-    const el = query<HTMLSelectElement>(`.section-kind[data-index="${index}"]`);
-    el.value = kind;
-    el.dispatchEvent(new Event("change", { bubbles: true }));
-  };
-
-  const select = (selector: string, value: string): void => {
-    const el = query<HTMLSelectElement>(selector);
-    el.value = value;
-    el.dispatchEvent(new Event("change", { bubbles: true }));
-  };
-
-  const addKind = (kind: SectionKind): void => {
-    select("#builder-add-section", kind);
-  };
-
-  const toggle = (name: string): void => {
-    const box = [...root.querySelectorAll<HTMLInputElement>(".builder-skill")].find(
-      (input) => input.value === name,
-    );
-    if (!box) {
-      throw new Error(`missing skill ${name}`);
-    }
-    box.checked = !box.checked;
+  const armRaw = (): void => {
+    const box = query<HTMLInputElement>("#builder-raw");
+    box.checked = true;
     box.dispatchEvent(new Event("change", { bubbles: true }));
   };
 
-  const kinds = (): string[] =>
-    [...root.querySelectorAll<HTMLSelectElement>(".section-kind")].map((select) => select.value);
-
-  const contents = (): string[] =>
-    [...root.querySelectorAll<HTMLTextAreaElement>(".section-content")].map((area) => area.value);
-
-  const stored = (): PromptDraft | null => {
-    const raw = storage.getItem(DRAFT_STORAGE_KEY);
-    return raw === null ? null : (JSON.parse(raw) as PromptDraft);
+  const openChoice = (): void => {
+    query<HTMLButtonElement>("#builder-send").click();
   };
+
+  const sendNow = (): void => {
+    query<HTMLButtonElement>("#builder-send-now").click();
+  };
+
+  const openScheduleRow = (): void => {
+    query<HTMLButtonElement>("#builder-schedule").click();
+  };
+
+  const localInputValue = (date: Date): string => {
+    const pad = (n: number): string => String(n).padStart(2, "0");
+    return (
+      `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}` +
+      `T${pad(date.getHours())}:${pad(date.getMinutes())}`
+    );
+  };
+
+  const confirmSchedule = (value: string): void => {
+    query<HTMLInputElement>("#builder-schedule-at").value = value;
+    query<HTMLButtonElement>("#builder-schedule-confirm").click();
+  };
+
+  const storedText = (): string | null => storage.getItem(COMPOSER_STORAGE_KEY);
 
   beforeEach(() => {
     root = document.createElement("div");
     document.body.appendChild(root);
-    catalog = new CatalogStore();
-    catalog.replace(CATALOG);
     storage = new FakeStorage();
     composed = [];
     sends = [];
@@ -117,7 +81,7 @@ describe("Builder", () => {
     cancels = [];
     connected = true;
     builder = new Builder(
-      catalog,
+      new CatalogStore(),
       {
         onCompose: (draft, req) => {
           composed.push({ draft, req });
@@ -154,333 +118,222 @@ describe("Builder", () => {
     document.body.innerHTML = "";
   });
 
-  it("opens with one Instruction section and no free title field", () => {
+  it("shows only the textarea, the raw toggle and one Send button", () => {
     open();
     expect(builder.isOpen).toBe(true);
-    expect(root.querySelectorAll(".builder-section")).toHaveLength(1);
-    expect(kinds()).toEqual(["instruction"]);
-    expect(root.querySelectorAll(".section-title")).toHaveLength(0);
-    expect(query<HTMLSelectElement>("#builder-preset").value).toBe("");
-    expect(query<HTMLSelectElement>("#builder-project").value).toBe("");
+    expect(query("#builder-form").tagName).toBe("FORM");
+    expect(query<HTMLTextAreaElement>("#builder-text").tagName).toBe("TEXTAREA");
+    expect(query<HTMLInputElement>("#builder-raw").type).toBe("checkbox");
+    expect(query<HTMLElement>("#builder-raw-reason").textContent).toBe("Raw takes a single line.");
+    expect(query<HTMLButtonElement>("#builder-send").textContent).toBe("Send");
+    // The old surface is gone: no preset picker, skills, project picker,
+    // compose preview or preview button.
+    expect(root.querySelector("#builder-preset")).toBeNull();
+    expect(root.querySelector(".builder-skill")).toBeNull();
+    expect(root.querySelector("#builder-skills")).toBeNull();
+    expect(root.querySelector("#builder-project")).toBeNull();
+    expect(root.querySelector("#builder-composed")).toBeNull();
+    expect(root.querySelector("#builder-preview")).toBeNull();
   });
 
-  it("loads the saved draft, including kinds, preset preview and skills", () => {
-    saveDraft(STORED, storage);
+  it("disables raw with a reason until the text is one line", () => {
     open();
-    expect(kinds()).toEqual(["goal", "instruction"]);
-    expect(contents()).toEqual(["ship it", ""]);
-    expect(query<HTMLSelectElement>("#builder-preset").value).toBe("review");
-    expect(query("#builder-preset-preview").textContent).toBe("Review the diff.");
-    expect(query<HTMLSelectElement>("#builder-project").value).toBe("demo");
-    const skills = [...root.querySelectorAll<HTMLInputElement>(".builder-skill")];
-    expect(skills.map((box) => box.value)).toEqual(["tdd", "docs"]);
-    expect(skills.map((box) => box.checked)).toEqual([true, false]);
+    const box = query<HTMLInputElement>("#builder-raw");
+    expect(box.disabled).toBe(true);
+    expect(query<HTMLElement>("#builder-raw-reason").hidden).toBe(false);
+    expect(query<HTMLElement>("#builder-raw-reason").textContent).toBe("Raw takes a single line.");
+
+    setText("one line");
+    expect(query<HTMLInputElement>("#builder-raw").disabled).toBe(false);
+    expect(query<HTMLElement>("#builder-raw-reason").hidden).toBe(true);
+
+    setText("one\ntwo");
+    expect(query<HTMLInputElement>("#builder-raw").disabled).toBe(true);
+    expect(query<HTMLElement>("#builder-raw-reason").hidden).toBe(false);
+    expect(query<HTMLElement>("#builder-raw-reason").textContent).toBe("Raw takes a single line.");
   });
 
-  it("loads a legacy free-title draft with kinds derived from the titles", () => {
-    storage.setItem(
-      DRAFT_STORAGE_KEY,
-      JSON.stringify({
-        sections: [
-          { title: "Goal", content: "ship it" },
-          { title: "Notes", content: "keep" },
-        ],
-        skills: [],
-      }),
-    );
+  it("opens a choice dialog on Send without sending anything", () => {
     open();
-    expect(kinds()).toEqual(["goal", "instruction"]);
-    expect(contents()).toEqual(["ship it", "keep"]);
-    expect(query<HTMLElement>("#builder-error").hidden).toBe(true);
+    setText("ship it");
+    openChoice();
+    expect(query("#builder-choice").getAttribute("role")).toBe("dialog");
+    // Send itself is gone while choosing, and nothing went out.
+    expect(root.querySelector("#builder-send")).toBeNull();
+    expect(sends).toHaveLength(0);
+    expect(schedules).toHaveLength(0);
+    expect(typed).toHaveLength(0);
+    expect(query<HTMLButtonElement>("#builder-send-now").textContent).toBe("Send now");
+    expect(query<HTMLButtonElement>("#builder-schedule").textContent).toBe("Schedule");
+
+    // Back returns to the composer with the draft untouched.
+    query<HTMLButtonElement>("#builder-choice-back").click();
+    expect(root.querySelector("#builder-choice")).toBeNull();
+    expect(query<HTMLButtonElement>("#builder-send").textContent).toBe("Send");
+    expect(query<HTMLTextAreaElement>("#builder-text").value).toBe("ship it");
+    expect(sends).toHaveLength(0);
+    expect(schedules).toHaveLength(0);
   });
 
-  it("starts fresh with an error when the saved draft is unreadable", () => {
-    storage.setItem(DRAFT_STORAGE_KEY, "{not json");
+  it("sends the text as a plain-text draft on Send now", () => {
     open();
-    expect(kinds()).toEqual(["instruction"]);
-    const error = query("#builder-error");
-    expect(error.textContent).toBe("Saved draft was unreadable; started fresh.");
-    expect((error as HTMLElement).hidden).toBe(false);
-  });
-
-  it("appends the kind chosen in the Add section menu", () => {
-    open();
-    const menu = query<HTMLSelectElement>("#builder-add-section");
-    expect(menu.value).toBe("");
-    expect([...menu.options].map((option) => option.value)).toEqual([
-      "",
-      "goal",
-      "context",
-      "instruction",
-      "resources",
-      "constraints",
-      "tools",
-    ]);
-    expect([...menu.options].map((option) => option.textContent)).toEqual([
-      "Choose kind…",
-      "Goal",
-      "Context",
-      "Instruction",
-      "Resources",
-      "Constraints",
-      "Tools",
-    ]);
-
-    // Re-choosing the placeholder adds nothing.
-    select("#builder-add-section", "");
-    expect(root.querySelectorAll(".builder-section")).toHaveLength(1);
-
-    addKind("tools");
-    expect(kinds()).toEqual(["instruction", "tools"]);
-    expect(stored()?.sections.map((section) => section.title)).toEqual(["instruction", "tools"]);
-    // Choosing re-renders, so the menu is back at its placeholder.
-    expect(query<HTMLSelectElement>("#builder-add-section").value).toBe("");
-  });
-
-  it("changes a section's kind through its selector", () => {
-    saveDraft(STORED, storage);
-    open();
-    setKind(1, "constraints");
-    expect(kinds()).toEqual(["goal", "constraints"]);
-    expect(stored()?.sections.map((section) => section.title)).toEqual(["goal", "constraints"]);
-    // Content is untouched by the kind change.
-    expect(contents()).toEqual(["ship it", ""]);
-  });
-
-  it("adds, moves and removes sections", () => {
-    open();
-    setContent(".section-content", "A");
-    addKind("goal");
-    expect(root.querySelectorAll(".builder-section")).toHaveLength(2);
-    setContent('.section-content[data-index="1"]', "B");
-    expect(kinds()).toEqual(["instruction", "goal"]);
-
-    query<HTMLButtonElement>('.section-down[data-index="0"]').click();
-    expect(kinds()).toEqual(["goal", "instruction"]);
-    expect(contents()).toEqual(["B", "A"]);
-    expect(stored()?.sections.map((section) => section.title)).toEqual(["goal", "instruction"]);
-
-    query<HTMLButtonElement>('.section-up[data-index="1"]').click();
-    expect(kinds()).toEqual(["instruction", "goal"]);
-
-    query<HTMLButtonElement>('.section-remove[data-index="0"]').click();
-    expect(kinds()).toEqual(["goal"]);
-    expect(stored()?.sections.map((section) => section.title)).toEqual(["goal"]);
-  });
-
-  it("composes the wire draft with generated titles and shows the text read-only", () => {
-    open();
-    setContent(".section-content", "ship it");
-    addKind("instruction");
-    setContent('.section-content[data-index="1"]', "   ");
-    addKind("goal");
-    setContent('.section-content[data-index="2"]', "the goal");
-    select("#builder-preset", "review");
-    select("#builder-project", "demo");
-    toggle("tdd");
-
-    query<HTMLButtonElement>("#builder-preview").click();
-    expect(composed).toHaveLength(1);
-    expect(composed[0]?.draft).toEqual({
-      sections: [
-        { title: "instruction", content: "ship it" },
-        { title: "goal", content: "the goal" },
-      ],
-      preset: "review",
-      skills: ["tdd"],
-      project: "demo",
-    });
-
-    const req = composed[0]?.req ?? "";
-    expect(builder.handleComposed("other", "nope")).toBe(false);
-    expect(builder.handleComposed(req, "# Goal\n\nship it")).toBe(true);
-    const pre = query<HTMLElement>("#builder-composed");
-    expect(pre.tagName).toBe("PRE");
-    expect(pre.textContent).toBe("# Goal\n\nship it");
-    expect(pre.hidden).toBe(false);
-  });
-
-  it("drops a stale preview when the draft changes", () => {
-    open();
-    query<HTMLButtonElement>("#builder-preview").click();
-    builder.handleComposed(composed[0]?.req ?? "", "old text");
-    expect(query<HTMLElement>("#builder-composed").hidden).toBe(false);
-    setContent(".section-content", "new");
-    expect(query<HTMLElement>("#builder-composed").hidden).toBe(true);
-    expect(query("#builder-composed").textContent).toBe("");
-    // A compose reply that lands after the edit is ignored.
-    expect(builder.handleComposed(composed[0]?.req ?? "", "late text")).toBe(false);
-    expect(query<HTMLElement>("#builder-composed").hidden).toBe(true);
-  });
-
-  it("drops a stale preview when a kind changes", () => {
-    open();
-    setContent(".section-content", "words");
-    query<HTMLButtonElement>("#builder-preview").click();
-    builder.handleComposed(composed[0]?.req ?? "", "old text");
-    setKind(0, "goal");
-    expect(query<HTMLElement>("#builder-composed").hidden).toBe(true);
-  });
-
-  it("sends the draft to the open session and clears it on the matching ok", () => {
-    open();
-    setKind(0, "goal");
-    setContent(".section-content", "ship it");
-    select("#builder-project", "demo");
-    toggle("docs");
-    query<HTMLButtonElement>("#builder-send").click();
+    setText("ship it");
+    openChoice();
+    sendNow();
     expect(sends).toHaveLength(1);
     expect(sends[0]?.draft).toEqual({
-      sections: [{ title: "goal", content: "ship it" }],
-      skills: ["docs"],
-      project: "demo",
+      sections: [{ title: "instruction", content: "ship it" }],
+      skills: [],
     });
+    expect(typed).toHaveLength(0);
     const req = sends[0]?.req ?? "";
     expect(builder.handleOk("other")).toBe(false);
     expect(builder.isOpen).toBe(true);
     expect(builder.handleOk(req)).toBe(true);
     expect(builder.isOpen).toBe(false);
-    expect(storage.getItem(DRAFT_STORAGE_KEY)).toBeNull();
+    expect(storedText()).toBeNull();
 
-    // A new draft starts over with one Instruction section.
+    // A new draft starts over empty.
     open();
-    expect(kinds()).toEqual(["instruction"]);
-    const skills = [...root.querySelectorAll<HTMLInputElement>(".builder-skill")];
-    expect(skills.every((box) => !box.checked)).toBe(true);
-    expect(query<HTMLSelectElement>("#builder-preset").value).toBe("");
-    expect(query<HTMLSelectElement>("#builder-project").value).toBe("");
+    expect(query<HTMLTextAreaElement>("#builder-text").value).toBe("");
+    expect(query<HTMLInputElement>("#builder-raw").checked).toBe(false);
+  });
+
+  it("sends nothing on Send now for a blank draft", () => {
+    open();
+    setText("   ");
+    openChoice();
+    sendNow();
+    expect(sends).toHaveLength(0);
+    expect(typed).toHaveLength(0);
+    expect(query("#builder-error").textContent).toBe("Write something first.");
+    expect(builder.isOpen).toBe(true);
+  });
+
+  it("sends a single raw line via the input frame", () => {
+    open();
+    setText("/resume abc123");
+    armRaw();
+    expect(query<HTMLInputElement>("#builder-raw").checked).toBe(true);
+    openChoice();
+    sendNow();
+    expect(typed).toEqual([{ text: "/resume abc123\r", req: typed[0]?.req ?? "" }]);
+    expect(sends).toHaveLength(0);
+    expect(schedules).toHaveLength(0);
+    // No composed preview exists to carry the text.
+    expect(composed).toHaveLength(0);
+    // A raw send clears the composer like a normal send's ok does.
+    expect(builder.isOpen).toBe(false);
+    expect(storedText()).toBeNull();
+  });
+
+  it("disables Schedule while raw is on", () => {
+    open();
+    setText("/resume abc123");
+    armRaw();
+    openChoice();
+    const schedule = query<HTMLButtonElement>("#builder-schedule");
+    expect(schedule.disabled).toBe(true);
+    expect(schedule.title).toBe("Send as typed cannot be scheduled.");
+    // The disabled button opens no scheduling row.
+    schedule.click();
+    expect(query<HTMLElement>("#builder-schedule-row").hidden).toBe(true);
+    expect(root.querySelector("#builder-send-now")).not.toBeNull();
+  });
+
+  it("disarms raw when the text stops being one line", () => {
+    open();
+    setText("/resume abc123");
+    armRaw();
+    expect(query<HTMLInputElement>("#builder-raw").checked).toBe(true);
+    setText("one\ntwo");
+    const box = query<HTMLInputElement>("#builder-raw");
+    expect(box.checked).toBe(false);
+    expect(box.disabled).toBe(true);
+  });
+
+  it("opening the schedule row disarms raw", () => {
+    open();
+    setText("/resume abc123");
+    armRaw();
+    openChoice();
+    // Raw cannot be armed while scheduling: opening the row disarms it.
+    // (Uncheck first: the test arms raw, then opens the row directly.)
+    query<HTMLInputElement>("#builder-raw").checked = false;
+    query<HTMLInputElement>("#builder-raw").dispatchEvent(new Event("change", { bubbles: true }));
+    openScheduleRow();
+    expect(query<HTMLElement>("#builder-schedule-row").hidden).toBe(false);
+    expect(query<HTMLInputElement>("#builder-raw").checked).toBe(false);
+  });
+
+  it("checking raw closes an open schedule row", () => {
+    open();
+    setText("ship it");
+    openChoice();
+    openScheduleRow();
+    expect(query<HTMLElement>("#builder-schedule-row").hidden).toBe(false);
+    armRaw();
+    expect(query<HTMLElement>("#builder-schedule-row").hidden).toBe(true);
+    expect(root.querySelector("#builder-send-now")).not.toBeNull();
   });
 
   it("keeps the draft across closing and reopening", () => {
     open();
-    setKind(0, "goal");
-    setContent(".section-content", "keep me");
-    select("#builder-preset", "plan");
-    expect(stored()?.preset).toBe("plan");
+    setText("/resume abc123");
+    armRaw();
+    expect(storedText()).not.toBeNull();
     query<HTMLButtonElement>("#builder-close").click();
     expect(builder.isOpen).toBe(false);
-    expect(storage.getItem(DRAFT_STORAGE_KEY)).not.toBeNull();
 
     open();
-    expect(kinds()).toEqual(["goal"]);
-    expect(query<HTMLTextAreaElement>(".section-content").value).toBe("keep me");
-    expect(query<HTMLSelectElement>("#builder-preset").value).toBe("plan");
-    expect(query("#builder-preset-preview").textContent).toBe("Plan it first.");
+    expect(query<HTMLTextAreaElement>("#builder-text").value).toBe("/resume abc123");
+    expect(query<HTMLInputElement>("#builder-raw").checked).toBe(true);
   });
 
   it("keeps the draft in memory even when storage denies writes", () => {
     storage.failWrites = true;
     open();
-    setKind(0, "goal");
+    setText("keep me");
     query<HTMLButtonElement>("#builder-close").click();
     open();
-    expect(kinds()).toEqual(["goal"]);
-    expect(storage.getItem(DRAFT_STORAGE_KEY)).toBeNull();
+    expect(query<HTMLTextAreaElement>("#builder-text").value).toBe("keep me");
+    expect(storedText()).toBeNull();
   });
 
-  it("shows skill names the catalog still lists plus draft extras", () => {
-    saveDraft({ sections: [], skills: ["tdd", "legacy"] }, storage);
+  it("starts fresh with an error when the stored draft is unreadable", () => {
+    storage.setItem(COMPOSER_STORAGE_KEY, "{not json");
     open();
-    const boxes = [...root.querySelectorAll<HTMLInputElement>(".builder-skill")];
-    expect(boxes.map((box) => box.value)).toEqual(["tdd", "docs", "legacy"]);
-    expect(boxes.map((box) => box.checked)).toEqual([true, false, true]);
-    toggle("legacy");
-    expect(stored()?.skills).toEqual(["tdd"]);
-  });
-
-  it("shows unknown preset, skill and project errors beside their fields", () => {
-    open();
-    setContent(".section-content", "words");
-    query<HTMLButtonElement>("#builder-preview").click();
-    expect(builder.handleError("unknown preset: fast", composed[0]?.req ?? "", "unknown_preset")).toBe(
-      true,
-    );
-    expect(query<HTMLElement>("#builder-preset-error").hidden).toBe(false);
-    expect(query("#builder-preset-error").textContent).toBe("unknown preset: fast");
-
-    query<HTMLButtonElement>("#builder-send").click();
-    builder.handleError("unknown skill: tdd", sends[0]?.req ?? "", "unknown_skill");
-    expect(query<HTMLElement>("#builder-skills-error").hidden).toBe(false);
-    expect(query("#builder-skills-error").textContent).toBe("unknown skill: tdd");
-
-    query<HTMLButtonElement>("#builder-send").click();
-    builder.handleError("unknown project demo", sends[1]?.req ?? "", "unknown_project");
-    expect(query<HTMLElement>("#builder-project-error").hidden).toBe(false);
-
-    query<HTMLButtonElement>("#builder-send").click();
-    builder.handleError("internal trouble", sends[2]?.req ?? "", "internal");
-    expect(query<HTMLElement>("#builder-error").hidden).toBe(false);
-    expect(query("#builder-error").textContent).toBe("internal trouble");
-
-    // A stale reply is ignored.
-    expect(builder.handleError("late", "no-such-req", "internal")).toBe(false);
-    // The form keeps its draft on error.
-    expect(builder.isOpen).toBe(true);
-    expect(kinds()).toEqual(["instruction"]);
-  });
-
-  it("keeps a draft preset and project the catalog no longer lists selectable", () => {
-    saveDraft({ sections: [], skills: [], preset: "gone", project: "gone-project" }, storage);
-    open();
-    const preset = query<HTMLSelectElement>("#builder-preset");
-    expect(preset.value).toBe("gone");
-    expect([...preset.options].map((option) => option.value)).toEqual(["", "review", "plan", "gone"]);
-    expect(preset.selectedOptions[0]?.textContent).toBe("gone (not in catalog)");
-    const project = query<HTMLSelectElement>("#builder-project");
-    expect(project.value).toBe("gone-project");
-    expect([...project.options].map((option) => option.value)).toEqual([
-      "",
-      "demo",
-      "other",
-      "gone-project",
-    ]);
-
-    // Choosing the empty option clears them, so the next send no longer
-    // carries the values the host just rejected.
-    select("#builder-preset", "");
-    select("#builder-project", "");
-    expect(query<HTMLSelectElement>("#builder-preset").value).toBe("");
-    expect(query<HTMLSelectElement>("#builder-project").value).toBe("");
-    query<HTMLButtonElement>("#builder-send").click();
-    expect(sends[0]?.draft).toEqual({ sections: [], skills: [] });
+    expect(query<HTMLTextAreaElement>("#builder-text").value).toBe("");
+    const error = query("#builder-error");
+    expect(error.textContent).toBe("Saved draft was unreadable; started fresh.");
+    expect((error as HTMLElement).hidden).toBe(false);
   });
 
   it("says so when the sheet is not connected", () => {
     connected = false;
     open();
-    query<HTMLButtonElement>("#builder-preview").click();
     expect(query("#builder-error").textContent).toBe("Not connected");
-    query<HTMLButtonElement>("#builder-send").click();
+    setText("words");
+    openChoice();
+    sendNow();
     expect(query("#builder-error").textContent).toBe("Not connected");
-    expect(composed).toHaveLength(1);
     expect(sends).toHaveLength(1);
+    expect(query<HTMLTextAreaElement>("#builder-text").value).toBe("words");
   });
 
-  it("shows the preset preview when the preset changes", () => {
+  it("keeps the draft when the raw send is not connected", () => {
+    connected = false;
     open();
-    expect(query("#builder-preset-preview").textContent).toBe("");
-    select("#builder-preset", "review");
-    expect(query("#builder-preset-preview").textContent).toBe("Review the diff.");
-    select("#builder-preset", "");
-    expect(query("#builder-preset-preview").textContent).toBe("");
+    expect(query("#builder-error").textContent).toBe("Not connected");
+    setText("/resume abc123");
+    armRaw();
+    openChoice();
+    sendNow();
+    expect(typed).toHaveLength(1);
+    expect(query("#builder-error").textContent).toBe("Not connected");
+    expect(query<HTMLTextAreaElement>("#builder-text").value).toBe("/resume abc123");
+    expect(builder.isOpen).toBe(true);
   });
-
-  const localInputValue = (date: Date): string => {
-    const pad = (n: number): string => String(n).padStart(2, "0");
-    return (
-      `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}` +
-      `T${pad(date.getHours())}:${pad(date.getMinutes())}`
-    );
-  };
-
-  const openScheduleRow = (): void => {
-    query<HTMLButtonElement>("#builder-schedule").click();
-  };
-
-  const confirmSchedule = (value: string): void => {
-    query<HTMLInputElement>("#builder-schedule-at").value = value;
-    query<HTMLButtonElement>("#builder-schedule-confirm").click();
-  };
 
   it("loads the pending schedules when the sheet opens", () => {
     open();
@@ -496,32 +349,64 @@ describe("Builder", () => {
     expect(root.querySelectorAll(".scheduled-item")).toHaveLength(1);
   });
 
+  it("schedules through the choice dialog with no immediate send", () => {
+    open();
+    setText("water the plants");
+    openChoice();
+    // Choosing Schedule sends nothing yet.
+    openScheduleRow();
+    expect(schedules).toHaveLength(0);
+    expect(sends).toHaveLength(0);
+    // While scheduling, no button sends immediately, and Send is gone.
+    expect(root.querySelector("#builder-send")).toBeNull();
+    expect(root.querySelector("#builder-send-now")).toBeNull();
+    expect(query("#builder-schedule-at").tagName).toBe("INPUT");
+    const form = query("#builder-form");
+    const row = query("#builder-schedule-row");
+    const dialog = query("#builder-choice");
+    expect(form.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(row.compareDocumentPosition(dialog) & Node.DOCUMENT_POSITION_CONTAINS).toBeTruthy();
+    // The only primary button schedules, naming the delivery time.
+    const primaries = [...dialog.querySelectorAll("button.primary")];
+    expect(primaries.map((button) => button.id)).toEqual(["builder-schedule-confirm"]);
+    expect(query("#builder-schedule-confirm").textContent).toBe(
+      `Schedule for ${new Date(query<HTMLInputElement>("#builder-schedule-at").value).toLocaleString()}`,
+    );
+    // Leaving brings back the choices with the draft untouched.
+    query<HTMLButtonElement>("#builder-choice-back").click();
+    expect(root.querySelector("#builder-schedule-confirm")).toBeNull();
+    expect(root.querySelector("#builder-send-now")).not.toBeNull();
+    expect(query<HTMLTextAreaElement>("#builder-text").value).toBe("water the plants");
+  });
+
   it("reveals the schedule row preset to one hour from now", () => {
     open();
+    openChoice();
     expect(query<HTMLElement>("#builder-schedule-row").hidden).toBe(true);
     openScheduleRow();
     const input = query<HTMLInputElement>("#builder-schedule-at");
     expect(query<HTMLElement>("#builder-schedule-row").hidden).toBe(false);
     expect(new Date(input.value).getTime() - Date.now()).toBeGreaterThan(59 * 60 * 1000);
     expect(new Date(input.value).getTime() - Date.now()).toBeLessThan(61 * 60 * 1000);
-    expect(Date.now() - new Date(input.getAttribute("min") ?? "").getTime()).toBeLessThan(120 * 1000);
-    query<HTMLButtonElement>("#builder-schedule-dismiss").click();
+    expect(Date.now() - new Date(input.getAttribute("min") ?? "").getTime()).toBeLessThan(
+      120 * 1000,
+    );
+    query<HTMLButtonElement>("#builder-choice-back").click();
     expect(query<HTMLElement>("#builder-schedule-row").hidden).toBe(true);
     expect(schedules).toHaveLength(0);
   });
 
-  it("schedules the draft, clears it, and refreshes the list on success", () => {
+  it("schedules the text, clears it, and refreshes the list on success", () => {
     open();
-    setKind(0, "goal");
-    setContent(".section-content", "water the plants");
-    toggle("tdd");
+    setText("water the plants");
+    openChoice();
     openScheduleRow();
     const value = localInputValue(new Date(Date.now() + 2 * 60 * 60 * 1000));
     confirmSchedule(value);
     expect(schedules).toHaveLength(1);
     expect(schedules[0]?.draft).toEqual({
-      sections: [{ title: "goal", content: "water the plants" }],
-      skills: ["tdd"],
+      sections: [{ title: "instruction", content: "water the plants" }],
+      skills: [],
     });
     expect(schedules[0]?.fireAt).toBe(new Date(value).toISOString());
     const req = schedules[0]?.req ?? "";
@@ -533,64 +418,66 @@ describe("Builder", () => {
         preview: "water the plants",
       }),
     ).toBe(true);
-    // The sheet stays open with a fresh default section and a status line.
+    // The sheet stays open with a fresh empty composer and a status line.
     expect(builder.isOpen).toBe(true);
-    expect(query<HTMLElement>("#builder-schedule-row").hidden).toBe(true);
+    expect(root.querySelector("#builder-choice")).toBeNull();
+    expect(query<HTMLButtonElement>("#builder-send").textContent).toBe("Send");
     const status = query("#builder-schedule-status");
     expect(status.getAttribute("role")).toBe("status");
     expect(status.textContent).toBe(
       `Scheduled for ${new Date(schedules[0]?.fireAt ?? "").toLocaleString()}`,
     );
-    expect(kinds()).toEqual(["instruction"]);
-    expect(contents()).toEqual([""]);
-    expect(storage.getItem(DRAFT_STORAGE_KEY)).toBeNull();
+    expect(query<HTMLTextAreaElement>("#builder-text").value).toBe("");
+    expect(storedText()).toBeNull();
     expect(lists).toHaveLength(2);
   });
 
   it("refuses an empty or past time without sending a frame", () => {
     open();
-    setContent(".section-content", "keep me");
+    setText("keep me");
+    openChoice();
     openScheduleRow();
     confirmSchedule("");
     expect(schedules).toHaveLength(0);
+    expect(sends).toHaveLength(0);
     expect(query("#builder-error").textContent).toBe("Choose a date and time first.");
     confirmSchedule(localInputValue(new Date(Date.now() - 60 * 60 * 1000)));
     expect(schedules).toHaveLength(0);
+    expect(sends).toHaveLength(0);
     expect(query("#builder-error").textContent).toBe("Pick a time in the future.");
-    expect(query<HTMLTextAreaElement>(".section-content").value).toBe("keep me");
+    expect(query<HTMLTextAreaElement>("#builder-text").value).toBe("keep me");
   });
 
   it("keeps the draft when scheduling fails", () => {
     open();
-    setContent(".section-content", "keep me");
+    setText("keep me");
+    openChoice();
     openScheduleRow();
     confirmSchedule(localInputValue(new Date(Date.now() + 60 * 60 * 1000)));
     expect(schedules).toHaveLength(1);
-    expect(builder.handleError("host is gone", schedules[0]?.req ?? "", "delivery_failed")).toBe(true);
+    expect(builder.handleError("host is gone", schedules[0]?.req ?? "")).toBe(true);
     expect(query("#builder-error").textContent).toBe("host is gone");
     expect(builder.isOpen).toBe(true);
-    expect(query<HTMLTextAreaElement>(".section-content").value).toBe("keep me");
-    expect(stored()?.sections).toHaveLength(1);
+    expect(query<HTMLTextAreaElement>("#builder-text").value).toBe("keep me");
+    expect(JSON.parse(storedText() ?? "{}").text).toBe("keep me");
   });
 
   it("shows an old host's list error as the sheet error, never a crash", () => {
     open();
-    expect(builder.handleError("unknown frame: scheduled_list", lists[0] ?? "", "unknown_frame")).toBe(
-      true,
-    );
+    expect(builder.handleError("unknown frame: scheduled_list", lists[0] ?? "")).toBe(true);
     expect(query("#builder-error").textContent).toBe("unknown frame: scheduled_list");
     expect(root.querySelector("#builder-scheduled")).toBeNull();
-    expect(builder.handleError("late", "no-such-req", "internal")).toBe(false);
+    expect(builder.handleError("late", "no-such-req")).toBe(false);
   });
 
   it("renders scheduled previews as text, never markup", () => {
     open();
     builder.handleScheduledList(lists[0] ?? "", [
-      { id: "ss-9", fireAt: "2030-06-01T12:00:00.000Z", preview: '<img src=x onerror=alert(1)>' },
+      { id: "ss-9", fireAt: "2030-06-01T12:00:00.000Z", preview: "<img src=x onerror=alert(1)>" },
     ]);
     const item = query(".scheduled-item");
     expect(item.querySelector("img")).toBeNull();
-    expect(item.querySelector(".scheduled-preview")?.textContent).toBe('<img src=x onerror=alert(1)>');
+    expect(item.querySelector(".scheduled-preview")?.textContent).toBe("<img src=x onerror=alert(1)>");
     expect(item.querySelector(".scheduled-when")?.textContent).toBe(
       new Date("2030-06-01T12:00:00.000Z").toLocaleString(),
     );
@@ -620,7 +507,7 @@ describe("Builder", () => {
       { id: "ss-1", fireAt: "2030-01-01T09:00:00.000Z", preview: "first" },
     ]);
     query<HTMLButtonElement>('button[data-schedule-id="ss-1"]').click();
-    expect(builder.handleError("host is gone", cancels[0]?.req ?? "", "delivery_failed")).toBe(true);
+    expect(builder.handleError("host is gone", cancels[0]?.req ?? "")).toBe(true);
     expect(query("#builder-error").textContent).toBe("host is gone");
     expect(root.querySelectorAll(".scheduled-item")).toHaveLength(1);
   });
@@ -629,39 +516,17 @@ describe("Builder", () => {
     connected = false;
     open();
     expect(query("#builder-error").textContent).toBe("Not connected");
-    setContent(".section-content", "words");
+    setText("words");
+    openChoice();
     openScheduleRow();
     confirmSchedule(localInputValue(new Date(Date.now() + 60 * 60 * 1000)));
     expect(schedules).toHaveLength(1);
     expect(query("#builder-error").textContent).toBe("Not connected");
   });
 
-  it("hides Send in scheduling mode and puts the date above the actions", () => {
-    open();
-    setContent(".section-content", "keep me");
-    openScheduleRow();
-    // No button sends immediately while scheduling.
-    expect(root.querySelector("#builder-send")).toBeNull();
-    expect(root.querySelector("#builder-schedule")).toBeNull();
-    const form = query("#builder-form");
-    const row = query("#builder-schedule-row");
-    const actions = query("#builder-form .sheet-actions");
-    expect(form.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(row.compareDocumentPosition(actions) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // The only primary button schedules, naming the delivery time.
-    const primaries = [...actions.querySelectorAll("button.primary")];
-    expect(primaries.map((button) => button.id)).toEqual(["builder-schedule-confirm"]);
-    expect(query("#builder-schedule-confirm").textContent).toBe(
-      `Schedule for ${new Date(query<HTMLInputElement>("#builder-schedule-at").value).toLocaleString()}`,
-    );
-    // Leaving brings back Send with the draft untouched.
-    query<HTMLButtonElement>("#builder-schedule-dismiss").click();
-    expect(query<HTMLButtonElement>("#builder-send").textContent).toBe("Send");
-    expect(query<HTMLTextAreaElement>(".section-content").value).toBe("keep me");
-  });
-
   it("updates the schedule label when the date changes", () => {
     open();
+    openChoice();
     openScheduleRow();
     const input = query<HTMLInputElement>("#builder-schedule-at");
     const value = localInputValue(new Date(Date.now() + 3 * 60 * 60 * 1000));
@@ -681,7 +546,8 @@ describe("Builder", () => {
 
   it("submits a schedule, never a send, from the keyboard while scheduling", () => {
     open();
-    setContent(".section-content", "words");
+    setText("words");
+    openChoice();
     openScheduleRow();
     const value = localInputValue(new Date(Date.now() + 2 * 60 * 60 * 1000));
     query<HTMLInputElement>("#builder-schedule-at").value = value;
@@ -691,8 +557,27 @@ describe("Builder", () => {
     expect(schedules[0]?.fireAt).toBe(new Date(value).toISOString());
   });
 
+  it("submits Send now from the keyboard while choosing", () => {
+    open();
+    setText("words");
+    openChoice();
+    query("#builder-form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    expect(sends).toHaveLength(1);
+    expect(schedules).toHaveLength(0);
+  });
+
+  it("opens the choice from the keyboard without sending", () => {
+    open();
+    setText("words");
+    query("#builder-form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    expect(root.querySelector("#builder-choice")).not.toBeNull();
+    expect(sends).toHaveLength(0);
+    expect(schedules).toHaveLength(0);
+  });
+
   it("shows empty and past times on the date field and sends nothing", () => {
     open();
+    openChoice();
     openScheduleRow();
     query<HTMLInputElement>("#builder-schedule-at").value = "";
     query<HTMLButtonElement>("#builder-schedule-confirm").click();
@@ -711,8 +596,9 @@ describe("Builder", () => {
     expect(query("#builder-schedule-error").textContent).toBe("Pick a time in the future.");
   });
 
-  it("returns to normal mode with the confirmation after scheduling", () => {
+  it("returns to the composer with the confirmation after scheduling", () => {
     open();
+    openChoice();
     openScheduleRow();
     confirmSchedule(localInputValue(new Date(Date.now() + 2 * 60 * 60 * 1000)));
     const req = schedules[0]?.req ?? "";
@@ -728,179 +614,5 @@ describe("Builder", () => {
     expect(query("#builder-schedule-status").textContent).toBe(
       `Scheduled for ${new Date(schedules[0]?.fireAt ?? "").toLocaleString()}`,
     );
-  });
-
-  describe("Send as typed", () => {
-    const typedBox = (): HTMLInputElement => query<HTMLInputElement>("#builder-typed");
-    const typedReason = (): HTMLElement => query<HTMLElement>("#builder-typed-reason");
-    const scheduleButton = (): HTMLButtonElement => query<HTMLButtonElement>("#builder-schedule");
-
-    const armTyped = (): void => {
-      const box = typedBox();
-      box.checked = true;
-      box.dispatchEvent(new Event("change", { bubbles: true }));
-    };
-
-    // A fresh builder per case: the draft survives close and reopen, so a
-    // shared builder would leak one case's sections into the next.
-    const reopen = (): void => {
-      builder.close();
-      storage = new FakeStorage();
-      builder = new Builder(
-        catalog,
-        {
-          onCompose: (draft, req) => {
-            composed.push({ draft, req });
-            return connected;
-          },
-          onSend: (draft, req) => {
-            sends.push({ draft, req });
-            return connected;
-          },
-          onSendTyped: (text, req) => {
-            typed.push({ text, req });
-            return connected;
-          },
-          onSchedule: (draft, fireAt, req) => {
-            schedules.push({ draft, fireAt, req });
-            return connected;
-          },
-          onScheduledList: (req) => {
-            lists.push(req);
-            return connected;
-          },
-          onScheduledCancel: (scheduleId, req) => {
-            cancels.push({ scheduleId, req });
-            return connected;
-          },
-        },
-        storage,
-      );
-      open();
-    };
-
-    it("offers the choice for one plain line", () => {
-      open();
-      setContent(".section-content", "/resume abc123");
-      expect(typedBox().disabled).toBe(false);
-      expect(typedReason().hidden).toBe(true);
-    });
-
-    it("disables the choice with a reason for every ineligible draft", () => {
-      const cases: { name: string; setup: () => void; reason: string }[] = [
-        {
-          name: "empty draft",
-          setup: () => {},
-          reason: "Write one line first.",
-        },
-        {
-          name: "two sections",
-          setup: () => {
-            setContent(".section-content", "one");
-            addKind("goal");
-            setContent('.section-content[data-index="1"]', "two");
-          },
-          reason: "Send as typed takes a single section.",
-        },
-        {
-          name: "multiline section",
-          setup: () => setContent(".section-content", "one\ntwo"),
-          reason: "Send as typed takes a single line.",
-        },
-        {
-          name: "preset",
-          setup: () => {
-            setContent(".section-content", "one");
-            select("#builder-preset", "review");
-          },
-          reason: "Presets, skills and projects need the normal send.",
-        },
-        {
-          name: "skills",
-          setup: () => {
-            setContent(".section-content", "one");
-            toggle("tdd");
-          },
-          reason: "Presets, skills and projects need the normal send.",
-        },
-        {
-          name: "project",
-          setup: () => {
-            setContent(".section-content", "one");
-            select("#builder-project", "demo");
-          },
-          reason: "Presets, skills and projects need the normal send.",
-        },
-        {
-          name: "reference",
-          setup: () => setContent(".section-content", "see @alice"),
-          reason: "References and attachments need the normal send.",
-        },
-        {
-          name: "attachment chip",
-          setup: () => setContent(".section-content", "Attachment: /home/u/a.txt"),
-          reason: "References and attachments need the normal send.",
-        },
-      ];
-      for (const { name, setup, reason } of cases) {
-        reopen();
-        setup();
-        expect(typedBox().disabled, name).toBe(true);
-        expect(typedReason().hidden, name).toBe(false);
-        expect(typedReason().textContent, name).toBe(reason);
-      }
-    });
-
-    it("sends the line with a carriage return and drops back to normal", () => {
-      open();
-      setContent(".section-content", "/resume abc123");
-      armTyped();
-      expect(typedBox().checked).toBe(true);
-      expect(scheduleButton().disabled).toBe(true);
-      expect(scheduleButton().title).toBe("Send as typed cannot be scheduled.");
-      query<HTMLButtonElement>("#builder-send").click();
-      expect(typed).toEqual([{ text: "/resume abc123\r", req: typed[0]?.req ?? "" }]);
-      expect(sends).toHaveLength(0);
-      // One shot: the next send is the normal draft send again.
-      expect(typedBox().checked).toBe(false);
-      expect(scheduleButton().disabled).toBe(false);
-      expect(scheduleButton().title).toBe("");
-      expect(builder.isOpen).toBe(true);
-      query<HTMLButtonElement>("#builder-send").click();
-      expect(sends).toHaveLength(1);
-      expect(typed).toHaveLength(1);
-    });
-
-    it("keeps the draft when the typed send is not connected", () => {
-      connected = false;
-      open();
-      setContent(".section-content", "/resume abc123");
-      armTyped();
-      query<HTMLButtonElement>("#builder-send").click();
-      expect(typed).toHaveLength(1);
-      expect(query("#builder-error").textContent).toBe("Not connected");
-      expect(query<HTMLTextAreaElement>(".section-content").value).toBe("/resume abc123");
-      expect(typedBox().checked).toBe(false);
-    });
-
-    it("disarms when the draft stops qualifying mid-edit", () => {
-      open();
-      setContent(".section-content", "/resume abc123");
-      armTyped();
-      expect(typedBox().checked).toBe(true);
-      setContent(".section-content", "one\ntwo");
-      expect(typedBox().checked).toBe(false);
-      expect(typedBox().disabled).toBe(true);
-      expect(scheduleButton().disabled).toBe(false);
-    });
-
-    it("forgets the armed choice on close and reopen", () => {
-      open();
-      setContent(".section-content", "/resume abc123");
-      armTyped();
-      query<HTMLButtonElement>("#builder-close").click();
-      open();
-      expect(typedBox().checked).toBe(false);
-    });
   });
 });

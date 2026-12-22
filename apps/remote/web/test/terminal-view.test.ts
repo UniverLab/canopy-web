@@ -1,27 +1,24 @@
 // SPDX-License-Identifier: Apache-2.0
 import { afterEach, describe, expect, it } from "vitest";
 import {
-  clampZoom,
   classifyTouchGesture,
   computeFitScale,
   computeOwnedSize,
-  computeScale,
   decayFlingVelocity,
   fitFloor,
   flingVelocity,
-  MAX_ZOOM,
   OWNED_HARD_MAX_COLS,
   OWNED_MAX_COLS,
   OWNED_MAX_ROWS,
   OWNED_MIN_COLS,
   OWNED_MIN_ROWS,
+  RESIZE_STEP_COLS,
   setOwnedWidth,
   shouldContinueFling,
   shouldStartFling,
   splitTouchScroll,
   TerminalView,
   touchWheelDelta,
-  zoomFromPinch,
 } from "../src/terminal.js";
 import type { TerminalFactory, TerminalHandle } from "../src/terminal.js";
 
@@ -143,27 +140,10 @@ function setup() {
 }
 
 describe("scale math", () => {
-  it("fits the full width times the zoom", () => {
-    expect(computeScale(360, 720, 1)).toBe(0.5);
-    expect(computeScale(360, 720, 2)).toBe(1);
-    expect(computeScale(0, 720, 1)).toBe(1);
-    expect(computeScale(360, 0, 1)).toBe(1);
-  });
-
-  it("clamps the zoom to the caller's minimum", () => {
-    // The fitted floor: zooming out stops at the width-filling scale,
-    // never at tiny text surrounded by black.
-    expect(clampZoom(99, 1)).toBe(MAX_ZOOM);
-    expect(clampZoom(0, 1)).toBe(1);
-    expect(clampZoom(0.5, 1)).toBe(1);
-    expect(clampZoom(1.5, 1)).toBe(1.5);
-    // A caller with its own absolute floor is honoured.
-    expect(clampZoom(0.2, 0.5)).toBe(0.5);
-    expect(clampZoom(99, 0.5)).toBe(MAX_ZOOM);
-    expect(clampZoom(0.7, 0.5)).toBeCloseTo(0.7, 10);
-    // A non-positive floor means unmeasured: back to fitted.
-    expect(clampZoom(0.5, 0)).toBe(1);
-    expect(clampZoom(2, -1)).toBe(2);
+  it("fits the full width", () => {
+    expect(computeFitScale(360, 800, 720, 400, false)).toBe(0.5);
+    expect(computeFitScale(0, 800, 720, 400, false)).toBe(1);
+    expect(computeFitScale(360, 800, 0, 400, false)).toBe(1);
   });
 
   it("floors the fit at the width-filling scale", () => {
@@ -175,39 +155,31 @@ describe("scale math", () => {
     expect(fitFloor()).toBe(1);
   });
 
-  it("derives zoom from a pinch", () => {
-    expect(zoomFromPinch(100, 200, 1)).toBe(2);
-    // Pinching closed stops at the fitted floor, never past the panel.
-    expect(zoomFromPinch(200, 100, 1)).toBe(1);
-    expect(zoomFromPinch(200, 100, 1, 0.25)).toBe(0.5);
-    expect(zoomFromPinch(0, 100, 1)).toBe(1);
+  it("steps the PTY width by whole columns", () => {
+    expect(RESIZE_STEP_COLS).toBe(10);
   });
 
   it("fits the whole frame in the alternate buffer", () => {
     // 80×24 at 8.4 px cells in a 340×100 box: the height binds.
     const expected = Math.min(340 / 672, 100 / 408);
     expect(expected).toBeLessThan(340 / 672);
-    expect(computeFitScale(340, 100, 672, 408, 1, true)).toBeCloseTo(expected, 10);
-    expect(computeFitScale(340, 100, 672, 408, 2, true)).toBeCloseTo(expected * 2, 10);
+    expect(computeFitScale(340, 100, 672, 408, true)).toBeCloseTo(expected, 10);
     // No box, no fit: the guards hold on every zero side.
-    expect(computeFitScale(0, 100, 672, 408, 1, true)).toBe(1);
-    expect(computeFitScale(340, 0, 672, 408, 1, true)).toBe(1);
-    expect(computeFitScale(340, 100, 0, 408, 1, true)).toBe(1);
-    expect(computeFitScale(340, 100, 672, 0, 1, true)).toBe(1);
+    expect(computeFitScale(0, 100, 672, 408, true)).toBe(1);
+    expect(computeFitScale(340, 0, 672, 408, true)).toBe(1);
+    expect(computeFitScale(340, 100, 0, 408, true)).toBe(1);
+    expect(computeFitScale(340, 100, 672, 0, true)).toBe(1);
   });
 
   it("keeps the width fit in the normal buffer", () => {
-    expect(computeFitScale(340, 100, 672, 408, 1, false)).toBeCloseTo(340 / 672, 10);
-    expect(computeFitScale(340, 100, 672, 408, 2, false)).toBeCloseTo((340 / 672) * 2, 10);
+    expect(computeFitScale(340, 100, 672, 408, false)).toBeCloseTo(340 / 672, 10);
   });
 
-  it("stops the zoom-out at the fitted width", () => {
-    // Zooming out never drops the scale below the width fit: the columns
-    // always fill the panel, in either buffer.
-    expect(computeFitScale(340, 100, 672, 408, 0.5, false)).toBeCloseTo(340 / 672, 10);
-    expect(computeScale(360, 720, 0.5)).toBe(0.5);
+  it("never drops below the fitted width", () => {
+    // The columns always fill the panel, in either buffer.
+    expect(computeFitScale(340, 100, 672, 408, false)).toBeCloseTo(340 / 672, 10);
     const frame = Math.min(340 / 672, 100 / 408);
-    expect(computeFitScale(340, 100, 672, 408, 0.5, true)).toBeCloseTo(frame, 10);
+    expect(computeFitScale(340, 100, 672, 408, true)).toBeCloseTo(frame, 10);
   });
 });
 
@@ -270,7 +242,7 @@ describe("control width", () => {
   });
 });
 
-describe("fitted minimum zoom", () => {
+describe("fitted scale", () => {
   // 14 px JetBrains Mono: 8.4 px cell in a real browser.
   const CELL_WIDTH = 8.4;
   // Main's 1 rem side padding plus the pane's 1 px border.
@@ -281,7 +253,7 @@ describe("fitted minimum zoom", () => {
       for (const cols of [80, 120]) {
         const pane = paneFor(viewport);
         const content = cols * CELL_WIDTH;
-        const scale = computeScale(pane, content, 1);
+        const scale = computeFitScale(pane, 800, content, 400, false);
         expect(scale).toBeCloseTo(pane / content, 10);
         // The terminal never sits narrower than the pane.
         expect(content * scale).toBeGreaterThanOrEqual(pane - 1e-9);
@@ -291,29 +263,20 @@ describe("fitted minimum zoom", () => {
 
   it("fits to width on a phone and on a desktop", () => {
     // 80 columns at 390 px: the fit is the scale, nothing narrower.
-    expect(computeScale(paneFor(390), 80 * CELL_WIDTH, 1)).toBeCloseTo(
+    expect(computeFitScale(paneFor(390), 800, 80 * CELL_WIDTH, 400, false)).toBeCloseTo(
       paneFor(390) / (80 * CELL_WIDTH),
       10,
     );
     // 80 columns at 1280 px fit comfortably (the app is capped at 48 rem).
-    expect(computeScale(paneFor(1280), 80 * CELL_WIDTH, 1)).toBeCloseTo(
+    expect(computeFitScale(paneFor(1280), 800, 80 * CELL_WIDTH, 400, false)).toBeCloseTo(
       paneFor(1280) / (80 * CELL_WIDTH),
       10,
     );
     // 120 columns still fit at 1280.
-    expect(computeScale(paneFor(1280), 120 * CELL_WIDTH, 1)).toBeCloseTo(
+    expect(computeFitScale(paneFor(1280), 800, 120 * CELL_WIDTH, 400, false)).toBeCloseTo(
       paneFor(1280) / (120 * CELL_WIDTH),
       10,
     );
-  });
-
-  it("keeps the − / + zoom on top of the fitted floor", () => {
-    const fit = paneFor(390) / (80 * CELL_WIDTH);
-    expect(computeScale(paneFor(390), 80 * CELL_WIDTH, 2)).toBeCloseTo(fit * 2, 10);
-    // Zooming out stops at the fit: the scale never drops below it.
-    expect(computeScale(paneFor(390), 80 * CELL_WIDTH, 0.5)).toBeCloseTo(fit, 10);
-    // The default zoom is the fitted scale itself.
-    expect(computeScale(paneFor(390), 80 * CELL_WIDTH, fitFloor())).toBeCloseTo(fit, 10);
   });
 });
 
@@ -332,10 +295,10 @@ describe("one-finger touch scroll", () => {
   });
 
   it("chains the pane first and hands the rest to the terminal", () => {
-    // No pane overflow (zoom 1): everything goes to the terminal.
+    // No pane overflow (fitted): everything goes to the terminal.
     expect(splitTouchScroll(-100, 0, 400, 400)).toEqual({ pane: 0, terminal: -100 });
     expect(splitTouchScroll(100, 0, 400, 400)).toEqual({ pane: 0, terminal: 100 });
-    // The zoomed pane absorbs what it can…
+    // The panning pane absorbs what it can…
     expect(splitTouchScroll(-30, 50, 600, 400)).toEqual({ pane: -30, terminal: 0 });
     expect(splitTouchScroll(50, 10, 600, 400)).toEqual({ pane: 50, terminal: 0 });
     // …and the remainder reaches the terminal at either edge.
@@ -522,29 +485,6 @@ describe("TerminalView", () => {
     view.dispose();
   });
 
-  it("zooms in steps within bounds", () => {
-    const { parent, view } = setup();
-    view.mount(parent, 80, 24);
-    expect(view.currentZoom).toBe(1);
-    view.zoomIn();
-    expect(view.currentZoom).toBeCloseTo(1.25, 5);
-    view.zoomOut();
-    expect(view.currentZoom).toBe(1);
-    // Zooming out stops at the fitted scale: the terminal never renders
-    // narrower than the panel.
-    view.zoomOut();
-    view.zoomOut();
-    expect(view.currentZoom).toBe(1);
-    view.setZoom(0.01);
-    expect(view.currentZoom).toBe(1);
-    view.setZoom(99);
-    expect(view.currentZoom).toBe(MAX_ZOOM);
-    // A caller with its own floor is honoured.
-    view.setZoom(0.5, 0.25);
-    expect(view.currentZoom).toBeCloseTo(0.5, 5);
-    view.dispose();
-  });
-
   it("builds the fit > scale > host scaffold", () => {
     const { parent, view } = setup();
     view.mount(parent, 80, 24);
@@ -595,40 +535,14 @@ describe("TerminalView", () => {
     // than the pane. The view ignores it now — the rightmost column fits
     // with no manual Fit press.
     Object.defineProperty(host, "scrollHeight", { value: 408, configurable: true });
-    // A stale horizontal scroll from before the refit (open, resize, zoom
-    // out): the refit must anchor the pane back at the line start.
+    // A stale horizontal scroll from before the refit (open, resize): the
+    // refit must anchor the pane back at the line start.
     parent.scrollLeft = 48;
     view.refit();
     const fitted = 356 / 672;
     expect(host.style.transform).toBe(`scale(${fitted})`);
     expect(scaler.style.width).toBe(`${672 * fitted}px`);
     expect(672 * fitted).toBeCloseTo(356, 6);
-    expect(parent.scrollLeft).toBe(0);
-    view.dispose();
-  });
-
-  it("keeps the line start visible when zoom overflows the pane", () => {
-    const { parent, view } = setup();
-    view.mount(parent, 80, 24);
-    const fit = parent.querySelector<HTMLElement>(".term-fit");
-    const scaler = parent.querySelector<HTMLElement>(".term-scale");
-    const host = parent.querySelector<HTMLElement>(".term-host");
-    if (!fit || !scaler || !host) {
-      throw new Error("missing scaffold");
-    }
-    Object.defineProperty(fit, "clientWidth", { value: 356, configurable: true });
-    Object.defineProperty(host, "scrollWidth", { value: 672, configurable: true });
-    Object.defineProperty(host, "scrollHeight", { value: 408, configurable: true });
-    view.refit();
-    expect(parent.scrollLeft).toBe(0);
-    // 200 % zoom overflows to the right (the pane pans), but the refit
-    // re-anchors the pane so the line start stays visible.
-    parent.scrollLeft = 120;
-    view.setZoom(2);
-    const zoomed = (356 / 672) * 2;
-    expect(host.style.transform).toBe(`scale(${zoomed})`);
-    expect(parseFloat(scaler.style.width)).toBeCloseTo(672 * zoomed, 3);
-    expect(672 * zoomed).toBeGreaterThan(356);
     expect(parent.scrollLeft).toBe(0);
     view.dispose();
   });
@@ -723,7 +637,7 @@ describe("TerminalView", () => {
     handles[0]?.emitBufferChange(true);
     expect(view.isAlternate).toBe(true);
     expect(view.isFollowing).toBe(false);
-    // A zoomed pan away from the frame top: latest re-shows the frame…
+    // A pan away from the frame top: latest re-shows the frame…
     parent.scrollTop = 60;
     view.scrollToLatest();
     expect(parent.scrollTop).toBe(0);
@@ -763,11 +677,7 @@ describe("TerminalView", () => {
     layOut(parent, handle, 400, 320);
     // 400 / 8 and 320 / 16, whatever size the host had.
     expect(view.ownedSize()).toEqual({ cols: 50, rows: 20 });
-    // The zoom magnifies the rendering but never moves the asserted size.
-    view.setZoom(2);
-    expect(view.ownedSize()).toEqual({ cols: 50, rows: 20 });
     // The DPR-1 double-size face shows at its base scale, not its own size.
-    view.setZoom(1);
     handle.baseScale = 0.5;
     expect(view.ownedSize()).toEqual({ cols: 100, rows: 40 });
     view.dispose();
@@ -816,17 +726,15 @@ describe("TerminalView", () => {
     }
   });
 
-  it("returns every resize to the fitted scale", () => {
+  it("refits the fitted scale on every resize", () => {
     const { parent, view, handles } = setup();
     view.mount(parent, 80, 24);
     const handle = handles[0]!;
     layOut(parent, handle, 400, 320);
-    view.setZoom(2);
-    expect(view.currentZoom).toBe(2);
-    // A resize — own or from another client — drops the zoom back to the
-    // fitted scale instead of stranding a magnified grid on a new size.
+    // A resize — own or from another client — refits instead of stranding
+    // a stale scale on a new grid.
     expect(view.resize(90, 30)).toBe(true);
-    expect(view.currentZoom).toBe(1);
+    expect(view.size).toEqual({ cols: 90, rows: 30 });
     view.dispose();
   });
 
@@ -851,7 +759,7 @@ describe("TerminalView", () => {
     view.dispose();
   });
 
-  it("pins the tail after zoom and reopen while following", () => {
+  it("pins the tail after reopen and resize while following", () => {
     const { parent, view, handles } = setup();
     Object.defineProperty(parent, "scrollHeight", { value: 600, configurable: true });
     parent.scrollTop = 100;
@@ -861,21 +769,16 @@ describe("TerminalView", () => {
     // A fresh mount lands on the tail.
     expect(handle.scrolledToBottom).toBe(1);
     expect(parent.scrollTop).toBe(600);
-    // Zooming reflows the buffer: the tail pins again while following.
-    parent.scrollTop = 120;
-    view.setZoom(2);
-    expect(handle.scrolledToBottom).toBe(2);
-    expect(parent.scrollTop).toBe(600);
     // A resize reflows the fit box and still pins the tail.
     parent.scrollTop = 80;
     view.resize(90, 30);
-    expect(handle.scrolledToBottom).toBe(3);
+    expect(handle.scrolledToBottom).toBe(2);
     expect(parent.scrollTop).toBe(600);
-    // Scrolled up into history, a zoom never yanks the viewport.
+    // Scrolled up into history, a resize never yanks the viewport.
     handle.emitScroll(false);
     parent.scrollTop = 150;
-    view.setZoom(1);
-    expect(handle.scrolledToBottom).toBe(3);
+    view.resize(60, 22);
+    expect(handle.scrolledToBottom).toBe(2);
     expect(parent.scrollTop).toBe(150);
     view.dispose();
   });
@@ -904,23 +807,6 @@ describe("TerminalView", () => {
     view.dispose();
   });
 
-  it("reports every zoom change", () => {
-    const parent = document.createElement("div");
-    document.body.appendChild(parent);
-    let zooms = 0;
-    const view = new TerminalView((_host, cols, rows) => new FakeHandle(cols, rows), {
-      onUserInput: () => {},
-      onZoomChange: () => {
-        zooms += 1;
-      },
-    });
-    view.mount(parent, 80, 24);
-    view.zoomIn();
-    view.zoomOut();
-    view.setZoom(2);
-    expect(zooms).toBe(3);
-    view.dispose();
-  });
 });
 
 describe("bracketed paste tracking", () => {

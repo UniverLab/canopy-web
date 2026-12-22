@@ -5,6 +5,8 @@
 // graph view's header reuses. Read-only: a row opens the graph, nothing
 // here pauses, continues or resets anything.
 
+import { mountHiveLoading } from "./hive-loading.js";
+import type { HiveLoadingHandle } from "./hive-loading.js";
 import { icon } from "./icons-dom.js";
 import type { RemoteIconName } from "./icons-dom.js";
 import type { GraphSummary, SpecStatus } from "./protocol.js";
@@ -130,23 +132,43 @@ function row(summary: GraphSummary): string {
   );
 }
 
+/** The loading hive per painted root: repainting replaces the DOM, so the
+ * previous mount's timers and frames go with it. */
+const loadingHives = new WeakMap<HTMLElement, HiveLoadingHandle>();
+
+function dropLoadingHive(root: HTMLElement): void {
+  loadingHives.get(root)?.destroy();
+  loadingHives.delete(root);
+}
+
 /** Paint the Graphs tab into `root`; no state, no timers, no network.
- * While `loaded` is false the list is still on its way, so a loading line
- * shows instead of the empty state. */
+ * While `loaded` is false the list is still on its way, so the tactile
+ * loading hive holds the stage (its quiet line reads "Loading graphs")
+ * instead of the empty state. */
 export function renderGraphsList(
   root: HTMLElement,
   items: GraphSummary[],
   callbacks: GraphsListCallbacks,
   loaded: boolean,
 ): void {
+  dropLoadingHive(root);
   root.innerHTML =
     `<div class="sessions-head"><h2>Graphs</h2>` +
     `<button type="button" id="graphs-reload"><span>Reload</span></button></div>` +
     (!loaded
-      ? `<p class="empty" role="status">Loading graphs…</p>`
+      ? `<div class="graphs-loading"></div>`
       : items.length === 0
         ? `<p class="empty">No graphs running on this machine</p>`
         : `<ul class="graph-list">${items.map(row).join("")}</ul>`);
+  if (!loaded) {
+    const slot = root.querySelector<HTMLElement>(".graphs-loading");
+    if (slot) {
+      loadingHives.set(
+        root,
+        mountHiveLoading(slot, { initialStatus: "Loading graphs", mode: "graphs" }),
+      );
+    }
+  }
   root.querySelector("#graphs-reload")?.addEventListener("click", () => callbacks.onReload());
   for (const button of root.querySelectorAll<HTMLButtonElement>("[data-graph]")) {
     button.addEventListener("click", () => {

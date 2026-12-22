@@ -9,6 +9,7 @@ import { signOut } from "./auth.js";
 import { CatalogStore } from "./catalog.js";
 import { createChannelHandler } from "./channel.js";
 import { b64encode } from "./crypto.js";
+import { ALT_EXIT, buildAltScreen } from "./fake-alt-screen.js";
 import { createFakeControl, fakeHelloFeatures } from "./fake-control.js";
 import { createFakeDirs } from "./fake-dirs.js";
 import { createFakeShelfDeleter } from "./fake-delete.js";
@@ -41,6 +42,7 @@ import { LONG_OUTPUT, RAW_PART } from "../test/fixtures/long-snapshot.js";
 import { hostShelfImage, pushedShelfImage, smokeShelfImages } from "../test/fixtures/shelf-images.js";
 import type { ShelfImage } from "../test/fixtures/shelf-images.js";
 import "./styles.css";
+import "./keybar-clusters.css";
 
 const b64 = (text: string): string => b64encode(new TextEncoder().encode(text));
 
@@ -65,6 +67,7 @@ const joinBytes = (chunks: Uint8Array[]): Uint8Array => {
 const textOf = (chunks: Uint8Array[]): string => new TextDecoder().decode(joinBytes(chunks));
 
 const CATALOG = {
+  stt: true,
   clis: [
     { cli: "muse", label: "Muse", models: ["spark", "core"], yolo: true },
     { cli: "claude", label: "Claude", models: [] },
@@ -114,33 +117,6 @@ const SMOKE_OUTPUT = [
   "▁▂▃▄▅▆▇█",
   "\x1b[32m●\x1b[0m smoke · running · 80×24 · 2.3k tok",
 ].join("\r\n") + "\r\n";
-
-// The fullscreen fixture for the alternate-buffer e2e: cursor-addressed
-// numbered rows 01–24 painted into the alternate screen, the way a TUI
-// paints a frame. Row 12 fills all 80 columns so the e2e can prove the
-// right edge survives the fit.
-const ALT_ENTER = "\x1b[?1049h";
-const ALT_EXIT = "\x1b[?1049l";
-
-function altRow(n: number, cols: number, fullWidth: boolean): string {
-  const label = `alt-row ${String(n).padStart(2, "0")}`;
-  if (fullWidth) {
-    const tail = "|END";
-    const fill = Math.max(0, cols - label.length - 1 - tail.length);
-    return `\x1b[${n};1H${label}-${"w".repeat(fill)}${tail}`;
-  }
-  return `\x1b[${n};1H${label} · fullscreen ${n}`;
-}
-
-function buildAltScreen(rows: number, cols: number): string {
-  const full = Math.min(12, Math.max(1, Math.floor(rows / 2) || 1));
-  const safeRows = Math.max(1, rows);
-  const safeCols = Math.max(20, cols);
-  return (
-    ALT_ENTER +
-    Array.from({ length: safeRows }, (_, i) => altRow(i + 1, safeCols, i + 1 === full)).join("")
-  );
-}
 
 function main(): void {
   const root = document.getElementById("app");
@@ -318,6 +294,7 @@ function main(): void {
       mime?: string;
       part?: number;
       data?: string;
+      data_b64?: string;
       cols?: number;
       rows?: number;
       fire_at?: string;
@@ -475,6 +452,10 @@ function main(): void {
     } else if (frame.t === "compose") {
       const draft = frame.draft ?? { sections: [], skills: [] };
       deliver({ t: "composed", req: frame.req, text: composeText(draft) });
+    } else if (frame.t === "transcribe" && typeof frame.req === "string") {
+      // The fake host's BYO STT: a fixed reply for the browser's audio,
+      // answered on the same E2E channel like the real host.
+      deliver({ t: "transcribed", req: frame.req, text: "smoke dictation" });
     } else if (frame.t === "prompt" && typeof frame.req === "string") {
       if (promptError) {
         deliver({ t: "error", req: frame.req, code: promptError.code, message: promptError.message });
@@ -585,6 +566,7 @@ function main(): void {
       onCompose: (draft, req) => send(JSON.stringify({ t: "compose", req, draft })),
       onSendDraft: (draft, req) => controller.sendPromptDraft(draft, req),
       onSendTyped: (text) => controller.sendInputText(text),
+      onTranscribe: (req, mime, dataB64) => controller.sendTranscribe(req, mime, dataB64),
       onSchedule: (draft, fireAt, req) => controller.sendPromptSchedule(draft, fireAt, req),
       onScheduledList: (req) => controller.sendScheduledList(req),
       onScheduledCancel: (scheduleId, req) => controller.sendScheduledCancel(scheduleId, req),
@@ -651,35 +633,47 @@ function main(): void {
     controller.close();
   }
 
-  // The host greets first: hello.features is what turns the shelf UI on,
-  // and hello.harnesses is what the New dialog may offer (both installed).
-  deliver({
-    t: "hello",
-    features: fakeHelloFeatures(globalThis.location.search),
-    harnesses: ["muse", "claude"],
-  });
-
   // Playwright picks the opening screen: the sessions home by default,
   // the hosts list for the sign-out walk, the sign-in for the colophon,
   // the pair form for the header-band look.
   const screen = new URLSearchParams(globalThis.location.search).get("screen");
+  const connectFake = (): void => {
+    deliver({
+      t: "hello",
+      features: fakeHelloFeatures(globalThis.location.search),
+      harnesses: ["muse", "claude"],
+    });
+  };
   shell.setLogin("smoke");
   if (screen === "signin") {
+    connectFake();
     shell.setLogin(null);
     shell.showSignIn();
   } else if (screen === "pair") {
+    connectFake();
     shell.showPair();
     shell.setOnlineHosts([{ host_id: "0123456789abcdef", label: "demo host" }]);
   } else if (screen === "hosts") {
+    connectFake();
     shell.setPairedHosts([{ host_id: "h1", label: "demo host" }]);
     shell.showHosts();
   } else {
     shell.setHostLabel("smoke host");
     shell.setHostId("smoke");
-    shell.setConnectionState("connected");
     shell.showSessions();
-    send(buildList(newReqId()));
-    send(buildCatalog(newReqId()));
+    const goOnline = (): void => {
+      connectFake();
+      shell.setConnectionState("connected");
+      shell.setOnlineHosts([{ host_id: "smoke", label: "smoke host" }]);
+      send(buildList(newReqId()));
+      send(buildCatalog(newReqId()));
+    };
+    if (globalThis.navigator?.onLine === false) {
+      shell.setConnectionState("offline");
+      globalThis.window?.addEventListener("online", goOnline, { once: true });
+    } else {
+      goOnline();
+    }
   }
 
   window.__fake = {
@@ -756,6 +750,12 @@ function main(): void {
     resizeFromElsewhere: (cols: number, rows: number, id = "smoke") => {
       setPtySize(id, cols, rows);
     },
+    notify: (id, title, body, kind) => {
+      deliver({ t: "notify", id, title, body, kind, at: Date.now() });
+    },
+    notifyBad: (payload) => {
+      deliver(payload);
+    },
   };
 }
 
@@ -777,6 +777,8 @@ declare global {
       /** The bottom-most non-blank line in the active buffer, or null. */
       bufferLastLine?: () => string | null;
       failNextPrompt: (code: string, message: string) => void;
+    notify: (id: string, title: string, body: string, kind: string) => void;
+    notifyBad: (payload: unknown) => void;
       /** Advance the running graph fixture one step and push its state. */
       graphTick: () => void;
       /** Send graph_control for the watched graph, straight at the host. */

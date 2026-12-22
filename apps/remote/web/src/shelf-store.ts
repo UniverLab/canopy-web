@@ -7,9 +7,10 @@
 // sheet, the viewer and the controller live in shelf.ts and
 // shelf-controller.ts.
 
+import { DRAFT_STORAGE_KEY, parseStoredDraft, readRawDraft } from "./draft.js";
 import { buildShelfGet, buildShelfList, newReqId } from "./protocol.js";
-import type { FilePart, ReplyError, ShelfItem, ShelfList } from "./protocol.js";
-import { resolveMime } from "./preview.js";
+import type { FilePart, PromptDraft, ReplyError, ShelfItem, ShelfList } from "./protocol.js";
+import { previewKind, resolveMime } from "./preview.js";
 
 /** A shelf to address: a session id, or null for the host's own shelf. */
 export type ShelfKey = string | null;
@@ -70,6 +71,22 @@ export class ShelfStore {
     this.hostItems = [];
     this.sessionItems.clear();
     this.unseenFiles.clear();
+    this.notify();
+  }
+
+  /** Hydrate cached offline items without wiping unseen state. */
+  hydrate(items: ShelfItem[]): void {
+    this.hostItems = [];
+    this.sessionItems.clear();
+    for (const item of items) {
+      if (item.session_id === null) {
+        this.hostItems.push(item);
+      } else {
+        const list = this.sessionItems.get(item.session_id) ?? [];
+        list.push(item);
+        this.sessionItems.set(item.session_id, list);
+      }
+    }
     this.notify();
   }
 
@@ -145,16 +162,21 @@ export class ShelfStore {
    * Every shelf's items as one list, deduped by file_id (the host's copy
    * wins, then the earliest session's) and oldest first, so the sheet
    * reads like a chat and swipe/arrows step in list order — the same
-   * merge rule parseShelf applies within one reply.
+   * merge rule parseShelf applies within one reply. A session the kinds
+   * map calls `terminal` contributes nothing: the union rule excludes
+   * terminal-kind files, so a stale terminal row never reaches the sheet.
    */
-  unionItems(): ShelfItem[] {
+  unionItems(kinds?: Map<string, string>): ShelfItem[] {
     const seen = new Map<string, ShelfItem>();
     for (const row of this.hostItems) {
       if (!seen.has(row.file_id)) {
         seen.set(row.file_id, row);
       }
     }
-    for (const rows of this.sessionItems.values()) {
+    for (const [sessionId, rows] of this.sessionItems) {
+      if (kinds?.get(sessionId) === "terminal") {
+        continue;
+      }
       for (const row of rows) {
         if (!seen.has(row.file_id)) {
           seen.set(row.file_id, row);
@@ -366,6 +388,15 @@ export class ShelfFetcher {
     return true;
   }
 
+  /** The files a reconnect must ask for again: queued plus in flight. */
+  suspendedItems(): ShelfItem[] {
+    const items = [...this.queue];
+    for (const transfer of this.inFlight.values()) {
+      items.push(transfer.item);
+    }
+    return items;
+  }
+
   /** A new connection (hello) invalidates every request in flight. */
   reset(): void {
     this.queue.length = 0;
@@ -404,4 +435,241 @@ function joinParts(parts: Transfer["parts"]): Uint8Array {
 /** The one request the shelf sends for a whole list. */
 export function shelfListRequest(req: string, key: ShelfKey): string {
   return key === null ? buildShelfList(req) : buildShelfList(req, key);
+}
+
+/** Bounded localStorage key for the offline shelf metadata and UTF-8 previews. */
+export const OFFLINE_KEY = "canopy.remote.offline-shelf.v1";
+/** Strict 1 MiB cap for the serialized offline shelf payload. */
+export const MAX_OFFLINE_SHELF_BYTES = 1_048_576;
+/** Maximum size per persisted item / preview (128 KiB). */
+export const OFFLINE_ITEM_BYTES = 131_072;
+
+export interface OfflineStorage {
+  getItem: (key: string) => string | null;
+  setItem: (key: string, value: string) => void;
+  removeItem?: (key: string) => void;
+}
+
+export interface OfflineShelfData {
+  items: ShelfItem[];
+  previews: Map<string, string>;
+  draft: PromptDraft | null;
+}
+
+interface StoredOfflineEntry {
+  item: ShelfItem;
+  preview?: string;
+}
+
+interface StoredOfflinePayload {
+  v: 1;
+  entries: StoredOfflineEntry[];
+  draft?: PromptDraft;
+}
+
+const utf8Encoder = new TextEncoder();
+
+function utf8Bytes(text: string): number {
+  return utf8Encoder.encode(text).byteLength;
+}
+
+function defaultOfflineStorage(): OfflineStorage | null {
+  try {
+    return globalThis.localStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function resolveOfflineStorage(storage: OfflineStorage | null | undefined): OfflineStorage | null {
+  return storage === undefined ? defaultOfflineStorage() : storage;
+}
+
+function sanitizeOfflineItem(item: unknown): ShelfItem | null {
+  if (typeof item !== "object" || item === null || Array.isArray(item)) {
+    return null;
+  }
+  const raw = item as Partial<ShelfItem>;
+  if (typeof raw.file_id !== "string" || raw.file_id === "") {
+    return null;
+  }
+  if (typeof raw.name !== "string" || typeof raw.mime !== "string" || typeof raw.from !== "string") {
+    return null;
+  }
+  if (typeof raw.size !== "number" || !Number.isFinite(raw.size) || raw.size < 0 || raw.size > OFFLINE_ITEM_BYTES) {
+    return null;
+  }
+  const sessionId = raw.session_id === null || typeof raw.session_id === "string" ? raw.session_id : null;
+  const createdAt = typeof raw.created_at === "number" && Number.isFinite(raw.created_at) ? raw.created_at : 0;
+  return {
+    file_id: raw.file_id,
+    session_id: sessionId === "" ? null : sessionId,
+    name: raw.name,
+    mime: raw.mime,
+    size: raw.size,
+    caption: typeof raw.caption === "string" && raw.caption !== "" ? raw.caption : null,
+    from: raw.from,
+    created_at: createdAt,
+    ...(typeof raw.path === "string" && raw.path !== "" ? { path: raw.path } : {}),
+    ...(typeof raw.origin === "string" && raw.origin !== "" ? { origin: raw.origin } : {}),
+  };
+}
+
+function sanitizePreview(raw: unknown): string | undefined {
+  if (typeof raw !== "string" || raw.length === 0) {
+    return undefined;
+  }
+  const trimmed = raw.trimStart().toLowerCase();
+  if (trimmed.startsWith("blob:") || trimmed.startsWith("data:")) {
+    return undefined;
+  }
+  if (/^(bearer|basic)\s+/i.test(raw.trim()) || /\bgh[opusr]_[A-Za-z0-9_]{16,}|\bcr_session=/.test(raw)) {
+    return undefined;
+  }
+  if (utf8Bytes(raw) > OFFLINE_ITEM_BYTES) {
+    return undefined;
+  }
+  return raw;
+}
+
+function readDraftFromOfflineStore(store: OfflineStorage): string | null {
+  try {
+    return store.getItem(DRAFT_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function sanitizeDraft(
+  draft: PromptDraft | null | undefined,
+  store: OfflineStorage,
+  allowSessionFallback: boolean,
+): PromptDraft | undefined {
+  const candidate =
+    draft === undefined
+      ? parseStoredDraft(readDraftFromOfflineStore(store)) ??
+        (allowSessionFallback ? parseStoredDraft(readRawDraft()) : null)
+      : draft === null
+        ? null
+        : parseStoredDraft(JSON.stringify(draft));
+  if (!candidate) {
+    return undefined;
+  }
+  if (
+    candidate.sections.length === 0 &&
+    candidate.skills.length === 0 &&
+    !candidate.preset &&
+    !candidate.project
+  ) {
+    return undefined;
+  }
+  return candidate;
+}
+
+function serializePayload(entries: StoredOfflineEntry[], draft?: PromptDraft): string {
+  const payload: StoredOfflinePayload = draft ? { v: 1, entries, draft } : { v: 1, entries };
+  return JSON.stringify(payload);
+}
+
+/**
+ * Persist lightweight shelf metadata, UTF-8 text previews, and the active
+ * prompt draft under OFFLINE_KEY within MAX_OFFLINE_SHELF_BYTES. Oldest
+ * items are evicted FIFO; QuotaExceededError keeps the prior value intact.
+ */
+export function saveOfflineShelf(
+  items: ShelfItem[],
+  previews: ReadonlyMap<string, string> = new Map(),
+  draft?: PromptDraft | null,
+  storage?: OfflineStorage | null,
+): boolean {
+  const store = resolveOfflineStorage(storage);
+  if (!store) {
+    return false;
+  }
+  const entries: StoredOfflineEntry[] = [];
+  for (const item of items) {
+    const clean = sanitizeOfflineItem(item);
+    if (!clean) {
+      continue;
+    }
+    const kind = previewKind(clean.mime, clean.name);
+    const rawPreview = kind === "text" || kind === "markdown" ? previews.get(clean.file_id) : undefined;
+    const preview = sanitizePreview(rawPreview);
+    const entry: StoredOfflineEntry = preview === undefined ? { item: clean } : { item: clean, preview };
+    if (utf8Bytes(JSON.stringify(entry)) > OFFLINE_ITEM_BYTES) {
+      const metaOnly: StoredOfflineEntry = { item: clean };
+      if (utf8Bytes(JSON.stringify(metaOnly)) <= OFFLINE_ITEM_BYTES) {
+        entries.push(metaOnly);
+      }
+      continue;
+    }
+    entries.push(entry);
+  }
+  entries.sort((a, b) => a.item.created_at - b.item.created_at);
+
+  const cleanDraft = sanitizeDraft(draft, store, storage === undefined);
+  let serialized = serializePayload(entries, cleanDraft);
+  while (utf8Bytes(serialized) > MAX_OFFLINE_SHELF_BYTES && entries.length > 0) {
+    entries.shift();
+    serialized = serializePayload(entries, cleanDraft);
+  }
+  if (utf8Bytes(serialized) > MAX_OFFLINE_SHELF_BYTES) {
+    serialized = serializePayload([], undefined);
+  }
+  try {
+    store.setItem(OFFLINE_KEY, serialized);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Hydrate cached shelf metadata, UTF-8 previews, and any saved draft. */
+export function loadOfflineShelf(storage?: OfflineStorage | null): OfflineShelfData {
+  const empty: OfflineShelfData = { items: [], previews: new Map(), draft: null };
+  const store = resolveOfflineStorage(storage);
+  if (!store) {
+    return empty;
+  }
+  let raw: string | null = null;
+  try {
+    raw = store.getItem(OFFLINE_KEY);
+  } catch {
+    return empty;
+  }
+  if (!raw) {
+    return empty;
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return empty;
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    return empty;
+  }
+  const record = parsed as Partial<StoredOfflinePayload>;
+  if (record.v !== 1 || !Array.isArray(record.entries)) {
+    return empty;
+  }
+  const items: ShelfItem[] = [];
+  const previews = new Map<string, string>();
+  for (const entry of record.entries) {
+    if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
+      continue;
+    }
+    const row = entry as Partial<StoredOfflineEntry>;
+    const clean = sanitizeOfflineItem(row.item);
+    if (!clean) {
+      continue;
+    }
+    items.push(clean);
+    const preview = sanitizePreview(row.preview);
+    if (preview !== undefined) {
+      previews.set(clean.file_id, preview);
+    }
+  }
+  const draft = record.draft ? parseStoredDraft(JSON.stringify(record.draft)) : null;
+  return { items, previews, draft };
 }

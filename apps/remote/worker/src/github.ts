@@ -82,8 +82,16 @@ export async function exchangeCode(
   return typeof token === "string" && token !== "" ? token : null;
 }
 
-/** What a host token check found: verified or rejected. Anything else throws `UpstreamError`. */
-export type FetchUserStatus = { kind: "ok"; user: GitHubUser } | { kind: "unauth" };
+/**
+ * What a host token check found: verified or rejected. Anything else
+ * throws `UpstreamError`. An `unauth` carries the GitHub-attested user
+ * only when `/user` answered 200 naming one (a foreign-app 404 or a
+ * wrong-user app check); a pure 401 names nobody and stays bare, so a
+ * junk token can never be tied to host credentials.
+ */
+export type FetchUserStatus =
+  | { kind: "ok"; user: GitHubUser }
+  | { kind: "unauth"; user?: GitHubUser };
 
 /**
  * Who a GitHub token belongs to: `ok` is a 200 naming a numeric id and a
@@ -227,7 +235,10 @@ export async function verifyHostStatus(
   }
   const appCheck = await checkAppToken(token, userStatus.user.id, env, fetchImpl);
   if (appCheck === "unauth") {
-    return { kind: "unauth" };
+    // `/user` attested this uid before the app check rejected it: carry
+    // the attested user so the caller can tie the rejection to the
+    // host's own credentials.
+    return { kind: "unauth", user: userStatus.user };
   }
   if (hostCache.size > 1000) {
     for (const [entryKey, entry] of hostCache) {

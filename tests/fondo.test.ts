@@ -13,6 +13,11 @@ import {
   type LabelRows,
 } from "../packages/look/fondo/cell-map.js";
 import {
+  ON,
+  igniteRings,
+  rippleRings,
+} from "../packages/look/fondo/canopy.js";
+import {
   createSpriteStore,
   drawCells,
   writeCellPixels,
@@ -141,5 +146,43 @@ describe("sliced label map", () => {
     expect(lookupCell(index, W, 0)).toBe(-1);
     expect(lookupCell(index, 0, H)).toBe(-1);
     expect(lookupCell(null, 0, 0)).toBe(-1);
+  });
+});
+
+describe("tap ripple rings", () => {
+  // A star: center 0, ring 1 is 1/2/3, ring 2 is 4/5/6, with a hole at 7.
+  const STAR = [
+    { n: [1, 2, 3] },
+    { n: [0, 4] },
+    { n: [0, 5] },
+    { n: [0, 6] },
+    { n: [1] },
+    { n: [2] },
+    { n: [3] },
+    null,
+  ];
+
+  it("walks one ring per entry out from the touched cell", () => {
+    expect(rippleRings(STAR, 0, 2)).toEqual([[0], [1, 2, 3], [4, 5, 6]]);
+    expect(rippleRings(STAR, 1, 2)).toEqual([[1], [0, 4], [2, 3]]);
+    expect(rippleRings(STAR, 4, 2)).toEqual([[4], [1], [0]]);
+  });
+
+  it("never enters holes and refuses a hopeless start", () => {
+    // 0's rings stay clean even with a hole beside the star; a hole, a
+    // negative index and an out-of-range index ignite nothing.
+    expect(rippleRings(STAR, 0, 2)).toEqual([[0], [1, 2, 3], [4, 5, 6]]);
+    expect(rippleRings(STAR, 7, 2)).toEqual([]);
+    expect(rippleRings(STAR, -1, 2)).toEqual([]);
+    expect(rippleRings(STAR, STAR.length, 2)).toEqual([]);
+  });
+
+  it("ignites every ring cell ON and nothing else", () => {
+    const state = new Uint8Array(STAR.length);
+    igniteRings(state, [[0], [1, 2, 3]]);
+    expect([...state]).toEqual([ON, ON, ON, ON, 0, 0, 0, 0]);
+    // Out-of-range ring entries are skipped, never thrown on.
+    igniteRings(state, [[99]]);
+    expect([...state]).toEqual([ON, ON, ON, ON, 0, 0, 0, 0]);
   });
 });

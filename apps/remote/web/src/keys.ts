@@ -43,6 +43,25 @@ export function isLatchKey(id: string): boolean {
   return id === "ctrl" || id === "shift";
 }
 
+/** The left editing cluster, in bar order. */
+export const LEFT_ORDER: readonly string[] = ["esc", "tab", "shift", "ctrl"];
+
+/**
+ * The right arrow block, in bar order: the inverted-T arrows, then
+ * Backspace and Enter on the same block.
+ */
+export const RIGHT_ORDER: readonly string[] = [
+  "up",
+  "left",
+  "down",
+  "right",
+  "backspace",
+  "enter",
+];
+
+/** Every key id in bar order: left cluster, right block, Paste last. */
+export const BAR_ORDER: readonly string[] = [...LEFT_ORDER, ...RIGHT_ORDER, "paste"];
+
 export function keyBytes(def: KeyDef): Uint8Array {
   return new Uint8Array(def.bytes);
 }
@@ -60,6 +79,33 @@ function iconSlot(name: RemoteIconName): HTMLElement {
   return slot;
 }
 
+function keyButton(def: KeyDef, onKey: (def: KeyDef) => void): HTMLButtonElement {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = def.icon === undefined ? "key" : "key key-icon";
+  button.dataset.key = def.id;
+  button.setAttribute("aria-label", def.ariaLabel);
+  if (def.icon !== undefined) {
+    button.append(iconSlot(def.icon));
+  }
+  if (def.label !== "") {
+    button.append(document.createTextNode(def.label));
+  }
+  if (isLatchKey(def.id)) {
+    button.setAttribute("aria-pressed", "false");
+  }
+  button.addEventListener("click", () => onKey(def));
+  return button;
+}
+
+function keyByIdOrThrow(id: string): KeyDef {
+  const def = keyById(id);
+  if (!def) {
+    throw new Error(`missing key ${id}`);
+  }
+  return def;
+}
+
 export function renderKeyBar(bar: HTMLElement, onKey: (def: KeyDef) => void): void {
   bar.replaceChildren();
   bar.setAttribute("role", "toolbar");
@@ -69,24 +115,22 @@ export function renderKeyBar(bar: HTMLElement, onKey: (def: KeyDef) => void): vo
   // touchstart and pointerdown stay untouched — preventing those kills
   // the tap's click.
   bar.addEventListener("mousedown", (event) => event.preventDefault());
-  for (const def of KEY_DEFS) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = def.icon === undefined ? "key" : "key key-icon";
-    button.dataset.key = def.id;
-    button.setAttribute("aria-label", def.ariaLabel);
-    if (def.icon !== undefined) {
-      button.append(iconSlot(def.icon));
-    }
-    if (def.label !== "") {
-      button.append(document.createTextNode(def.label));
-    }
-    if (isLatchKey(def.id)) {
-      button.setAttribute("aria-pressed", "false");
-    }
-    button.addEventListener("click", () => onKey(def));
-    bar.appendChild(button);
+  const left = document.createElement("div");
+  left.className = "kc-left";
+  left.setAttribute("role", "group");
+  left.setAttribute("aria-label", "Editing keys");
+  for (const id of LEFT_ORDER) {
+    left.appendChild(keyButton(keyByIdOrThrow(id), onKey));
   }
+  const right = document.createElement("div");
+  right.className = "kc-right";
+  right.setAttribute("role", "group");
+  right.setAttribute("aria-label", "Arrow keys");
+  for (const id of RIGHT_ORDER) {
+    right.appendChild(keyButton(keyByIdOrThrow(id), onKey));
+  }
+  right.appendChild(keyButton(keyByIdOrThrow("paste"), onKey));
+  bar.append(left, right);
 }
 
 // A latched modifier shows pressed until the next key (or a second tap)

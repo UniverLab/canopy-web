@@ -535,9 +535,8 @@ export function createGuestView(
         sessionCols = cols;
         sessionRows = rows;
       }
-      // A resize from another client returns every view to the fitted
-      // scale, the guest's included: it never sends a size of its own.
-      terminalView.setZoom(1);
+      // A resize from another client is followed in place; the guest
+      // never sends a size of its own.
       terminalView.pinToBottom();
     },
     ensureTerminal: (id: string, cols: number, rows: number) => {

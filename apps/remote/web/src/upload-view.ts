@@ -34,6 +34,15 @@ function progressRow(task: UploadTaskView, shelf: ShelfHandle, render: () => voi
     row.dataset.uploadId = task.id;
     row.setAttribute("role", "alert");
     row.textContent = `${task.name}: ${task.error ?? "failed"}`;
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.className = "upload-retry";
+    retry.setAttribute("aria-label", `Retry upload of ${task.name}`);
+    retry.textContent = "Retry";
+    retry.addEventListener("click", () => {
+      shelf.retryUpload(task.id);
+      render();
+    });
     const dismiss = document.createElement("button");
     dismiss.type = "button";
     dismiss.className = "upload-cancel";
@@ -43,7 +52,7 @@ function progressRow(task: UploadTaskView, shelf: ShelfHandle, render: () => voi
       shelf.cancelUpload(task.id);
       render();
     });
-    row.append(dismiss);
+    row.append(retry, dismiss);
     return row;
   }
   const row = document.createElement("div");

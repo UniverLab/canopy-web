@@ -1,23 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
-// The terminal's pure geometry: zoom clamps, fit scales, the owned size a
-// device asserts while it controls the PTY, and the touch scroll and fling
-// math. No DOM, no xterm — the view and the unit tests share it. Split
-// out of terminal.ts to keep the view a readable size.
+// The terminal's pure geometry: fit scales, the owned size a device
+// asserts while it controls the PTY, and the touch scroll and fling math.
+// No DOM, no xterm — the view and the unit tests share it. Split out of
+// terminal.ts to keep the view a readable size.
 
-export const MAX_ZOOM = 3;
+// The resize buttons' step: one press narrows or widens the PTY by this
+// many columns (a multiple of the width slider's own step).
+export const RESIZE_STEP_COLS = 10;
 // The smallest glyph height a session may render at, in CSS px.
 export const MIN_GLYPH_PX = 11;
-
-/**
- * Clamp a zoom multiplier to [minZoom, MAX_ZOOM]. The floor is the caller's
- * fitted scale: 1 means fitted, so the terminal never zooms out past the
- * panel width into tiny text surrounded by black. A non-positive floor
- * means unmeasured and falls back to fitted.
- */
-export function clampZoom(zoom: number, minZoom: number): number {
-  const floor = minZoom > 0 ? minZoom : 1;
-  return Math.min(MAX_ZOOM, Math.max(floor, zoom));
-}
 
 /**
  * The fitted floor: the absolute scale at which the terminal's columns
@@ -93,52 +84,26 @@ export function computeMinScale(rowHeight: number): number {
   return MIN_GLYPH_PX / rowHeight;
 }
 
-// Base scale: fit-to-width times the zoom, floored at the caller's minZoom
-// (1 = fitted: the terminal never zooms out past the panel width).
-export function computeScale(
-  paneWidth: number,
-  contentWidth: number,
-  zoom: number,
-  minZoom = 1,
-): number {
-  if (paneWidth <= 0 || contentWidth <= 0) {
-    return 1;
-  }
-  return (paneWidth / contentWidth) * clampZoom(zoom, minZoom);
-}
-
 // The fitted scale for the active buffer: the normal buffer keeps the
 // width fit, while the alternate (fullscreen) buffer fits the whole frame
 // — every row and column — with min(panelW/naturalW, panelH/naturalH).
-// Zoom multiplies on top of the floor in both modes, never below it.
 export function computeFitScale(
   paneWidth: number,
   paneHeight: number,
   contentWidth: number,
   contentHeight: number,
-  zoom: number,
   alternate: boolean,
-  minZoom = 1,
 ): number {
   if (!alternate) {
-    return computeScale(paneWidth, contentWidth, zoom, minZoom);
+    if (paneWidth <= 0 || contentWidth <= 0) {
+      return 1;
+    }
+    return paneWidth / contentWidth;
   }
   if (paneWidth <= 0 || paneHeight <= 0 || contentWidth <= 0 || contentHeight <= 0) {
     return 1;
   }
-  return Math.min(paneWidth / contentWidth, paneHeight / contentHeight) * clampZoom(zoom, minZoom);
-}
-
-export function zoomFromPinch(
-  startDistance: number,
-  currentDistance: number,
-  startZoom: number,
-  minZoom = 1,
-): number {
-  if (startDistance <= 0) {
-    return startZoom;
-  }
-  return clampZoom(startZoom * (currentDistance / startDistance), minZoom);
+  return Math.min(paneWidth / contentWidth, paneHeight / contentHeight);
 }
 
 // One-finger scroll: the first 8 px decide vertical (the terminal scrolls
@@ -160,8 +125,8 @@ export interface TouchScrollSplit {
   terminal: number; // CSS px left for the terminal (the scroll remainder).
 }
 
-// Scroll chaining for one step: the zoomed pane moves first while it can
-// still go in the drag's direction, the rest goes to the terminal.
+// Scroll chaining for one step: the pane moves first while it can still
+// go in the drag's direction, the rest goes to the terminal.
 // scrollDelta is positive downwards, like scrollTop and deltaY.
 export function splitTouchScroll(
   scrollDelta: number,

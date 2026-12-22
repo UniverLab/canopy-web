@@ -99,10 +99,8 @@ dist
 *.cer
 *.csr
 *.css
-!apps/remote/web/src/styles.css
-!apps/remote/web/src/terminal-font.css
-!apps/remote/web/src/editor/editor.css
-!apps/remote/web/src/push.css
+# Stylesheets under a src folder are source: without this a new one passes locally and breaks CI.
+!**/src/**/*.css
 *.htm
 *.html
 !apps/remote/web/index.html
@@ -113,6 +111,7 @@ playwright-report/
 # The ESLint flat config is source, not a build output.
 !eslint.config.js
 !apps/remote/web/public/push-sw.js
+!apps/remote/web/public/offline-sw.js
 *.jsp
 *.php
 *.rss

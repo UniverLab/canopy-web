@@ -256,27 +256,29 @@ test("sign-in wears the header banner and a one-row colophon at 1280x900", async
   await expect(page.locator("main.signin")).toBeVisible();
   const home = page.locator(".topbar #brand-home");
   await expect(home).toHaveAttribute("aria-label", "Canopy remote, home");
-  // The SVG banner: one line group per art line, named for assistive tech.
+  // The SVG banner: one line group per art line, decorative with a
+  // visually hidden label and the lowercase "remote" tag underneath.
   const banner = home.locator("svg.look-banner-header");
-  await expect(banner).toHaveAttribute("role", "img");
-  await expect(banner).toHaveAttribute("aria-label", "Canopy remote");
+  await expect(banner).toHaveAttribute("aria-hidden", "true");
+  await expect(home.locator(".look-banner-vh")).toHaveText("Canopy Remote");
+  await expect(home.locator(".brand-remote-tag")).toHaveText("remote");
   await expect(banner).toHaveAttribute("shape-rendering", "crispEdges");
-  await expect(home.locator(".look-banner-line")).toHaveCount(11);
+  await expect(home.locator(".look-banner-line")).toHaveCount(10);
   await expect(page.locator(".topbar a[href*='univerlab.org/canopy']")).toHaveCount(0);
   await expect(page.locator("main.signin .look-banner")).toHaveCount(0);
-  // About 160 px tall at desktop width, from the viewBox's 1:2 cells.
+  // About 145 px tall at desktop width, from the viewBox's 1:2 cells.
   const box = await banner.boundingBox();
   expect(box).not.toBeNull();
-  expect(Math.abs((box?.height ?? 0) - 160)).toBeLessThanOrEqual(5);
+  expect(Math.abs((box?.height ?? 0) - 145)).toBeLessThanOrEqual(6);
   // The teal gradient survives the relay's CSP: the ink is a `fill`
   // presentation attribute (or banner.css), never an inline style. A
   // refused load would log here.
   const inks = await page
     .locator(".topbar .look-banner-line")
     .evaluateAll((groups) => groups.map((group) => getComputedStyle(group).fill));
-  expect(inks).toHaveLength(11);
+  expect(inks).toHaveLength(10);
   expect(inks[0]).toBe("rgb(82, 255, 246)");
-  expect(inks[10]).toBe("rgb(0, 102, 97)");
+  expect(inks[9]).toBe("rgb(0, 102, 97)");
   expect(refused.filter((text) => text.includes("Content Security Policy"))).toEqual([]);
   const footerReport = await page.evaluate(() => {
     const rootSize = parseFloat(getComputedStyle(document.documentElement).fontSize);

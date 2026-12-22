@@ -24,6 +24,7 @@ import {
   parseGraphState,
   parseGraphs,
   parseHello,
+  parseNotify,
   parseOk,
   parseOut,
   parsePushKey,
@@ -38,6 +39,7 @@ import {
   parseShelfAdded,
   parseShelfRemoved,
   parseSpawned,
+  parseTranscribed,
 } from "./protocol.js";
 import type { ResumableSession, ScheduledItem } from "./protocol.js";
 import type { SessionController } from "./session.js";
@@ -60,6 +62,8 @@ export interface RouterShell {
   sessionResized?: (id: string, cols: number, rows: number) => void;
   sheetSpawned: (req: string, id: string) => void;
   sheetComposed: (req: string, text: string) => void;
+  /** A `transcribed` reply to a dictation request; absent on the guest view. */
+  sheetTranscribed?: (req: string, text: string) => void;
   sheetScheduled: (req: string, item: ScheduledItem) => void;
   sheetScheduledList: (req: string, items: ScheduledItem[]) => void;
   sheetOk: (req: string) => void;
@@ -146,6 +150,24 @@ export function createFrameRouter(deps: FrameRouterDeps): FrameRouter {
       controller.handleExited(exited.id, exited.code);
       return;
     }
+    // Owner notifications: a short title/body/kind per session, kept in
+    // the store for the sessions list's badge and one-line entry. The
+    // guest shell exposes no notify path (no sessionRemoved), so a notify
+    // there is dropped before it reaches the store — guests never render
+    // it. Malformed frames fall through like any unknown frame, so the
+    // session keeps working.
+    const notify = parseNotify(frame);
+    if (notify !== null) {
+      if (shell.sessionRemoved !== undefined) {
+        store.setNotify(notify.id, {
+          title: notify.title,
+          body: notify.body,
+          kind: notify.kind,
+          at: notify.at,
+        });
+      }
+      return;
+    }
     const out = parseOut(frame);
     if (out) {
       controller.handleOut(out);
@@ -197,6 +219,14 @@ export function createFrameRouter(deps: FrameRouterDeps): FrameRouter {
     const composed = parseComposed(frame);
     if (composed) {
       shell.sheetComposed(composed.req, composed.text);
+      return;
+    }
+    // Dictation answers its own pending request: the consumer whose req
+    // matches fills its textarea for review. Guests never send dictation,
+    // so their stub drops it here.
+    const transcribed = parseTranscribed(frame);
+    if (transcribed) {
+      shell.sheetTranscribed?.(transcribed.req, transcribed.text);
       return;
     }
     const scheduled = parseScheduled(frame);

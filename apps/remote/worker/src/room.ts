@@ -49,16 +49,9 @@ import {
   type RejectedMap,
 } from "./room-host-auth.js";
 import { closeHost, hasHostId, hostCount } from "./room-hosts.js";
+import { isNotifyFrame } from "./room-notify.js";
 import * as sessions from "./room-sessions.js";
-import {
-  GUEST_ALLOW_KEY,
-  GUEST_INVITES_KEY,
-  INVITE_HASH_PATTERN,
-  parseGuestAllow,
-  parseStoredInvites,
-  parseStoredUids,
-  type GuestInvite,
-} from "./room-guests.js";
+import * as guests from "./room-guests.js";
 import {
   checkTurnLimited,
   parseStoredGrants,
@@ -201,16 +194,31 @@ function identityFrame(kind: "device_identity" | "device_left", attachment: Room
 
 export class UserRoom {
   pairInit: number[] = [];
-  /** Uids the host listed; a republish kicks connected guests past this list. Set via `guest_allow`. */
-  guestAllow: number[] = [];
-  /** Live invites the host published; a guest needs one bound to its uid. Set via `guest_allow`. */
-  guestInvites: GuestInvite[] = [];
+  /** Per-host guest allowlists and invites; `""` holds pre-upgrade legacy lists. */
+  guestAllowByHost: Map<string, number[]> = new Map();
+  guestInvitesByHost: Map<string, guests.GuestInvite[]> = new Map();
+  /** True once per-host keys were loaded from storage or written by `guest_allow`. */
+  hasPerHostGuestState = false;
+  get guestAllow(): number[] {
+    return guests.flattenUids(this.guestAllowByHost);
+  }
+  set guestAllow(uids: number[]) {
+    this.guestAllowByHost = uids.length > 0 ? new Map([[guests.LEGACY_HOST_KEY, uids]]) : new Map();
+  }
+  get guestInvites(): guests.GuestInvite[] {
+    return guests.flattenInvites(this.guestInvitesByHost);
+  }
+  set guestInvites(invites: guests.GuestInvite[]) {
+    this.guestInvitesByHost = invites.length > 0 ? new Map([[guests.LEGACY_HOST_KEY, invites]]) : new Map();
+  }
   /** Offline hosts last rejected with a 401, cleared on connect. */
   rejected: RejectedMap = {};
   /** Host ids to owners, kept only in the `host-directory` room. */
   directory: DirectoryMap = {};
   /** Granted-at TURN stamps per uid, newest last; pruned on read and write. */
   turnGrants: Map<number, number[]> = new Map();
+  /** Owner rooms each guest session joined, kept in the guest's own room. */
+  guestSessions: sessions.GuestSessionsMap = {};
   /** Resolves once the stored guest lists and pair counters have loaded. */
   readonly ready: Promise<void>;
 
@@ -224,18 +232,25 @@ export class UserRoom {
     // warm storage behaves exactly like the evicted one.
     this.ready = this.state.blockConcurrencyWhile(async () => {
       const stored = await this.state.storage.get([
-        GUEST_ALLOW_KEY,
-        GUEST_INVITES_KEY,
+        guests.GUEST_ALLOW_KEY,
+        guests.GUEST_INVITES_KEY,
+        guests.GUEST_ALLOW_BY_HOST_KEY,
+        guests.GUEST_INVITES_BY_HOST_KEY,
         PAIR_INIT_KEY,
         HOST_REJECTED_KEY,
         HOST_DIRECTORY_KEY,
         TURN_GRANTS_KEY,
+        sessions.GUEST_SESSIONS_KEY,
       ]);
-      this.guestAllow = parseStoredUids(stored.get(GUEST_ALLOW_KEY));
-      this.guestInvites = parseStoredInvites(stored.get(GUEST_INVITES_KEY));
+      const loaded = guests.loadGuestState(stored);
+      this.guestAllowByHost = loaded.allow;
+      this.guestInvitesByHost = loaded.invites;
+      this.hasPerHostGuestState = loaded.hasPerHost;
       this.pairInit = parseStoredStamps(stored.get(PAIR_INIT_KEY));
       this.turnGrants = parseStoredGrants(stored.get(TURN_GRANTS_KEY));
       pruneTurnGrants(this.turnGrants, Date.now());
+      this.guestSessions = sessions.parseGuestSessions(stored.get(sessions.GUEST_SESSIONS_KEY));
+      sessions.pruneGuestSessions(this.guestSessions, Math.floor(Date.now() / 1000));
       this.rejected = parseStoredRejected(stored.get(HOST_REJECTED_KEY));
       this.directory = parseStoredDirectory(stored.get(HOST_DIRECTORY_KEY));
     });
@@ -249,7 +264,7 @@ export class UserRoom {
     if (request.method === "GET" && url.pathname === TURN_PROBE_PATH) {
       const uid = parseUid(url.searchParams.get("uid"));
       return json(
-        { inRoom: this.isRoomMember(uid), hasPairedDevice: this.deviceCount() > 0 },
+        { inRoom: this.isRoomMember(uid), hasPairedDevice: this.deviceCount() > 0, hasHost: this.hasHost() },
         200,
       );
     }
@@ -272,9 +287,9 @@ export class UserRoom {
     if (internal !== null) {
       return internal;
     }
-    const sessionLogout = sessions.handleSessionLogout(request, this.state);
-    if (sessionLogout !== null) {
-      return sessionLogout;
+    const sessionReply = sessions.handleSessionRequest(request, this.state, this, () => this.save());
+    if (sessionReply !== null) {
+      return sessionReply;
     }
     if ((request.headers.get("upgrade") ?? "").toLowerCase() !== "websocket") {
       return json({ error: "upgrade_required" }, 426);
@@ -296,13 +311,16 @@ export class UserRoom {
     }
     // Strangers cannot squat a room: the invite hash must match a live
     // invite bound to this uid. One error for every failure, no oracle.
-    if (role === "guest" && !this.hasLiveInvite(request, uid as number)) {
-      return this.refuse("bad_invite", 403);
-    }
-    // One socket per guest login: the newest duplicate is refused, the
-    // first stays connected.
-    if (role === "guest" && this.hasGuestLogin(login as string)) {
-      return this.refuse("guest_duplicate", 409);
+    let invitedBy: string | null = null;
+    if (role === "guest") {
+      invitedBy = guests.findInviteHost(this.guestInvitesByHost, request.headers.get(RELAY_INVITE_HASH_HEADER), uid as number);
+      if (invitedBy === null) {
+        return this.refuse("bad_invite", 403);
+      }
+      // One socket per guest login per host: the newest duplicate is refused.
+      if (guests.hasGuestLogin(this.state.getWebSockets(), login as string, invitedBy === "" ? undefined : invitedBy)) {
+        return this.refuse("guest_duplicate", 409);
+      }
     }
     if (role === "device" && this.deviceCount() >= MAX_DEVICES) {
       return this.refuse("too_many_devices", 429);
@@ -334,6 +352,9 @@ export class UserRoom {
     if (role === "guest") {
       attachment.login = login as string;
       attachment.uid = uid as number;
+      if (invitedBy !== null && invitedBy !== "") {
+        attachment.invited_by = invitedBy;
+      }
     }
     if (role === "device" && login !== null && login !== "" && uid !== null) {
       attachment.login = login;
@@ -354,11 +375,14 @@ export class UserRoom {
       // A host that (re)connected missed every earlier announcement: hand
       // it the guests it must already be authorizing.
       for (const guest of this.guestAttachments()) {
-        server.send(identityFrame("device_identity", guest));
+        if (guests.guestMatchesHost(guest, hostId as string)) {
+          server.send(identityFrame("device_identity", guest));
+        }
       }
     } else {
       // Guests never see the hosts list; the hosts see the guest instead.
-      this.broadcastToHosts(identityFrame("device_identity", attachment));
+      this.broadcastToGuestHosts(attachment, identityFrame("device_identity", attachment));
+      sessions.scheduleSessionExpiry(this.state);
     }
     return upgradeResponse(pair[0]);
   }
@@ -456,7 +480,7 @@ export class UserRoom {
     if (attachment?.role === "host") {
       this.scheduleHosts();
     } else if (attachment?.role === "guest") {
-      this.broadcastToHosts(identityFrame("device_left", attachment));
+      this.broadcastToGuestHosts(attachment, identityFrame("device_left", attachment));
     }
   }
 
@@ -495,36 +519,21 @@ export class UserRoom {
    * close path, so nothing is emitted here.
    */
   private handleRoomFrame(socket: RoomSocket, body: unknown): void {
-    if (socket.deserializeAttachment()?.role !== "host") {
+    const attachment = socket.deserializeAttachment();
+    if (attachment?.role !== "host") {
       socket.send(errorFrame("forbidden"));
       return;
     }
-    const allow = parseGuestAllow(body);
+    const allow = guests.parseGuestAllow(body);
     if (allow === null) {
       socket.send(errorFrame("bad_frame"));
       return;
     }
-    this.guestAllow = allow.uids;
-    this.guestInvites = allow.invites;
+    const hostId = attachment.host_id ?? guests.LEGACY_HOST_KEY;
+    guests.applyGuestAllow(this.guestAllowByHost, this.guestInvitesByHost, hostId, allow, this.hasPerHostGuestState);
+    this.hasPerHostGuestState = true;
     this.save();
-    this.pruneRevokedGuests(allow.uids);
-  }
-
-  /**
-   * Close every connected guest socket whose uid is no longer listed.
-   * O(connected guests) per `guest_allow`, a rare frame; listed guests,
-   * devices and hosts are untouched.
-   */
-  private pruneRevokedGuests(uids: number[]): void {
-    for (const socket of this.state.getWebSockets()) {
-      const attachment = socket.deserializeAttachment();
-      if (attachment?.role !== "guest") {
-        continue;
-      }
-      if (attachment.uid === undefined || !uids.includes(attachment.uid)) {
-        socket.close(4003, "not_invited");
-      }
-    }
+    guests.pruneRevokedGuests(this.state.getWebSockets(), hostId, allow.uids, this.guestAllowByHost);
   }
 
   /**
@@ -533,33 +542,20 @@ export class UserRoom {
    * or per ping.
    */
   private save(): void {
-    const write = this.state.storage.put({
-      [GUEST_ALLOW_KEY]: [...this.guestAllow],
-      [GUEST_INVITES_KEY]: this.guestInvites.map((invite) => ({ ...invite })),
+    const entries: Record<string, unknown> = {
+      [guests.GUEST_ALLOW_KEY]: [...this.guestAllow],
+      [guests.GUEST_INVITES_KEY]: this.guestInvites.map((invite) => ({ ...invite })),
       [PAIR_INIT_KEY]: [...this.pairInit],
       [TURN_GRANTS_KEY]: serializeTurnGrants(this.turnGrants),
+      [sessions.GUEST_SESSIONS_KEY]: sessions.serializeGuestSessions(this.guestSessions),
       [HOST_REJECTED_KEY]: { ...this.rejected },
       [HOST_DIRECTORY_KEY]: { ...this.directory },
-    });
-    this.state.waitUntil(write);
-  }
-
-  /**
-   * True when the invite hash header matches a live invite bound to `uid`.
-   * O(invites) per guest door hit; every failure looks the same.
-   */
-  private hasLiveInvite(request: Request, uid: number): boolean {
-    const hash = request.headers.get(RELAY_INVITE_HASH_HEADER);
-    if (hash === null || !INVITE_HASH_PATTERN.test(hash)) {
-      return false;
+    };
+    if (this.hasPerHostGuestState) {
+      entries[guests.GUEST_ALLOW_BY_HOST_KEY] = guests.serializeAllowByHost(this.guestAllowByHost);
+      entries[guests.GUEST_INVITES_BY_HOST_KEY] = guests.serializeInvitesByHost(this.guestInvitesByHost);
     }
-    const nowSec = Math.floor(Date.now() / 1000);
-    for (const invite of this.guestInvites) {
-      if (invite.code_hash === hash && invite.uid === uid && invite.expires > nowSec) {
-        return true;
-      }
-    }
-    return false;
+    this.state.waitUntil(this.state.storage.put(entries));
   }
 
   /**
@@ -571,11 +567,7 @@ export class UserRoom {
     if (uid === null) {
       return false;
     }
-    if (this.guestAllow.includes(uid)) {
-      return true;
-    }
-    const nowSec = Math.floor(Date.now() / 1000);
-    if (this.guestInvites.some((invite) => invite.uid === uid && invite.expires > nowSec)) {
+    if (guests.isGuestListed(this.guestAllowByHost, this.guestInvitesByHost, uid)) {
       return true;
     }
     for (const socket of this.state.getWebSockets()) {
@@ -648,17 +640,6 @@ export class UserRoom {
       }
     }
     return count;
-  }
-
-  /** True when a guest socket already holds `login`. */
-  private hasGuestLogin(login: string): boolean {
-    for (const socket of this.state.getWebSockets()) {
-      const attachment = socket.deserializeAttachment();
-      if (attachment?.role === "guest" && attachment.login === login) {
-        return true;
-      }
-    }
-    return false;
   }
 
   /** Every attached guest's attachment, for a (re)connected host. */
@@ -738,10 +719,11 @@ export class UserRoom {
     }
   }
 
-  /** Push one prebuilt frame to every attached host. */
-  private broadcastToHosts(frame: string): void {
+  /** Push one prebuilt frame to every attached host allowed to see `guest`. */
+  private broadcastToGuestHosts(guest: RoomAttachment, frame: string): void {
     for (const socket of this.state.getWebSockets()) {
-      if (socket.deserializeAttachment()?.role === "host") {
+      const attachment = socket.deserializeAttachment();
+      if (attachment?.role === "host" && attachment.host_id !== undefined && guests.guestMatchesHost(guest, attachment.host_id)) {
         socket.send(frame);
       }
     }
@@ -758,14 +740,23 @@ export class UserRoom {
     // them apart by the injected identity, not the address. The top-level
     // login/uid overwrite any client bytes — old hosts ignore the siblings.
     if ((sender.role === "device" || sender.role === "guest") && to.startsWith("h:")) {
-      const target = this.findHost(to.slice(2));
+      const targetId = to.slice(2);
+      const target = sender.role !== "guest" || guests.guestMatchesHost(sender, targetId) ? this.findHost(targetId) : null;
       if (target !== null) {
         target.send(JSON.stringify({ from: `d:${sender.conn}`, login: sender.login, uid: sender.uid, body }));
         return;
       }
     } else if (sender.role === "host" && to.startsWith("d:")) {
       const target = this.findDevice(to.slice(2));
-      if (target !== null && sender.host_id !== undefined) {
+      const targetAtt = target?.deserializeAttachment() ?? null;
+      if (target !== null && targetAtt !== null && sender.host_id !== undefined) {
+        if (targetAtt.role === "guest") {
+          if (!guests.guestMatchesHost(targetAtt, sender.host_id)) {
+            socket.send(errorFrame("no_target"));
+            return;
+          }
+          if (isNotifyFrame(body)) return;
+        }
         target.send(JSON.stringify({ from: `h:${sender.host_id}`, body }));
         return;
       }

@@ -158,10 +158,14 @@ describe("renderGraphsList", () => {
     expect(root.querySelectorAll(".graph-row")).toHaveLength(0);
   });
 
-  it("shows loading instead of the empty state while the list is on its way", () => {
+  it("holds the stage with the loading hive while the list is on its way", () => {
     const root = document.createElement("div");
     renderGraphsList(root, [], { onOpen: () => {}, onReload: () => {} }, false);
-    expect(root.querySelector(".empty")?.textContent).toMatch(/Loading graphs/);
+    // No headline, no spinner, no empty state: the hive's quiet line
+    // carries the wait, and assistive tech reads it through role=status.
+    expect(root.querySelector(".hive-loading")).not.toBeNull();
+    expect(root.querySelector(".empty")).toBeNull();
+    expect(root.textContent).not.toMatch(/Attaching/);
     expect(root.querySelector('[role="status"]')?.textContent).toMatch(/Loading graphs/);
     expect(root.querySelectorAll(".graph-row")).toHaveLength(0);
   });

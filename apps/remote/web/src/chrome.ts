@@ -8,7 +8,7 @@
 import { icon, type RemoteIconName } from "./icons-dom.js";
 import { connectFailMessage } from "./peer.js";
 import type { OnlineHost } from "./relay.js";
-import { REMOTE_BANNER_LINES, bannerSvg } from "../../../../packages/look/banner/banner.js";
+import { renderRemoteHomeBanner } from "../../../../packages/look/banner/banner.js";
 
 function esc(text: string): string {
   return text
@@ -29,6 +29,8 @@ export interface TopbarState {
   accountOpen: boolean;
   /** Show the Disconnect icon button beside the host chip (sessions route). */
   showDisconnect?: boolean;
+  /** Show the fixed Install app entry at the menu's top (owner, installable). */
+  showInstall?: boolean;
   /** The host-metrics strip markup; "" until the first frame lands. */
   metricsStrip?: string;
 }
@@ -42,12 +44,18 @@ export function signOutErrorHtml(error: string | null, id: string): string {
   return `<p class="signout-error" id="${id}" role="alert">${error === null ? "" : esc(error)}</p>`;
 }
 
-function accountHtml(login: string, signOutError: string | null, open: boolean): string {
+/** The fixed Install app entry at the menu's top; the shell decides rest. */
+export function renderInstallMenuButton(): string {
+  return `<button type="button" id="install-menu"><span>Install app</span></button>`;
+}
+
+function accountHtml(login: string, signOutError: string | null, open: boolean, showInstall: boolean): string {
   return (
     `<details class="account" id="account"${open || signOutError !== null ? " open" : ""}>` +
     `<summary class="login chip" aria-label="Account ${esc(login)}">${esc(login)}</summary>` +
     `<div class="account-menu">` +
     `<p class="account-name">${esc(login)}</p>` +
+    (showInstall ? renderInstallMenuButton() : "") +
     `<button type="button" id="signout-menu">${icon("logOut")}<span>Sign out</span></button>` +
     `<button type="button" id="forget-menu"><span>Forget this device</span></button>` +
     signOutErrorHtml(signOutError, "signout-error-menu") +
@@ -55,7 +63,7 @@ function accountHtml(login: string, signOutError: string | null, open: boolean):
   );
 }
 
-// The remote's own art only: `renderHeaderBanner(app)` also carries graphs.
+// Canopy's 10-line header banner + lowercase "remote" tag, without importing graphs art.
 export function renderTopbar(state: TopbarState): string {
   const host =
     state.hostLabel === ""
@@ -74,8 +82,8 @@ export function renderTopbar(state: TopbarState): string {
     `<header class="topbar" data-conn="${esc(state.connectionState)}">` +
     `<div class="fondo" id="fondo" aria-hidden="true"></div>` +
     `<div class="topbar-inner">` +
-    `<button type="button" id="brand-home" class="brand-home" aria-label="Canopy remote, home">${bannerSvg(REMOTE_BANNER_LINES, "look-banner-header look-banner-header-remote", "Canopy remote")}</button>` +
-    (state.login === null ? "" : accountHtml(state.login, state.signOutError, state.accountOpen)) +
+    `<button type="button" id="brand-home" class="brand-home" aria-label="Canopy remote, home">${renderRemoteHomeBanner()}</button>` +
+    (state.login === null ? "" : accountHtml(state.login, state.signOutError, state.accountOpen, state.showInstall === true)) +
     host +
     disconnect +
     (state.metricsStrip ?? "") +
@@ -126,12 +134,18 @@ export function renderHostOptions(online: OnlineHost[], draftHostId: string): st
 /** Wire the header account menu: the one sign-out control, on every view. */
 export function wireAccount(
   root: HTMLElement,
-  callbacks: { onSignOut: () => void; onForget: () => void; onToggle: (open: boolean) => void },
+  callbacks: {
+    onSignOut: () => void;
+    onForget: () => void;
+    onToggle: (open: boolean) => void;
+    onInstall?: () => void;
+  },
 ): void {
   const details = root.querySelector("#account");
   details?.addEventListener("toggle", () => {
     callbacks.onToggle((details as HTMLDetailsElement).open);
   });
+  root.querySelector("#install-menu")?.addEventListener("click", () => callbacks.onInstall?.());
   root.querySelector("#signout-menu")?.addEventListener("click", () => callbacks.onSignOut());
   root.querySelector("#forget-menu")?.addEventListener("click", () => {
     if (globalThis.confirm(FORGET_MESSAGE)) {

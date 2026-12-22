@@ -108,20 +108,27 @@ describe("verifyHostToken", () => {
     await expect(verifyHostToken("gho_valid", ENV, fetchImpl)).rejects.toBeInstanceOf(UpstreamError);
   });
 
-  it("reports a 401 lookup as unauth, not a throw", async () => {
+  it("reports a 401 lookup as bare unauth, not a throw: nobody is attested", async () => {
     const fake = fakeFetch([{ url: "api.github.com/user", status: 401, body: { message: "Bad" } }]);
     const status = await verifyHostStatus("gho_bad", ENV, fake.fetchImpl);
-    expect(status.kind).toBe("unauth");
+    expect(status).toEqual({ kind: "unauth" });
     expect(fake.missing).toEqual([]);
   });
 
-  it("reports a foreign-app token as unauth, not upstream", async () => {
+  it("reports a foreign-app token as unauth carrying the attested user, not upstream", async () => {
     const fake = fakeFetch([
       userRoute,
       { url: "applications/", status: 404, body: { message: "Not Found" } },
     ]);
     const status = await verifyHostStatus("gho_foreign", ENV, fake.fetchImpl);
-    expect(status.kind).toBe("unauth");
+    expect(status).toEqual({ kind: "unauth", user: { id: 456, login: "host-user" } });
+    expect(fake.missing).toEqual([]);
+  });
+
+  it("reports a wrong-user app check as unauth carrying the attested user", async () => {
+    const fake = fakeFetch([userRoute, appRouteFor(999)]);
+    const status = await verifyHostStatus("gho_valid", ENV, fake.fetchImpl);
+    expect(status).toEqual({ kind: "unauth", user: { id: 456, login: "host-user" } });
     expect(fake.missing).toEqual([]);
   });
 
@@ -147,6 +154,23 @@ describe("verifyHostToken", () => {
       login: "host-user",
     });
     expect(fake.calls).toHaveLength(2);
+    expect(fake.missing).toEqual([]);
+  });
+
+  it("never caches a rejection: a foreign-app unauth asks GitHub again", async () => {
+    const fake = fakeFetch([
+      userRoute,
+      { url: "applications/", status: 404, body: { message: "Not Found" } },
+    ]);
+    expect(await verifyHostStatus("gho_foreign", ENV, fake.fetchImpl)).toEqual({
+      kind: "unauth",
+      user: { id: 456, login: "host-user" },
+    });
+    expect(await verifyHostStatus("gho_foreign", ENV, fake.fetchImpl)).toEqual({
+      kind: "unauth",
+      user: { id: 456, login: "host-user" },
+    });
+    expect(fake.calls).toHaveLength(4);
     expect(fake.missing).toEqual([]);
   });
 });

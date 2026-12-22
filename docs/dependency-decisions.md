@@ -1,0 +1,8 @@
+# Dependency decisions
+
+Kept-out Dependabot updates: each line names the dependency, the version pinned in `package.json`, the PR number, and why it stays.
+
+- `@xterm/xterm` pinned at `5.5.0` (with `@xterm/addon-webgl` `0.18.0`), PR #38 (`6.0.0`) left out: breaking major release — `@xterm/addon-webgl` `0.18.0` declares peer `@xterm/xterm: "^5.0.0"`, the viewport/scrollbar rewrite changes `.xterm-viewport` (listened to in `apps/remote/web/src/terminal.ts`), the `alt->ctrl+arrow` hack is removed, and `ITerminalOptions.overviewRulerWidth` moved under `overviewRuler` (unused here).
+- `vitest` pinned at `^4.1.12` (with `@vitest/mocker` `4.1.12`), PR #3 (`^5.1.0`) left out: `@cloudflare/vitest-pool-workers` `0.23.0` (its latest release before renaming to `@cloudflare/vitest-plugin`) requires peer `vitest: "^4.1.0"` (`@vitest/runner` and `@vitest/snapshot` `^4.1.0`); moving to vitest 5 requires migrating to `@cloudflare/vitest-plugin` in a separate change.
+- `tinypool` pinned at `2.1.2` (with `@cloudflare/vitest-pool-workers` `^0.23.0` and `vitest` `^4.1.12`), PR #4 leftovers left out: `@cloudflare/vitest-pool-workers` is already at `0.23.0`, `vitest` `^5.1.0` shares the PR #3 peer constraint above, and `tinypool` `2.1.2` remains as an explicit devDependency added in `71f515f` with no remaining transitive dependents in `package-lock.json`.
+- `@types/node` pinned at `^22.10.0` (`22.20.5` resolved), PR #42 (`^26.6.12`) left out: `package.json` declares `engines.node: ">=22"` and all CI/deploy workflows run `node-version: 22`, so jumping to Node 26 types would permit APIs unavailable on the declared Node 22 baseline.

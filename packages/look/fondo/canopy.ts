@@ -10,20 +10,21 @@ const TEAL = '#3fb8b0';
 // A macrotask boundary: the map blit, the sliced decode and the layout
 // tail each settle in their own task, so no single task holds all three.
 const nextTask = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
-const STEP_MS = 120;
+export const STEP_MS = 120;
 export const ON = 1;
 export const DYING = 2;
+// Shared frame budget, reused by the loading hive so phones stay cool:
+// cells step every 120ms, so 30fps is already smooth (DRAW_MS), and the
+// glow pass runs at 1/BLUR_DOWN resolution before the smoothed upscale.
+export const DRAW_MS = 33;
+export const BLUR_DOWN = 4;
 const BIRTH = 0.8;
 const HALO = 0.5;
 const COMB_ALPHA = 0.035;
 const REVIVE_IDLE = 4000;
 const REVIVE_GAP = 3000;
-// The cells repaint at most this often: they step every 120ms, so 30fps is
-// already smooth, and a phone's main thread gets half its frames back.
-const DRAW_MS = 33;
-// The glow's blur is a downscale to 1/BLUR_DOWN and a smoothed upscale; a
-// canvas `filter: blur()` cost 20ms a frame on a throttled phone.
-const BLUR_DOWN = 4;
+// The header mount's own mask stays as it was: a hole in the middle for
+// the header content to read through.
 export const MASK = 'radial-gradient(ellipse 66% 76% at 50% 44%, transparent 0 38%, #000 88%)';
 
 export interface CanopyCell {
@@ -59,6 +60,59 @@ export function stepCells(
     }
   }
   return next;
+}
+
+/**
+ * The touch ripple's rings: a breadth-first walk over `cell.n` out from
+ * `start`, one entry per ring (ring 0 is just `[start]`). Holes (`null`)
+ * are never entered and never reported; `depth` counts the rings past the
+ * center (2 means three rings: 0, 1, 2). Pure: the loading hive schedules
+ * one ring per timer tick and ignites each with `igniteRings`.
+ */
+export function rippleRings(
+  cells: Array<{ n: number[] } | null>,
+  start: number,
+  depth = 2,
+): number[][] {
+  if (start < 0 || start >= cells.length || cells[start] === null) {
+    return [];
+  }
+  const seen = new Set<number>([start]);
+  const rings: number[][] = [[start]];
+  let frontier: number[] = [start];
+  for (let ring = 0; ring < depth; ring++) {
+    const nextRing: number[] = [];
+    for (const k of frontier) {
+      const cell = cells[k];
+      if (!cell) {
+        continue;
+      }
+      for (const j of cell.n) {
+        if (j < 0 || j >= cells.length || seen.has(j) || cells[j] === null) {
+          continue;
+        }
+        seen.add(j);
+        nextRing.push(j);
+      }
+    }
+    if (nextRing.length === 0) {
+      break;
+    }
+    rings.push(nextRing);
+    frontier = nextRing;
+  }
+  return rings;
+}
+
+/** Light every cell of `rings` at once: the ripple's timers ignite one ring per tick. */
+export function igniteRings(state: Uint8Array, rings: number[][]): void {
+  for (const ring of rings) {
+    for (const k of ring) {
+      if (k >= 0 && k < state.length) {
+        state[k] = ON;
+      }
+    }
+  }
 }
 
 export const mount: MountFondo = (host: HTMLElement, opts: FondoOpts): Fondo => {

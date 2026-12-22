@@ -7,6 +7,7 @@ import {
   handleMe,
   signSession,
   verifySession,
+  verifySessionDetailed,
   type AuthEnv,
 } from "../src/auth.js";
 import { b64urlDecode, b64urlEncode } from "../src/codec.js";
@@ -232,11 +233,9 @@ function payloadOf(value: string): Record<string, unknown> {
   return JSON.parse(new TextDecoder().decode(bytes)) as Record<string, unknown>;
 }
 
-/** A pre-jti session: {uid, login, exp} signed the same way signSession signs. */
-async function signLegacy(uid: number, login: string, secret: string, nowSec: number): Promise<string> {
-  const payload = b64urlEncode(
-    new TextEncoder().encode(JSON.stringify({ uid, login, exp: nowSec + 43200 })),
-  );
+/** Sign an arbitrary JSON session payload with HMAC-SHA256. */
+async function signPayload(body: Record<string, unknown>, secret: string): Promise<string> {
+  const payload = b64urlEncode(new TextEncoder().encode(JSON.stringify(body)));
   const key = await crypto.subtle.importKey(
     "raw",
     new TextEncoder().encode(secret),
@@ -246,6 +245,11 @@ async function signLegacy(uid: number, login: string, secret: string, nowSec: nu
   );
   const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payload));
   return `${payload}.${b64urlEncode(new Uint8Array(signature))}`;
+}
+
+/** A pre-jti session: {uid, login, exp} signed the same way signSession signs. */
+async function signLegacy(uid: number, login: string, secret: string, nowSec: number): Promise<string> {
+  return signPayload({ uid, login, exp: nowSec + 43200 }, secret);
 }
 
 describe("session revocation", () => {
@@ -317,15 +321,25 @@ describe("session revocation", () => {
     }
   });
 
-  it("sessions minted before jti validate until natural expiry", async () => {
+  it("rejects a signed session without a valid jti", async () => {
     const revoked = new FakeRevokedKV();
-    const value = await signLegacy(123, "octo", SECRET, NOW);
-    expect(payloadOf(value)["jti"]).toBeUndefined();
-    expect(await verifySession(value, SECRET, NOW + 60, revoked)).toEqual({
-      uid: 123,
-      login: "octo",
-    });
-    expect(await verifySession(value, SECRET, NOW + 43201, revoked)).toBeNull();
+    const legacy = await signLegacy(123, "octo", SECRET, NOW);
+    expect(payloadOf(legacy)["jti"]).toBeUndefined();
+    expect(await verifySession(legacy, SECRET, NOW + 60, revoked)).toBeNull();
+    expect(await verifySession(legacy, SECRET, NOW + 60)).toBeNull();
+    expect(await verifySessionDetailed(legacy, SECRET, NOW + 60, revoked)).toBeNull();
+    expect(await verifySessionDetailed(legacy, SECRET, NOW + 60)).toBeNull();
+
+    const emptyJti = await signPayload({ uid: 123, login: "octo", exp: NOW + 43200, jti: "" }, SECRET);
+    expect(await verifySession(emptyJti, SECRET, NOW + 60)).toBeNull();
+
+    const numericJti = await signPayload({ uid: 123, login: "octo", exp: NOW + 43200, jti: 123 }, SECRET);
+    expect(await verifySession(numericJti, SECRET, NOW + 60)).toBeNull();
+
+    const liveLegacy = await signLegacy(123, "octo", SECRET, Math.floor(Date.now() / 1000));
+    const response = await handleMe(request("/auth/me", `__Host-cr_session=${liveLegacy}`), env);
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error: "unauthorized" });
   });
 
   it("logout without the binding still clears the cookie", async () => {

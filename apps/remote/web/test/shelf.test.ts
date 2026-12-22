@@ -10,8 +10,8 @@ import type { Shell, ShellCallbacks } from "../src/app.js";
 import type { SessionItem, ShelfItem } from "../src/protocol.js";
 import { BlobLru, ShelfFetcher } from "../src/shelf-store.js";
 import { ShelfController } from "../src/shelf-controller.js";
-import { ShelfSheet } from "../src/shelf.js";
-import { SessionStore } from "../src/sessions.js";
+import { SHELF_VIEW_KEY, ShelfSheet } from "../src/shelf.js";
+import { SessionStore, renderSessions } from "../src/sessions.js";
 
 const CALLBACKS: ShellCallbacks = {
   onPair: () => {},
@@ -1066,6 +1066,125 @@ describe("shelf delete", () => {
     ).toBe(true);
     expect(root.querySelectorAll(".shelf-cell")).toHaveLength(0);
     expect(root.querySelector<HTMLElement>("#shelf-delete-error")?.hidden).toBe(true);
+  });
+
+  it("re-asks for a pending download after a reconnect", () => {
+    const { root, sessions, shelf, sent } = shellHarness();
+    sessions.replace([session("s1", "build")]);
+    shelf.handleHello(["shelf"]);
+    shelf.handleList({ req: null, id: "s1", items: [shelfItem({ file_id: "f1" })] });
+    shelf.open(root);
+    const gets = (): string[] =>
+      sent
+        .filter((line) => (JSON.parse(line) as { t: string }).t === "shelf_get")
+        .map((line) => (JSON.parse(line) as { file_id: string }).file_id);
+    expect(gets()).toEqual(["f1"]);
+    // The reconnect drops every in-flight request; the wanted file goes
+    // out again instead of stalling with nothing in flight.
+    shelf.handleHello(["shelf"]);
+    expect(gets()).toEqual(["f1", "f1"]);
+  });
+
+  it("excludes terminal-kind shelves from the union", () => {
+    const { root, sessions, shelf } = shellHarness();
+    sessions.replace([
+      session("s1", "build"),
+      { ...session("t1", "shell"), kind: "terminal", cli: "", model: "" },
+    ]);
+    shelf.handleHello(["shelf"]);
+    shelf.handleList({ req: null, id: "s1", items: [shelfItem({ file_id: "f1" })] });
+    shelf.handleList({
+      req: null,
+      id: "t1",
+      items: [shelfItem({ file_id: "t-note", session_id: "t1", name: "terminal-note.txt" })],
+    });
+    shelf.open(root);
+    const titles = [...root.querySelectorAll(".shelf-cell")].map((cell) =>
+      cell.getAttribute("title"),
+    );
+    expect(titles).toEqual(["gradient.png"]);
+  });
+
+  it("fetches small files eagerly and leaves large ones to the viewport", () => {
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        observe(): void {}
+        unobserve(): void {}
+        disconnect(): void {}
+      },
+    );
+    try {
+      const { root, sessions, shelf, sent } = shellHarness();
+      sessions.replace([session("s1", "build")]);
+      shelf.handleHello(["shelf"]);
+      shelf.handleList({
+        req: null,
+        id: "s1",
+        items: [
+          shelfItem({ file_id: "small", name: "small.png", size: 1024 }),
+          shelfItem({ file_id: "big", name: "big.mp4", size: 10 * 1024 * 1024 }),
+        ],
+      });
+      shelf.open(root);
+      const gets = (): string[] =>
+        sent
+          .filter((line) => (JSON.parse(line) as { t: string }).t === "shelf_get")
+          .map((line) => (JSON.parse(line) as { file_id: string }).file_id);
+      // The preview is local before anybody taps; the video waits for its cell.
+      expect(gets()).toEqual(["small"]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("toggles mosaic and list and remembers the choice", () => {
+    const { root, sessions, shelf } = shellHarness();
+    sessions.replace([session("s1", "build")]);
+    shelf.handleHello(["shelf"]);
+    shelf.handleList({ req: null, id: "s1", items: [shelfItem({ file_id: "f1" })] });
+    globalThis.localStorage?.removeItem(SHELF_VIEW_KEY);
+    try {
+      shelf.open(root);
+      expect(root.querySelector(".shelf-view-toggle")?.textContent).toBe("List");
+      expect(root.querySelector(".shelf-sections.shelf-list")).toBeNull();
+      root.querySelector<HTMLButtonElement>(".shelf-view-toggle")?.click();
+      expect(root.querySelector(".shelf-sections.shelf-list")).not.toBeNull();
+      expect(root.querySelector(".shelf-view-toggle")?.textContent).toBe("Mosaic");
+      expect(globalThis.localStorage?.getItem(SHELF_VIEW_KEY)).toBe("list");
+      // Reopening keeps the list layout.
+      shelf.close();
+      shelf.open(root);
+      expect(root.querySelector(".shelf-sections.shelf-list")).not.toBeNull();
+    } finally {
+      globalThis.localStorage?.removeItem(SHELF_VIEW_KEY);
+    }
+  });
+
+  it("shows no uploader on the sessions home", () => {
+    const { root, sessions, shelf, shell } = shellHarness();
+    sessions.replace([session("s1", "build")]);
+    shelf.handleHello(["shelf", "shelf_upload"]);
+    shell.showSessions();
+    expect(root.querySelector("#host-shelf-row")).not.toBeNull();
+    expect(root.querySelector("#term-attach")).toBeNull();
+    expect(root.querySelector("#term-attach-shelf")).toBeNull();
+    expect(root.querySelector("#upload-tray")).toBeNull();
+    expect(root.querySelector("#upload-input")).toBeNull();
+  });
+
+  it("offers guests no Files surfaces", () => {
+    const list = document.createElement("div");
+    renderSessions(
+      list,
+      [session("s1", "build")],
+      Date.now(),
+      { onOpen: () => {}, onNew: () => {} },
+      undefined,
+      true,
+      true,
+    );
+    expect(list.querySelector("#host-shelf-row")).toBeNull();
   });
 
   it("clears in-flight deletes and the error line on a fresh hello", () => {

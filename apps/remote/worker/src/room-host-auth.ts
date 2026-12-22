@@ -5,6 +5,7 @@
  * Split out of room.ts (750 lines); room.ts owns the sockets, this module
  * owns the parsing, caps and pruning of the two maps.
  */
+import { timingSafeEqual } from "./codec.js";
 import {
   HOST_LOOKUP_PATH,
   HOST_REJECTED_PATH,
@@ -24,17 +25,20 @@ export interface RejectedEntry {
 /** Rejected hosts by host id. */
 export type RejectedMap = Record<string, RejectedEntry>;
 
-/** One directory row: the owner uid, the label, and when seen (unix seconds). */
+/** One directory row: owner uid, label, seen time (unix seconds), and optional token SHA-256 hex. */
 export interface DirectoryEntry {
   uid: number;
   label: string;
   seen_at: number;
+  token_hash?: string;
 }
 
 /** The host directory by host id. */
 export type DirectoryMap = Record<string, DirectoryEntry>;
 
 const HOST_ID_PATTERN = /^[0-9a-f]{16}$/;
+const TOKEN_HASH_PATTERN = /^[0-9a-f]{64}$/;
+const encoder = new TextEncoder();
 
 /** A stored rejected map, or empty when the stored value is malformed. */
 export function parseStoredRejected(value: unknown): RejectedMap {
@@ -93,7 +97,15 @@ export function parseStoredDirectory(value: unknown): DirectoryMap {
     if (typeof seenAt !== "number" || !Number.isSafeInteger(seenAt) || seenAt <= 0) {
       continue;
     }
-    out[hostId] = { uid, label, seen_at: seenAt };
+    const tokenHash = record["token_hash"];
+    if (tokenHash !== undefined && (typeof tokenHash !== "string" || !TOKEN_HASH_PATTERN.test(tokenHash))) {
+      continue;
+    }
+    const parsed: DirectoryEntry = { uid, label, seen_at: seenAt };
+    if (tokenHash !== undefined) {
+      parsed.token_hash = tokenHash;
+    }
+    out[hostId] = parsed;
   }
   return out;
 }
@@ -177,10 +189,11 @@ function validLabel(value: string | null): value is string {
  * browser. Query params carry the payload so the sync fetch never reads
  * a body. Null when the request targets none of these paths.
  *
- * - `GET /internal/host-lookup?host_id=...` answers the directory row
- *   `{uid, label}` or 404 `unknown`.
- * - `POST /internal/host-seen?host_id=...&uid=...&label=...` records a
- *   verified host in the directory.
+ * - `GET /internal/host-lookup?host_id=...&token_hash=...` answers the
+ *   directory row `{uid, label}` (plus `token_matched` when `token_hash`
+ *   is provided; the stored hash is never returned) or 404 `unknown`.
+ * - `POST /internal/host-seen?host_id=...&uid=...&label=...&token_hash=...`
+ *   records a verified host in the directory.
  * - `POST /internal/host-rejected?host_id=...&label=...&rejected_at=...`
  *   records a 401 rejection and repushes the hosts list.
  */
@@ -196,14 +209,21 @@ export function handleHostAuthRequest(
       return authJson({ error: "method_not_allowed" }, 405);
     }
     const hostId = url.searchParams.get("host_id");
-    if (!validHostId(hostId)) {
+    const tokenHash = url.searchParams.get("token_hash");
+    if (!validHostId(hostId) || (tokenHash !== null && !TOKEN_HASH_PATTERN.test(tokenHash))) {
       return authJson({ error: "bad_request" }, 400);
     }
     const entry = maps.directory[hostId];
     if (entry === undefined) {
       return authJson({ error: "unknown" }, 404);
     }
-    return authJson({ uid: entry.uid, label: entry.label }, 200);
+    if (tokenHash === null) {
+      return authJson({ uid: entry.uid, label: entry.label }, 200);
+    }
+    const tokenMatched =
+      entry.token_hash !== undefined &&
+      timingSafeEqual(encoder.encode(entry.token_hash), encoder.encode(tokenHash));
+    return authJson({ uid: entry.uid, label: entry.label, token_matched: tokenMatched }, 200);
   }
   if (url.pathname === HOST_SEEN_PATH) {
     if (request.method !== "POST") {
@@ -212,12 +232,23 @@ export function handleHostAuthRequest(
     const hostId = url.searchParams.get("host_id");
     const uid = Number(url.searchParams.get("uid"));
     const label = url.searchParams.get("label");
-    if (!validHostId(hostId) || !Number.isSafeInteger(uid) || uid <= 0 || !validLabel(label)) {
+    const tokenHash = url.searchParams.get("token_hash");
+    if (
+      !validHostId(hostId) ||
+      !Number.isSafeInteger(uid) ||
+      uid <= 0 ||
+      !validLabel(label) ||
+      (tokenHash !== null && !TOKEN_HASH_PATTERN.test(tokenHash))
+    ) {
       return authJson({ error: "bad_request" }, 400);
+    }
+    const entry: DirectoryEntry = { uid, label, seen_at: Math.floor(Date.now() / 1000) };
+    if (tokenHash !== null) {
+      entry.token_hash = tokenHash;
     }
     maps.directory = pruneDirectory({
       ...maps.directory,
-      [hostId]: { uid, label, seen_at: Math.floor(Date.now() / 1000) },
+      [hostId]: entry,
     });
     save();
     return authJson({ ok: true }, 200);

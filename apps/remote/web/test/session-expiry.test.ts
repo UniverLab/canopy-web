@@ -129,7 +129,7 @@ describe("the entry point on relay closes", () => {
         throw new Error("missing sign-in notice or button");
       }
       expect(notice.textContent).toBe(NOTICE);
-      expect(notice.parentElement.isSameNode(signin)).toBe(true);
+      expect(signin?.contains(notice)).toBe(true);
       const order = [...notice.parentElement.children];
       expect(order.indexOf(notice)).toBeLessThan(order.indexOf(button));
       expect(localStorage.getItem(SESSION_HINT_KEY)).toBeNull();

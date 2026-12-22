@@ -1,45 +1,37 @@
 // SPDX-License-Identifier: Apache-2.0
-// The Prompt Builder sheet, opened from the session's controls row. Ordered
-// sections with add / remove / move, an optional preset with its preview,
-// skills, and an optional project — all from the host catalog. Preview
-// asks the host to compose (compose/composed) and shows the text
-// read-only; Send ships prompt{id,draft} to the open session. The host
-// owns the prompt rules; the browser only sends the draft.
-//
-// Each section picks one of the host's six kinds (draft.ts) instead of a
-// free title, so every section lands in a group the host can place.
+// The Prompt Builder sheet: one clean composer — a multiline textarea, a
+// raw toggle and one Send button. Send opens a small choice dialog (Send
+// now or Schedule); scheduling reuses the existing flow with its date row
+// above the buttons and no immediate-send button while active. With raw
+// off the draft goes out as the plain-text prompt draft; with raw on the
+// single line goes to the open session through the input frame with one
+// carriage return, no paste envelope. The draft (text plus raw flag)
+// survives closing the sheet until it is sent.
 
-import { CatalogStore } from "./catalog.js";
+import type { CatalogStore } from "./catalog.js";
 import {
-  SECTION_KINDS,
-  addSection,
-  classifyDraftError,
-  clearDraft,
-  emptyDraft,
-  kindFromTitle,
-  loadDraft,
-  moveSection,
-  parseStoredDraft,
-  readRawDraft,
-  removeSection,
-  saveDraft,
-  sectionLabel,
-  setPreset,
-  setProject,
-  setSkill,
-  typedLine,
-  updateSection,
-  wireDraft,
-} from "./draft.js";
-import type { DraftStorage, SectionKind } from "./draft.js";
-import { TYPED_NO_SCHEDULE, syncTypedRow, typedRowHtml } from "./builder-typed.js";
+  clearComposer,
+  isSingleLine,
+  loadComposer,
+  parseStoredComposer,
+  readRawComposer,
+  saveComposer,
+} from "./builder-composer.js";
+import { MicControl, micVisible } from "./dictation.js";
+import { TYPED_NO_SCHEDULE } from "./builder-typed.js";
+import { wireDraft } from "./draft.js";
+import type { DraftStorage } from "./draft.js";
 import { newReqId } from "./protocol.js";
 import type { PromptDraft, ScheduledItem } from "./protocol.js";
 import { Sheet, esc } from "./sheet.js";
 
 export interface BuilderCallbacks {
-  /** Returns false when the frame could not be sent (no connection). */
+  /**
+   * Unused by the composer (no preview surface); kept so the existing
+   * callers compile unchanged.
+   */
   onCompose: (draft: PromptDraft, req: string) => boolean;
+  /** Returns false when the frame could not be sent (no connection). */
   onSend: (draft: PromptDraft, req: string) => boolean;
   /**
    * Send one line exactly as typed: the text (with its carriage return)
@@ -52,45 +44,40 @@ export interface BuilderCallbacks {
   /** List the open session's pending schedules; the shell knows the id. */
   onScheduledList: (req: string) => boolean;
   onScheduledCancel: (scheduleId: string, req: string) => boolean;
+  /** The composer's mic: a transcribe frame for the host's BYO STT. */
+  onTranscribe?: (req: string, mime: string, dataB64: string) => boolean;
 }
 
 interface BuilderState {
-  draft: PromptDraft;
-  /** Send-as-typed armed for the next send; back to normal after one send. */
-  typed: boolean;
-  preview: string | null;
-  error: string | null;
-  presetError: string | null;
-  skillsError: string | null;
-  projectError: string | null;
-  previewReq: string | null;
-  sendReq: string | null;
+  text: string;
+  /** Raw sends the line through the input frame; never scheduled. */
+  raw: boolean;
+  /** The Send choice dialog (Send now or Schedule) is open. */
+  choiceOpen: boolean;
   scheduleRow: boolean;
+  sendReq: string | null;
   scheduleReq: string | null;
   listReq: string | null;
   cancelReq: { req: string; scheduleId: string } | null;
   /** The session's pending schedules; null until the first list lands. */
   scheduled: ScheduledItem[] | null;
   scheduleStatus: string | null;
+  error: string | null;
 }
 
 function freshState(): BuilderState {
   return {
-    draft: emptyDraft(),
-    typed: false,
-    preview: null,
-    error: null,
-    presetError: null,
-    skillsError: null,
-    projectError: null,
-    previewReq: null,
-    sendReq: null,
+    text: "",
+    raw: false,
+    choiceOpen: false,
     scheduleRow: false,
+    sendReq: null,
     scheduleReq: null,
     listReq: null,
     cancelReq: null,
     scheduled: null,
     scheduleStatus: null,
+    error: null,
   };
 }
 
@@ -107,18 +94,34 @@ function formatFireAt(fireAt: string): string {
   return new Date(fireAt).toLocaleString();
 }
 
+/** The wire form of the composer's text: one instruction section. */
+function composerDraft(text: string): PromptDraft {
+  return wireDraft({ sections: [{ title: "instruction", content: text }], skills: [] });
+}
+
 export class Builder {
-  private readonly catalog: CatalogStore;
   private readonly callbacks: BuilderCallbacks;
   private readonly storage: DraftStorage | null | undefined;
   private readonly sheet: Sheet;
+  // The host catalog gates the composer's mic; the guest flow never
+  // constructs a Builder, and its tests pass guest explicitly.
+  private readonly catalog: CatalogStore;
+  private readonly guest: boolean;
+  private mic: MicControl | null = null;
+  private micRendered = false;
+  private unsubscribeCatalog: (() => void) | null = null;
   private state: BuilderState = freshState();
-  private unsubscribe: (() => void) | null = null;
   private body: HTMLElement | null = null;
   private initialized = false;
 
-  constructor(catalog: CatalogStore, callbacks: BuilderCallbacks, storage?: DraftStorage | null) {
+  constructor(
+    catalog: CatalogStore,
+    callbacks: BuilderCallbacks,
+    storage?: DraftStorage | null,
+    opts?: { guest?: boolean },
+  ) {
     this.catalog = catalog;
+    this.guest = opts?.guest ?? false;
     this.callbacks = callbacks;
     this.storage = storage;
     this.sheet = new Sheet({ kind: "builder", title: "Prompt Builder" }, () => this.close());
@@ -134,26 +137,32 @@ export class Builder {
     }
     // The in-memory draft wins for the life of the page; sessionStorage
     // only seeds the first open (a reload) and mirrors every edit.
-    const previous = this.state.draft;
-    this.unsubscribe?.();
-    this.unsubscribe = null;
+    const previous = { text: this.state.text, raw: this.state.raw };
     this.state = freshState();
-    this.state.draft = this.initialized ? previous : loadDraft(this.storage);
-    if (!this.initialized) {
-      const raw = readRawDraft(this.storage);
-      if (raw !== null && parseStoredDraft(raw) === null) {
+    if (this.initialized) {
+      this.state.text = previous.text;
+      this.state.raw = previous.raw;
+    } else {
+      const loaded = loadComposer(this.storage);
+      this.state.text = loaded.text;
+      // A stored raw flag only survives on a single line.
+      this.state.raw = loaded.raw && isSingleLine(loaded.text);
+      const stored = readRawComposer(this.storage);
+      if (stored !== null && parseStoredComposer(stored) === null) {
+        this.state.text = "";
+        this.state.raw = false;
         this.state.error = "Saved draft was unreadable; started fresh.";
       }
     }
     this.initialized = true;
-    // A new draft starts with one Instruction section, the TUI's default.
-    if (this.state.draft.sections.length === 0) {
-      this.state.draft = addSection(this.state.draft, "instruction");
-    }
     this.body = this.sheet.mount(parent);
     this.render();
-    this.unsubscribe = this.catalog.subscribe(() => {
-      if (this.sheet.isOpen) {
+    this.unsubscribeCatalog?.();
+    this.unsubscribeCatalog = this.catalog.subscribe(() => {
+      if (!this.sheet.isOpen) {
+        return;
+      }
+      if (this.micRendered !== micVisible(this.catalog.stt, this.guest)) {
         this.render();
       }
     });
@@ -161,40 +170,35 @@ export class Builder {
   }
 
   // Closing keeps the draft: memory and sessionStorage both still hold it.
-  // The one-shot typed choice does not survive a close.
+  // A recording in flight stops and discards: unmount releases the mic.
   close(): void {
-    this.state.typed = false;
-    this.state.previewReq = null;
+    this.unsubscribeCatalog?.();
+    this.unsubscribeCatalog = null;
+    this.state.choiceOpen = false;
+    this.state.scheduleRow = false;
     this.state.sendReq = null;
     this.state.scheduleReq = null;
     this.state.listReq = null;
     this.state.cancelReq = null;
-    this.unsubscribe?.();
-    this.unsubscribe = null;
+    this.mic?.dispose();
+    this.mic = null;
     this.body = null;
     this.sheet.close();
   }
 
-  handleComposed(req: string, text: string): boolean {
-    if (this.state.previewReq === null || this.state.previewReq !== req) {
-      return false;
-    }
-    this.state.previewReq = null;
-    this.state.preview = text;
-    const pre = this.body?.querySelector<HTMLElement>("#builder-composed");
-    if (pre) {
-      pre.textContent = text;
-      pre.hidden = false;
-    }
-    return true;
+  /**
+   * A `transcribed` reply for the composer: true when it answers the
+   * mic's pending request — the text lands in the textarea for review,
+   * never in the terminal.
+   */
+  handleTranscribed(req: string, text: string): boolean {
+    return this.mic?.handleTranscribed(req, text) ?? false;
   }
 
   handleOk(req: string): boolean {
     if (this.state.sendReq !== null && this.state.sendReq === req) {
       this.state.sendReq = null;
-      this.state.draft = emptyDraft();
-      clearDraft(this.storage);
-      this.state.preview = null;
+      this.clear();
       this.close();
       return true;
     }
@@ -212,16 +216,15 @@ export class Builder {
     return false;
   }
 
-  // The host accepted the schedule: clear the draft like a Send, keep the
-  // sheet open with a fresh default section, and refresh the list.
+  // The host accepted the schedule: clear the composer like a Send, keep
+  // the sheet open with a status line, and refresh the list.
   handleScheduled(req: string, item: ScheduledItem): boolean {
     if (this.state.scheduleReq === null || this.state.scheduleReq !== req) {
       return false;
     }
     this.state.scheduleReq = null;
-    this.state.draft = addSection(emptyDraft(), "instruction");
-    clearDraft(this.storage);
-    this.state.preview = null;
+    this.clear();
+    this.state.choiceOpen = false;
     this.state.scheduleRow = false;
     this.state.scheduleStatus = `Scheduled for ${formatFireAt(item.fireAt)}`;
     this.render();
@@ -241,50 +244,47 @@ export class Builder {
     return true;
   }
 
-  handleError(message: string, req: string | null, code: string): boolean {
-    const previewMatch = this.state.previewReq !== null && (req === null || this.state.previewReq === req);
+  handleError(message: string, req: string | null): boolean {
+    if (this.mic?.handleError(req, message)) {
+      return true;
+    }
     const sendMatch = this.state.sendReq !== null && (req === null || this.state.sendReq === req);
     const scheduleMatch =
       this.state.scheduleReq !== null && (req === null || this.state.scheduleReq === req);
     const listMatch = this.state.listReq !== null && (req === null || this.state.listReq === req);
     const cancelMatch =
       this.state.cancelReq !== null && (req === null || this.state.cancelReq.req === req);
-    if (!previewMatch && !sendMatch && !scheduleMatch && !listMatch && !cancelMatch) {
+    if (!sendMatch && !scheduleMatch && !listMatch && !cancelMatch) {
       return false;
     }
-    if (previewMatch) {
-      this.state.previewReq = null;
-    }
+    // Every failure keeps the draft: the message lands on the sheet's own
+    // error line, even from an old host that answers every new frame with
+    // unknown-frame.
     if (sendMatch) {
       this.state.sendReq = null;
     }
-    // A schedule, list or cancel failure keeps the draft and the rows: the
-    // message lands on the sheet's own error line, even from an old host
-    // that answers every new frame with unknown-frame.
-    if (scheduleMatch || listMatch || cancelMatch) {
-      this.state.scheduleReq = scheduleMatch ? null : this.state.scheduleReq;
-      this.state.listReq = listMatch ? null : this.state.listReq;
-      this.state.cancelReq = cancelMatch ? null : this.state.cancelReq;
-      this.state.error = message;
-      this.renderErrors();
-      return true;
+    if (scheduleMatch) {
+      this.state.scheduleReq = null;
     }
-    const classified = classifyDraftError(code, message);
-    if (classified.field === "preset") {
-      this.state.presetError = classified.message;
-    } else if (classified.field === "skills") {
-      this.state.skillsError = classified.message;
-    } else if (classified.field === "project") {
-      this.state.projectError = classified.message;
-    } else {
-      this.state.error = classified.message;
+    if (listMatch) {
+      this.state.listReq = null;
     }
+    if (cancelMatch) {
+      this.state.cancelReq = null;
+    }
+    this.state.error = message;
     this.renderErrors();
     return true;
   }
 
+  private clear(): void {
+    this.state.text = "";
+    this.state.raw = false;
+    clearComposer(this.storage);
+  }
+
   private save(): void {
-    saveDraft(this.state.draft, this.storage);
+    saveComposer({ text: this.state.text, raw: this.state.raw }, this.storage);
   }
 
   private render(): void {
@@ -292,90 +292,65 @@ export class Builder {
     if (!body) {
       return;
     }
+    const rawEligible = isSingleLine(this.state.text);
+    const rawReason = rawEligible ? "" : "Raw takes a single line.";
     body.innerHTML = `
       <form id="builder-form" class="builder-form">
-        <section class="builder-sections">
-          <h3>Sections</h3>
-          <ol class="builder-section-list" id="builder-section-list">${this.sectionsHtml()}</ol>
-          <label>Add section
-            <select id="builder-add-section">
-              <option value="" selected>Choose kind…</option>
-              ${this.kindOptions()}
-            </select>
-          </label>
-        </section>
+        <label>Prompt
+          <textarea id="builder-text" rows="4">${esc(this.state.text)}</textarea>
+        </label>
+        <label class="builder-raw"><input type="checkbox" id="builder-raw"${this.state.raw ? " checked" : ""}${rawEligible ? "" : " disabled"}> Raw</label>
+        <p class="field-hint" id="builder-raw-reason" role="status"${rawReason === "" ? " hidden" : ""}>${esc(rawReason)}</p>
         ${this.scheduledHtml()}
-        <label>Preset
-          <select id="builder-preset">${this.presetOptions()}</select>
-        </label>
-        <p class="preset-preview" id="builder-preset-preview">${esc(this.selectedPreset()?.preview ?? "")}</p>
-        <p class="field-error" id="builder-preset-error" role="alert"${this.errorAttr(this.state.presetError)}>${esc(this.state.presetError ?? "")}</p>
-        <fieldset class="builder-skills">
-          <legend>Skills</legend>
-          <div class="skill-list" id="builder-skills">${this.skillsHtml()}</div>
-        </fieldset>
-        <p class="field-error" id="builder-skills-error" role="alert"${this.errorAttr(this.state.skillsError)}>${esc(this.state.skillsError ?? "")}</p>
-        <label>Project
-          <select id="builder-project">${this.projectOptions()}</select>
-        </label>
-        <p class="field-error" id="builder-project-error" role="alert"${this.errorAttr(this.state.projectError)}>${esc(this.state.projectError ?? "")}</p>
-        <p class="sheet-error" id="builder-error" role="alert"${this.errorAttr(this.state.error)}>${esc(this.state.error ?? "")}</p>
-        <pre class="builder-preview" id="builder-composed" aria-live="polite"${this.state.preview === null ? " hidden" : ""}>${esc(this.state.preview ?? "")}</pre>
-        ${typedRowHtml(this.state.typed, this.state.draft)}
-        ${this.scheduleRowHtml()}
-        <div class="sheet-actions">
-          ${this.actionsHtml()}
-        </div>
+        <p class="sheet-error" id="builder-error" role="alert"${this.state.error === null ? " hidden" : ""}>${esc(this.state.error ?? "")}</p>
+        ${this.choiceHtml()}
+        ${this.micStatusHtml()}
         <p class="builder-status" id="builder-schedule-status" role="status"${this.state.scheduleStatus === null ? " hidden" : ""}>${esc(this.state.scheduleStatus ?? "")}</p>
       </form>`;
     this.wire();
-    this.syncSelects();
+    this.syncMic();
   }
 
-  // happy-dom (and some browsers) pick the first non-empty option from
-  // innerHTML; assign the current state explicitly so the UI is truthful.
-  private syncSelects(): void {
-    const body = this.body;
-    if (!body) {
+  // The mic beside Send: only behind the dictation gate (host stt, never
+  // a guest, MediaRecorder present). Guests never reach the composer at
+  // all; the flag keeps the gate testable and explicit.
+  private micHtml(): string {
+    if (!micVisible(this.catalog.stt, this.guest)) {
+      return "";
+    }
+    return `<button type="button" id="builder-mic" aria-label="Dictate with microphone">Mic</button>
+          <button type="button" id="builder-mic-cancel" hidden>Cancel</button>`;
+  }
+
+  private micStatusHtml(): string {
+    if (!micVisible(this.catalog.stt, this.guest)) {
+      return "";
+    }
+    return `<p class="builder-status" id="builder-mic-status" role="status" hidden></p>`;
+  }
+
+  private syncMic(): void {
+    if (this.body === null) {
       return;
     }
-    const preset = body.querySelector<HTMLSelectElement>("#builder-preset");
-    const project = body.querySelector<HTMLSelectElement>("#builder-project");
-    if (preset) {
-      preset.value = this.state.draft.preset ?? "";
+    const visible = micVisible(this.catalog.stt, this.guest);
+    this.micRendered = visible;
+    if (!visible) {
+      this.mic?.dispose();
+      this.mic = null;
+      return;
     }
-    if (project) {
-      project.value = this.state.draft.project ?? "";
+    if (this.mic === null) {
+      this.mic = new MicControl(
+        (req, mime, dataB64) => this.callbacks.onTranscribe?.(req, mime, dataB64) ?? false,
+      );
     }
-  }
-
-  private kindOptions(): string {
-    return SECTION_KINDS.map(
-      (kind) => `<option value="${kind}">${sectionLabel(kind)}</option>`,
-    ).join("");
-  }
-
-  private sectionsHtml(): string {
-    const sections = this.state.draft.sections;
-    return sections
-      .map((section, index) => {
-        const last = index === sections.length - 1;
-        return `
-          <li class="builder-section" data-index="${index}">
-            <label>Kind
-              <select class="section-kind" data-index="${index}">${this.kindOptions()}</select>
-            </label>
-            <label>Content
-              <textarea class="section-content" data-index="${index}" rows="3">${esc(section.content)}</textarea>
-            </label>
-            <div class="section-actions">
-              <button type="button" class="secondary section-up" data-index="${index}"${index === 0 ? " disabled" : ""}>Up</button>
-              <button type="button" class="secondary section-down" data-index="${index}"${last ? " disabled" : ""}>Down</button>
-              <button type="button" class="secondary section-remove" data-index="${index}">Remove</button>
-            </div>
-          </li>`;
-      })
-      .join("");
+    this.mic.bind({
+      button: this.body.querySelector<HTMLButtonElement>("#builder-mic"),
+      cancel: this.body.querySelector<HTMLButtonElement>("#builder-mic-cancel"),
+      status: this.body.querySelector<HTMLElement>("#builder-mic-status"),
+      input: this.body.querySelector<HTMLTextAreaElement>("#builder-text"),
+    });
   }
 
   // The session's pending schedules, once the list has loaded with
@@ -402,24 +377,44 @@ export class Builder {
         </section>`;
   }
 
-  // While scheduling, the Send button is gone: the date field sits above
-  // the actions and the only primary button schedules the prompt. While
-  // Send-as-typed is armed, Schedule is disabled: a typed line goes out
-  // now, never later.
-  private actionsHtml(): string {
-    if (!this.state.scheduleRow) {
-      const scheduleAttrs = this.state.typed
-        ? ` disabled title="${esc(TYPED_NO_SCHEDULE)}"`
-        : "";
+  // The Send choice dialog: Send now or Schedule, with the scheduling
+  // date row above the buttons once scheduling starts. While it is open,
+  // Send itself is gone, so the schedule path never sends immediately.
+  // Closed, the form holds only the one Send button. The mic sits beside
+  // Send in both states so dictation is one tap away.
+  private choiceHtml(): string {
+    if (!this.state.choiceOpen) {
       return `
-          <button type="button" class="secondary" id="builder-preview">Preview</button>
-          <button type="button" class="secondary" id="builder-schedule"${scheduleAttrs}>Schedule</button>
-          <button type="button" class="primary" id="builder-send">Send</button>`;
+        <div class="sheet-actions">
+          ${this.micHtml()}
+          <button type="button" class="primary" id="builder-send">Send</button>
+        </div>`;
     }
     return `
-          <button type="button" class="secondary" id="builder-preview">Preview</button>
-          <button type="button" class="secondary" id="builder-schedule-dismiss">Back</button>
-          <button type="button" class="primary" id="builder-schedule-confirm">${esc(this.scheduleConfirmLabel())}</button>`;
+        <div class="builder-choice" id="builder-choice" role="dialog" aria-label="Send or schedule">
+          ${this.scheduleRowHtml()}
+          <div class="sheet-actions">
+            ${this.micHtml()}
+            ${this.choiceActionsHtml()}
+          </div>
+        </div>`;
+  }
+
+  // The choice buttons: Send now and Schedule side by side, then only the
+  // schedule confirm once scheduling starts (no immediate-send button
+  // while active). While raw is on, scheduling is disabled: a raw line
+  // goes out now, never later.
+  private choiceActionsHtml(): string {
+    if (!this.state.scheduleRow) {
+      const scheduleAttrs = this.state.raw ? ` disabled title="${esc(TYPED_NO_SCHEDULE)}"` : "";
+      return `
+          <button type="button" class="primary" id="builder-send-now">Send now</button>
+          <button type="button" class="secondary" id="builder-schedule"${scheduleAttrs}>Schedule</button>
+          <button type="button" class="secondary" id="builder-choice-back">Back</button>`;
+    }
+    return `
+          <button type="button" class="primary" id="builder-schedule-confirm">${esc(this.scheduleConfirmLabel())}</button>
+          <button type="button" class="secondary" id="builder-choice-back">Back</button>`;
   }
 
   // The confirm label names the delivery time in the device's own time
@@ -456,83 +451,8 @@ export class Builder {
           <label>When
             <input type="datetime-local" id="builder-schedule-at" value="${preset}" min="${toLocalInputValue(now)}">
           </label>
-          <p class="field-error" id="builder-schedule-error" role="alert"${this.errorAttr(this.state.error)}>${esc(this.state.error ?? "")}</p>
+          <p class="field-error" id="builder-schedule-error" role="alert"${this.state.error === null ? " hidden" : ""}>${esc(this.state.error ?? "")}</p>
         </div>`;
-  }
-
-  private presetOptions(): string {
-    const presets = this.catalog.presets;
-    const selected = this.state.draft.preset ?? "";
-    const head = `<option value=""${selected === "" ? " selected" : ""}>No preset</option>`;
-    const options = presets.map(
-      (preset) =>
-        `<option value="${esc(preset.name)}"${preset.name === selected ? " selected" : ""}>${esc(preset.name)}</option>`,
-    );
-    // A preset the draft still carries but the host no longer lists stays
-    // visible (like an unknown skill), so the picker shows what Send will
-    // send and choosing "No preset" can clear it.
-    if (selected !== "" && !presets.some((preset) => preset.name === selected)) {
-      options.push(
-        `<option value="${esc(selected)}" selected>${esc(selected)} (not in catalog)</option>`,
-      );
-    }
-    return head + options.join("");
-  }
-
-  // Skills from the catalog plus any the draft still carries, so a skill
-  // the host no longer lists can still be seen and unchecked.
-  private skillOptions(): { name: string; label: string; checked: boolean }[] {
-    const options: { name: string; label: string; checked: boolean }[] = [];
-    for (const skill of this.catalog.skills) {
-      options.push({
-        name: skill.name,
-        label: skill.label,
-        checked: this.state.draft.skills.includes(skill.name),
-      });
-    }
-    const known = new Set(options.map((option) => option.name));
-    for (const name of this.state.draft.skills) {
-      if (!known.has(name)) {
-        options.push({ name, label: name, checked: true });
-      }
-    }
-    return options;
-  }
-
-  private skillsHtml(): string {
-    return this.skillOptions()
-      .map(
-        (option) =>
-          `<label class="skill"><input type="checkbox" class="builder-skill" value="${esc(option.name)}"${option.checked ? " checked" : ""}> ${esc(option.label)}</label>`,
-      )
-      .join("");
-  }
-
-  private projectOptions(): string {
-    const projects = this.catalog.projects;
-    const selected = this.state.draft.project ?? "";
-    const head = `<option value=""${selected === "" ? " selected" : ""}>No project</option>`;
-    const options = projects.map(
-      (project) =>
-        `<option value="${esc(project.name)}"${project.name === selected ? " selected" : ""}>${esc(project.name)}</option>`,
-    );
-    // Same as the preset: a project the catalog dropped stays visible so the
-    // picker never claims "No project" while the draft still sends one.
-    if (selected !== "" && !projects.some((project) => project.name === selected)) {
-      options.push(
-        `<option value="${esc(selected)}" selected>${esc(selected)} (not in catalog)</option>`,
-      );
-    }
-    return head + options.join("");
-  }
-
-  private selectedPreset() {
-    const name = this.state.draft.preset;
-    return name === undefined ? null : this.catalog.findPreset(name);
-  }
-
-  private errorAttr(message: string | null): string {
-    return message === null ? " hidden" : "";
   }
 
   private wire(): void {
@@ -545,104 +465,50 @@ export class Builder {
       // While scheduling, the keyboard submits a schedule, never a send.
       if (this.state.scheduleRow) {
         this.confirmSchedule();
+      } else if (this.state.choiceOpen) {
+        this.sendNow();
       } else {
-        this.send();
+        this.openChoice();
       }
     });
-    // The Add menu is a picker like the preset's: choosing a kind appends
-    // a section titled with that kind, and the re-render resets the menu.
-    // The menu's options constrain the value, so only "" needs a guard.
-    body.querySelector<HTMLSelectElement>("#builder-add-section")?.addEventListener("change", (ev) => {
-      const kind = (ev.target as HTMLSelectElement).value;
-      if (kind === "") {
-        return;
+    body.querySelector<HTMLTextAreaElement>("#builder-text")?.addEventListener("input", (ev) => {
+      this.state.text = (ev.target as HTMLTextAreaElement).value;
+      if (!isSingleLine(this.state.text)) {
+        this.state.raw = false;
       }
-      this.state.draft = addSection(this.state.draft, kind as SectionKind);
       this.save();
-      this.invalidatePreview();
+      this.syncRawRow();
+    });
+    body.querySelector("#builder-raw")?.addEventListener("change", () => {
+      const box = body.querySelector<HTMLInputElement>("#builder-raw");
+      const armed = box?.checked === true && isSingleLine(this.state.text);
+      this.state.raw = armed;
+      if (armed) {
+        // Raw and scheduling exclude each other: a raw line goes out now,
+        // never later.
+        this.state.scheduleRow = false;
+      }
+      this.save();
       this.render();
     });
-    for (const button of body.querySelectorAll<HTMLButtonElement>(".section-up, .section-down")) {
-      button.addEventListener("click", () => {
-        const index = Number(button.dataset.index);
-        const delta = button.classList.contains("section-up") ? -1 : 1;
-        this.state.draft = moveSection(this.state.draft, index, delta);
-        this.save();
-        this.invalidatePreview();
-        this.render();
-      });
-    }
-    for (const button of body.querySelectorAll<HTMLButtonElement>(".section-remove")) {
-      button.addEventListener("click", () => {
-        this.state.draft = removeSection(this.state.draft, Number(button.dataset.index));
-        this.save();
-        this.invalidatePreview();
-        this.render();
-      });
-    }
-    // The kind selects carry no `selected` marker: happy-dom only honors
-    // it on the first options, so each select takes its kind — derived
-    // from the section's title — by assignment (in document order, the
-    // sections' order) and reports changes back through the same index.
-    body.querySelectorAll<HTMLSelectElement>(".section-kind").forEach((select, index) => {
-      select.value = kindFromTitle(this.state.draft.sections[index].title);
-      select.addEventListener("change", () => {
-        this.state.draft = updateSection(this.state.draft, index, { title: select.value });
-        this.save();
-        this.invalidatePreview();
-      });
-    });
-    for (const area of body.querySelectorAll<HTMLTextAreaElement>(".section-content")) {
-      area.addEventListener("input", () => {
-        this.state.draft = updateSection(this.state.draft, Number(area.dataset.index), {
-          content: area.value,
-        });
-        this.save();
-        this.invalidatePreview();
-      });
-    }
-    body.querySelector<HTMLSelectElement>("#builder-preset")?.addEventListener("change", (ev) => {
-      this.state.draft = setPreset(this.state.draft, (ev.target as HTMLSelectElement).value);
-      this.save();
-      this.invalidatePreview();
-      const preview = body.querySelector<HTMLElement>("#builder-preset-preview");
-      if (preview) {
-        preview.textContent = this.selectedPreset()?.preview ?? "";
-      }
-    });
-    for (const box of body.querySelectorAll<HTMLInputElement>(".builder-skill")) {
-      box.addEventListener("change", () => {
-        this.state.draft = setSkill(this.state.draft, box.value, box.checked);
-        this.save();
-        this.invalidatePreview();
-      });
-    }
-    body.querySelector<HTMLSelectElement>("#builder-project")?.addEventListener("change", (ev) => {
-      this.state.draft = setProject(this.state.draft, (ev.target as HTMLSelectElement).value);
-      this.save();
-      this.invalidatePreview();
-    });
-    body.querySelector("#builder-preview")?.addEventListener("click", () => this.preview());
-    body.querySelector("#builder-send")?.addEventListener("click", () => this.send());
+    body.querySelector("#builder-send")?.addEventListener("click", () => this.openChoice());
+    body.querySelector("#builder-send-now")?.addEventListener("click", () => this.sendNow());
     body.querySelector("#builder-schedule")?.addEventListener("click", () => {
+      if (this.state.raw) {
+        return;
+      }
+      // Scheduling and raw exclude each other: opening the row disarms raw.
+      this.state.raw = false;
       this.state.scheduleRow = true;
-      // Scheduling and Send-as-typed exclude each other: opening the row
-      // disarms the one-shot choice.
-      this.state.typed = false;
       this.render();
       body.querySelector<HTMLInputElement>("#builder-schedule-at")?.focus();
     });
-    body.querySelector("#builder-typed")?.addEventListener("change", () => {
-      const box = body.querySelector<HTMLInputElement>("#builder-typed");
-      const armed = box?.checked === true && typedLine(this.state.draft) !== null;
-      this.state.typed = armed;
-      if (armed) {
+    body.querySelector("#builder-choice-back")?.addEventListener("click", () => {
+      if (this.state.scheduleRow) {
         this.state.scheduleRow = false;
+      } else {
+        this.state.choiceOpen = false;
       }
-      this.render();
-    });
-    body.querySelector("#builder-schedule-dismiss")?.addEventListener("click", () => {
-      this.state.scheduleRow = false;
       this.render();
     });
     body.querySelector("#builder-schedule-confirm")?.addEventListener("click", () => this.confirmSchedule());
@@ -655,67 +521,69 @@ export class Builder {
     }
   }
 
-  // The composed text describes the draft it came from; any edit makes it
-  // stale, so drop it (and any compose still in flight) instead of showing
-  // the wrong prompt. Every edit path lands here, so the typed row stays
-  // truthful without a focus-dropping repaint.
-  private invalidatePreview(): void {
-    this.clearErrors();
-    this.state.preview = null;
-    this.state.previewReq = null;
-    const pre = this.body?.querySelector<HTMLElement>("#builder-composed");
-    if (pre) {
-      pre.textContent = "";
-      pre.hidden = true;
+  // Patch the raw row in place after a keystroke: the checkbox follows
+  // eligibility (disarming a choice the text no longer qualifies for)
+  // without a focus-dropping repaint.
+  private syncRawRow(): void {
+    const body = this.body;
+    if (!body) {
+      return;
     }
-    this.state.typed = syncTypedRow(this.body, this.state.draft, this.state.typed);
+    const eligible = isSingleLine(this.state.text);
+    const box = body.querySelector<HTMLInputElement>("#builder-raw");
+    if (box) {
+      box.checked = this.state.raw;
+      box.disabled = !eligible;
+    }
+    const reason = body.querySelector<HTMLElement>("#builder-raw-reason");
+    if (reason) {
+      const text = eligible ? "" : "Raw takes a single line.";
+      reason.textContent = text;
+      reason.hidden = text === "";
+    }
   }
 
-  private preview(): void {
-    this.clearErrors();
-    const req = newReqId();
-    this.state.previewReq = req;
-    if (!this.callbacks.onCompose(wireDraft(this.state.draft), req)) {
-      this.state.previewReq = null;
-      this.state.error = "Not connected";
+  private openChoice(): void {
+    this.state.error = null;
+    this.state.choiceOpen = true;
+    this.render();
+  }
+
+  // With raw on the line goes out through the input frame with one
+  // carriage return — no paste envelope, so a slash command runs. With
+  // raw off the text goes out as the plain-text prompt draft. A blank
+  // draft sends nothing.
+  private sendNow(): void {
+    this.state.error = null;
+    if (this.state.text.trim() === "") {
+      this.state.error = "Write something first.";
       this.renderErrors();
+      return;
     }
-  }
-
-  // With Send-as-typed armed the line goes out through the input frame
-  // with one carriage return — no paste envelope, so a slash command runs.
-  // One shot either way: after the send the builder is back on the normal
-  // send, the draft kept (the input frame consumes no draft).
-  private send(): void {
-    this.clearErrors();
     const req = newReqId();
-    if (this.state.typed) {
-      const line = typedLine(this.state.draft);
-      this.state.typed = false;
-      if (line === null) {
-        this.render();
-        return;
-      }
-      if (!this.callbacks.onSendTyped(`${line}\r`, req)) {
+    if (this.state.raw) {
+      if (!this.callbacks.onSendTyped(`${this.state.text}\r`, req)) {
         this.state.error = "Not connected";
         this.renderErrors();
+        return;
       }
-      this.render();
+      this.clear();
+      this.close();
       return;
     }
     this.state.sendReq = req;
-    if (!this.callbacks.onSend(wireDraft(this.state.draft), req)) {
+    if (!this.callbacks.onSend(composerDraft(this.state.text), req)) {
       this.state.sendReq = null;
       this.state.error = "Not connected";
       this.renderErrors();
     }
   }
 
-  // Confirm schedules the wire draft for the row's local time, sent as
-  // UTC. An empty, unreadable or past value is the sheet's plain error
+  // Confirm schedules the composer's text for the row's local time, sent
+  // as UTC. An empty, unreadable or past value is the sheet's plain error
   // and sends nothing.
   private confirmSchedule(): void {
-    this.clearErrors();
+    this.state.error = null;
     const input = this.body?.querySelector<HTMLInputElement>("#builder-schedule-at");
     const value = input?.value ?? "";
     const at = value === "" ? Number.NaN : new Date(value).getTime();
@@ -731,7 +599,9 @@ export class Builder {
     }
     const req = newReqId();
     this.state.scheduleReq = req;
-    if (!this.callbacks.onSchedule(wireDraft(this.state.draft), new Date(value).toISOString(), req)) {
+    if (
+      !this.callbacks.onSchedule(composerDraft(this.state.text), new Date(value).toISOString(), req)
+    ) {
       this.state.scheduleReq = null;
       this.state.error = "Not connected";
       this.renderErrors();
@@ -742,7 +612,7 @@ export class Builder {
     if (scheduleId === "") {
       return;
     }
-    this.clearErrors();
+    this.state.error = null;
     const req = newReqId();
     this.state.cancelReq = { req, scheduleId };
     if (!this.callbacks.onScheduledCancel(scheduleId, req)) {
@@ -763,18 +633,7 @@ export class Builder {
     }
   }
 
-  private clearErrors(): void {
-    this.state.error = null;
-    this.state.presetError = null;
-    this.state.skillsError = null;
-    this.state.projectError = null;
-    this.renderErrors();
-  }
-
   private renderErrors(): void {
-    this.setError("builder-preset-error", this.state.presetError);
-    this.setError("builder-skills-error", this.state.skillsError);
-    this.setError("builder-project-error", this.state.projectError);
     this.setError("builder-error", this.state.error);
     // The date field carries the same message, so an empty or past time
     // reads as an error where it was picked.

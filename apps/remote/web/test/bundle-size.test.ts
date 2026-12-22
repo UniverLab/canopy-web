@@ -305,6 +305,37 @@ const SHELF_INLINE_BUDGET = 3_072;
  * the main bundle. The deterministic gate measures the true delta.
  */
 const PUSH_BUDGET = 6_144;
+/**
+ * Allowance for the home status/config section (the status card, its copy
+ * wiring and its styles ride the main bundle). Added in the feature commit
+ * like PUSH_BUDGET — the deterministic gate measures the true delta.
+ */
+const HOST_STATUS_BUDGET = 1_024;
+/**
+ * Allowance for the union-shelf fixes (the arrival badge, the reconnect
+ * resume, the retry button, the mosaic/list toggle and its stylesheet, the
+ * unique batch names and the eager small-file preview): added in the
+ * feature commit like PUSH_BUDGET — the deterministic gate measures the
+ * true delta.
+ */
+const SHELF_UNION_BUDGET = 3_072;
+/**
+ * Allowance for the logged-out theatrical product home and its four local
+ * fixture demos (home-demo.ts + home-demo.css): measured +1 884 B gzip over
+ * the previous allowance (main 203 426 vs 201 542), well under the spec's
+ * 12 KiB gzip limit.
+ */
+const HOME_DEMO_BUDGET = 4_096;
+/**
+ * Allowance for the mobile quick-input and dictation spec (the transcribe
+ * and transcribed frames, the MediaRecorder capture with its 120 s cap
+ * and 2 MiB guard, the quick-input bar with its Send path, and the mic
+ * beside Send here and in the Prompt Builder): added in the feature
+ * commit like HOME_DEMO_BUDGET — the controller, the bar and their
+ * styles all ride the main bundle. The deterministic gate measures the
+ * true delta.
+ */
+const DICTATION_BUDGET = 6_144;
 /** The budget the lazy guest chunk is allowed, gzip bytes of JS. */
 const GUEST_BUDGET = 6_144;
 /**
@@ -450,7 +481,11 @@ describe("the remote's bundle", () => {
         SESSION_MENU_BUDGET +
         SIGNIN_BUTTON_BUDGET +
         SHELF_INLINE_BUDGET +
-        PUSH_BUDGET,
+        PUSH_BUDGET +
+        HOST_STATUS_BUDGET +
+        SHELF_UNION_BUDGET +
+        HOME_DEMO_BUDGET +
+        DICTATION_BUDGET,
     );
     expect(guestJs, JSON.stringify(report)).toBeLessThanOrEqual(GUEST_BUDGET + GUEST_INVITE_BUDGET + TAIL_PIN_BUDGET);
     expect(editorJs, JSON.stringify(report)).toBeLessThanOrEqual(EDITOR_BUDGET);

@@ -19,6 +19,7 @@ function stubShelf(overrides: Partial<ShelfHandle> = {}): ShelfHandle & { starte
       started.push(files);
     },
     cancelUpload: () => {},
+    retryUpload: () => {},
     takeAttachment: () => null,
     ...overrides,
     started,
@@ -117,6 +118,48 @@ describe("terminal pane text paste", () => {
     root.dispatchEvent(imagePasteEvent(file));
     expect(shelf.started).toEqual([[file]]);
     expect(typed).toEqual([]);
+  });
+
+  it("retries a failed upload from the tray without reselecting", () => {
+    const typed: string[] = [];
+    const retried: string[] = [];
+    const shelf = stubShelf({
+      uploads: () => [
+        {
+          id: "u1",
+          name: "a.txt",
+          size: 10,
+          status: "error",
+          progress: 0.5,
+          error: "gone",
+          fileId: null,
+          path: null,
+          taken: false,
+        },
+      ],
+      retryUpload: (id: string) => {
+        retried.push(id);
+      },
+    });
+    const root = document.createElement("div");
+    root.className = "session-view";
+    const tray = document.createElement("div");
+    tray.className = "upload-tray";
+    tray.id = "upload-tray";
+    root.append(tray);
+    document.body.appendChild(root);
+    mountUploads({
+      root,
+      shelf,
+      sessionId: () => "s1",
+      typeText: (text) => typed.push(text),
+      bracketedPasteOn: () => false,
+    });
+    const retry = root.querySelector<HTMLButtonElement>(".upload-retry");
+    expect(retry?.textContent).toBe("Retry");
+    expect(retry?.getAttribute("aria-label")).toBe("Retry upload of a.txt");
+    retry?.click();
+    expect(retried).toEqual(["u1"]);
   });
 
   it("pastes on Ctrl+V through the clipboard, without a carriage return", async () => {

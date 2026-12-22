@@ -63,6 +63,8 @@ export interface Catalog {
   projects: CatalogProject[];
   presets: CatalogPreset[];
   skills: CatalogSkill[];
+  /** True when the host transcribes browser audio (its own BYO STT); missing means no. */
+  stt?: boolean;
 }
 
 // A prompt draft is what the Prompt Builder sends; the host turns it into
@@ -338,6 +340,8 @@ export function parseCatalog(frame: unknown): Catalog | null {
     projects: collect(frame.projects, parseProject),
     presets: collect(frame.presets, parsePreset),
     skills: collect(frame.skills, parseSkill),
+    // A host without the flag means unsupported: only an explicit true lands.
+    ...(frame.stt === true ? { stt: true as const } : {}),
   };
 }
 
@@ -353,6 +357,23 @@ export function parseSpawned(frame: unknown): { req: string; id: string } | null
 
 export function parseComposed(frame: unknown): { req: string; text: string } | null {
   if (frameType(frame) !== "composed" || !isRecord(frame)) {
+    return null;
+  }
+  if (typeof frame.req !== "string" || typeof frame.text !== "string") {
+    return null;
+  }
+  return { req: frame.req, text: frame.text };
+}
+
+// Browser dictation over the E2E DataChannel: the device sends its captured
+// audio and the host answers `transcribed{req,text}` from its own BYO STT.
+// No Worker audio traffic — the bytes never leave the peer-to-peer channel.
+export function encodeTranscribe(req: string, mime: string, dataB64: string): string {
+  return JSON.stringify({ t: "transcribe", req, mime, data_b64: dataB64 });
+}
+
+export function parseTranscribed(frame: unknown): { req: string; text: string } | null {
+  if (frameType(frame) !== "transcribed" || !isRecord(frame)) {
     return null;
   }
   if (typeof frame.req !== "string" || typeof frame.text !== "string") {
@@ -747,6 +768,8 @@ export {
   parsePushKey,
   parsePushPayload,
 } from "./push-protocol.js";
+export { parseNotify } from "./notify-protocol.js";
+export type { NotifyEvent, NotifyKind } from "./notify-protocol.js";
 export type { PushKind, PushPayload } from "./push-protocol.js";
 export type {
   GraphControlAction,

@@ -165,6 +165,59 @@ describe("upload queue", () => {
     expect(frames.filter((frame) => frame.t === "shelf_put_begin")).toHaveLength(3);
   });
 
+  it("names a batch's same-named files uniquely, case-insensitively", async () => {
+    const { queue } = harness();
+    queue.add(
+      [
+        fileOf(bytesOf(10), "a.txt", "text/plain"),
+        fileOf(bytesOf(10), "a.txt", "text/plain"),
+        fileOf(bytesOf(10), "A.TXT", "text/plain"),
+        fileOf(bytesOf(10), "photo.png", "image/png"),
+        fileOf(bytesOf(10), "photo.png", "image/png"),
+        fileOf(bytesOf(10), "README", "text/plain"),
+        fileOf(bytesOf(10), "README", "text/plain"),
+      ],
+      null,
+    );
+    await settle();
+    expect(queue.views().map((view) => view.name)).toEqual([
+      "a.txt",
+      "a (2).txt",
+      "A (3).TXT",
+      "photo.png",
+      "photo (2).png",
+      "README",
+      "README (2)",
+    ]);
+  });
+
+  it("retries a dropped upload with the same sha without reselecting", async () => {
+    const { queue, frames } = harness();
+    queue.add([fileOf(bytesOf(100), "a.txt", "text/plain")], "s1");
+    await settle();
+    const begin = frames[0];
+    expect(begin?.t).toBe("shelf_put_begin");
+    const id = queue.views()[0]?.id ?? "";
+    expect(queue.handleError({ req: begin?.req ?? "", code: "gone", message: "drop" })).toBe(true);
+    expect(queue.views()[0]?.status).toBe("error");
+
+    queue.retry(id);
+    await settle();
+    expect(queue.views()[0]?.status).toBe("waiting");
+    const retry = frames[frames.length - 1];
+    expect(retry?.t).toBe("shelf_put_begin");
+    // The same file, the same digest: nothing is re-hashed or re-picked.
+    expect(retry?.req).not.toBe(begin?.req);
+    expect(retry?.sha256).toBe(begin?.sha256);
+    expect(retry?.name).toBe("a.txt");
+
+    // The retried begin answers and the upload flows again.
+    queue.handleReady({ req: retry?.req ?? "", file_id: "u2" });
+    expect(frames.some((frame) => frame.t === "shelf_put_part" && frame.file_id === "u2")).toBe(
+      true,
+    );
+  });
+
   it("aborts a begun upload and honours refusals", async () => {
     const { queue, frames } = harness();
     queue.add([fileOf(bytesOf(100), "a.txt", "text/plain")], null);

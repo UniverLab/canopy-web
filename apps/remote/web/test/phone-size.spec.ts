@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // The phone's owned size against the fake host: opening a session asserts
-// the phone width (50 columns) with the rows that fill the panel, a
+// the phone width (40 columns) with the rows that fill the panel, a
 // rotation re-sends the refitted rows, and leaving releases the size. The
-// host's resized frame is followed at the fitted scale with no answer
-// back; the next tap, key or slider move takes the phone's size back. A
+// host's resized frame is followed in place with no answer back; the next
+// tap, key, button press or slider move takes the phone's size back. A
 // guest never sends a size at all.
 import { expect, test } from "@playwright/test";
 
@@ -81,11 +81,11 @@ test("asserts the phone width with the fitted rows on open", async ({ page }) =>
   await expect(slider).toHaveAttribute("min", "40");
   await expect(slider).toHaveAttribute("max", "120");
   await expect(slider).toHaveAttribute("step", "5");
-  await expect(slider).toHaveValue("50");
+  await expect(slider).toHaveValue("40");
   // Opening sends the phone width with the rows that fill the panel.
   await expect.poll(() => resizesSent(page).then((sent) => sent.length)).toBe(1);
   const [asserted] = await resizesSent(page);
-  expect(asserted!.cols).toBe(50);
+  expect(asserted!.cols).toBe(40);
   expect(asserted!.rows).toBeGreaterThanOrEqual(5);
   // The local terminal took that grid at the fitted scale: no sideways
   // scroll on the pane or the page.
@@ -103,17 +103,49 @@ test("asserts the phone width with the fitted rows on open", async ({ page }) =>
   // The terminal fills the phone: the size row ends at the viewport's
   // bottom, with no empty band below the last control.
   await expect.poll(() => bottomGap(page).then(({ gap }) => gap)).toBeLessThanOrEqual(2);
-  // Zooming in magnifies the rendering but never moves the asserted size.
+  // Legible without pinch-zoom: each of the 40 columns is wide enough to
+  // read, and the resize buttons keep 44 px touch targets.
+  const glyphWidth = await page.evaluate(() => {
+    const fit = document.querySelector(".term-fit") as HTMLElement;
+    const host = document.querySelector(".term-host") as HTMLElement & {
+      __xterm?: { cols: number };
+    };
+    return fit.clientWidth / (host.__xterm?.cols ?? 0);
+  });
+  expect(glyphWidth).toBeGreaterThanOrEqual(8);
+  for (const id of ["#term-zoom-in", "#term-zoom-out"]) {
+    const box = await page.locator(id).boundingBox();
+    expect(box?.width).toBeGreaterThanOrEqual(44);
+    expect(box?.height).toBeGreaterThanOrEqual(44);
+  }
+  // The + button widens the PTY instead of scaling: a resize frame goes
+  // out, the local terminal takes the new grid, and the page still does
+  // not scroll sideways.
   await page.locator("#term-zoom-in").click();
-  await expect(page.locator(".term-fit")).not.toHaveAttribute("data-scale", "1");
-  await page.waitForTimeout(400);
-  expect(await resizesSent(page)).toHaveLength(1);
+  await expect.poll(() => resizesSent(page).then((sent) => sent.length)).toBe(2);
+  const widened = await resizesSent(page).then((sent) => sent.at(-1));
+  expect(widened!.cols).toBe(50);
+  expect(widened!.rows).toBeGreaterThanOrEqual(5);
+  await expect.poll(() => termState(page)).toMatchObject({ ...widened! });
+  const refit = await page.evaluate(() => {
+    const pane = document.querySelector(".term-pane") as HTMLElement;
+    const doc = document.scrollingElement ?? document.documentElement;
+    return {
+      paneOverflow: pane.scrollWidth - pane.clientWidth,
+      pageOverflow: doc.scrollWidth - doc.clientWidth,
+    };
+  });
+  expect(refit.paneOverflow).toBeLessThanOrEqual(1);
+  expect(refit.pageOverflow).toBeLessThanOrEqual(1);
+  // …and the − button narrows it back to the phone default.
+  await page.locator("#term-zoom-out").click();
+  await expect.poll(() => resizesSent(page).then((sent) => sent.length)).toBe(3);
   // A reload mounts and asserts again with the remembered width.
   await page.reload();
   await page.locator('[data-session="smoke"]').click();
   await expect.poll(() => resizesSent(page).then((sent) => sent.length)).toBeGreaterThan(0);
-  expect(await resizesSent(page).then((sent) => sent.at(-1))).toMatchObject({ cols: 50 });
-  await expect(page.locator("#term-size-scale")).toHaveValue("50");
+  expect(await resizesSent(page).then((sent) => sent.at(-1))).toMatchObject({ cols: 40 });
+  await expect(page.locator("#term-size-scale")).toHaveValue("40");
 });
 
 test("a rotation resends the refitted rows at the phone width", async ({ page }) => {

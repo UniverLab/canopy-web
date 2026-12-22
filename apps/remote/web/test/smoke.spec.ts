@@ -178,24 +178,25 @@ test("shows all eleven keys inside the viewport at 360x640", async ({ page }) =>
       return { x: r.x, y: r.y, width: r.width, height: r.height, right: r.right, bottom: r.bottom };
     }),
   );
-  // Two full rows: six keys up top, and four plus the double-wide Paste
-  // below, every one a touch target in view.
-  const rows = [...new Set(boxes.map((box) => Math.round(box.y)))].sort((a, b) => a - b);
-  expect(rows).toHaveLength(2);
-  const first = boxes.filter((box) => Math.round(box.y) === rows[0]);
-  const second = boxes.filter((box) => Math.round(box.y) === rows[1]);
-  expect(first).toHaveLength(6);
-  expect(second).toHaveLength(5);
-  for (const row of [first, second.slice(0, 4)]) {
-    for (const box of row) {
-      expect(Math.abs(box.width - row[0]!.width)).toBeLessThanOrEqual(1);
-    }
-  }
-  // Paste spans two columns: about twice a single key plus one gap.
-  const single = second[0]!.width;
-  const paste = second[4]!.width;
-  expect(paste).toBeGreaterThan(single * 1.5);
-  expect(paste).toBeLessThan(single * 2.5);
+  // Two clusters side by side: the editing keys on the left (Esc, Tab,
+  // Shift, Ctrl) and the inverted-T arrow block with Backspace, Enter and
+  // Paste on the right — every one a touch target in view.
+  const leftKeys = await page
+    .locator("#keybar .kc-left .key")
+    .evaluateAll((els) => els.map((el) => el.getAttribute("data-key")));
+  expect(leftKeys).toEqual(["esc", "tab", "shift", "ctrl"]);
+  const rightKeys = await page
+    .locator("#keybar .kc-right .key")
+    .evaluateAll((els) => els.map((el) => el.getAttribute("data-key")));
+  expect(rightKeys).toEqual(["up", "left", "down", "right", "backspace", "enter", "paste"]);
+  const clusters = await page.locator("#keybar > div").evaluateAll((els) =>
+    els.map((el) => {
+      const r = el.getBoundingClientRect();
+      return { right: r.right, left: r.left };
+    }),
+  );
+  expect(clusters).toHaveLength(2);
+  expect(clusters[0]!.right).toBeLessThanOrEqual(clusters[1]!.left + 1);
   for (const box of boxes) {
     expect(box.width).toBeGreaterThanOrEqual(44);
     expect(box.height).toBeGreaterThanOrEqual(44);
@@ -270,7 +271,13 @@ for (const viewport of [
     const shot = await page.screenshot({ path: testInfo.outputPath(`stage-${viewport.label}.png`) });
     await testInfo.attach(`stage-${viewport.label}`, { body: shot, contentType: "image/png" });
   });
+}
 
+for (const viewport of [
+  { label: "360x640", width: 360, height: 640 },
+  { label: "390x844", width: 390, height: 844 },
+  { label: "1440x900", width: 1440, height: 900 },
+] as const) {
   test(`links home from the header banner at ${viewport.label}`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     // The session view carries no header; the menu's Home entry returns to
@@ -278,20 +285,33 @@ for (const viewport of [
     await page.locator("#session-menu").click();
     await page.locator("#session-menu-home").click();
     await expect(page.locator("main.sessions")).toBeVisible();
-    // The header banner: an SVG on a fixed grid, one line group per art
-    // line, named for assistive tech; no header link points at the
-    // Canopy landing.
+    // The header banner: Canopy's 10-line SVG on a fixed grid (decorative)
+    // paired with a visually hidden title and the lowercase "remote" tag
+    // left-aligned beneath the art.
     const home = page.locator(".topbar #brand-home");
     await expect(home).toHaveAttribute("aria-label", "Canopy remote, home");
-    const banner = home.locator("svg.look-banner-header");
-    await expect(banner).toHaveAttribute("role", "img");
-    await expect(banner).toHaveAttribute("aria-label", "Canopy remote");
-    await expect(home.locator(".look-banner-line")).toHaveCount(11);
+    const banner = home.locator("svg.look-banner-header.look-banner-header-canopy");
+    await expect(banner).toHaveAttribute("aria-hidden", "true");
+    await expect(home.locator(".look-banner-vh")).toHaveText("Canopy Remote");
+    const tag = home.locator(".brand-remote-tag");
+    await expect(tag).toHaveText("remote");
+    await expect(home.locator(".look-banner-line")).toHaveCount(10);
     await expect(page.locator(".topbar a[href*='univerlab.org/canopy']")).toHaveCount(0);
-    // About 160 px tall on desktop, 96 px on the phone.
+    // About 145 px tall on desktop, 87 px on the phone.
     const art = await banner.boundingBox();
+    const tagBox = await tag.boundingBox();
     expect(art).not.toBeNull();
-    expect(Math.abs((art?.height ?? 0) - (viewport.width < 640 ? 96 : 160))).toBeLessThanOrEqual(5);
+    expect(tagBox).not.toBeNull();
+    expect(Math.abs((art?.height ?? 0) - (viewport.width < 640 ? 87 : 145))).toBeLessThanOrEqual(6);
+    expect(Math.abs((tagBox?.x ?? 0) - (art?.x ?? 0))).toBeLessThanOrEqual(2);
+    expect(tagBox?.y ?? 0).toBeGreaterThanOrEqual((art?.y ?? 0) + (art?.height ?? 0) - 1);
+    const tagStyle = await tag.evaluate((el) => {
+      const s = getComputedStyle(el);
+      return { fontFamily: s.fontFamily, fontWeight: s.fontWeight, textAlign: s.textAlign };
+    });
+    expect(tagStyle.fontFamily).toContain("Old Standard TT");
+    expect(tagStyle.fontWeight).toBe("400");
+    expect(tagStyle.textAlign).toBe("left");
     // No body banner anywhere; the sessions start under the header.
     await expect(page.locator("main .look-banner")).toHaveCount(0);
     // The banner goes home to the sessions list.
@@ -300,9 +320,14 @@ for (const viewport of [
     await expect(page.locator("main .look-banner")).toHaveCount(0);
     const fit = await page.evaluate(() => {
       const el = document.scrollingElement ?? document.documentElement;
-      return el.scrollWidth - el.clientWidth;
+      const bar = document.querySelector(".topbar") as HTMLElement;
+      return {
+        docOverflow: el.scrollWidth - el.clientWidth,
+        barOverflow: bar.scrollWidth - bar.clientWidth,
+      };
     });
-    expect(fit).toBeLessThanOrEqual(1);
+    expect(fit.docOverflow).toBeLessThanOrEqual(0);
+    expect(fit.barOverflow).toBeLessThanOrEqual(0);
     const shot = await page.screenshot({ path: testInfo.outputPath(`banner-${viewport.label}.png`) });
     await testInfo.attach(`banner-${viewport.label}`, { body: shot, contentType: "image/png" });
   });
@@ -431,16 +456,16 @@ test("stacks the banner over a centred chips row at 1280x900", async ({ page }) 
   expect(layout.overflow).toBeLessThanOrEqual(1);
 });
 
-test("puts the Content textarea full width in its card", async ({ page }, testInfo) => {
+test("puts the composer textarea full width in the form", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.locator("#term-builder").click();
   await expect(page.locator("#builder-form")).toBeVisible();
   const measured = await page.evaluate(() => {
-    const card = document.querySelector(".builder-section") as HTMLElement;
-    const area = document.querySelector(".section-content") as HTMLTextAreaElement;
-    const style = getComputedStyle(card);
+    const form = document.querySelector("#builder-form") as HTMLElement;
+    const area = document.querySelector("#builder-text") as HTMLTextAreaElement;
+    const style = getComputedStyle(form);
     const contentWidth =
-      card.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      form.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
     return { contentWidth, areaWidth: area.getBoundingClientRect().width };
   });
   expect(Math.abs(measured.areaWidth - measured.contentWidth)).toBeLessThanOrEqual(1);
@@ -448,67 +473,49 @@ test("puts the Content textarea full width in its card", async ({ page }, testIn
   await testInfo.attach("builder-390x844", { body: shot, contentType: "image/png" });
 });
 
-test("builder picks sections by kind at 390x844", async ({ page }, testInfo) => {
+test("builder composer stacks its controls at 390x844", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.locator("#term-builder").click();
   await expect(page.locator("#builder-form")).toBeVisible();
-  // One Instruction section, no free title field.
-  await expect(page.locator(".section-kind")).toHaveValue("instruction");
-  await expect(page.locator(".section-title")).toHaveCount(0);
-  // Add section offers the six kinds; choosing appends that kind.
-  await expect(page.locator("#builder-add-section option")).toHaveCount(7);
-  await page.locator("#builder-add-section").selectOption("goal");
-  await expect(page.locator(".builder-section")).toHaveCount(2);
-  await expect(page.locator('.section-kind[data-index="1"]')).toHaveValue("goal");
-  // The kind selector and the textarea stack full width in the card, like
-  // the preset control spans the form; move/remove stay inside the page.
+  // One textarea, a raw toggle and one Send button: nothing else.
+  await expect(page.locator("#builder-text")).toBeVisible();
+  await expect(page.locator("#builder-raw")).toBeVisible();
+  await expect(page.locator("#builder-send")).toBeVisible();
+  await expect(page.locator("#builder-preset")).toHaveCount(0);
+  await expect(page.locator(".builder-skill")).toHaveCount(0);
+  await expect(page.locator("#builder-composed")).toHaveCount(0);
+  // The textarea spans the form and the Send button stays inside the page.
   const measured = await page.evaluate(() => {
-    const card = document.querySelector(".builder-section") as HTMLElement;
-    const select = document.querySelector(".section-kind") as HTMLSelectElement;
-    const area = document.querySelector(".section-content") as HTMLTextAreaElement;
-    const preset = document.querySelector("#builder-preset") as HTMLSelectElement;
-    const add = document.querySelector("#builder-add-section") as HTMLSelectElement;
-    const cardStyle = getComputedStyle(card);
-    const cardContent =
-      card.clientWidth - parseFloat(cardStyle.paddingLeft) - parseFloat(cardStyle.paddingRight);
-    const selectBox = select.getBoundingClientRect();
-    const areaBox = area.getBoundingClientRect();
-    const presetBox = preset.getBoundingClientRect();
-    const addBox = add.getBoundingClientRect();
     const form = document.querySelector("#builder-form") as HTMLElement;
-    const actions = [...document.querySelectorAll(".section-actions button")].map((button) => {
-      const box = button.getBoundingClientRect();
-      return { left: box.left, right: box.right };
-    });
+    const area = document.querySelector("#builder-text") as HTMLTextAreaElement;
+    const send = document.querySelector("#builder-send") as HTMLButtonElement;
+    const formStyle = getComputedStyle(form);
+    const formContent =
+      form.clientWidth - parseFloat(formStyle.paddingLeft) - parseFloat(formStyle.paddingRight);
+    const areaBox = area.getBoundingClientRect();
+    const sendBox = send.getBoundingClientRect();
     return {
-      cardContent,
-      selectWidth: selectBox.width,
+      formContent,
       areaWidth: areaBox.width,
-      stacked: selectBox.bottom <= areaBox.top,
-      sameLeft: Math.abs(selectBox.left - areaBox.left),
-      presetWidth: presetBox.width,
-      addWidth: addBox.width,
-      formWidth: form.clientWidth,
-      actions,
+      stacked: areaBox.bottom <= sendBox.top,
+      sendHeight: sendBox.height,
+      sendLeft: sendBox.left,
+      sendRight: sendBox.right,
     };
   });
-  expect(Math.abs(measured.selectWidth - measured.cardContent)).toBeLessThanOrEqual(1);
-  expect(Math.abs(measured.areaWidth - measured.cardContent)).toBeLessThanOrEqual(1);
+  expect(Math.abs(measured.areaWidth - measured.formContent)).toBeLessThanOrEqual(1);
   expect(measured.stacked).toBe(true);
-  expect(measured.sameLeft).toBeLessThanOrEqual(1);
-  expect(Math.abs(measured.presetWidth - measured.formWidth)).toBeLessThanOrEqual(1);
-  expect(Math.abs(measured.addWidth - measured.formWidth)).toBeLessThanOrEqual(1);
-  for (const box of measured.actions) {
-    expect(box.left).toBeGreaterThanOrEqual(0);
-    expect(box.right).toBeLessThanOrEqual(390);
-  }
+  expect(measured.sendHeight).toBeGreaterThanOrEqual(44);
+  expect(measured.sendLeft).toBeGreaterThanOrEqual(0);
+  expect(measured.sendRight).toBeLessThanOrEqual(390);
   expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
-  const shot = await page.screenshot({ path: testInfo.outputPath("builder-kinds-390x844.png") });
-  await testInfo.attach("builder-kinds-390x844", { body: shot, contentType: "image/png" });
+  const shot = await page.screenshot({ path: testInfo.outputPath("builder-composer-390x844.png") });
+  await testInfo.attach("builder-composer-390x844", { body: shot, contentType: "image/png" });
 });
 
-test("terminal pans when zoomed", async ({ page }) => {
-  // Always fitted, so only the zoom makes it overflow.
+test("terminal stays fitted after resize steps", async ({ page }) => {
+  // Resizing re-grids the PTY instead of scaling, so the terminal always
+  // fits the pane: no step overflows it.
   await page.locator("#term-zoom-in").click();
   await page.locator("#term-zoom-in").click();
   const pan = await page.evaluate(() => {
@@ -518,8 +525,7 @@ test("terminal pans when zoomed", async ({ page }) => {
       larger: pane.scrollWidth > pane.clientWidth,
     };
   });
-  // Zoomed content exceeds the pane, and the pane lets the user pan it.
-  expect(pan.larger).toBe(true);
+  expect(pan.larger).toBe(false);
   expect(["auto", "scroll"]).toContain(pan.overflow);
 });
 
@@ -532,7 +538,7 @@ test("the Keys switch hides the bar and remembers the choice across reload", asy
   await toggle.click();
   await expect(bar).toBeHidden();
   await expect(toggle).toHaveAttribute("aria-pressed", "false");
-  // Only the key bar goes: zoom and builder stay.
+  // Only the key bar goes: resize and builder stay.
   await expect(page.locator("#term-zoom-in")).toBeVisible();
   await expect(page.locator("#term-builder")).toBeVisible();
   // The choice survives a reload.
@@ -685,7 +691,7 @@ test("gives the terminal pane the freed height at 360x640", async ({ page }) => 
     };
   });
   // The pane stands taller than the fitted terminal it holds: the floor
-  // engaged, so the terminal took height instead of a second input.
+  // engaged, so the terminal took the freed height.
   expect(layout.visualHeight).toBeGreaterThan(0);
   expect(layout.paneHeight - layout.chrome).toBeGreaterThan(layout.visualHeight);
   // ...while every key and the whole size row stay inside the viewport.
@@ -694,17 +700,20 @@ test("gives the terminal pane the freed height at 360x640", async ({ page }) => 
     expect(bottom).toBeLessThanOrEqual(640);
   }
   expect(layout.sizeBottom).toBeLessThanOrEqual(640);
-  // xterm's hidden textarea is the only text input left in the view.
-  expect(layout.textareas).toBe(1);
+  // Two text inputs share the view: xterm's hidden helper textarea and
+  // the quick input's native textarea above the keybar.
+  expect(layout.textareas).toBe(2);
   expect(layout.helperTextareas).toBe(1);
 });
 
 test("builder sends the draft and closes on ok", async ({ page }) => {
   await page.locator("#term-builder").click();
   await expect(page.locator("#builder-form")).toBeVisible();
-  await page.locator(".section-content").fill("ship it");
+  await page.locator("#builder-text").fill("ship it");
   await page.evaluate(() => window.__fake.clearSent());
   await page.locator("#builder-send").click();
+  await expect(page.locator("#builder-choice")).toBeVisible();
+  await page.locator("#builder-send-now").click();
   const sent = await page.evaluate(() => window.__fake.sent());
   const prompt = (sent as Record<string, unknown>[]).find((frame) => frame.t === "prompt");
   expect(prompt).toMatchObject({ t: "prompt", id: "smoke" });
@@ -720,10 +729,11 @@ test("builder keeps the draft and shows the error", async ({ page }) => {
   await page.evaluate(() => window.__fake.failNextPrompt("delivery_failed", "host is gone"));
   await page.locator("#term-builder").click();
   await expect(page.locator("#builder-form")).toBeVisible();
-  await page.locator(".section-content").fill("ship it");
+  await page.locator("#builder-text").fill("ship it");
   await page.locator("#builder-send").click();
+  await page.locator("#builder-send-now").click();
   await expect(page.locator("#builder-error")).toHaveText("host is gone");
-  await expect(page.locator(".section-content")).toHaveValue("ship it");
+  await expect(page.locator("#builder-text")).toHaveValue("ship it");
 });
 
 // --- The session shelf (hello.features "shelf") -------------------------

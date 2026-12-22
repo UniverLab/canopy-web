@@ -10,6 +10,8 @@
 // hello, with the refusal landing on the view's note.
 
 import type { GraphStore } from "./graph-store.js";
+import { mountHiveLoading } from "./hive-loading.js";
+import type { HiveLoadingHandle } from "./hive-loading.js";
 import { REMOTE_FOOTER } from "./footer.js";
 import { icon } from "./icons-dom.js";
 import { esc } from "./sheet.js";
@@ -21,6 +23,7 @@ import type { GraphControlAction } from "./protocol.js";
 import { newReqId } from "./protocol.js";
 import type { SessionItem } from "./protocol.js";
 import { renderSessions } from "./sessions.js";
+import type { SessionNotify } from "./sessions.js";
 import type { SessionListShelf } from "./sessions.js";
 import type { ShelfHandle } from "./shelf-controller.js";
 
@@ -46,6 +49,8 @@ export interface GraphRouteHooks {
   listSessions: () => SessionItem[];
   /** Whether the host has answered `list` on this page yet. */
   sessionsLoaded: () => boolean;
+  /** The latest owner notification per session; without it no row badges. */
+  notifies?: () => ReadonlyMap<string, SessionNotify>;
   /** Open a session from the Sessions tab (shell-owned). */
   openSession: (id: string) => void;
   /** Open the New dialog from the Sessions tab (shell-owned). */
@@ -66,6 +71,14 @@ export interface GraphRouteHooks {
   pushHtml?: () => string;
   /** Wire the push row's buttons after the home paints. */
   wirePush?: () => void;
+  /** The status card's markup above the session list; "" hides it. */
+  statusHtml?: () => string;
+  /** Wire the status card's buttons after the home paints. */
+  wireStatus?: () => void;
+  /** The install banner's markup for the sessions home; "" hides it. */
+  installHtml?: () => string;
+  /** Wire the install banner's buttons after the home paints. */
+  wireInstall?: () => void;
 }
 
 export class GraphRoute {
@@ -90,6 +103,9 @@ export class GraphRoute {
   private pendingReq: string | null = null;
   /** The last control refusal, on the view's note until a success. */
   private controlError: string | null = null;
+  // The tactile loading hive on the graph stage, while the watch reply's
+  // drawing is still on its way. Its quiet line carries the watch state.
+  private hive: HiveLoadingHandle | null = null;
 
   constructor(
     root: HTMLElement,
@@ -143,6 +159,9 @@ export class GraphRoute {
       ${this.tabSwitchHtml()}
       ${this.hooks.pushHtml?.() ?? ""}
       ${flash === null ? "" : `<p class="flash-ok" role="status">${icon("check")}<span>${esc(flash)}</span></p>`}
+      ${this.hooks.installHtml?.() ?? ""}
+      ${this.hooks.statusHtml?.() ?? ""}
+      <div id="offline-hive"></div>
       <div id="session-list"></div>
     </main>
     ${REMOTE_FOOTER}`;
@@ -150,6 +169,8 @@ export class GraphRoute {
     this.wireTabSwitch();
     this.paintHome();
     this.hooks.wirePush?.();
+    this.hooks.wireInstall?.();
+    this.hooks.wireStatus?.();
     // Showing the Graphs tab asks the host for the list — on a tab click,
     // on the way back from a graph, or on landing here with the tab
     // already up; the 10 s poll keeps it while it stays visible.
@@ -197,6 +218,8 @@ export class GraphRoute {
       },
       this.shelfListArgs(),
       this.hooks.sessionsLoaded(),
+      false,
+      this.hooks.notifies?.(),
     );
   }
 
@@ -216,6 +239,7 @@ export class GraphRoute {
 
   /** Leaving the graph for anywhere else: drop the watch, forget the ids. */
   leave(): void {
+    this.dropHive();
     disposeGraphView();
     // A refused pause never follows the view home; the flag is per
     // connection, so it stays for the next graph on this host.
@@ -327,13 +351,52 @@ export class GraphRoute {
 
   mountGraph(): void {
     renderGraphView(this.root, this.args());
+    this.syncHive();
   }
 
   /** After a connection patch, the graph view's disconnect note follows. */
   syncConnection(): void {
     if (this.hooks.route() === "graph") {
       updateGraphView(this.root, this.args());
+      this.syncHive();
     }
+  }
+
+  /**
+   * Hold the stage with the tactile hive until the drawing lands: a live
+   * viewer (or a watch error, which paintStage already voices) ends the
+   * wait. Repaints replace the stage's DOM, so a detached hive is dropped
+   * and remounted rather than left to leak.
+   */
+  private syncHive(): void {
+    const stage = this.root.querySelector<HTMLElement>("#graph-stage");
+    if (stage === null || this.hooks.route() !== "graph") {
+      this.dropHive();
+      return;
+    }
+    // A live drawing, an unreadable drawing, or a refused watch already
+    // speaks for itself: the hive only replaces the wordless wait.
+    if (stage.querySelector("figure.plate") !== null) {
+      this.dropHive();
+      return;
+    }
+    const wait = stage.querySelector(".graph-wait");
+    if (wait !== null && wait.textContent !== "Waiting for the drawing…") {
+      this.dropHive();
+      return;
+    }
+    if (stage.querySelector(".hive-loading") !== null && this.hive !== null) {
+      return;
+    }
+    this.dropHive();
+    wait?.remove();
+    const detail = this.graphs?.watchError() ?? "Loading graph";
+    this.hive = mountHiveLoading(stage, { initialStatus: detail, mode: "graphs" });
+  }
+
+  private dropHive(): void {
+    this.hive?.destroy();
+    this.hive = null;
   }
 
   /** The store subscription, the 10 s poll, and the hide hook. */
@@ -347,6 +410,9 @@ export class GraphRoute {
         }
       } else if (this.hooks.route() === "graph") {
         updateGraphView(this.root, this.args());
+        // A push rewrites the stage's DOM: re-hold it with the hive until
+        // the drawing lands, or drop the hive once it has.
+        this.syncHive();
         // The push repaints in place, so the shell's render never runs:
         // the title follows the watched summary's name itself.
         document.title = graphTitle(this.displayName());
@@ -380,6 +446,7 @@ export class GraphRoute {
   };
 
   dispose(): void {
+    this.dropHive();
     if (this.ticker !== null) {
       globalThis.clearInterval(this.ticker);
       this.ticker = null;

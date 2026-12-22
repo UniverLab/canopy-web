@@ -382,8 +382,6 @@ describe("renderPushRow", () => {
     status: "off" as const,
     note: null as string | null,
     iosNeedsInstall: false,
-    installable: false,
-    installed: false,
     hostLabel: "demo host",
   };
 
@@ -414,30 +412,21 @@ describe("renderPushRow", () => {
     expect(ios).not.toContain('id="push-toggle"');
   });
 
-  it("offers installation only while offered and not yet installed", () => {
+  it("never offers installation: the install banner owns the install row", () => {
     expect(renderPushRow(model)).not.toContain('id="push-install"');
-    expect(renderPushRow({ ...model, installable: true })).toContain('id="push-install"');
-    expect(renderPushRow({ ...model, installable: true, installed: true })).not.toContain(
-      'id="push-install"',
-    );
+    expect(renderPushRow(model)).not.toContain("Install app");
   });
 
-  it("wires the toggle and the install buttons", () => {
+  it("wires the toggle button", () => {
     const root = document.createElement("div");
-    root.innerHTML = renderPushRow({ ...model, installable: true });
+    root.innerHTML = renderPushRow(model);
     let toggled = 0;
-    let installed = 0;
     wirePushRow(root, {
       onToggle: () => {
         toggled += 1;
       },
-      onInstall: () => {
-        installed += 1;
-      },
     });
     root.querySelector<HTMLButtonElement>("#push-toggle")?.click();
-    root.querySelector<HTMLButtonElement>("#push-install")?.click();
     expect(toggled).toBe(1);
-    expect(installed).toBe(1);
   });
 });

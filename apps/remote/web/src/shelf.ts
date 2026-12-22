@@ -26,6 +26,23 @@ interface SheetOwner {
   onClosed: () => void;
 }
 
+/** The sheet's two layouts: thumbnails, or one row per file. */
+export type ShelfViewMode = "mosaic" | "list";
+
+/** The localStorage key the layout toggle persists under. */
+export const SHELF_VIEW_KEY = "shelf-view";
+
+/** Files at or under this size are fetched eagerly for local preview. */
+export const EAGER_PREVIEW_BYTES = 256 * 1024;
+
+function storedViewMode(): ShelfViewMode {
+  try {
+    return globalThis.localStorage?.getItem(SHELF_VIEW_KEY) === "list" ? "list" : "mosaic";
+  } catch {
+    return "mosaic";
+  }
+}
+
 /** The Files sheet: a thumbnail grid over the union shelf, viewer behind it. */
 export class ShelfSheet {
   private readonly owner: SheetOwner;
@@ -42,6 +59,8 @@ export class ShelfSheet {
   private readonly pending = new Set<string>();
   /** Set by a picker open: a cell taps to attach instead of viewing. */
   private pick: ((item: ShelfItem) => void) | null = null;
+  private viewMode: ShelfViewMode = "mosaic";
+  private viewToggle: HTMLButtonElement | null = null;
 
   constructor(owner: SheetOwner) {
     this.owner = owner;
@@ -54,15 +73,25 @@ export class ShelfSheet {
   open(parent: HTMLElement, pick: ((item: ShelfItem) => void) | null = null): void {
     this.closeSheet();
     this.pick = pick;
+    this.viewMode = storedViewMode();
     this.sheetFocus = document.activeElement;
     const sheet = new Sheet({ kind: "shelf", title: "Shelf" }, () => this.onSheetClose());
     const body = sheet.mount(parent);
+    const toolbar = document.createElement("div");
+    toolbar.className = "shelf-toolbar";
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "shelf-view-toggle";
+    toggle.addEventListener("click", () => this.toggleView());
+    toolbar.append(toggle);
+    this.viewToggle = toggle;
     const empty = document.createElement("p");
     empty.className = "empty shelf-empty";
     empty.textContent = "No files on this shelf yet.";
     const grid = document.createElement("div");
     grid.className = "shelf-sections";
-    body.append(empty, grid);
+    body.append(toolbar, empty, grid);
+    this.syncToggle();
     this.deleteUi.mount(body, grid);
     this.sheet = sheet;
     this.empty = empty;
@@ -132,8 +161,32 @@ export class ShelfSheet {
     this.deleteUi.showError(error);
   }
 
+  /** Flip the layout and remember it for the next open. */
+  private toggleView(): void {
+    this.viewMode = this.viewMode === "mosaic" ? "list" : "mosaic";
+    try {
+      globalThis.localStorage?.setItem(SHELF_VIEW_KEY, this.viewMode);
+    } catch {
+      // A full or blocked store keeps the session's choice only.
+    }
+    this.syncToggle();
+    this.render();
+  }
+
+  private syncToggle(): void {
+    const toggle = this.viewToggle;
+    if (!toggle) {
+      return;
+    }
+    const list = this.viewMode === "list";
+    toggle.textContent = list ? "Mosaic" : "List";
+    toggle.setAttribute("aria-pressed", String(list));
+    toggle.setAttribute("aria-label", list ? "Show mosaic view" : "Show list view");
+  }
+
   private closeSheet(): void {
     const wasOpen = this.sheet !== null;
+    this.viewToggle = null;
     document.removeEventListener("keydown", this.onKeydown);
     if (this.ticker !== null) {
       globalThis.clearInterval(this.ticker);
@@ -195,6 +248,7 @@ export class ShelfSheet {
     if (!grid) {
       return;
     }
+    grid.classList.toggle("shelf-list", this.viewMode === "list");
     if (this.empty) {
       this.empty.hidden = this.items.length > 0;
     }
@@ -213,6 +267,16 @@ export class ShelfSheet {
     }
     this.viewer?.setItems(this.items);
     this.observe();
+    // Small files come down before anybody taps them, so the preview is
+    // local the moment its cell is. A picker attaches by metadata and
+    // never fetches a file to show it.
+    if (!this.pick) {
+      for (const item of this.items) {
+        if (item.size <= EAGER_PREVIEW_BYTES) {
+          this.owner.ensure(item);
+        }
+      }
+    }
   }
 
   /** One direction of the transfer, with its own heading, oldest first. */

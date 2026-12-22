@@ -5,7 +5,6 @@
 
 import type { PushController } from "./push.js";
 import { isInstalledApp, isIOSBrowser, renderPushRow, wirePushRow } from "./push-view.js";
-import type { InstallPrompt } from "./push-view.js";
 
 export interface PushSectionState {
   hostId: () => string;
@@ -16,29 +15,11 @@ export interface PushSectionState {
 }
 
 export class PushSection {
-  private installPrompt: InstallPrompt | null = null;
-
   constructor(
     private readonly root: HTMLElement,
     private readonly push: PushController | null,
     private readonly state: PushSectionState,
-  ) {
-    if (typeof globalThis.window !== "undefined") {
-      globalThis.window.addEventListener("beforeinstallprompt", (event) => {
-        event.preventDefault();
-        this.installPrompt = event as unknown as InstallPrompt;
-        if (this.state.route() === "sessions") {
-          this.state.render();
-        }
-      });
-      globalThis.window.addEventListener("appinstalled", () => {
-        this.installPrompt = null;
-        if (this.state.route() === "sessions") {
-          this.state.render();
-        }
-      });
-    }
-  }
+  ) {}
 
   html(): string {
     if (this.push === null || this.state.hostId() === "" || this.state.homeTab() !== "sessions") {
@@ -54,8 +35,6 @@ export class PushSection {
       status: row.status,
       note: row.note,
       iosNeedsInstall: isIOSBrowser() && !installed,
-      installable: this.installPrompt !== null,
-      installed,
       hostLabel: this.state.hostLabel() === "" ? this.state.hostId() : this.state.hostLabel(),
     });
   }
@@ -68,16 +47,6 @@ export class PushSection {
         }
         const row = this.push.state(this.state.hostId());
         void (row.status === "on" ? this.push.turnOff(this.state.hostId()) : this.push.turnOn(this.state.hostId()));
-      },
-      onInstall: () => {
-        const kept = this.installPrompt;
-        this.installPrompt = null;
-        if (kept) {
-          void kept.prompt();
-        }
-        if (this.state.route() === "sessions") {
-          this.state.render();
-        }
       },
     });
   }
