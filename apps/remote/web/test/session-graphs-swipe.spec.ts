@@ -135,3 +135,107 @@ test("the tabs and Escape switch panes without swiping", async ({ page }) => {
   await expect(page.locator("#session-pane")).toBeVisible();
   await expect(page.locator("#session-pane-h")).toBeFocused();
 });
+
+function onboardingOverlaps(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const issues: string[] = [];
+    const card = document.querySelector(".swipe-onboard-card");
+    const skip = document.querySelector("#swipe-skip");
+    if (!card || !skip) {
+      return ["missing .swipe-onboard-card or #swipe-skip"];
+    }
+    const cardBox = card.getBoundingClientRect();
+    const skipBox = skip.getBoundingClientRect();
+    if (cardBox.width === 0 || cardBox.height === 0) {
+      issues.push("empty .swipe-onboard-card");
+    }
+    if (skipBox.width === 0 || skipBox.height === 0) {
+      issues.push("empty #swipe-skip");
+    }
+    const cardBg = getComputedStyle(card).backgroundColor;
+    if (cardBg === "transparent" || cardBg === "rgba(0, 0, 0, 0)") {
+      issues.push("transparent .swipe-onboard-card background");
+    }
+    const inViewport = (box: DOMRect): boolean =>
+      box.left >= -0.5 &&
+      box.top >= -0.5 &&
+      box.right <= window.innerWidth + 0.5 &&
+      box.bottom <= window.innerHeight + 0.5;
+    if (!inViewport(cardBox)) {
+      issues.push("card clipped outside viewport");
+    }
+    if (!inViewport(skipBox)) {
+      issues.push("skip clipped outside viewport");
+    }
+    const overlaps = (a: DOMRect, b: DOMRect): boolean =>
+      a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    for (const sel of [".swipe-chrome", ".session-bar", ".term-size", ".term-controls", ".keybar"]) {
+      const el = document.querySelector(sel);
+      if (!el) {
+        issues.push(`missing ${sel}`);
+        continue;
+      }
+      const box = el.getBoundingClientRect();
+      if (box.width === 0 || box.height === 0) {
+        issues.push(`empty ${sel}`);
+        continue;
+      }
+      if (overlaps(cardBox, box)) {
+        issues.push(`card overlaps ${sel}`);
+      }
+    }
+    const stage = document.querySelector(".term-stage");
+    if (stage) {
+      const box = stage.getBoundingClientRect();
+      if (box.width > 0 && box.height > 0 && overlaps(cardBox, box)) {
+        issues.push("card overlaps .term-stage");
+      }
+    }
+    for (const el of document.querySelectorAll("button, input")) {
+      if (card.contains(el)) {
+        continue;
+      }
+      const box = el.getBoundingClientRect();
+      if (box.width === 0 || box.height === 0) {
+        continue;
+      }
+      if (overlaps(cardBox, box)) {
+        issues.push(`card overlaps ${el.tagName.toLowerCase()}#${el.id || el.className}`);
+      }
+      if (overlaps(skipBox, box)) {
+        issues.push(`skip overlaps ${el.tagName.toLowerCase()}#${el.id || el.className}`);
+      }
+    }
+    return issues;
+  });
+}
+
+test("onboarding covers no controls at 360px portrait or landscape and Skip persists", async ({
+  page,
+}) => {
+  for (const viewport of [
+    { width: 360, height: 640 },
+    { width: 640, height: 360 },
+  ]) {
+    await page.setViewportSize(viewport);
+    await expect(page.locator(".swipe-onboard-card")).toBeVisible();
+    await expect(page.locator("#swipe-skip")).toBeVisible();
+    await expect
+      .poll(() => onboardingOverlaps(page), {
+        message: `onboarding overlaps at ${viewport.width}x${viewport.height}`,
+      })
+      .toEqual([]);
+  }
+
+  await page.locator("#swipe-skip").click();
+  await expect(page.locator("#swipe-onboard")).toBeHidden();
+  await expect
+    .poll(() => page.evaluate(() => localStorage.getItem("canopy.swipe.onboarded")))
+    .toBe("1");
+
+  await page.reload();
+  await expect(page.locator('[data-session="smoke"]')).toBeVisible();
+  await page.locator('[data-session="smoke"]').click();
+  await expect(page.locator("#session-pane")).toBeVisible();
+  await expect(page.locator("#swipe-onboard")).toBeHidden();
+});

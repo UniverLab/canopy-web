@@ -106,4 +106,14 @@ describe("web/src/styles.css", () => {
     const contrast = (Math.max(bg, ink) + 0.05) / (Math.min(bg, ink) + 0.05);
     expect(contrast).toBeGreaterThanOrEqual(7);
   });
+
+  it("gives the swipe onboarding card a defined raised surface", () => {
+    const start = styles.indexOf(".swipe-onboard-card {");
+    expect(start).toBeGreaterThanOrEqual(0);
+    const block = styles.slice(start, styles.indexOf("}", start));
+    expect(block).toContain("background: var(--surface-bg-raise);");
+    expect(block).toContain("border: 1px solid var(--line);");
+    const tokens = readFileSync(resolveFromRoot("packages/look/tokens.css"), "utf8");
+    expect(tokens).toMatch(/--surface-bg-raise\s*:/);
+  });
 });

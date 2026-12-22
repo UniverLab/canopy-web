@@ -99,6 +99,19 @@ describe("session graphs pane", () => {
     }
   });
 
+  it("places the onboarding inside the session view between chrome and panes", () => {
+    const pane = mountPane();
+    try {
+      const main = root.querySelector("#swipe-session-view");
+      const onboard = main?.querySelector("#swipe-onboard");
+      expect(onboard?.parentElement).toBe(main);
+      expect(onboard?.previousElementSibling?.classList.contains("swipe-chrome")).toBe(true);
+      expect(onboard?.nextElementSibling?.classList.contains("swipe-panes")).toBe(true);
+    } finally {
+      pane.teardown();
+    }
+  });
+
   it("shows the onboarding once and retires it on Skip", () => {
     const first = mountPane();
     try {

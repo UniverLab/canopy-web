@@ -1155,9 +1155,10 @@ label > textarea {
  * --vv-* props from the visual viewport): the session view pins itself to
  * the visual viewport so the terminal and the key bar end above the
  * keyboard instead of behind it. The bar, the terminal controls, the size
- * row and the spawn flash step aside — the banner and the upload tray
- * stay. The stage takes what is left and the pane and fit fill it, so the
- * smaller box feeds the rows through the usual ResizeObserver path; the
+ * row, the onboarding hint and the spawn flash step aside — the banner
+ * and the upload tray stay. The stage takes what is left and the pane
+ * and fit fill it, so the smaller box feeds the rows through the
+ * usual ResizeObserver path; the
  * key bar keeps its two rows at a tighter key height. */
 .session-view[data-keyboard] {
   position: fixed;
@@ -1175,6 +1176,7 @@ label > textarea {
 .session-view[data-keyboard] .session-bar,
 .session-view[data-keyboard] .term-controls,
 .session-view[data-keyboard] .term-size,
+.session-view[data-keyboard] .swipe-onboard,
 .session-view[data-keyboard] .flash-ok {
   display: none;
 }
@@ -3123,37 +3125,28 @@ figure.plate.is-live {
   overflow: auto;
 }
 
-/* The first-run onboarding: a fixed hint parked over the session bar's
- * title until the first swipe or Skip. Fixed so it never moves layout
- * (the phone suites demand no band below the size row) and transparent
- * so it never dims terminal screenshots; the card itself never takes
- * pointer events. Skip floats at the viewport's bottom-right, over the
- * inert size status — the session bar's buttons, the key bar and the
- * slider all stay clear of it. */
+/* The first-run onboarding: an in-flow row between the pane chrome and
+ * the panes until the first swipe or Skip, so it reserves its own box
+ * and never covers the session bar, its controls or the size row. */
 .swipe-onboard {
-  position: fixed;
-  left: 0;
-  right: 0;
-  top: 3.5rem;
   display: flex;
   justify-content: center;
-  padding: 0 1rem;
   background: transparent;
-  z-index: 60;
-  pointer-events: none;
 }
 
 .swipe-onboard-card {
-  pointer-events: none;
+  pointer-events: auto;
   display: flex;
   flex-direction: row;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.75rem;
   padding: 0.25rem 0.75rem;
-  border: 1px solid var(--stage-line);
+  border: 1px solid var(--line);
   border-radius: var(--radius-card);
-  background: var(--surface);
+  background: var(--surface-bg-raise);
   max-width: 100%;
+  min-width: 0;
 }
 
 .swipe-onboard-text {
@@ -3202,10 +3195,6 @@ figure.plate.is-live {
   padding: 0.25rem 1.25rem;
   pointer-events: auto;
   order: 2;
-  position: fixed;
-  right: 0.5rem;
-  bottom: 0.5rem;
-  z-index: 61;
 }
 
 /* A sheet owns every tap while open: retire Skip beneath it so the

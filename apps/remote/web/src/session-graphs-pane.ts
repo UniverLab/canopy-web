@@ -88,14 +88,6 @@ export class SessionGraphsPane {
       `<button type="button" role="tab" id="pane-tab-session" aria-selected="${this.current === "session"}">Session</button>` +
       `<button type="button" role="tab" id="pane-tab-graphs" aria-selected="${this.current === "graphs"}">Graphs</button>` +
       `</div></div>` +
-      `<div class="swipe-panes" data-pane="${this.current}">` +
-      `<section class="swipe-pane" id="session-pane" aria-labelledby="session-pane-h"${this.current === "session" ? "" : " hidden"}>` +
-      `<h2 class="pane-h" id="session-pane-h" tabindex="-1">Session</h2>` +
-      `<div id="session-pane-host"></div></section>` +
-      `<section class="swipe-pane" id="graphs-pane" aria-labelledby="graphs-pane-h"${this.current === "graphs" ? "" : " hidden"}>` +
-      `<h2 class="pane-h" id="graphs-pane-h" tabindex="-1">Graphs</h2>` +
-      `<div id="pane-graphs-list"></div></section>` +
-      `</div></main>` +
       (onboarded
         ? ""
         : `<div class="swipe-onboard" id="swipe-onboard" role="dialog" aria-label="Swipe to graphs">` +
@@ -103,7 +95,15 @@ export class SessionGraphsPane {
           `<p class="swipe-onboard-text">Swipe to graphs</p>` +
           `<div class="swipe-hint" aria-hidden="true"><span class="swipe-dot"></span></div>` +
           `<button type="button" id="swipe-skip">Skip</button>` +
-          `</div></div>`);
+          `</div></div>`) +
+      `<div class="swipe-panes" data-pane="${this.current}">` +
+      `<section class="swipe-pane" id="session-pane" aria-labelledby="session-pane-h"${this.current === "session" ? "" : " hidden"}>` +
+      `<h2 class="pane-h" id="session-pane-h" tabindex="-1">Session</h2>` +
+      `<div id="session-pane-host"></div></section>` +
+      `<section class="swipe-pane" id="graphs-pane" aria-labelledby="graphs-pane-h"${this.current === "graphs" ? "" : " hidden"}>` +
+      `<h2 class="pane-h" id="graphs-pane-h" tabindex="-1">Graphs</h2>` +
+      `<div id="pane-graphs-list"></div></section>` +
+      `</div></main>`;
 
     const sessionHost = root.querySelector<HTMLElement>("#session-pane-host");
     const graphsHost = root.querySelector<HTMLElement>("#pane-graphs-list");
