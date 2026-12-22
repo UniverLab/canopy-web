@@ -289,6 +289,9 @@ also stops retrying: both cases ask for a new invite link. The relay
 refuses a wrong, expired, revoked or used code before the socket opens;
 the page says so and asks again. Each code opens the door once, so a
 guest whose relay socket closes after joining needs a fresh invite.
+Logging out or letting that session expire also closes the guest's open
+relay sockets (other sessions of the same account and other accounts
+stay connected).
 If the host never answers the offer — nothing back within 20 seconds,
 or an answer the page cannot read — the page leaves the loading screen,
 says the host did not answer, and offers a Try again button that sends
