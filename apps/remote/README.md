@@ -213,7 +213,12 @@ larger images load as their cells come into view, and other larger files
 download when opened or when Download is tapped. A reconnect re-asks for
 downloads still in flight, so they resume instead of stalling. A failed upload offers **Retry** beside its
 dismiss, re-sending without reselecting the file, and files dropped
-together get unique names (`a.txt`, `a (2).txt`). The viewer plays videos (centered and fitted inside the stage without
+together get unique names (`a.txt`, `a (2).txt`). Each file is titled
+with its own name in every shelf list and the viewer, wrapped in full so
+files sharing a caption or differing only at the end stay distinguishable.
+When a file has a caption, it appears below the name as a quieter
+secondary line (not shown when empty or blank). Thumbnail and viewer
+images use the file name as their alternative text. The viewer plays videos (centered and fitted inside the stage without
 scrolling) and audio with the native controls, animates GIFs, renders
 markdown as formatted text (links open in a new tab), and shows HTML
 pages sandboxed with no scripts; a file the browser cannot play or read
