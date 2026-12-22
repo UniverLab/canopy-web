@@ -30,6 +30,7 @@ function request(
   token?: string,
   origin: string | null = ORIGIN,
   extra: Record<string, string> = {},
+  path = "/turn",
 ): Request {
   const headers = new Headers();
   if (cookie !== undefined) {
@@ -44,7 +45,7 @@ function request(
   for (const [name, value] of Object.entries(extra)) {
     headers.set(name, value);
   }
-  return new Request(new URL("/turn", ORIGIN), { headers });
+  return new Request(new URL(path, ORIGIN), { headers });
 }
 
 /** Wrap a fake fetch to also record the headers of every call. */
@@ -80,8 +81,10 @@ beforeEach(() => {
 });
 
 describe("GET /turn", () => {
-  it("serves a paired device with upstream entries plus STUN", async () => {
-    const rooms = new FakeTurnNamespace(true, { "123": { devices: [{ uid: 123, login: "octo" }] } });
+  it("serves a paired device when its room holds a connected host", async () => {
+    const rooms = new FakeTurnNamespace(true, {
+      "123": { devices: [{ uid: 123, login: "octo" }], hasHost: true },
+    });
     const fake = fakeFetch([{ url: "credentials/generate-ice-servers", status: 201, body: UPSTREAM }]);
     const { fetchImpl, seen } = recording(fake);
     const response = await handleTurn(request(await sessionCookie(123, "octo")), turnEnv(rooms), fetchImpl);
@@ -98,26 +101,114 @@ describe("GET /turn", () => {
     expect(rooms.probed).toEqual([TURN_PROBE_PATH, TURN_GRANT_PATH, TURN_GRANT_PATH]);
   });
 
-  it("serves an allowlisted guest of the room of its uid", async () => {
-    const rooms = new FakeTurnNamespace(false, { "222": { guestAllow: [222] } });
+  it("denies a session with a device socket but no connected host", async () => {
+    const rooms = new FakeTurnNamespace(false, {
+      "123": { devices: [{ uid: 123, login: "octo" }], hasHost: false },
+    });
     const fake = fakeFetch([{ url: "credentials/generate-ice-servers", status: 200, body: UPSTREAM }]);
-    const response = await handleTurn(request(await sessionCookie(222, "guest")), turnEnv(rooms), fake.fetchImpl);
+    const response = await handleTurn(request(await sessionCookie(123, "octo")), turnEnv(rooms), fake.fetchImpl);
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({ error: "not_in_room" });
+    expect(fake.calls).toEqual([]);
+    expect(rooms.names).toEqual(["123"]);
+  });
+
+  it("serves an allowlisted guest via ?owner= when the host is online and records the grant on the owner stub", async () => {
+    const rooms = new FakeTurnNamespace(false, {
+      "100": { guestAllow: [222], hasHost: true },
+      "222": {},
+    });
+    const fake = fakeFetch([{ url: "credentials/generate-ice-servers", status: 200, body: UPSTREAM }]);
+    const response = await handleTurn(
+      request(await sessionCookie(222, "guest"), undefined, ORIGIN, {}, "/turn?owner=100"),
+      turnEnv(rooms),
+      fake.fetchImpl,
+    );
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
       iceServers: [...UPSTREAM.iceServers, { urls: "stun:stun.cloudflare.com:3478" }],
     });
     expect(fake.calls).toHaveLength(1);
-    expect(rooms.names).toEqual(["222"]);
+    expect(rooms.names).toEqual(["100"]);
+    expect(rooms.grantCalls).toEqual([
+      { room: "100", method: "GET", uid: 222 },
+      { room: "100", method: "POST", uid: 222 },
+    ]);
   });
 
-  it("serves a guest holding a live invite for its uid", async () => {
+  it("quotas an admitted guest on the owner stub by guest uid without affecting the owner", async () => {
     const rooms = new FakeTurnNamespace(false, {
-      "333": { invites: [{ uid: 333, expires: Math.floor(Date.now() / 1000) + 3600 }] },
+      "100": { devices: [{ uid: 100, login: "owner" }], guestAllow: [222], hasHost: true },
     });
     const fake = fakeFetch([{ url: "credentials/generate-ice-servers", status: 200, body: UPSTREAM }]);
-    const response = await handleTurn(request(await sessionCookie(333, "invited")), turnEnv(rooms), fake.fetchImpl);
+    const env = turnEnv(rooms);
+    const guestCookie = await sessionCookie(222, "guest");
+    const ownerCookie = await sessionCookie(100, "owner");
+    for (let index = 0; index < 20; index += 1) {
+      const response = await handleTurn(
+        request(guestCookie, undefined, ORIGIN, {}, "/turn?owner=100"),
+        env,
+        fake.fetchImpl,
+      );
+      expect(response.status).toBe(200);
+    }
+    const limited = await handleTurn(
+      request(guestCookie, undefined, ORIGIN, {}, "/turn?owner=100"),
+      env,
+      fake.fetchImpl,
+    );
+    expect(limited.status).toBe(429);
+    expect(await limited.json()).toEqual({ error: "rate_limited" });
+    const owner = await handleTurn(request(ownerCookie), env, fake.fetchImpl);
+    expect(owner.status).toBe(200);
+  });
+
+  it("denies an admitted guest via ?owner= when the host is offline", async () => {
+    const rooms = new FakeTurnNamespace(false, {
+      "100": { guestAllow: [222], hasHost: false },
+    });
+    const fake = fakeFetch([{ url: "credentials/generate-ice-servers", status: 200, body: UPSTREAM }]);
+    const response = await handleTurn(
+      request(await sessionCookie(222, "guest"), undefined, ORIGIN, {}, "/turn?owner=100"),
+      turnEnv(rooms),
+      fake.fetchImpl,
+    );
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({ error: "not_in_room" });
+    expect(fake.calls).toEqual([]);
+    expect(rooms.names).toEqual(["100"]);
+  });
+
+  it("serves a guest holding a live invite via ?owner= when the host is online", async () => {
+    const rooms = new FakeTurnNamespace(false, {
+      "100": { invites: [{ uid: 333, expires: Math.floor(Date.now() / 1000) + 3600 }], hasHost: true },
+    });
+    const fake = fakeFetch([{ url: "credentials/generate-ice-servers", status: 200, body: UPSTREAM }]);
+    const response = await handleTurn(
+      request(await sessionCookie(333, "invited"), undefined, ORIGIN, {}, "/turn?owner=100"),
+      turnEnv(rooms),
+      fake.fetchImpl,
+    );
     expect(response.status).toBe(200);
     expect(fake.calls).toHaveLength(1);
+    expect(rooms.names).toEqual(["100"]);
+  });
+
+  it("denies a stranger naming another room with an online host", async () => {
+    const rooms = new FakeTurnNamespace(false, {
+      "100": { devices: [{ uid: 100, login: "owner" }], guestAllow: [222], hasHost: true },
+      "999": { devices: [{ uid: 999, login: "stranger" }], hasHost: true },
+    });
+    const fake = fakeFetch([{ url: "credentials/generate-ice-servers", status: 200, body: UPSTREAM }]);
+    const response = await handleTurn(
+      request(await sessionCookie(999, "stranger"), undefined, ORIGIN, {}, "/turn?owner=100"),
+      turnEnv(rooms),
+      fake.fetchImpl,
+    );
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({ error: "not_in_room" });
+    expect(fake.calls).toEqual([]);
+    expect(rooms.names).toEqual(["100"]);
   });
 
   it("denies a session stranger with 403 not_in_room", async () => {
@@ -132,17 +223,46 @@ describe("GET /turn", () => {
 
   it("denies a guest whose invite expired with 403 not_in_room", async () => {
     const rooms = new FakeTurnNamespace(false, {
-      "333": { invites: [{ uid: 333, expires: Math.floor(Date.now() / 1000) - 10 }] },
+      "100": { invites: [{ uid: 333, expires: Math.floor(Date.now() / 1000) - 10 }], hasHost: true },
+      "333": { invites: [{ uid: 333, expires: Math.floor(Date.now() / 1000) - 10 }], hasHost: true },
     });
     const fake = fakeFetch([{ url: "credentials/generate-ice-servers", status: 200, body: UPSTREAM }]);
-    const response = await handleTurn(request(await sessionCookie(333, "expired")), turnEnv(rooms), fake.fetchImpl);
-    expect(response.status).toBe(403);
-    expect(await response.json()).toEqual({ error: "not_in_room" });
+    const viaOwner = await handleTurn(
+      request(await sessionCookie(333, "expired"), undefined, ORIGIN, {}, "/turn?owner=100"),
+      turnEnv(rooms),
+      fake.fetchImpl,
+    );
+    expect(viaOwner.status).toBe(403);
+    expect(await viaOwner.json()).toEqual({ error: "not_in_room" });
+    const own = await handleTurn(request(await sessionCookie(333, "expired")), turnEnv(rooms), fake.fetchImpl);
+    expect(own.status).toBe(403);
+    expect(await own.json()).toEqual({ error: "not_in_room" });
     expect(fake.calls).toEqual([]);
   });
 
-  it("serves a host bearer while its room holds a paired device", async () => {
-    const rooms = new FakeTurnNamespace(false, { "456": { devices: [{ uid: 456, login: "host-user" }] } });
+  it("ignores a malformed ?owner= parameter and checks the caller's own room", async () => {
+    const rooms = new FakeTurnNamespace(false, {
+      "100": { guestAllow: [222], hasHost: true },
+      "222": { devices: [{ uid: 222, login: "user" }], hasHost: false },
+    });
+    const fake = fakeFetch([{ url: "credentials/generate-ice-servers", status: 200, body: UPSTREAM }]);
+    for (const bad of ["0", "-100", "abc", "100abc"]) {
+      const response = await handleTurn(
+        request(await sessionCookie(222, "user"), undefined, ORIGIN, {}, `/turn?owner=${bad}`),
+        turnEnv(rooms),
+        fake.fetchImpl,
+      );
+      expect(response.status).toBe(403);
+      expect(await response.json()).toEqual({ error: "not_in_room" });
+    }
+    expect(rooms.names).toEqual(["222", "222", "222", "222"]);
+    expect(fake.calls).toEqual([]);
+  });
+
+  it("serves a host bearer while its room holds a paired device and a connected host", async () => {
+    const rooms = new FakeTurnNamespace(false, {
+      "456": { devices: [{ uid: 456, login: "host-user" }], hasHost: true },
+    });
     const fake = githubStubs({ id: 456, login: "host-user" });
     const env = turnEnv(rooms);
     const first = await handleTurn(request(undefined, "gho_valid"), env, fake.fetchImpl);
@@ -153,8 +273,35 @@ describe("GET /turn", () => {
     expect(rooms.names).toEqual(["456", "456"]);
   });
 
+  it("denies a host bearer when its room has a paired device but no connected host", async () => {
+    const rooms = new FakeTurnNamespace(false, {
+      "456": { devices: [{ uid: 456, login: "host-user" }], hasHost: false },
+    });
+    const fake = githubStubs({ id: 456, login: "host-user" });
+    const response = await handleTurn(request(undefined, "gho_valid"), turnEnv(rooms), fake.fetchImpl);
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({ error: "no_paired_device" });
+    expect(fake.calls.filter((url) => url.includes("credentials/generate-ice-servers"))).toEqual([]);
+  });
+
+  it("ignores ?owner= on the host bearer path and always probes its own room", async () => {
+    const rooms = new FakeTurnNamespace(false, {
+      "100": { devices: [{ uid: 100, login: "other" }], hasHost: true },
+      "456": { hasHost: false },
+    });
+    const fake = githubStubs({ id: 456, login: "host-user" });
+    const response = await handleTurn(
+      request(undefined, "gho_valid", ORIGIN, {}, "/turn?owner=100"),
+      turnEnv(rooms),
+      fake.fetchImpl,
+    );
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({ error: "no_paired_device" });
+    expect(rooms.names).toEqual(["456"]);
+  });
+
   it("denies a host bearer with 403 no_paired_device when its room has no device", async () => {
-    const rooms = new FakeTurnNamespace(false, { "456": { guestAllow: [789] } });
+    const rooms = new FakeTurnNamespace(false, { "456": { guestAllow: [789], hasHost: true } });
     const fake = githubStubs({ id: 456, login: "host-user" });
     const response = await handleTurn(request(undefined, "gho_valid"), turnEnv(rooms), fake.fetchImpl);
     expect(response.status).toBe(403);
@@ -342,7 +489,9 @@ describe("GET /turn bearer checks", () => {
   const withIp = { "CF-Connecting-IP": TEST_IP };
 
   function bearerRooms(): FakeTurnNamespace {
-    return new FakeTurnNamespace(false, { "456": { devices: [{ uid: 456, login: "host-user" }] } });
+    return new FakeTurnNamespace(false, {
+      "456": { devices: [{ uid: 456, login: "host-user" }], hasHost: true },
+    });
   }
 
   function rejectedFetch() {

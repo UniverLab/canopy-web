@@ -228,6 +228,31 @@ async function answerGuestHandshake(setup: GuestSetup, sdp: string = ANSWER_SDP)
 }
 
 describe("GuestPeer", () => {
+  it("fetches TURN credentials for the host owner's room", async () => {
+    const setup = await setupGuest();
+    const relayHarness = createRelayHarness();
+    const ws = await connectRelay(relayHarness);
+    const peerHarness = createPeerHarness();
+    const turn = createTurnFetcher(true);
+    const peer = new GuestPeer({
+      relay: relayHarness.relay,
+      ownerUid: OWNER_UID,
+      hostId: setup.host.record.host_id,
+      device: setup.device,
+      login: GUEST_LOGIN,
+      uid: GUEST_UID,
+      secret: GUEST_SECRET,
+      fetchTurn: turn.fetchTurn,
+      createConnection: peerHarness.factory,
+      nowMs: () => 1793100000_000,
+    });
+    const pending = peer.connect();
+    await waitForSend(ws);
+    expect(turn.calls).toEqual([`/turn?owner=${OWNER_UID}`]);
+    peer.close();
+    await expect(pending).rejects.toThrow("Connection closed");
+  });
+
   it("sends the bound offer: pubkey, signature and binding MAC, no device id", async () => {
     const setup = await setupGuest();
     const pending = setup.peer.connect();

@@ -255,7 +255,7 @@ export class UserRoom {
     if (request.method === "GET" && url.pathname === TURN_PROBE_PATH) {
       const uid = parseUid(url.searchParams.get("uid"));
       return json(
-        { inRoom: this.isRoomMember(uid), hasPairedDevice: this.deviceCount() > 0 },
+        { inRoom: this.isRoomMember(uid), hasPairedDevice: this.deviceCount() > 0, hasHost: this.hasHost() },
         200,
       );
     }

@@ -430,19 +430,29 @@ describe("hosts probe", () => {
 });
 
 describe("turn probe", () => {
-  it("reports a device socket's uid as in room with a paired device", async () => {
+  it("reports a device socket's uid as in room with a paired device and no host", async () => {
     const { state, room } = await setup();
     attachFake(state, "device", { login: "octo", uid: 123 });
     const response = room.fetch(new Request(`https://user-room${TURN_PROBE_PATH}?uid=123&login=octo`));
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ inRoom: true, hasPairedDevice: true });
+    expect(await response.json()).toEqual({ inRoom: true, hasPairedDevice: true, hasHost: false });
+  });
+
+  it("reports hasHost true once a verified host socket is attached", async () => {
+    const { state, room } = await setup();
+    attachFake(state, "device", { login: "octo", uid: 123 });
+    const deviceOnly = room.fetch(new Request(`https://user-room${TURN_PROBE_PATH}?uid=123&login=octo`));
+    expect(await deviceOnly.json()).toEqual({ inRoom: true, hasPairedDevice: true, hasHost: false });
+    attachFake(state, "host", { host_id: HOST_ID, label: "devbox" });
+    const withHost = room.fetch(new Request(`https://user-room${TURN_PROBE_PATH}?uid=123&login=octo`));
+    expect(await withHost.json()).toEqual({ inRoom: true, hasPairedDevice: true, hasHost: true });
   });
 
   it("reports an empty room as neither in room nor paired", async () => {
     const { room } = await setup();
     const response = room.fetch(new Request(`https://user-room${TURN_PROBE_PATH}?uid=123&login=octo`));
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ inRoom: false, hasPairedDevice: false });
+    expect(await response.json()).toEqual({ inRoom: false, hasPairedDevice: false, hasHost: false });
   });
 
   it("reports a missing uid as out of room", async () => {
@@ -450,29 +460,29 @@ describe("turn probe", () => {
     attachFake(state, "device", { login: "octo", uid: 123 });
     const response = room.fetch(new Request(`https://user-room${TURN_PROBE_PATH}`));
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ inRoom: false, hasPairedDevice: true });
+    expect(await response.json()).toEqual({ inRoom: false, hasPairedDevice: true, hasHost: false });
   });
 
   it("admits allowlisted and invited guests without a paired device", async () => {
     const { room } = await setup();
     room.guestAllow = [222];
     const allowed = room.fetch(new Request(`https://user-room${TURN_PROBE_PATH}?uid=222&login=guest`));
-    expect(await allowed.json()).toEqual({ inRoom: true, hasPairedDevice: false });
+    expect(await allowed.json()).toEqual({ inRoom: true, hasPairedDevice: false, hasHost: false });
     room.guestInvites = [
       { code_hash: "a".repeat(64), uid: 333, expires: Math.floor(Date.now() / 1000) + 3600 },
       { code_hash: "b".repeat(64), uid: 444, expires: Math.floor(Date.now() / 1000) - 10 },
     ];
     const invited = room.fetch(new Request(`https://user-room${TURN_PROBE_PATH}?uid=333&login=invited`));
-    expect(await invited.json()).toEqual({ inRoom: true, hasPairedDevice: false });
+    expect(await invited.json()).toEqual({ inRoom: true, hasPairedDevice: false, hasHost: false });
     const expired = room.fetch(new Request(`https://user-room${TURN_PROBE_PATH}?uid=444&login=stale`));
-    expect(await expired.json()).toEqual({ inRoom: false, hasPairedDevice: false });
+    expect(await expired.json()).toEqual({ inRoom: false, hasPairedDevice: false, hasHost: false });
   });
 
   it("admits an attached guest socket by uid", async () => {
     const { state, room } = await setup();
     attachFake(state, "guest", { login: "guest", uid: 222 });
     const response = room.fetch(new Request(`https://user-room${TURN_PROBE_PATH}?uid=222&login=guest`));
-    expect(await response.json()).toEqual({ inRoom: true, hasPairedDevice: false });
+    expect(await response.json()).toEqual({ inRoom: true, hasPairedDevice: false, hasHost: false });
   });
 
   it("keeps the upgrade check for a non-GET probe", async () => {

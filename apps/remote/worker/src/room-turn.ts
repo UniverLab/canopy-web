@@ -8,11 +8,29 @@
 
 /**
  * The Worker's internal TURN probe: `GET /internal/turn?uid=&login=`
- * answers whether `uid` belongs to this room and whether the room holds a
- * paired device. Served before the upgrade check; only the Worker binding
- * calls it, never a browser.
+ * answers whether `uid` belongs to this room, whether the room holds a
+ * paired device, and whether a verified host socket is connected. Served
+ * before the upgrade check; only the Worker binding calls it, never a
+ * browser.
  */
 export const TURN_PROBE_PATH = "/internal/turn";
+
+/** Answer from the room's internal TURN probe. */
+export interface TurnProbeResult {
+  inRoom: boolean;
+  hasPairedDevice: boolean;
+  hasHost: boolean;
+}
+
+/** Positive-integer `?owner=` query parameter, or null when absent or malformed. */
+export function parseOwnerParam(url: URL): number | null {
+  const value = url.searchParams.get("owner");
+  if (value === null || !/^[1-9][0-9]*$/.test(value)) {
+    return null;
+  }
+  const uid = Number(value);
+  return Number.isSafeInteger(uid) ? uid : null;
+}
 
 /**
  * The Worker's internal TURN grant counter: `GET /internal/turn-grant?uid=`
