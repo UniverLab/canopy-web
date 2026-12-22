@@ -169,7 +169,7 @@ function onboardingOverlaps(page: Page): Promise<string[]> {
     }
     const overlaps = (a: DOMRect, b: DOMRect): boolean =>
       a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-    for (const sel of [".swipe-chrome", ".session-bar", ".term-size", ".term-controls", ".keybar"]) {
+    for (const sel of [".swipe-chrome", ".session-bar", ".term-controls", ".keybar"]) {
       const el = document.querySelector(sel);
       if (!el) {
         issues.push(`missing ${sel}`);

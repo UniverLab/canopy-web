@@ -171,11 +171,10 @@ describe("guest entry screens", () => {
     const main = root.querySelector("main.session-view");
     expect(main?.querySelector("#term-pane")).not.toBeNull();
     expect(main?.querySelectorAll("#keybar .key").length).toBe(11);
-    // A guest never resizes: no resize or size controls at all.
+    // A guest never resizes: no resize controls at all.
     expect(main?.querySelector(".term-controls")).toBeNull();
     expect(main?.querySelector("#term-zoom-in")).toBeNull();
     expect(main?.querySelector("#term-zoom-out")).toBeNull();
-    expect(main?.querySelector("#term-size-scale")).toBeNull();
     expect(main?.querySelector("textarea")).toBeNull();
     expect(root.querySelector("main.session-view footer.look-colophon")).toBeNull();
   });

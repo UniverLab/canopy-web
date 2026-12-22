@@ -33,7 +33,6 @@ import {
   latestHidden,
   termControlsHtml,
   termLatestHtml,
-  termSizeHtml,
   wireTermControls,
 } from "./term-controls.js";
 import type { TermControls } from "./term-controls.js";
@@ -52,7 +51,7 @@ export interface SessionRouteCallbacks {
    * resize{id,cols,rows}): the cols × rows that fit this device's panel.
    * Fires on every terminal mount and (debounced) whenever the panel
    * changes, and again after a foreign size on the next tap, key or
-   * slider move.
+   * button press.
    */
   onControlSize: (cols: number, rows: number) => void;
   /** Leaving the session: release the asserted size back to the host. */
@@ -334,7 +333,6 @@ export class SessionRoute {
       <div class="upload-tray" id="upload-tray" hidden></div>
       ${this.quickBar.html()}
       <div class="keybar" id="keybar"></div>
-      ${termSizeHtml(this.sessionId, this.terminalView?.ownedSize()?.cols ?? null)}
     </${frame}>`;
     this.hooks.wireBanner();
     this.loading.mount(this.root, "connecting", "Attaching…");

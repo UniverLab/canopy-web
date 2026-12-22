@@ -3,7 +3,7 @@
 // browser can honour it, toggling through the Fullscreen API and
 // following fullscreenchange (maximize when windowed, minimize while
 // fullscreen). happy-dom ships no Fullscreen API, so every leg stubs it.
-// The width slider: the size that fits this device's panel, sent and
+// The resize buttons: the size that fits this device's panel, sent and
 // applied locally on mount and re-asserted (debounced) whenever the panel
 // changes; a foreign resized frame is followed, never answered.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -12,22 +12,15 @@ import {
   SIZE_DEBOUNCE_MS,
   isPhoneLayout,
   latestHidden,
-  sliderCols,
   termControlsHtml,
   termLatestHtml,
-  termSizeHtml,
   wireTermControls,
 } from "../src/term-controls.js";
 import type { TermControls, TermControlsDeps, TermControlsView } from "../src/term-controls.js";
 import type { TermSize } from "../src/terminal.js";
 import { RESIZE_STEP_COLS } from "../src/terminal-geometry.js";
 import { SessionController } from "../src/session.js";
-import {
-  CONTROL_WIDTH_STEP,
-  PHONE_DEFAULT_COLS,
-  readControlWidth,
-  writeControlWidth,
-} from "../src/terminal-prefs.js";
+import { readControlWidth, writeControlWidth } from "../src/terminal-prefs.js";
 
 /** The icon markup as the DOM serializes it (paths gain close tags). */
 function rendered(name: Parameters<typeof icon>[0]): string {
@@ -214,27 +207,26 @@ describe("owned size", () => {
   let released: number;
   let controls: TermControls;
 
-  const slider = (): HTMLInputElement => {
-    const el = root.querySelector<HTMLInputElement>("#term-size-scale");
+  const zoomIn = (): HTMLButtonElement => {
+    const el = root.querySelector<HTMLButtonElement>("#term-zoom-in");
     if (!el) {
-      throw new Error("missing #term-size-scale");
+      throw new Error("missing #term-zoom-in");
     }
     return el;
   };
 
-  const drag = (value: number): void => {
-    const el = slider();
-    el.value = String(value);
-    el.dispatchEvent(new Event("input", { bubbles: true }));
+  const zoomOut = (): HTMLButtonElement => {
+    const el = root.querySelector<HTMLButtonElement>("#term-zoom-out");
+    if (!el) {
+      throw new Error("missing #term-zoom-out");
+    }
+    return el;
   };
-
-  const scaleValue = (): string =>
-    root.querySelector("#term-size-value")?.textContent ?? "";
 
   const mount = (sessionId = "s1"): void => {
     root = document.createElement("div");
     document.body.appendChild(root);
-    root.innerHTML = `<div id="term-pane"></div>${termControlsHtml()}${termSizeHtml(sessionId, view?.fits?.cols ?? null)}`;
+    root.innerHTML = `<div id="term-pane"></div>${termControlsHtml()}`;
     controls = wireTermControls({
       ...deps(root),
       sessionId: () => sessionId,
@@ -268,43 +260,21 @@ describe("owned size", () => {
     localStorage.clear();
   });
 
-  it("renders the slider-only size row", () => {
-    // No switch, no note, no Fit button: just the slider.
+  it("renders no size row, just the controls", () => {
+    // No switch, no note, no Fit button, no slider: the width lives in
+    // the +/− buttons now.
     expect(root.querySelector("#term-control-size")).toBeNull();
+    expect(root.querySelector(".term-size")).toBeNull();
     expect(root.querySelector(".term-size-toggle")).toBeNull();
     expect(root.querySelector(".term-size-note")).toBeNull();
     expect(root.querySelector("#term-size-fit")).toBeNull();
-    const input = slider();
-    expect(input.type).toBe("range");
-    expect(input.min).toBe("40");
-    expect(input.max).toBe("120");
-    expect(input.step).toBe(String(CONTROL_WIDTH_STEP));
-    // The owned bounds name themselves as text at the slider's ends.
-    const ends = [...root.querySelectorAll(".term-size-scale span[aria-hidden='true']")].map(
-      (el) => el.textContent,
-    );
-    expect(ends).toEqual(["40", "120"]);
-    // No stored width yet: the thumb starts at the phone default.
-    expect(input.value).toBe(String(PHONE_DEFAULT_COLS));
-    expect(input.getAttribute("aria-label")).toBe("Terminal size");
-    // The whole label is the target.
-    expect(input.closest("label")?.classList.contains("term-size-scale")).toBe(true);
-    expect(root.querySelector("#term-size-value")).not.toBeNull();
+    expect(root.querySelector("#term-size-scale")).toBeNull();
+    expect(root.querySelector("#term-size-value")).toBeNull();
+    expect(root.querySelector("#term-zoom-in")).not.toBeNull();
+    expect(root.querySelector("#term-zoom-out")).not.toBeNull();
   });
 
-  it("names the fitted cols as the wide-screen slider end", () => {
-    vi.stubGlobal("matchMedia", (query: string) => ({
-      matches: query === "(pointer: fine)",
-    }));
-    controls.dispose();
-    document.body.innerHTML = "";
-    view = new StubView({ cols: 200, rows: 40 });
-    mount();
-    expect(slider().max).toBe("200");
-    expect(slider().value).toBe("200");
-  });
-
-  it("asserts the fitted cols on a wide screen and drags inside the fitted range", () => {
+  it("asserts the fitted cols on a wide screen and steps inside the fitted range", () => {
     vi.stubGlobal("matchMedia", (query: string) => ({
       matches: query === "(pointer: fine)",
     }));
@@ -316,17 +286,23 @@ describe("owned size", () => {
     controls.reassert();
     expect(sent).toEqual([{ cols: 200, rows: 40 }]);
     expect(local).toEqual([{ cols: 200, rows: 40 }]);
-    expect(scaleValue()).toBe("200 × 40");
-    // A drag inside the fitted range asserts and remembers it.
-    drag(180);
-    vi.advanceTimersByTime(SIZE_DEBOUNCE_MS);
-    expect(sent.at(-1)).toEqual({ cols: 180, rows: 40 });
-    expect(slider().value).toBe("180");
-    expect(sliderCols("s1", 200)).toBe(180);
+    expect(zoomOut().disabled).toBe(true);
+    expect(zoomIn().disabled).toBe(false);
+    // A press inside the fitted range asserts and remembers it: + narrows
+    // (bigger text), − widens (smaller text).
+    zoomIn().click();
+    expect(sent.at(-1)).toEqual({ cols: 190, rows: 40 });
+    expect(readControlWidth("s1", 200)).toBe(190);
+    expect(zoomOut().disabled).toBe(false);
+    expect(zoomIn().disabled).toBe(false);
+    zoomOut().click();
+    expect(sent.at(-1)).toEqual({ cols: 200, rows: 40 });
+    expect(zoomOut().disabled).toBe(true);
     // The phone range still clamps the same stop: the remembered width is
     // per layout, not per device.
     vi.stubGlobal("matchMedia", () => ({ matches: false }));
-    expect(sliderCols("s1", 44)).toBe(120);
+    controls.reassert();
+    expect(sent.at(-1)).toEqual({ cols: 120, rows: 40 });
   });
 
   it("asserts the phone width with the fitted rows on mount", () => {
@@ -335,7 +311,6 @@ describe("owned size", () => {
     // too, so it fills the panel at the fitted scale.
     expect(sent).toEqual([{ cols: 40, rows: 19 }]);
     expect(local).toEqual([{ cols: 40, rows: 19 }]);
-    expect(scaleValue()).toBe("40 × 19");
     // A remount (reconnect) may face a host at any size: send it again.
     controls.reassert();
     expect(sent).toEqual([
@@ -374,7 +349,7 @@ describe("owned size", () => {
     controls.schedule();
     vi.advanceTimersByTime(SIZE_DEBOUNCE_MS);
     expect(sent).toHaveLength(1);
-    // A tap, key or slider move with nothing changed sends nothing either.
+    // A tap, key or button press with nothing changed sends nothing either.
     controls.assertNow();
     expect(sent).toHaveLength(1);
   });
@@ -411,20 +386,22 @@ describe("owned size", () => {
 
   it("releases on dispose after asserting, then stops watching", () => {
     controls.reassert();
-    drag(75);
-    vi.advanceTimersByTime(SIZE_DEBOUNCE_MS);
+    // A press asserts at once: no debounce to wait out.
+    zoomOut().click();
+    zoomOut().click();
     expect(sent).toEqual([
       { cols: 40, rows: 19 },
-      { cols: 75, rows: 19 },
+      { cols: 50, rows: 19 },
+      { cols: 60, rows: 19 },
     ]);
     controls.dispose();
     // Leaving after asserting releases the size; nothing else goes out.
-    expect(sent).toHaveLength(2);
+    expect(sent).toHaveLength(3);
     expect(released).toBe(1);
     view!.fits = { cols: 90, rows: 30 };
     globalThis.dispatchEvent(new Event("resize"));
     vi.advanceTimersByTime(SIZE_DEBOUNCE_MS * 2);
-    expect(sent).toHaveLength(2);
+    expect(sent).toHaveLength(3);
     expect(released).toBe(1);
   });
 
@@ -440,7 +417,7 @@ describe("owned size", () => {
     expect(local).toEqual([{ cols: 120, rows: 40 }]);
     expect(sent).toEqual([]);
     expect(released).toBe(0);
-    // The next tap, key, button press or slider move takes this device's size back.
+    // The next tap, key or button press takes this device's size back.
     controls.assertNow();
     expect(sent).toEqual([{ cols: 40, rows: 19 }]);
     expect(local).toEqual([
@@ -491,29 +468,11 @@ describe("owned size", () => {
     document.body.innerHTML = "";
     writeControlWidth("s1", 75);
     mount("s1");
-    expect(slider().value).toBe("75");
     controls.reassert();
     expect(sent).toEqual([{ cols: 75, rows: 19 }]);
-    expect(scaleValue()).toBe("75 × 19");
-  });
-
-  it("slider_cols_prefers_stored_then_phone_default", () => {
-    expect(sliderCols("s1", null)).toBe(40);
-    expect(sliderCols("s1", 44)).toBe(40);
-    writeControlWidth("s1", 75);
-    expect(sliderCols("s1", 44)).toBe(75);
-    expect(sliderCols(null, 44)).toBe(40);
-  });
-
-  it("slider_cols_uses_the_fitted_cols_on_a_wide_screen", () => {
-    vi.stubGlobal("matchMedia", (query: string) => ({
-      matches: query === "(pointer: fine)",
-    }));
-    expect(sliderCols("s1", 73)).toBe(73);
-    expect(sliderCols("s1", 200)).toBe(200);
-    expect(sliderCols("s1", null)).toBe(40);
-    writeControlWidth("s1", 75);
-    expect(sliderCols("s1", 73)).toBe(75);
+    // Inside the range both buttons still work.
+    expect(zoomIn().disabled).toBe(false);
+    expect(zoomOut().disabled).toBe(false);
   });
 
   it("is_phone_layout_on_narrow_or_coarse_screens_only", () => {
@@ -531,64 +490,51 @@ describe("owned size", () => {
     expect(isPhoneLayout()).toBe(true);
   });
 
-  it("clamps_a_dragged_width_to_the_slider_range_and_writes_it_back", () => {
+  it("disables the spent button at each end of the range", () => {
+    // Fresh storage: the narrowest width, so + can do nothing more.
     controls.reassert();
     expect(sent).toEqual([{ cols: 40, rows: 19 }]);
-    drag(120);
-    vi.advanceTimersByTime(SIZE_DEBOUNCE_MS);
+    expect(zoomIn().disabled).toBe(true);
+    expect(zoomOut().disabled).toBe(false);
+    // Walk to the widest width: − is spent there instead.
+    for (let i = 0; i < 10; i += 1) {
+      zoomOut().click();
+    }
     expect(sent.at(-1)).toEqual({ cols: 120, rows: 19 });
-    expect(slider().value).toBe("120");
     expect(readControlWidth("s1")).toBe(120);
-    drag(40);
-    vi.advanceTimersByTime(SIZE_DEBOUNCE_MS);
-    expect(sent.at(-1)).toEqual({ cols: 40, rows: 19 });
-    expect(slider().value).toBe("40");
-    expect(readControlWidth("s1")).toBe(40);
-  });
-
-  it("sends_the_named_width_when_the_slider_moves_and_keeps_fitted_rows", () => {
-    view!.fits = { cols: 100, rows: 40 };
-    controls.reassert();
-    expect(sent).toEqual([{ cols: 40, rows: 40 }]);
-    expect(scaleValue()).toBe("40 × 40");
-    drag(75);
-    // The panel's own debounce still applies: nothing goes out yet.
-    expect(sent).toHaveLength(1);
-    vi.advanceTimersByTime(SIZE_DEBOUNCE_MS);
-    expect(sent.at(-1)).toEqual({ cols: 75, rows: 40 });
-    expect(local.at(-1)).toEqual({ cols: 75, rows: 40 });
-    expect(scaleValue()).toBe("75 × 40");
-    drag(100);
-    vi.advanceTimersByTime(SIZE_DEBOUNCE_MS);
-    expect(sent.at(-1)).toEqual({ cols: 100, rows: 40 });
-    expect(scaleValue()).toBe("100 × 40");
+    expect(zoomOut().disabled).toBe(true);
+    expect(zoomIn().disabled).toBe(false);
+    // A press at the clamp is quiet: nothing goes out, nothing remembered.
+    const frames = sent.length;
+    zoomOut().click();
+    expect(sent).toHaveLength(frames);
+    expect(readControlWidth("s1")).toBe(120);
   });
 
   it("remembers_the_width_per_session", () => {
     controls.reassert();
-    drag(75);
-    vi.advanceTimersByTime(SIZE_DEBOUNCE_MS);
-    expect(readControlWidth("s1")).toBe(75);
-    expect(sent.at(-1)).toEqual({ cols: 75, rows: 19 });
+    zoomOut().click();
+    zoomOut().click();
+    expect(readControlWidth("s1")).toBe(60);
+    expect(sent.at(-1)).toEqual({ cols: 60, rows: 19 });
     controls.dispose();
     expect(released).toBe(1);
     document.body.innerHTML = "";
     mount("s2");
-    // Another session starts at the phone default with its own slider.
+    // Another session starts at the phone default with its own width.
     expect(readControlWidth("s2")).toBeNull();
-    expect(slider().value).toBe("40");
     controls.reassert();
     expect(sent.at(-1)).toEqual({ cols: 40, rows: 19 });
     // The first session kept its own width.
-    expect(readControlWidth("s1")).toBe(75);
+    expect(readControlWidth("s1")).toBe(60);
   });
 
-  it("keeps the same +/− ids, relabelled as resize controls", () => {
+  it("keeps the same +/− ids, named for the text they show", () => {
     expect(root.querySelector("#term-zoom-out")?.getAttribute("aria-label")).toBe(
-      "Show fewer columns",
+      "Show smaller text",
     );
     expect(root.querySelector("#term-zoom-in")?.getAttribute("aria-label")).toBe(
-      "Show more columns",
+      "Show larger text",
     );
   });
 
@@ -596,20 +542,21 @@ describe("owned size", () => {
     controls.reassert();
     // Fresh storage: the phone default (40 columns) goes out on open.
     expect(sent).toEqual([{ cols: 40, rows: 19 }]);
-    root.querySelector<HTMLButtonElement>("#term-zoom-in")?.click();
+    // − widens the PTY by a step (smaller text): a resize frame goes out
+    // at once.
+    zoomOut().click();
     expect(sent).toEqual([
       { cols: 40, rows: 19 },
       { cols: 40 + RESIZE_STEP_COLS, rows: 19 },
     ]);
     expect(local.at(-1)).toEqual({ cols: 50, rows: 19 });
-    expect(slider().value).toBe("50");
     expect(readControlWidth("s1")).toBe(50);
-    expect(scaleValue()).toBe("50 × 19");
     // Rows come from rowsFor at the new width, not the old grid.
     expect(view!.rowQueries.at(-1)).toBe(50);
-    root.querySelector<HTMLButtonElement>("#term-zoom-in")?.click();
+    // …and + narrows it back (bigger text).
+    zoomOut().click();
     expect(sent.at(-1)).toEqual({ cols: 60, rows: 19 });
-    root.querySelector<HTMLButtonElement>("#term-zoom-out")?.click();
+    zoomIn().click();
     expect(sent.at(-1)).toEqual({ cols: 50, rows: 19 });
     expect(readControlWidth("s1")).toBe(50);
   });
@@ -618,7 +565,7 @@ describe("owned size", () => {
     view!.rowsForValue = 25;
     controls.reassert();
     expect(sent).toEqual([{ cols: 40, rows: 25 }]);
-    root.querySelector<HTMLButtonElement>("#term-zoom-in")?.click();
+    zoomOut().click();
     expect(sent.at(-1)).toEqual({ cols: 50, rows: 25 });
     expect(view!.rowQueries).toEqual([40, 50]);
   });
@@ -627,21 +574,23 @@ describe("owned size", () => {
     writeControlWidth("s1", 120);
     controls.reassert();
     expect(sent).toEqual([{ cols: 120, rows: 19 }]);
-    // Past the maximum the press changes nothing: no frame goes out.
-    root.querySelector<HTMLButtonElement>("#term-zoom-in")?.click();
+    // Past the maximum the press changes nothing: no frame goes out, and
+    // − shows as disabled.
+    expect(zoomOut().disabled).toBe(true);
+    zoomOut().click();
     expect(sent).toEqual([{ cols: 120, rows: 19 }]);
-    expect(slider().value).toBe("120");
-    writeControlWidth("s1", 40);
-    root.querySelector<HTMLButtonElement>("#term-zoom-out")?.click();
-    expect(sent.at(-1)).toEqual({ cols: 40, rows: 19 });
-    expect(readControlWidth("s1")).toBe(40);
+    // A press back inside the range narrows again (bigger text): the
+    // disabled − stays quiet, so + does the stepping.
+    zoomIn().click();
+    expect(sent.at(-1)).toEqual({ cols: 110, rows: 19 });
+    expect(readControlWidth("s1")).toBe(110);
     expect(sent).toHaveLength(2);
-    // A press at the clamp after a foreign size still takes the size back.
+    // A press after a foreign size still takes the size back.
     controls.handleResized(100, 30);
     expect(local.at(-1)).toEqual({ cols: 100, rows: 30 });
-    root.querySelector<HTMLButtonElement>("#term-zoom-out")?.click();
-    expect(sent.at(-1)).toEqual({ cols: 40, rows: 19 });
-    expect(local.at(-1)).toEqual({ cols: 40, rows: 19 });
+    zoomIn().click();
+    expect(sent.at(-1)).toEqual({ cols: 100, rows: 19 });
+    expect(local.at(-1)).toEqual({ cols: 100, rows: 19 });
   });
 
   it("repaints from the fresh snapshot after a resize with no duplicated output", () => {

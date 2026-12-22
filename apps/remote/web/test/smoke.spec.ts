@@ -516,8 +516,8 @@ test("builder composer stacks its controls at 390x844", async ({ page }, testInf
 test("terminal stays fitted after resize steps", async ({ page }) => {
   // Resizing re-grids the PTY instead of scaling, so the terminal always
   // fits the pane: no step overflows it.
-  await page.locator("#term-zoom-in").click();
-  await page.locator("#term-zoom-in").click();
+  await page.locator("#term-zoom-out").click();
+  await page.locator("#term-zoom-out").click();
   const pan = await page.evaluate(() => {
     const pane = document.querySelector(".term-pane") as HTMLElement;
     return {
@@ -673,7 +673,7 @@ test("gives the terminal pane the freed height at 360x640", async ({ page }) => 
     const pane = document.querySelector("#term-pane") as HTMLElement;
     const paneBox = pane.getBoundingClientRect();
     const style = getComputedStyle(pane);
-    const size = document.querySelector(".term-size") as HTMLElement;
+    const keybar = document.querySelector("#keybar") as HTMLElement;
     return {
       paneHeight: paneBox.height,
       visualHeight: Number(pane.style.getPropertyValue("--term-visual-h").replace("px", "")),
@@ -685,7 +685,7 @@ test("gives the terminal pane the freed height at 360x640", async ({ page }) => 
       keyBottoms: [...document.querySelectorAll("#keybar .key")].map(
         (key) => key.getBoundingClientRect().bottom,
       ),
-      sizeBottom: size.getBoundingClientRect().bottom,
+      keybarBottom: keybar.getBoundingClientRect().bottom,
       textareas: document.querySelectorAll("main.session-view textarea").length,
       helperTextareas: document.querySelectorAll(".xterm-helper-textarea").length,
     };
@@ -694,12 +694,12 @@ test("gives the terminal pane the freed height at 360x640", async ({ page }) => 
   // engaged, so the terminal took the freed height.
   expect(layout.visualHeight).toBeGreaterThan(0);
   expect(layout.paneHeight - layout.chrome).toBeGreaterThan(layout.visualHeight);
-  // ...while every key and the whole size row stay inside the viewport.
+  // ...while every key and the whole keybar stay inside the viewport.
   expect(layout.keyBottoms).toHaveLength(11);
   for (const bottom of layout.keyBottoms) {
     expect(bottom).toBeLessThanOrEqual(640);
   }
-  expect(layout.sizeBottom).toBeLessThanOrEqual(640);
+  expect(layout.keybarBottom).toBeLessThanOrEqual(640);
   // Two text inputs share the view: xterm's hidden helper textarea and
   // the quick input's native textarea above the keybar.
   expect(layout.textareas).toBe(2);

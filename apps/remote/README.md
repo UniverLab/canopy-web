@@ -63,7 +63,7 @@ ignored. Vertical scrolls, text selection, multi-touch gestures,
 pinch-zoom, and sideways pans of a wide terminal win over the swipe.
 The first visit shows a one-time "Swipe to graphs" hint until the first
 swipe or Skip. The hint sits in its own row and never covers the session
-title, its buttons, or the size row. Escape or the back button returns
+title or its buttons. Escape or the back button returns
 to the previous pane.
 
 The key bar under the terminal carries what a phone keyboard lacks: Esc,
@@ -78,7 +78,7 @@ Ctrl, Shift, and a tap on the terminal pane open the keyboard; other bar keys
 keep a dismissed keyboard closed, and you can always reopen it with Ctrl,
 Shift, or a pane tap. While the keyboard is up the session view follows it:
 the terminal and the key bar stay above it and the pane keeps its last rows in
-view, with the session bar, terminal controls, size row, and first-run
+view, with the session bar, terminal controls, and first-run
 hint stepping aside.
 
 **Quick input** is a one-line native text area above the key bar, open on
@@ -110,22 +110,19 @@ first tap arms a "Close?" confirm for a few seconds, the second sends
 closed" note. A host refusal shows its message beside the title and the
 button re-arms.
 
-**Size** controls the terminal width from this device: the size row below
-the key bar holds a Size slider (40 to 120 columns in steps of 5, 40 by
-default on a phone and the fitted columns on a wide screen, with min/max
-ends, while rows stay fitted to the panel) that sets
-the width and a readout naming the cols x rows in effect. On a wide screen
-the slider runs to the columns that fit the panel when those exceed 120. Opening a session
-sends its current width at once, and a rotation, the keyboard,
-or fullscreen re-sends the refitted rows; leaving the session sends
-`resize_release`. The width is remembered per session on that device. When
-another client resizes the session, this device follows in place
-and takes its own size back on the next tap, key, button press, or slider
-move. Guests never send a size: they follow the host's with no slider.
-
-**Resize** (`+`, `−`) steps the PTY width by 10 columns inside the
-40-to-120 range (rows stay fitted to the panel) and asks the host for the
-new size at once, so text stays legible on a phone with no pinch-zooming.
+**Resize** (`+`, `−`) controls the terminal width from this device: `+`
+shows fewer columns so the text is larger, and `−` shows more columns so
+the text is smaller. Each press steps the width by 10 columns inside the
+40-to-120 range on a phone (or up to the columns that fit the panel on a
+wide screen when those exceed 120), starting at 40 by default on a phone
+and the fitted columns on a wide screen, while rows stay fitted to the
+panel. At either end the button that can do nothing more is disabled.
+Opening a session sends its current width at once, and a rotation, the
+keyboard, or fullscreen re-sends the refitted rows; leaving the session
+sends `resize_release`. The width is remembered per session on that
+device. When another client resizes the session, this device follows in
+place and takes its own size back on the next tap, key, or button press.
+Guests never send a size: they follow the host's with no resize buttons.
 While following output, resizing, reconnecting, or opening and closing
 the phone keyboard keeps the terminal's last row in view.
 

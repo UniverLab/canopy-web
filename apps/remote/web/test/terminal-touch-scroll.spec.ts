@@ -149,7 +149,7 @@ test("horizontal_drag_moves_no_history_after_resize", async ({ page }) => {
   await pushScrollback(page, 200);
   // Widening the PTY keeps the terminal fitted: the pane gains no
   // scrollbar, and a resize frame goes out for the new width.
-  await page.locator("#term-zoom-in").click();
+  await page.locator("#term-zoom-out").click();
   await expect
     .poll(() =>
       page.evaluate(

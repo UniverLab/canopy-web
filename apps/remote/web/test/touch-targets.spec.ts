@@ -220,14 +220,8 @@ for (const viewport of [
         `${button.id} inside the scrollable row`,
       ).toBeLessThanOrEqual(report.rowScrollWidth + 1);
     }
-    // No switch anymore: the slider is always visible, the same 44 px
-    // target, inside the viewport.
+    // No switch anymore: the width lives in the +/− buttons, and every
+    // control in the row keeps the 44 px floor.
     expect(report.toggle).toBeNull();
-    const sizeSlider = page.locator("#term-size-scale");
-    await expect(sizeSlider).toBeVisible();
-    const sliderBox = await sizeSlider.boundingBox();
-    expect(sliderBox?.width ?? 0).toBeGreaterThanOrEqual(44);
-    expect(sliderBox?.height ?? 0).toBeGreaterThanOrEqual(44);
-    expect((sliderBox?.x ?? 0) + (sliderBox?.width ?? 0)).toBeLessThanOrEqual(viewport.width + 1);
   });
 }

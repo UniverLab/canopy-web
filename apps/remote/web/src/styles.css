@@ -892,7 +892,7 @@ label > textarea {
  * this width, and because .term-fit itself never scrolls (the pane does)
  * its clientWidth cannot feed back into the scale. The floor keeps the
  * pane taller than the fitted 24 rows at 360x640: the pane grows past
- * the visual box while the key bar and the size row stay in view. */
+ * the visual box while the key bar stays in view. */
 .term-fit {
   width: 100%;
   height: min(var(--term-visual-h, 46dvh), 60vh);
@@ -945,6 +945,11 @@ label > textarea {
   gap: 0.35rem;
   padding-inline: 0.6rem;
   white-space: nowrap;
+}
+
+.term-controls button:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 /* The mobile quick input directly above the keybar: a native textarea for
@@ -1061,51 +1066,6 @@ label > textarea {
   display: none;
 }
 
-/* The per-session size control: the width slider below the keybar. The
- * label spans the row, so the whole 44 px row is the slider's target
- * (audit E4, like .yolo-row). */
-.term-size {
-  display: grid;
-  grid-template-columns: 4.125rem minmax(0, 1fr);
-  column-gap: 0.5rem;
-}
-
-/* The slider that names the width: a row that stays inside a 360 px
- * viewport, the whole label a 44 px target. Its colours come from the
- * tokens. */
-.term-size-scale {
-  grid-area: 1 / 2 / 2 / 3;
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  min-height: 44px;
-  max-width: 100%;
-  font-size: 0.85rem;
-  color: var(--muted);
-}
-
-/* The global label > input rule would make the range a block spanning the
- * card; here it takes the row's slack, still 44 px tall. */
-.term-size-scale input {
-  flex: 1;
-  width: auto;
-  min-width: 0;
-  min-height: 44px;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  accent-color: var(--accent);
-}
-
-.term-size-scale output {
-  flex: none;
-  min-width: 4.5rem;
-  text-align: end;
-  color: var(--ink);
-  font-variant-numeric: tabular-nums;
-}
-
 /* Eleven keys, all visible: the bar is one info block and the keys inside
  * stay flat so the tint reads once. The column layout lives in
  * keybar-clusters.css (the editing keys left, the inverted-T arrow block
@@ -1162,8 +1122,8 @@ label > textarea {
 /* The phone keyboard is open (followKeyboard sets data-keyboard and the
  * --vv-* props from the visual viewport): the session view pins itself to
  * the visual viewport so the terminal and the key bar end above the
- * keyboard instead of behind it. The bar, the terminal controls, the size
- * row, the onboarding hint and the spawn flash step aside — the banner
+ * keyboard instead of behind it. The bar, the terminal controls, the
+ * onboarding hint and the spawn flash step aside — the banner
  * and the upload tray stay. The stage takes what is left and the pane
  * and fit fill it, so the smaller box feeds the rows through the
  * usual ResizeObserver path; the
@@ -1183,7 +1143,6 @@ label > textarea {
 
 .session-view[data-keyboard] .session-bar,
 .session-view[data-keyboard] .term-controls,
-.session-view[data-keyboard] .term-size,
 .session-view[data-keyboard] .swipe-onboard,
 .session-view[data-keyboard] .flash-ok {
   display: none;
@@ -1212,11 +1171,11 @@ label > textarea {
 }
 
 /* A 360x640 phone: the 96 px banner leaves no slack in the session column,
- * and the eleven keys plus the size row must sit inside the viewport without
- * scrolling. The terminal keeps its 24 rows, so the chrome around it
- * tightens instead: topbar padding and row gap, the column gaps, the
- * keybar padding and gap. The size row holds two short lines, and the
- * terminal floor above leaves the second key row ending near 586 px. */
+ * and the eleven keys must sit inside the viewport without scrolling. The
+ * terminal keeps its 24 rows, so the chrome around it tightens instead:
+ * topbar padding and row gap, the column gaps, the keybar padding and gap,
+ * and the terminal floor above leaves the second key row ending near
+ * 586 px. */
 @media (max-width: 639px) {
   .topbar-inner {
     padding-top: max(0.5rem, env(safe-area-inset-top));
@@ -1229,37 +1188,37 @@ label > textarea {
   }
 
   /* An open session fills the phone: the terminal card takes every free
-   * pixel between the session bar and the size row, so no empty band
-   * stays below the last control. The pane is flex-sized, never
-   * content-sized, so the rows ownedSize measures from it cannot feed
-   * back into themselves; the row clamp keeps the minimum on a very
-   * short screen. */
-  .session-view:has(.term-size) .term-stage {
+   * pixel between the session bar and the last control, so no empty band
+   * stays below it. A guest has no terminal controls and keeps its natural
+   * height, with the footer after it. The pane is flex-sized, never content-sized,
+   * so the rows ownedSize measures from it cannot feed back into
+   * themselves; the row clamp keeps the minimum on a very short screen. */
+  .session-view:has(.term-controls) .term-stage {
     flex: 1;
     min-height: 0;
     display: flex;
     flex-direction: column;
   }
 
-  .session-view:has(.term-size) .term-pane {
+  .session-view:has(.term-controls) .term-pane {
     flex: 1;
     min-height: 0;
   }
 
   /* A percentage height does not resolve against a flex-sized pane, so the
    * fit box is a flex item: its height is the pane's, never its content's. */
-  .session-view:has(.term-size) .term-pane {
+  .session-view:has(.term-controls) .term-pane {
     display: flex;
     flex-direction: column;
   }
 
-  .session-view:has(.term-size) .term-pane .term-fit {
+  .session-view:has(.term-controls) .term-pane .term-fit {
     flex: 1 1 0;
     height: 0;
     min-height: 0;
   }
 
-  main.session-view:has(.term-size) {
+  main.session-view:has(.term-controls) {
     padding-bottom: 0;
   }
 
@@ -3145,7 +3104,7 @@ figure.plate.is-live {
 
 /* The first-run onboarding: an in-flow row between the pane chrome and
  * the panes until the first swipe or Skip, so it reserves its own box
- * and never covers the session bar, its controls or the size row. */
+ * and never covers the session bar, its controls or the keybar. */
 .swipe-onboard {
   display: flex;
   justify-content: center;

@@ -5,7 +5,7 @@
 // terminal.ts to keep the view a readable size.
 
 // The resize buttons' step: one press narrows or widens the PTY by this
-// many columns (a multiple of the width slider's own step).
+// many columns (a multiple of the stored width's own step).
 export const RESIZE_STEP_COLS = 10;
 // The smallest glyph height a session may render at, in CSS px.
 export const MIN_GLYPH_PX = 11;
@@ -27,10 +27,10 @@ export interface TermSize {
 }
 
 // The bounds of a size this device asserts: below them a session is
-// unusable. OWNED_MAX_COLS is the phone slider's own maximum; a wide
-// screen raises it to the cols that fit the panel (see sliderCols), so the
-// measurement trusts a wider panel up to the absolute ceiling, above which
-// the measurement itself is surely wrong.
+// unusable. OWNED_MAX_COLS is the phone's own maximum width; a wide
+// screen raises it to the cols that fit the panel, so the measurement
+// trusts a wider panel up to the absolute ceiling, above which the
+// measurement itself is surely wrong.
 export const OWNED_MIN_COLS = 40;
 export const OWNED_MAX_COLS = 120;
 export const OWNED_HARD_MAX_COLS = 500;
@@ -62,10 +62,10 @@ export function computeOwnedSize(
   };
 }
 
-// The owner's chosen width in columns: the slider names cols directly,
-// inside the slider's maximum (the phone bound, or the fitted cols on a
-// wide screen). Rows always stay fitted to the panel, so the slider
-// reflows the width without ever zooming the glyphs.
+// The owner's chosen width in columns: the remembered width names cols
+// directly, inside the owned maximum (the phone bound, or the fitted cols
+// on a wide screen). Rows always stay fitted to the panel, so the width
+// reflows without ever zooming the glyphs.
 export function setOwnedWidth(size: TermSize, cols: number, maxCols = OWNED_MAX_COLS): TermSize {
   if (!Number.isFinite(cols)) {
     return { cols: size.cols, rows: size.rows };

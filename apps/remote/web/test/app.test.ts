@@ -741,13 +741,11 @@ describe("createShell", () => {
     }
   });
 
-  it("offers the width slider on every session, with no switch", () => {
+  it("offers no size row on any session, with no switch", () => {
     shell.showSession("s1", "build");
-    const input = query<HTMLInputElement>("#term-size-scale");
-    expect(input.type).toBe("range");
-    expect(input.min).toBe("40");
-    expect(input.max).toBe("120");
-    expect(input.step).toBe("5");
+    expect(root.querySelector(".term-size")).toBeNull();
+    expect(root.querySelector("#term-size-scale")).toBeNull();
+    expect(root.querySelector("#term-size-value")).toBeNull();
     expect(root.querySelector("#term-control-size")).toBeNull();
     expect(root.querySelector(".term-size-toggle")).toBeNull();
     expect(root.querySelector(".term-size-note")).toBeNull();
@@ -819,15 +817,16 @@ describe("createShell", () => {
     shell.showSession("s1", "build");
     shell.ensureTerminal("s1", 80, 24);
     layOutAndSettle();
-    // The + button widens the PTY by a step: a resize frame goes out at once.
-    query<HTMLButtonElement>("#term-zoom-in").click();
+    // The − button widens the PTY by a step (smaller text): a resize frame
+    // goes out at once.
+    query<HTMLButtonElement>("#term-zoom-out").click();
     expect(calls.controlSizes).toEqual([
       { cols: 50, rows: 20 },
       { cols: 60, rows: 20 },
     ]);
     expect(handles[0]?.resizes.at(-1)).toEqual({ cols: 60, rows: 20 });
-    // …and the − button narrows it back.
-    query<HTMLButtonElement>("#term-zoom-out").click();
+    // …and the + button narrows it back (bigger text).
+    query<HTMLButtonElement>("#term-zoom-in").click();
     expect(calls.controlSizes.at(-1)).toEqual({ cols: 50, rows: 20 });
     expect(handles[0]?.resizes.at(-1)).toEqual({ cols: 50, rows: 20 });
     expect(released).toBe(0);
@@ -1034,10 +1033,11 @@ describe("createShell", () => {
     shell.ensureTerminal("s1", 80, 24);
     layOutAndSettle();
     expect(calls.controlSizes).toEqual([{ cols: 50, rows: 20 }]);
-    // The press remembers the stepped width and asserts it at once.
-    query<HTMLButtonElement>("#term-zoom-in").click();
-    expect(calls.controlSizes.at(-1)).toEqual({ cols: 60, rows: 20 });
+    // The press remembers the stepped width and asserts it at once: −
+    // widens (smaller text), + narrows (bigger text).
     query<HTMLButtonElement>("#term-zoom-out").click();
+    expect(calls.controlSizes.at(-1)).toEqual({ cols: 60, rows: 20 });
+    query<HTMLButtonElement>("#term-zoom-in").click();
     expect(calls.controlSizes.at(-1)).toEqual({ cols: 50, rows: 20 });
     expect(handles).toHaveLength(1);
   });

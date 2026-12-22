@@ -348,7 +348,7 @@ const GUEST_BUDGET = 6_144;
 const GUEST_INVITE_BUDGET = 1_536;
 /**
  * Allowance for the width-only tail pin (the fitted minimum zoom, the tail
- * pin after every resize/reconnect/keyboard change and the slider's owned
+ * pin after every resize/reconnect/keyboard change and the width's owned
  * bounds): measured +20 B gzip over the allowed guest total (7 680 → 7 700).
  * Added in the fix commit like GUEST_INVITE_BUDGET: the guest chunk sat on
  * its allowed total and the pin rides that chunk.
