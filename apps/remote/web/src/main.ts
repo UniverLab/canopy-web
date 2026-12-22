@@ -30,6 +30,7 @@ import {
   buildSessionResume,
   buildSpawn,
   newReqId,
+  parseNotify,
 } from "./protocol.js";
 import { runPairing } from "./pairing.js";
 import { PushController } from "./push.js";
@@ -432,6 +433,20 @@ async function main(): Promise<void> {
     if (hosts) {
       onlineHosts = hosts;
       shell.setOnlineHosts(hosts);
+      return;
+    }
+    const notify = parseNotify(frame.body);
+    if (notify !== null) {
+      try {
+        if (
+          typeof globalThis.Notification === "function" &&
+          globalThis.Notification.permission === "granted"
+        ) {
+          new globalThis.Notification(notify.title, { body: notify.body, tag: notify.id });
+        }
+      } catch {
+        // Notification display is best effort in restricted environments.
+      }
     }
   });
 

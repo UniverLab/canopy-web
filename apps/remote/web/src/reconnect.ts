@@ -172,6 +172,13 @@ export class ConnectionManager {
     this.attemptTimer = setTimeout(() => {
       this.attemptTimer = null;
       if (this.phase === "attempting") {
+        const cap = this.peer?.getTurnCapMessage?.() ?? null;
+        if (cap !== null) {
+          this.detachPeer();
+          this.phase = "failed";
+          this.emit(`failed: ${cap}`);
+          return;
+        }
         this.beginWait();
       }
     }, ATTEMPT_TIMEOUT_MS);
@@ -196,8 +203,19 @@ export class ConnectionManager {
     this.unsubscribePeer = peer.onEvent((ev) => this.onPeerEvent(ev));
     try {
       await peer.connect();
-    } catch {
+    } catch (err) {
       if (this.phase === "attempting") {
+        const cap = peer.getTurnCapMessage?.() ?? null;
+        if (cap !== null && err instanceof Error && err.message === cap) {
+          if (this.attemptTimer !== null) {
+            clearTimeout(this.attemptTimer);
+            this.attemptTimer = null;
+          }
+          this.detachPeer();
+          this.phase = "failed";
+          this.emit(`failed: ${cap}`);
+          return;
+        }
         this.beginWait();
       }
     }

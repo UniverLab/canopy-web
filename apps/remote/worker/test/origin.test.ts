@@ -13,7 +13,7 @@ import { __clearHostCache } from "../src/github.js";
 import { DEFAULT_ALLOWED_ORIGIN, isOriginAllowed, parseAllowedOrigins } from "../src/origin.js";
 import { handleTurn, type TurnEnv } from "../src/turn.js";
 import { handleDeviceWs, handleHostWs, type RoomNamespace, type RoomStub, type WsEnv } from "../src/ws.js";
-import { FakeTurnNamespace, fakeFetch } from "./fakes.js";
+import { FakeTurnDailyNamespace, FakeTurnNamespace, fakeFetch } from "./fakes.js";
 
 const PROD = "https://remote.univerlab.org";
 const EVIL = "https://evil.example";
@@ -81,6 +81,7 @@ function turnEnv(rooms: FakeTurnNamespace, allowedOrigins?: string): TurnEnv {
     TURN_KEY_ID: "turn-key-id",
     TURN_KEY_API_TOKEN: "turn-api-token",
     USER_ROOM: rooms,
+    TURN_DAILY: new FakeTurnDailyNamespace(),
     ALLOWED_ORIGINS: allowedOrigins,
     GITHUB_CLIENT_ID: "test-client-id",
     GITHUB_CLIENT_SECRET: "test-client-secret",

@@ -14,11 +14,22 @@ account_id = "d7b81bdd721f503968523dd903d967be"
 
 # Domains and routes live in UniverLab/infra (Terraform), not here.
 
+# Preserve plain-text vars edited in the Cloudflare dashboard across deploys.
+# Daily TURN caps and the alert login are intentionally omitted from [vars]
+# below so dashboard edits survive later deploys (code defaults: 200 total,
+# 40 per account, empty alert login).
+keep_vars = true
+
 # The browser origins allowed through the cookie-bearing doors (/ws/device,
 # /turn, POST /auth/logout). Exact match; the code defaults to this same
 # value when the variable is absent.
 [vars]
 ALLOWED_ORIGINS = "https://remote.univerlab.org"
+
+# Optional dashboard-managed vars (kept out of [vars] so edits survive deploys):
+#   TURN_DAILY_MAX = "200"
+#   TURN_DAILY_PER_ACCOUNT_MAX = "40"
+#   TURN_ALERT_LOGIN = ""
 
 # Serve the built browser app from apps/remote/web/dist on the same origin,
 # so the page and its WebSocket share remote.univerlab.org. Paths matching
@@ -58,6 +69,10 @@ class_name = "UserRoom"
 name = "HOST_RATE_LIMIT"
 class_name = "HostRateLimit"
 
+[[durable_objects.bindings]]
+name = "TURN_DAILY"
+class_name = "TurnDailyCounter"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["UserRoom"]
@@ -65,3 +80,7 @@ new_sqlite_classes = ["UserRoom"]
 [[migrations]]
 tag = "v2"
 new_sqlite_classes = ["HostRateLimit"]
+
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = ["TurnDailyCounter"]

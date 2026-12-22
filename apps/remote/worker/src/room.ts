@@ -49,7 +49,7 @@ import {
   type RejectedMap,
 } from "./room-host-auth.js";
 import { closeHost, hasHostId, hostCount } from "./room-hosts.js";
-import { isNotifyFrame } from "./room-notify.js";
+import { INTERNAL_NOTIFY_PATH, isNotifyFrame, notifyFromUrl } from "./room-notify.js";
 import * as sessions from "./room-sessions.js";
 import * as guests from "./room-guests.js";
 import {
@@ -276,6 +276,9 @@ export class UserRoom {
       if (request.method === "POST") {
         return json({ limited: this.recordTurnGrant(uid) }, 200);
       }
+    }
+    if (request.method === "POST" && url.pathname === INTERNAL_NOTIFY_PATH) {
+      return notifyFromUrl(this.state.getWebSockets(), url);
     }
     // The host-auth endpoints live in room-host-auth.ts; this lends the maps.
     const internal = handleHostAuthRequest(

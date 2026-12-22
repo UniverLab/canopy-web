@@ -22,6 +22,43 @@ export interface TurnProbeResult {
   hasHost: boolean;
 }
 
+/**
+ * The service-wide daily TURN budget, counted over all callers (browsers
+ * and hosts) by the singleton TurnDailyCounter, which persists the counts
+ * in Durable Object storage so restarts keep them.
+ *
+ * Cost math, from Cloudflare's free 1,000 GB a month of data sent to TURN
+ * clients (0.05 USD per GB beyond): 1,000 GB / 31 days = 32 GB a day; a
+ * 4 hour credential is budgeted at 150 MB (about 10 KB/s for the whole
+ * lifetime); 32 GB / 150 MB = 214, rounded down to 200 a day, which is
+ * about 930 GB a month. The 150 MB is an assumption to correct with
+ * Cloudflare's real usage after the first month. The caps count
+ * credentials, not bytes, and five coordinated accounts can still exhaust
+ * a day — a risk accepted in exchange for keeping the remote open to
+ * every account instead of an allow-list.
+ */
+export const TURN_DAILY_MAX = 200;
+
+/** How many of the day's credentials one account may take before the rest of the day is refused. */
+export const TURN_DAILY_PER_ACCOUNT_MAX = 40;
+
+/** Both daily limits together, from deploy configuration or the defaults above. */
+export interface TurnDailyLimits {
+  totalMax: number;
+  perAccountMax: number;
+}
+
+/** The UTC day key the daily counter groups counts by (`2026-12-22`). */
+export function utcDayKey(nowMs: number): string {
+  return new Date(nowMs).toISOString().slice(0, 10);
+}
+
+/** Start of the next UTC day in epoch milliseconds: when today's caps reset. */
+export function resetAtMs(nowMs: number): number {
+  const at = new Date(nowMs);
+  return Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate() + 1);
+}
+
 /** Positive-integer `?owner=` query parameter, or null when absent or malformed. */
 export function parseOwnerParam(url: URL): number | null {
   const value = url.searchParams.get("owner");
