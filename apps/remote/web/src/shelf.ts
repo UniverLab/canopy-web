@@ -38,6 +38,11 @@ export const SHELF_VIEW_KEY = "shelf-view";
 /** Files at or under this size are fetched eagerly for local preview. */
 export const EAGER_PREVIEW_BYTES = 256 * 1024;
 
+/** Without a user action, only images and small files are downloaded. */
+function shouldAutoFetch(item: ShelfItem): boolean {
+  return previewKind(item.mime, item.name) === "image" || item.size <= EAGER_PREVIEW_BYTES;
+}
+
 function storedViewMode(): ShelfViewMode {
   try {
     return globalThis.localStorage?.getItem(SHELF_VIEW_KEY) === "list" ? "list" : "mosaic";
@@ -370,7 +375,7 @@ export class ShelfSheet {
     return holder;
   }
 
-  /** Thumbnails arrive when a cell comes near the viewport. */
+  /** Thumbnails and small files arrive when a cell comes near the viewport. */
   private observe(): void {
     const grid = this.grid;
     // A picker attaches by metadata: it never fetches a file to show it.
@@ -379,7 +384,9 @@ export class ShelfSheet {
     }
     if (typeof IntersectionObserver === "undefined") {
       for (const item of this.items) {
-        this.owner.ensure(item);
+        if (shouldAutoFetch(item)) {
+          this.owner.ensure(item);
+        }
       }
       return;
     }
@@ -392,7 +399,7 @@ export class ShelfSheet {
           const cell = entry.target as HTMLElement;
           observer.unobserve(cell);
           const item = this.items.find((row) => row.file_id === cell.dataset.fileId);
-          if (item) {
+          if (item && shouldAutoFetch(item)) {
             this.owner.ensure(item);
           }
         }
@@ -400,8 +407,11 @@ export class ShelfSheet {
       { rootMargin: "240px" },
     );
     this.observer = observer;
-    for (const cell of grid.querySelectorAll(".shelf-item")) {
-      observer.observe(cell);
+    for (const cell of grid.querySelectorAll<HTMLElement>(".shelf-item")) {
+      const item = this.items.find((row) => row.file_id === cell.dataset.fileId);
+      if (item && shouldAutoFetch(item)) {
+        observer.observe(cell);
+      }
     }
   }
 
