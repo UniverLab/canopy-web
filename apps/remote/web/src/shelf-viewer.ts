@@ -54,6 +54,7 @@ export class ShelfViewer {
   private kind: PreviewKind = "image";
   private shownFileId = "";
   private shownUrl: string | null = null;
+  private title: HTMLElement | null = null;
   private caption: HTMLElement | null = null;
   private meta: HTMLElement | null = null;
   private counter: HTMLElement | null = null;
@@ -150,13 +151,17 @@ export class ShelfViewer {
     prev.innerHTML = icon("chevronLeft");
     const captionBlock = document.createElement("div");
     captionBlock.className = "viewer-caption-block";
+    const title = document.createElement("span");
+    title.className = "viewer-name";
+    title.id = "shelf-name";
     const caption = document.createElement("span");
     caption.className = "viewer-caption";
     caption.id = "shelf-caption";
+    caption.hidden = true;
     const meta = document.createElement("span");
     meta.className = "viewer-meta";
     meta.id = "shelf-meta";
-    captionBlock.append(caption, meta);
+    captionBlock.append(title, caption, meta);
     const counter = document.createElement("span");
     counter.className = "viewer-count";
     counter.id = "shelf-count";
@@ -191,6 +196,7 @@ export class ShelfViewer {
     this.text = text;
     this.card = card;
     this.note = note;
+    this.title = title;
     this.caption = caption;
     this.meta = meta;
     this.counter = counter;
@@ -233,6 +239,7 @@ export class ShelfViewer {
     this.note = null;
     this.shownFileId = "";
     this.shownUrl = null;
+    this.title = null;
     this.caption = null;
     this.meta = null;
     this.counter = null;
@@ -392,7 +399,7 @@ export class ShelfViewer {
     this.shownFileId = item.file_id;
     this.shownUrl = url;
     this.stage.dataset.kind = kind;
-    this.img.alt = item.caption ?? item.name;
+    this.img.alt = item.name;
     if (url === null) {
       this.hideAll();
       this.note.hidden = false;
@@ -436,10 +443,18 @@ export class ShelfViewer {
     this.renderChrome(item, url);
   }
 
-  /** Caption, counter, download link and buttons follow the list. */
+  /** Name, caption, counter, download link and buttons follow the list. */
   private renderChrome(item: ShelfItem, url: string | null): void {
+    if (this.img) {
+      this.img.alt = item.name;
+    }
+    if (this.title) {
+      this.title.textContent = item.name;
+    }
     if (this.caption) {
-      this.caption.textContent = item.caption ?? item.name;
+      const cap = item.caption?.trim() ? item.caption : "";
+      this.caption.textContent = cap;
+      this.caption.hidden = !cap;
     }
     if (this.meta) {
       this.meta.textContent = metaLine(item);

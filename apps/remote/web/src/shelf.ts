@@ -327,7 +327,7 @@ export class ShelfSheet {
     const thumb = document.createElement("span");
     thumb.className = "shelf-thumb";
     const img = document.createElement("img");
-    img.alt = "";
+    img.alt = item.name;
     const url = this.owner.blobUrl(item.file_id);
     if (url === null || previewKind(item.mime, item.name) !== "image") {
       img.hidden = true;
@@ -340,15 +340,27 @@ export class ShelfSheet {
     mark.textContent = extensionLabel(item.name);
     thumb.append(img, mark);
 
-    const caption = document.createElement("span");
-    caption.className = "shelf-caption";
-    caption.textContent = item.caption ?? item.name;
+    const text = document.createElement("span");
+    text.className = "shelf-text";
+
+    const name = document.createElement("span");
+    name.className = "shelf-name";
+    name.textContent = item.name;
+    text.append(name);
+
+    if (item.caption?.trim()) {
+      const caption = document.createElement("span");
+      caption.className = "shelf-caption";
+      caption.textContent = item.caption;
+      text.append(caption);
+    }
 
     const meta = document.createElement("span");
     meta.className = "shelf-meta";
     meta.textContent = metaLine(item);
+    text.append(meta);
 
-    cell.append(thumb, caption, meta);
+    cell.append(thumb, text);
     cell.addEventListener("click", () =>
       this.pick ? this.pickCell(item) : this.openViewer(item),
     );
