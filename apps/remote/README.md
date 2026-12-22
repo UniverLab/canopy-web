@@ -223,8 +223,8 @@ graph notification opens the graph after sign-in and the connection; a
 notification the page cannot read appears as a generic Canopy notification.
 On an iPhone or iPad the row instead explains that notifications need
 the app on the home screen, with the steps. Installing the app lives in
-the separate install notice above the session list, and once
-installed no install hint appears. When the browser blocked the permission
+the separate install notice above the session list and in the header
+account menu, and once installed no install hint appears. When the browser blocked the permission
 the row says so and how to allow it. Guests
 see no row. Signing out removes every push subscription of the browser.
 
@@ -237,14 +237,17 @@ the home-screen steps and a **Close** button. The
 notice never appears once the page runs as the installed app, while a
 session is open, or after it was dismissed twice on that browser.
 
-The header account menu carries a fixed **Install app** entry on every
-signed-in screen where the menu exists — sessions, hosts, pair, graphs, metrics —
-for as long as the page is not installed and the browser offers
-installation (or the device is an iPhone or iPad, where it opens the same
-home-screen steps sheet). It shares the notice's install prompt, so there
-is only one prompt to accept; dismissing or muting the notice never hides
-it, and it disappears on its own once the app is installed. It never
-appears on the sign-in screen, in the guest view, or over an open session.
+The header account menu carries a fixed **Install app** entry (above
+**Sign out**) on every signed-in screen where the menu exists —
+sessions, hosts, pair, graphs, and metrics — for as long as the page is
+not installed and the browser offers installation (or the device is an
+iPhone or iPad, where it opens the same home-screen steps sheet). In
+browsers that offer no way to install, the entry is hidden. It shares
+the notice's install prompt, so there is only one prompt to accept;
+dismissing or muting the notice never hides it, and it disappears
+without a reload once the app is installed or detected as installed. It
+never appears on the sign-in screen, in the guest view, or over an open
+session.
 
 Above the session list, a **Host status** card names the connected host
 and its state (online, offline, or sign-in expired), the sign-in hint,
