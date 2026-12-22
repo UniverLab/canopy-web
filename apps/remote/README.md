@@ -210,12 +210,13 @@ larger images load as their cells come into view, and other larger files
 download when opened or when Download is tapped. A reconnect re-asks for
 downloads still in flight, so they resume instead of stalling. A failed upload offers **Retry** beside its
 dismiss, re-sending without reselecting the file, and files dropped
-together get unique names (`a.txt`, `a (2).txt`). The viewer plays videos
-and audio with the native controls, animates GIFs, renders markdown as
-formatted text (links open in a new tab), and shows HTML pages sandboxed
-with no scripts; a file the browser cannot play or read falls back to a
-download card. Download and Delete stay available for every file, and
-swiping or using the arrow keys steps through the files in list order.
+together get unique names (`a.txt`, `a (2).txt`). The viewer plays videos (centered and fitted inside the stage without
+scrolling) and audio with the native controls, animates GIFs, renders
+markdown as formatted text (links open in a new tab), and shows HTML
+pages sandboxed with no scripts; a file the browser cannot play or read
+falls back to a download card. Download and Delete stay available for
+every file, and swiping or using the arrow keys steps through the files
+in list order.
 
 ## Watching graphs
 
