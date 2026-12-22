@@ -318,7 +318,10 @@ the page says so and asks again. Each code opens the door once, so a
 guest whose relay socket closes after joining needs a fresh invite.
 Logging out or letting that session expire also closes the guest's open
 relay sockets (other sessions of the same account and other accounts
-stay connected).
+stay connected). Each host of an owner keeps its own guest list and
+invites: an invite admits a guest only to that host (one socket per
+login per host), and revoking trust or publishing an empty list on one
+host leaves another host's guests and invites untouched.
 If the host never answers the offer — nothing back within 20 seconds,
 or an answer the page cannot read — the page leaves the loading screen,
 says the host did not answer, and offers a Try again button that sends
