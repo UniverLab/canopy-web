@@ -13,6 +13,7 @@ import {
   signOut,
   takeSessionExpiredNotice,
 } from "../src/auth.js";
+import { clearTurnCache, loadIceServers } from "../src/peer.js";
 
 function stubFetch(responder: (url: string, init?: RequestInit) => Response | Promise<Response>): {
   fetchImpl: typeof fetch;
@@ -41,6 +42,7 @@ function clearCookies(): void {
 beforeEach(() => {
   localStorage.clear();
   clearCookies();
+  clearTurnCache();
 });
 
 function breakStorage(): { restore: () => void } {
@@ -285,5 +287,55 @@ describe("signOut", () => {
     }
     expect(unsubscribed.sort()).toEqual(["/push/h1/", "/push/h2/"]);
     expect(unregistered.sort()).toEqual(["/push/h1/", "/push/h2/"]);
+  });
+});
+
+describe("TURN cache clearing", () => {
+  const TTL_S = 14400;
+  const SERVERS = [{ urls: "turn:turn.example:3478" }];
+
+  function countingTurnFetcher(): {
+    calls: number;
+    fetchTurn: () => Promise<{ ok: boolean; json: () => Promise<unknown> }>;
+  } {
+    const state = {
+      calls: 0,
+      fetchTurn: async () => {
+        state.calls += 1;
+        return { ok: true, json: async () => ({ iceServers: SERVERS, ttl: TTL_S }) };
+      },
+    };
+    return state;
+  }
+
+  it("forces refetch after clearSessionHint", async () => {
+    const turn = countingTurnFetcher();
+    await loadIceServers(turn.fetchTurn, { cacheKey: "host:h1", nowMs: () => 1_000_000 });
+    expect(turn.calls).toBe(1);
+    clearSessionHint();
+    await loadIceServers(turn.fetchTurn, { cacheKey: "host:h1", nowMs: () => 1_000_000 });
+    expect(turn.calls).toBe(2);
+  });
+
+  it("forces refetch after fetchLogin receives 401", async () => {
+    armSessionHint();
+    const turn = countingTurnFetcher();
+    await loadIceServers(turn.fetchTurn, { cacheKey: "host:h1", nowMs: () => 1_000_000 });
+    expect(turn.calls).toBe(1);
+    const { fetchImpl } = stubFetch(() => json({ error: "unauthorized" }, 401));
+    await expect(fetchLogin(fetchImpl)).resolves.toBeNull();
+    await loadIceServers(turn.fetchTurn, { cacheKey: "host:h1", nowMs: () => 1_000_000 });
+    expect(turn.calls).toBe(2);
+  });
+
+  it("forces refetch after signOut", async () => {
+    armSessionHint();
+    const turn = countingTurnFetcher();
+    await loadIceServers(turn.fetchTurn, { cacheKey: "host:h1", nowMs: () => 1_000_000 });
+    expect(turn.calls).toBe(1);
+    const { fetchImpl } = stubFetch(() => new Response(null, { status: 200 }));
+    await expect(signOut(fetchImpl)).resolves.toBeUndefined();
+    await loadIceServers(turn.fetchTurn, { cacheKey: "host:h1", nowMs: () => 1_000_000 });
+    expect(turn.calls).toBe(2);
   });
 });

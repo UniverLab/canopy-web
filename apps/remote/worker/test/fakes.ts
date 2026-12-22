@@ -15,6 +15,11 @@ import {
   type HostRateLimitNamespace,
   type HostRateLimitStub,
 } from "../src/host-rate-limit.js";
+import {
+  TurnDailyCounter,
+  type TurnDailyNamespace,
+  type TurnDailyStub,
+} from "../src/turn-daily.js";
 import type { AssetsFetcher } from "../src/index.js";
 import type { RoomAttachment } from "../src/protocol.js";
 import {
@@ -378,6 +383,57 @@ export class FakeHostRateLimitNamespace implements HostRateLimitNamespace {
     const room = instance;
     return {
       fetch: (request: Request): Promise<Response> => room.fetch(request),
+    };
+  }
+}
+
+/**
+ * The singleton daily budget for TURN tests: the real `TurnDailyCounter`
+ * over throwaway in-memory storage, so the routes exercise the real
+ * check-and-record through the real fetch protocol. Fresh per test —
+ * never share one across tests, or counts leak between them.
+ */
+export class FakeTurnDailyNamespace implements TurnDailyNamespace {
+  /** The counter under test, for pre-filling counts without HTTP. */
+  readonly counter: TurnDailyCounter;
+
+  /** Every instance name the route addressed, in order. */
+  names: string[] = [];
+
+  constructor(shared?: Map<string, unknown>) {
+    this.counter = new TurnDailyCounter(new FakeRoomState(shared));
+  }
+
+  idFromName(name: string): unknown {
+    this.names.push(name);
+    return name;
+  }
+
+  get(id: unknown): TurnDailyStub {
+    void id;
+    const counter = this.counter;
+    return {
+      fetch: (request: Request): Promise<Response> => counter.fetch(request),
+    };
+  }
+}
+
+/** A daily budget that always answers 500: the counts cannot be read. */
+export class BrokenTurnDailyNamespace implements TurnDailyNamespace {
+  idFromName(name: string): unknown {
+    return name;
+  }
+
+  get(id: unknown): TurnDailyStub {
+    void id;
+    return {
+      fetch: (): Promise<Response> =>
+        Promise.resolve(
+          new Response(JSON.stringify({ error: "unavailable" }), {
+            status: 500,
+            headers: { "content-type": "application/json" },
+          }),
+        ),
     };
   }
 }

@@ -2,6 +2,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { generateDeviceKey } from "../src/crypto.js";
 import type { DeviceKey } from "../src/crypto.js";
+import { clearTurnCache } from "../src/peer.js";
+import type { TurnFetcher } from "../src/peer.js";
 import { ConnectionManager, documentVisibility } from "../src/reconnect.js";
 import {
   createPeerHarness,
@@ -46,6 +48,7 @@ interface ManagerSetup {
 let active: ManagerSetup | null = null;
 
 beforeEach(() => {
+  clearTurnCache();
   vi.useFakeTimers();
 });
 
@@ -55,7 +58,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-async function createManager(): Promise<ManagerSetup> {
+async function createManager(fetchTurn?: TurnFetcher): Promise<ManagerSetup> {
   const relayHarness = createRelayHarness();
   const peerHarness = createPeerHarness();
   const turn = createTurnFetcher();
@@ -67,7 +70,7 @@ async function createManager(): Promise<ManagerSetup> {
     relay: relayHarness.relay,
     host: host.record,
     device,
-    fetchTurn: turn.fetchTurn,
+    fetchTurn: fetchTurn ?? turn.fetchTurn,
     createConnection: peerHarness.factory,
     visibility: visibility.visibility,
   });
@@ -317,6 +320,58 @@ describe("ConnectionManager", () => {
     await vi.advanceTimersByTimeAsync(1000);
     setup.relayHarness.latest().open();
     await waitForOffers(setup, 2);
+  });
+
+  it("reuses TURN credentials across drop and retry", async () => {
+    let calls = 0;
+    const fetchTurn: TurnFetcher = async () => {
+      calls += 1;
+      return {
+        ok: true,
+        json: async () => ({
+          iceServers: [{ urls: "turn:turn.example:3478" }],
+          ttl: 14400,
+        }),
+      };
+    };
+    const setup = await createManager(fetchTurn);
+    await startAndOffer(setup);
+    expect(calls).toBe(1);
+    await dropChannel(setup);
+    await vi.advanceTimersByTimeAsync(1000);
+    await waitForOffers(setup, 2);
+    expect(calls).toBe(1);
+  });
+
+  it("refetches TURN credentials in a new manager after stop", async () => {
+    let calls = 0;
+    const fetchTurn: TurnFetcher = async () => {
+      calls += 1;
+      return {
+        ok: true,
+        json: async () => ({
+          iceServers: [{ urls: "turn:turn.example:3478" }],
+          ttl: 14400,
+        }),
+      };
+    };
+    const first = await createManager(fetchTurn);
+    await startAndOffer(first);
+    expect(calls).toBe(1);
+    first.manager.stop();
+    const next = new ConnectionManager({
+      relay: first.relayHarness.relay,
+      host: first.host.record,
+      device: first.device,
+      fetchTurn,
+      createConnection: first.peerHarness.factory,
+      visibility: first.visibility.visibility,
+    });
+    active = { ...first, manager: next };
+    next.start();
+    await settle(5);
+    await waitForOffers(active, 2);
+    expect(calls).toBe(2);
   });
 });
 

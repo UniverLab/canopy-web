@@ -1207,3 +1207,61 @@ describe("host sign-in expiry", () => {
     expect(room.rejected["0000000000000014"]).toEqual({ rejected_at: 1700000020, label: "h" });
   });
 });
+
+describe("POST /internal/notify", () => {
+  const payload = {
+    id: "turn-daily-2026-12-22",
+    title: "Relay TURN budget at 80%",
+    body: "8 of 10 credentials issued today; resets 2026-12-23T00:00:00.000Z.",
+    kind: "finished",
+    at: 1793100000000,
+  };
+
+  function notifyRequest(fields: Record<string, string>): Request {
+    return new Request(`https://user-room/internal/notify?${new URLSearchParams(fields)}`, {
+      method: "POST",
+    });
+  }
+
+  function notifyFields(overrides: Record<string, string> = {}): Record<string, string> {
+    return {
+      id: payload.id,
+      title: payload.title,
+      body: payload.body,
+      kind: payload.kind,
+      at: String(payload.at),
+      ...overrides,
+    };
+  }
+
+  it("fans the notification to devices but never to guests", async () => {
+    const { state, room } = await setup();
+    const device = attachFake(state, "device", { login: "octo", uid: 123 });
+    const guest = attachFake(state, "guest", { login: "invited", uid: 333 });
+    const reply = room.fetch(notifyRequest(notifyFields()));
+    expect(reply.status).toBe(200);
+    expect(await reply.json()).toEqual({ ok: true, delivered: 1 });
+    expect(device.frames()).toEqual([
+      { from: "relay", body: { t: "notify", ...payload } },
+    ]);
+    expect(guest.sent).toEqual([]);
+  });
+
+  it("refuses a malformed notification without fanning", async () => {
+    const { state, room } = await setup();
+    const device = attachFake(state, "device", { login: "octo", uid: 123 });
+    const bad: Record<string, string>[] = [
+      notifyFields({ kind: "unknown" }),
+      notifyFields({ title: "" }),
+      notifyFields({ body: "x".repeat(201) }),
+      notifyFields({ at: "never" }),
+      { id: payload.id },
+    ];
+    for (const fields of bad) {
+      const reply = room.fetch(notifyRequest(fields));
+      expect(reply.status).toBe(400);
+      expect(await reply.json()).toEqual({ error: "bad_notify" });
+    }
+    expect(device.sent).toEqual([]);
+  });
+});

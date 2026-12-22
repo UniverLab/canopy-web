@@ -23,7 +23,19 @@ import {
   type HostRateLimitNamespace,
 } from "./host-rate-limit.js";
 import { TURN_GRANT_PATH, TURN_PROBE_PATH } from "./room.js";
-import { parseOwnerParam, type TurnProbeResult } from "./room-turn.js";
+import {
+  parseOwnerParam,
+  resetAtMs,
+  utcDayKey,
+  type TurnProbeResult,
+} from "./room-turn.js";
+import {
+  checkDailyGrant,
+  parseDailyLimits,
+  releaseDailyGrant,
+  type TurnDailyNamespace,
+} from "./turn-daily.js";
+import { INTERNAL_NOTIFY_PATH } from "./room-notify.js";
 import type { RoomNamespace, RoomStub } from "./ws.js";
 import { isOriginAllowed, parseAllowedOrigins } from "./origin.js";
 import { applySecurityHeaders } from "./protocol.js";
@@ -34,6 +46,12 @@ export interface TurnEnv {
   TURN_KEY_ID?: string;
   TURN_KEY_API_TOKEN?: string;
   USER_ROOM?: RoomNamespace;
+  TURN_DAILY?: TurnDailyNamespace;
+  /** Deploy overrides for the daily caps; the documented defaults apply when absent or malformed. */
+  TURN_DAILY_MAX?: string;
+  TURN_DAILY_PER_ACCOUNT_MAX?: string;
+  /** GitHub login the 80% alert notifies; empty disables the push (the log still fires). */
+  TURN_ALERT_LOGIN?: string;
   ALLOWED_ORIGINS?: string;
   SESSION_REVOKED?: RevokedKV;
   GITHUB_CLIENT_ID?: string;
@@ -41,8 +59,8 @@ export interface TurnEnv {
   HOST_RATE_LIMIT?: HostRateLimitNamespace;
 }
 
-/** Credential lifetime requested from Cloudflare, in seconds. */
-const TURN_TTL_S = 900;
+/** Credential lifetime requested from Cloudflare, in seconds (four hours). */
+export const TURN_TTL_S = 14400;
 
 const BEARER_PATTERN = /^Bearer (.+)$/;
 
@@ -239,6 +257,26 @@ export async function handleTurn(
   if (await turnLimited(stub, caller.uid)) {
     return json({ error: "rate_limited" }, 429);
   }
+  // The service-wide daily budget, checked before minting so a refusal
+  // records and mints nothing. The hourly window above is unchanged.
+  const limits = parseDailyLimits(env.TURN_DAILY_MAX, env.TURN_DAILY_PER_ACCOUNT_MAX);
+  const nowMs = Date.now();
+  if (env.TURN_DAILY === undefined) {
+    return json({ error: "daily_limited", resetAt: resetAtMs(nowMs) }, 503);
+  }
+  const daily = await checkDailyGrant(env.TURN_DAILY, caller.uid, limits, nowMs);
+  if (daily.limited) {
+    if (daily.unavailable) {
+      return json({ error: "daily_limited", resetAt: daily.resetAt }, 503);
+    }
+    return json(
+      { error: daily.scope === "daily" ? "daily_limited" : "per_account_limited", resetAt: daily.resetAt },
+      429,
+    );
+  }
+  const day = utcDayKey(nowMs);
+  const release = (): Promise<void> =>
+    releaseDailyGrant(env.TURN_DAILY as TurnDailyNamespace, caller.uid, day, daily.alertDue);
   let response: Response;
   try {
     response = await fetchImpl(
@@ -254,24 +292,95 @@ export async function handleTurn(
       },
     );
   } catch {
+    await release();
     return json({ error: "turn_unavailable" }, 502);
   }
   if (!response.ok) {
+    await release();
     return json({ error: "turn_unavailable" }, 502);
   }
   let parsed: unknown;
   try {
     parsed = await response.json();
   } catch {
+    await release();
     return json({ error: "turn_unavailable" }, 502);
   }
   const upstream = (parsed as Record<string, unknown>)?.["iceServers"];
   if (!Array.isArray(upstream)) {
+    await release();
     return json({ error: "turn_unavailable" }, 502);
   }
   await recordTurnGrant(stub, caller.uid);
+  if (daily.alertDue) {
+    // The day just reached 80% of the global cap: always log, and push
+    // once through the operator's room when one is configured. Never
+    // tokens here — only the running total and the cap.
+    console.warn(
+      `remote: TURN daily total ${daily.total}/${limits.totalMax} reached; resets ${new Date(daily.resetAt).toISOString()}`,
+    );
+    await sendDailyAlert(env, fetchImpl, daily.total, limits.totalMax, daily.resetAt, nowMs);
+  }
   return json(
-    { iceServers: [...upstream, { urls: "stun:stun.cloudflare.com:3478" }] },
+    { iceServers: [...upstream, { urls: "stun:stun.cloudflare.com:3478" }], ttl: TURN_TTL_S },
     200,
   );
+}
+
+/** The operator's uid for a configured login, via GitHub's public user lookup. Best effort: null on any failure. */
+async function resolveAlertUid(login: string, fetchImpl: typeof fetch): Promise<number | null> {
+  try {
+    const response = await fetchImpl(`https://api.github.com/users/${encodeURIComponent(login)}`, {
+      headers: {
+        accept: "application/vnd.github+json",
+        "user-agent": "canopy-remote",
+      },
+    });
+    if (!response.ok) {
+      return null;
+    }
+    const parsed = (await response.json()) as Record<string, unknown>;
+    const id = parsed["id"];
+    return typeof id === "number" && Number.isSafeInteger(id) && id > 0 ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Fan the 80% alert into the operator's room, whose devices surface it
+ * through the remote's existing owner notifications. Best effort: a
+ * missing login, an unresolvable account, or a sick room only loses the
+ * push — the warn above already fired.
+ */
+async function sendDailyAlert(
+  env: TurnEnv,
+  fetchImpl: typeof fetch,
+  total: number,
+  totalMax: number,
+  resetAt: number,
+  nowMs: number,
+): Promise<void> {
+  try {
+    const login = env.TURN_ALERT_LOGIN?.trim();
+    if (env.USER_ROOM === undefined || login === undefined || login === "") {
+      return;
+    }
+    const uid = await resolveAlertUid(login, fetchImpl);
+    if (uid === null) {
+      return;
+    }
+    const room = env.USER_ROOM.get(env.USER_ROOM.idFromName(String(uid)));
+    const reset = new Date(resetAt).toISOString();
+    const params = new URLSearchParams({
+      id: `turn-daily-${utcDayKey(nowMs)}`,
+      title: "Relay TURN budget at 80%",
+      body: `${total} of ${totalMax} credentials issued today; resets ${reset}.`,
+      kind: "finished",
+      at: String(nowMs),
+    });
+    await room.fetch(new Request(`https://user-room${INTERNAL_NOTIFY_PATH}?${params}`, { method: "POST" }));
+  } catch {
+    // The push is advisory; the log above is the durable record.
+  }
 }

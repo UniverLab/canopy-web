@@ -152,6 +152,22 @@ reads as disconnected instead is still a host problem. A session cookie
 without a session id is refused everywhere the relay checks sessions, the
 same way an expired one is, so the browser returns to sign-in.
 
+When a connection needs the relay's TURN server, the issued credentials last
+four hours. The browser keeps them in memory and reuses them for
+reconnects and new connections while at least half of that lifetime remains,
+so reconnects do not spend another grant from the hourly limit; a page
+reload in the same tab reuses the same credential. It discards
+them on sign-out, session expiry, an ended or refused session, or a change
+of account or host.
+
+The relay also caps TURN credentials per UTC day: 200 in total across the
+whole service and 40 per account. When either cap is hit the browser still
+tries the direct connection and says which cap it is — "you reached your
+maximum for today" (with a note that updating canopy on the computer may
+help, since older versions spend one credential per connection) or "the
+relay is full today" — each with when it resets and that some networks
+cannot connect without the relay.
+
 **New session** starts one on the host: pick Agent or Terminal, then the
 harness and directory (the host's last one is prefilled), optionally yolo, a
 name and a first prompt. Yolo stays disabled for a harness that cannot skip

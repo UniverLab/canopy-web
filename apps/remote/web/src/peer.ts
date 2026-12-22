@@ -13,7 +13,22 @@ export const DATA_CHANNEL_LABEL = "canopy-session-v1";
 export type PeerConnectionFactory = (config: RTCConfiguration) => RTCPeerConnection;
 export type TurnFetcher = (url: string) => Promise<{ ok: boolean; json(): Promise<unknown> }>;
 
-export function connectFailMessage(reason: string): string {
+/** A refused /turn daily budget: which cap was hit and when it resets (epoch milliseconds). */
+export interface TurnCapRefusal {
+  scope: "daily" | "per_account";
+  resetAt: number;
+}
+
+/** When the daily budget resets, as the cap messages say it. */
+function formatReset(resetAt?: number): string {
+  if (resetAt === undefined) {
+    return "tomorrow";
+  }
+  const at = new Date(resetAt);
+  return Number.isNaN(at.getTime()) ? "tomorrow" : at.toUTCString();
+}
+
+export function connectFailMessage(reason: string, resetAt?: number): string {
   if (reason === "unknown_device") {
     return "This browser is no longer paired";
   }
@@ -26,7 +41,40 @@ export function connectFailMessage(reason: string): string {
   if (reason === "forbidden") {
     return "This host is not shared with you";
   }
+  // Both spellings: the wire error (`*_limited`) and the refusal scope the
+  // peers pass through (`daily` / `per_account`).
+  if (reason === "per_account_limited" || reason === "per_account") {
+    return (
+      `you reached your maximum for today (resets ${formatReset(resetAt)}). ` +
+      "Updating canopy on the computer may help, since older versions use up one credential per connection. " +
+      "Some networks cannot connect without the relay."
+    );
+  }
+  if (reason === "daily_limited" || reason === "daily") {
+    return (
+      `the relay is full today (resets ${formatReset(resetAt)}). ` +
+      "Some networks cannot connect without the relay, so this device may stay offline until then."
+    );
+  }
   return `Connection failed (${reason})`;
+}
+
+/** True when `body` refuses a /turn daily budget: which cap and when it resets. */
+export function parseTurnCapBody(body: unknown): TurnCapRefusal | null {
+  if (typeof body !== "object" || body === null || Array.isArray(body)) {
+    return null;
+  }
+  const { error, resetAt } = body as Record<string, unknown>;
+  if (error !== "daily_limited" && error !== "per_account_limited") {
+    return null;
+  }
+  if (typeof resetAt !== "number" || !Number.isFinite(resetAt) || resetAt <= 0) {
+    return null;
+  }
+  return {
+    scope: error === "daily_limited" ? "daily" : "per_account",
+    resetAt,
+  };
 }
 
 export type PeerEvent =
@@ -127,28 +175,196 @@ function fetchTurnWithTimeout(fetchTurn: TurnFetcher): Promise<{ ok: boolean; js
   });
 }
 
+// Cached TURN credentials: the relay mints them valid for hours and states
+// that lifetime as `ttl` in its answer. New connections reuse them while at
+// least half of it remains, so a session on a TURN-bound network survives
+// past the old quarter-hour expiry and reconnects stop spending an hourly
+// grant each. Memory only, never disk or logs: sign-out, an ended session,
+// or a change of account or host clears the map (see clearTurnCache).
+interface TurnCacheEntry {
+  servers: RTCIceServer[];
+  fetchedAtMs: number;
+  ttlS: number;
+}
+
+const turnCache = new Map<string, TurnCacheEntry>();
+let turnCacheEpoch = 0;
+
+/** The last daily-budget refusal per cache key: named by loadIceServers, read by the peers when an attempt fails. */
+const turnCapByKey = new Map<string, TurnCapRefusal>();
+
+/** The latest daily-budget refusal for `cacheKey`, if /turn named one and no credential has landed since. */
+export function getTurnCapRefusal(cacheKey: string): TurnCapRefusal | null {
+  return turnCapByKey.get(cacheKey) ?? null;
+}
+
+/** The sessionStorage slice the same-tab reload reuses. Memory only when storage is denied. */
+const TURN_SESSION_KEY = "canopy.remote.turn";
+
+function sessionStore(): Storage | null {
+  try {
+    return globalThis.sessionStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** True when `value` is a reusable cached credential: servers plus a positive lifetime. */
+function isTurnCacheEntry(value: unknown): value is TurnCacheEntry {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return false;
+  }
+  const entry = value as Record<string, unknown>;
+  return (
+    Array.isArray(entry["servers"]) &&
+    (entry["servers"] as unknown[]).length > 0 &&
+    typeof entry["fetchedAtMs"] === "number" &&
+    Number.isFinite(entry["fetchedAtMs"]) &&
+    typeof entry["ttlS"] === "number" &&
+    Number.isFinite(entry["ttlS"]) &&
+    (entry["ttlS"] as number) > 0
+  );
+}
+
+/** One cached credential from the same tab's earlier fetch, or null when none is reusable. */
+function readSessionTurnEntry(cacheKey: string): TurnCacheEntry | null {
+  let raw: string | null = null;
+  try {
+    raw = sessionStore()?.getItem(TURN_SESSION_KEY) ?? null;
+  } catch {
+    return null;
+  }
+  if (raw === null) {
+    return null;
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    return null;
+  }
+  const entry = (parsed as Record<string, unknown>)[cacheKey];
+  return isTurnCacheEntry(entry) ? entry : null;
+}
+
+/** Remember one credential for a same-tab reload. Best effort: a denied storage only loses the reload reuse. */
+function writeSessionTurnEntry(cacheKey: string, entry: TurnCacheEntry): void {
+  try {
+    const store = sessionStore();
+    if (store === null) {
+      return;
+    }
+    let parsed: Record<string, unknown> = {};
+    try {
+      const raw = store.getItem(TURN_SESSION_KEY);
+      const decoded: unknown = raw === null ? {} : JSON.parse(raw);
+      if (typeof decoded === "object" && decoded !== null && !Array.isArray(decoded)) {
+        parsed = decoded as Record<string, unknown>;
+      }
+    } catch {
+      parsed = {};
+    }
+    parsed[cacheKey] = entry;
+    store.setItem(TURN_SESSION_KEY, JSON.stringify(parsed));
+  } catch {
+    // A browser that cannot remember still connects; it just refetches.
+  }
+}
+
+/** Discard cached TURN credentials: sign-out, session end, account/host change. */
+export function clearTurnCache(): void {
+  turnCacheEpoch += 1;
+  turnCache.clear();
+  turnCapByKey.clear();
+  try {
+    sessionStore()?.removeItem(TURN_SESSION_KEY);
+  } catch {
+    // Forgetting is best effort; a stale hint self-heals on the next fetch.
+  }
+}
+
+function readTurnTtl(data: unknown): number | null {
+  if (typeof data !== "object" || data === null || Array.isArray(data)) {
+    return null;
+  }
+  const ttl = (data as { ttl?: unknown }).ttl;
+  return typeof ttl === "number" && Number.isFinite(ttl) && ttl > 0 ? ttl : null;
+}
+
 // Loads TURN credentials from the relay. Never throws: on any /turn failure
 // (network error, non-2xx, malformed body) it warns and continues with the
 // backup STUN servers so one failing endpoint never aborts the connection.
-export async function loadIceServers(fetchTurn: TurnFetcher): Promise<RTCIceServer[]> {
+export async function loadIceServers(
+  fetchTurn: TurnFetcher,
+  options?: { cacheKey?: string; nowMs?: () => number },
+): Promise<RTCIceServer[]> {
   const fallback = (): RTCIceServer[] => [...FALLBACK_STUN_ICE_SERVERS];
+  const nowMs = options?.nowMs ?? (() => Date.now());
+  const cacheKey = options?.cacheKey ?? "turn";
+  const cached = turnCache.get(cacheKey);
+  if (cached !== undefined) {
+    const elapsed = nowMs() - cached.fetchedAtMs;
+    if (elapsed >= 0 && elapsed <= (cached.ttlS * 1000) / 2) {
+      return [...cached.servers];
+    }
+  }
+  // A same-tab reload starts with empty memory but keeps sessionStorage:
+  // reuse the credential the tab already holds instead of spending another.
+  const sess = readSessionTurnEntry(cacheKey);
+  if (sess !== null) {
+    const elapsed = nowMs() - sess.fetchedAtMs;
+    if (elapsed >= 0 && elapsed <= (sess.ttlS * 1000) / 2) {
+      turnCache.set(cacheKey, { servers: [...sess.servers], fetchedAtMs: sess.fetchedAtMs, ttlS: sess.ttlS });
+      return [...sess.servers];
+    }
+  }
+  const epoch = turnCacheEpoch;
   let res: { ok: boolean; json(): Promise<unknown> };
   try {
     res = await fetchTurnWithTimeout(fetchTurn);
   } catch (err) {
+    if (epoch === turnCacheEpoch) {
+      turnCapByKey.delete(cacheKey);
+    }
     console.warn(
       `remote: /turn fetch failed (${err instanceof Error ? err.message : String(err)}); falling back to STUN`,
     );
     return fallback();
   }
   if (!res.ok) {
-    console.warn("remote: /turn returned a non-2xx response; falling back to STUN");
+    // A refused daily budget still tries the direct connection: STUN now,
+    // and the named cap waits for the peer to say if the attempt fails.
+    let refusal: TurnCapRefusal | null = null;
+    try {
+      refusal = parseTurnCapBody(await res.json());
+    } catch {
+      refusal = null;
+    }
+    if (refusal !== null) {
+      if (epoch === turnCacheEpoch) {
+        turnCapByKey.set(cacheKey, refusal);
+      }
+      console.warn(
+        `remote: /turn refused the daily budget (${refusal.scope}); falling back to STUN`,
+      );
+    } else {
+      if (epoch === turnCacheEpoch) {
+        turnCapByKey.delete(cacheKey);
+      }
+      console.warn("remote: /turn returned a non-2xx response; falling back to STUN");
+    }
     return fallback();
   }
   let data: unknown;
   try {
     data = await res.json();
   } catch (err) {
+    if (epoch === turnCacheEpoch) {
+      turnCapByKey.delete(cacheKey);
+    }
     console.warn(
       `remote: /turn returned an unreadable body (${err instanceof Error ? err.message : String(err)}); falling back to STUN`,
     );
@@ -158,12 +374,33 @@ export async function loadIceServers(fetchTurn: TurnFetcher): Promise<RTCIceServ
     ? data
     : (data as { iceServers?: unknown } | null)?.iceServers;
   if (!Array.isArray(servers)) {
+    if (epoch === turnCacheEpoch) {
+      turnCapByKey.delete(cacheKey);
+    }
     console.warn("remote: /turn returned a malformed body; falling back to STUN");
     return fallback();
   }
   if (servers.length === 0) {
+    if (epoch === turnCacheEpoch) {
+      turnCapByKey.delete(cacheKey);
+    }
     console.warn("remote: /turn returned no ICE servers; falling back to STUN");
     return fallback();
+  }
+  const ttl = readTurnTtl(data);
+  if (epoch === turnCacheEpoch) {
+    if (ttl !== null) {
+      const entry: TurnCacheEntry = {
+        servers: [...(servers as RTCIceServer[])],
+        fetchedAtMs: nowMs(),
+        ttlS: ttl,
+      };
+      turnCache.set(cacheKey, entry);
+      // A same-tab reload reuses this without asking for another.
+      writeSessionTurnEntry(cacheKey, entry);
+    }
+    // A landed credential clears the named cap: the attempt is relayed.
+    turnCapByKey.delete(cacheKey);
   }
   return servers as RTCIceServer[];
 }
@@ -185,6 +422,14 @@ export class HostPeer {
   private started = false;
   private state: "idle" | "starting" | "open" | "done" = "idle";
   private settleOpen: { resolve: () => void; reject: (err: Error) => void } | null = null;
+  /** The daily-budget message for this attempt, when /turn named a cap instead of minting. */
+  private turnCap: string | null = null;
+  /** True once a non-TURN failure (connect_fail, identity check, close) owns the error. */
+  private explicitFailure = false;
+
+  getTurnCapMessage(): string | null {
+    return this.turnCap;
+  }
 
   constructor(deps: PeerDeps) {
     this.relay = deps.relay;
@@ -218,8 +463,20 @@ export class HostPeer {
     }
     this.started = true;
     this.state = "starting";
+    // A refused daily budget still tries the direct connection; when the
+    // attempt fails below, it says which cap was hit instead of a generic
+    // failure. A host that speaks for itself (connect_fail) keeps its say.
+    const cacheKey = `host:${this.host.host_id}`;
+    const turnCap = (): string | null => {
+      const refusal = getTurnCapRefusal(cacheKey);
+      return refusal === null ? null : connectFailMessage(refusal.scope, refusal.resetAt);
+    };
     try {
-      const iceServers = await loadIceServers(this.fetchTurn);
+      const iceServers = await loadIceServers(this.fetchTurn, {
+        cacheKey,
+        nowMs: this.nowMs,
+      });
+      this.turnCap = turnCap();
       this.hostKey = await importSpkiVerifyKey(b64decode(this.host.host_spki));
       const pc = this.createConnection({ iceServers });
       this.pc = pc;
@@ -241,6 +498,10 @@ export class HostPeer {
         }
       };
       pc.onconnectionstatechange = () => {
+        if (pc.connectionState === "failed" && this.state === "starting" && this.turnCap !== null) {
+          this.fail(this.turnCap);
+          return;
+        }
         this.emit({ type: "ice", state: pc.connectionState });
       };
       pc.onicecandidate = (ev: RTCPeerConnectionIceEvent) => {
@@ -273,6 +534,10 @@ export class HostPeer {
       });
     } catch (err) {
       this.teardown(true);
+      const cap = turnCap();
+      if (cap !== null && !this.explicitFailure) {
+        throw new Error(cap);
+      }
       throw err instanceof Error ? err : new Error("Connection failed");
     }
   }
@@ -293,26 +558,33 @@ export class HostPeer {
 
   close(): void {
     if (this.state === "starting") {
+      this.explicitFailure = true;
       this.settleOpen?.reject(new Error("Connection closed"));
       this.settleOpen = null;
     }
     this.teardown(true);
   }
 
-  private fail(reason: string): void {
+  /** A refused daily budget says which cap was hit; a host that speaks for itself keeps its say. */
+  private fail(reason: string, preferCap = true): void {
     if (this.state === "done") {
       return;
     }
-    this.settleOpen?.reject(new Error(reason));
+    if (!preferCap) {
+      this.explicitFailure = true;
+    }
+    const said = preferCap ? (this.turnCap ?? reason) : reason;
+    this.settleOpen?.reject(new Error(said));
     this.settleOpen = null;
     this.teardown(true);
-    this.emit({ type: "failed", reason });
+    this.emit({ type: "failed", reason: said });
   }
 
   private remoteClosed(): void {
     if (this.state === "done") {
       return;
     }
+    this.explicitFailure = true;
     this.settleOpen?.reject(new Error("Connection closed before it opened"));
     this.settleOpen = null;
     this.teardown(false);
@@ -325,7 +597,7 @@ export class HostPeer {
     }
     const failReason = asConnectFail(body);
     if (failReason !== null) {
-      this.fail(connectFailMessage(failReason));
+      this.fail(connectFailMessage(failReason), false);
       return;
     }
     if (isBye(body)) {
@@ -358,7 +630,7 @@ export class HostPeer {
       answer.sig,
     );
     if (!valid) {
-      this.fail("Host identity check failed");
+      this.fail("Host identity check failed", false);
       return;
     }
     try {

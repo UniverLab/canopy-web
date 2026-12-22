@@ -7,7 +7,7 @@ import type { DeviceKey } from "./crypto.js";
 import { buildGuestOffer } from "./guest-offer.js";
 import { getGuestHost, guestHostKey, saveGuestHost } from "./guest-store.js";
 import type { GuestHostRecord } from "./guest-store.js";
-import { asConnectFail, asIceCandidate, connectFailMessage, isBye, loadIceServers } from "./peer.js";
+import { asConnectFail, asIceCandidate, connectFailMessage, getTurnCapRefusal, isBye, loadIceServers } from "./peer.js";
 import type { PeerConnectionFactory, PeerEvent, TurnFetcher } from "./peer.js";
 import { DATA_CHANNEL_LABEL } from "./peer.js";
 import type { RelayFrame, RelaySocket } from "./relay.js";
@@ -89,6 +89,10 @@ export class GuestPeer {
   private state: "idle" | "starting" | "open" | "done" = "idle";
   private settleOpen: { resolve: () => void; reject: (err: Error) => void } | null = null;
   private answerTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The daily-budget message for this attempt, when /turn named a cap instead of minting. */
+  private turnCap: string | null = null;
+  /** True once a non-TURN failure (connect_fail, identity check, close) owns the error. */
+  private explicitFailure = false;
 
   constructor(deps: GuestPeerDeps) {
     this.relay = deps.relay;
@@ -129,8 +133,17 @@ export class GuestPeer {
     }
     this.started = true;
     this.state = "starting";
+    // A refused daily budget still tries the direct connection; when the
+    // attempt fails below, it says which cap was hit instead of a generic
+    // failure. A host that speaks for itself (connect_fail) keeps its say.
+    const cacheKey = `guest:${this.ownerUid}:${this.hostId}:${this.uid}`;
     try {
-      const iceServers = await loadIceServers(() => this.fetchTurn(`/turn?owner=${this.ownerUid}`));
+      const iceServers = await loadIceServers(
+        (url) => this.fetchTurn(url === "/turn" ? `/turn?owner=${this.ownerUid}` : url),
+        { cacheKey, nowMs: this.nowMs },
+      );
+      const refusal = getTurnCapRefusal(cacheKey);
+      this.turnCap = refusal === null ? null : connectFailMessage(refusal.scope, refusal.resetAt);
       const pc = this.createConnection({ iceServers });
       this.pc = pc;
       const channel = pc.createDataChannel(DATA_CHANNEL_LABEL, { ordered: true });
@@ -151,6 +164,10 @@ export class GuestPeer {
         }
       };
       pc.onconnectionstatechange = () => {
+        if (pc.connectionState === "failed" && this.state === "starting" && this.turnCap !== null) {
+          this.fail(this.turnCap);
+          return;
+        }
         this.emit({ type: "ice", state: pc.connectionState });
       };
       pc.onicecandidate = (ev: RTCPeerConnectionIceEvent) => {
@@ -192,6 +209,9 @@ export class GuestPeer {
       });
     } catch (err) {
       this.teardown(true);
+      if (this.turnCap !== null && !this.explicitFailure) {
+        throw new Error(this.turnCap);
+      }
       throw err instanceof Error ? err : new Error("Connection failed");
     }
   }
@@ -212,26 +232,33 @@ export class GuestPeer {
 
   close(): void {
     if (this.state === "starting") {
+      this.explicitFailure = true;
       this.settleOpen?.reject(new Error("Connection closed"));
       this.settleOpen = null;
     }
     this.teardown(true);
   }
 
-  private fail(reason: string): void {
+  /** A refused daily budget says which cap was hit; a host that speaks for itself keeps its say. */
+  private fail(reason: string, preferCap = true): void {
     if (this.state === "done") {
       return;
     }
-    this.settleOpen?.reject(new Error(reason));
+    if (!preferCap) {
+      this.explicitFailure = true;
+    }
+    const said = preferCap ? (this.turnCap ?? reason) : reason;
+    this.settleOpen?.reject(new Error(said));
     this.settleOpen = null;
     this.teardown(true);
-    this.emit({ type: "failed", reason });
+    this.emit({ type: "failed", reason: said });
   }
 
   private remoteClosed(): void {
     if (this.state === "done") {
       return;
     }
+    this.explicitFailure = true;
     this.settleOpen?.reject(new Error("Connection closed before it opened"));
     this.settleOpen = null;
     this.teardown(false);
@@ -247,7 +274,7 @@ export class GuestPeer {
       if (failReason === "bad_signature") {
         this.onBadSignature?.();
       }
-      this.fail(connectFailMessage(failReason));
+      this.fail(connectFailMessage(failReason), false);
       return;
     }
     if (isBye(body)) {
@@ -299,36 +326,36 @@ export class GuestPeer {
     try {
       presented = b64decode(answer.host_spki);
     } catch {
-      this.fail("Host identity check failed");
+      this.fail("Host identity check failed", false);
       return;
     }
     let presentedId: string;
     try {
       presentedId = await idFromSpki(presented);
     } catch {
-      this.fail("Host identity check failed");
+      this.fail("Host identity check failed", false);
       return;
     }
     if (presentedId !== this.hostId) {
-      this.fail("Host identity check failed");
+      this.fail("Host identity check failed", false);
       return;
     }
     let pinned: GuestHostRecord | null;
     try {
       pinned = await this.getPin(this.ownerUid, this.hostId);
     } catch {
-      this.fail("Host identity check failed");
+      this.fail("Host identity check failed", false);
       return;
     }
     if (pinned !== null && pinned.host_spki !== answer.host_spki) {
-      this.fail("Host identity check failed");
+      this.fail("Host identity check failed", false);
       return;
     }
     let hostKey: CryptoKey;
     try {
       hostKey = await importSpkiVerifyKey(b64decode(pinned?.host_spki ?? answer.host_spki));
     } catch {
-      this.fail("Host identity check failed");
+      this.fail("Host identity check failed", false);
       return;
     }
     // verifyAnswer decodes the signature first: undecodable base64
@@ -346,11 +373,11 @@ export class GuestPeer {
         answer.sig,
       );
     } catch {
-      this.fail("Host identity check failed");
+      this.fail("Host identity check failed", false);
       return;
     }
     if (!valid) {
-      this.fail("Host identity check failed");
+      this.fail("Host identity check failed", false);
       return;
     }
     try {
@@ -372,7 +399,7 @@ export class GuestPeer {
           label: "",
         });
       } catch {
-        this.fail("Host identity check failed");
+        this.fail("Host identity check failed", false);
         return;
       }
     }

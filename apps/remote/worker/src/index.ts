@@ -21,6 +21,7 @@ import { applySecurityHeaders } from "./protocol.js";
 
 export { UserRoom } from "./room.js";
 export { HostRateLimit } from "./host-rate-limit.js";
+export { TurnDailyCounter } from "./turn-daily.js";
 
 /**
  * The static-assets binding, narrowed to what the SPA fallback uses:
