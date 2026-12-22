@@ -237,6 +237,15 @@ the home-screen steps and a **Close** button. The
 notice never appears once the page runs as the installed app, while a
 session is open, or after it was dismissed twice on that browser.
 
+The header account menu carries a fixed **Install app** entry on every
+signed-in screen where the menu exists — sessions, hosts, pair, graphs, metrics —
+for as long as the page is not installed and the browser offers
+installation (or the device is an iPhone or iPad, where it opens the same
+home-screen steps sheet). It shares the notice's install prompt, so there
+is only one prompt to accept; dismissing or muting the notice never hides
+it, and it disappears on its own once the app is installed. It never
+appears on the sign-in screen, in the guest view, or over an open session.
+
 Above the session list, a **Host status** card names the connected host
 and its state (online, offline, or sign-in expired), the sign-in hint,
 and the remote app version. Tapping the host row scrolls to the session

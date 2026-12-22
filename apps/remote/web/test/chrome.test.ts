@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { renderHostOptions, renderTopbar } from "../src/chrome.js";
+import { renderHostOptions, renderInstallMenuButton, renderTopbar, wireAccount } from "../src/chrome.js";
 import type { TopbarState } from "../src/chrome.js";
 
 function state(overrides: Partial<TopbarState> = {}): TopbarState {
@@ -77,6 +77,66 @@ describe("renderTopbar", () => {
     expect(tagRule).toContain("font-family: var(--font-display)");
     expect(tagRule).toContain("text-align: left");
     expect(tagRule).toContain("align-self: flex-start");
+  });
+});
+
+describe("renderInstallMenuButton", () => {
+  it("is a menu button naming the install", () => {
+    expect(renderInstallMenuButton()).toBe(
+      `<button type="button" id="install-menu"><span>Install app</span></button>`,
+    );
+  });
+});
+
+describe("account menu install entry", () => {
+  function menuRoot(showInstall?: boolean): HTMLElement {
+    const root = document.createElement("div");
+    root.innerHTML = renderTopbar(state({ showInstall }));
+    const menu = root.querySelector(".account-menu") as HTMLElement;
+    expect(menu).not.toBeNull();
+    return root;
+  }
+
+  it("sits before sign-out when shown", () => {
+    const menu = menuRoot(true).querySelector(".account-menu") as HTMLElement;
+    const ids = [...menu.querySelectorAll("button")].map((button) => button.id);
+    expect(ids[0]).toBe("install-menu");
+    expect(ids).toContain("signout-menu");
+  });
+
+  it("stays out unless the shell asks for it", () => {
+    expect(menuRoot().querySelector("#install-menu")).toBeNull();
+    expect(menuRoot(false).querySelector("#install-menu")).toBeNull();
+  });
+
+  it("wires the install tap to the shell's handler", () => {
+    const root = menuRoot(true);
+    let taps = 0;
+    wireAccount(root, {
+      onSignOut: () => {},
+      onForget: () => {},
+      onToggle: () => {},
+      onInstall: () => {
+        taps += 1;
+      },
+    });
+    root.querySelector<HTMLButtonElement>("#install-menu")?.click();
+    expect(taps).toBe(1);
+  });
+
+  it("wires nothing installable when the entry is absent", () => {
+    const root = menuRoot(false);
+    let signedOut = 0;
+    wireAccount(root, {
+      onSignOut: () => {
+        signedOut += 1;
+      },
+      onForget: () => {},
+      onToggle: () => {},
+    });
+    expect(root.querySelector("#install-menu")).toBeNull();
+    root.querySelector<HTMLButtonElement>("#signout-menu")?.click();
+    expect(signedOut).toBe(1);
   });
 });
 

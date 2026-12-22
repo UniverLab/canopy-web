@@ -15,20 +15,12 @@ import type { EntryViewHooks, PairDraft } from "./entry-views.js";
 import { GraphRoute } from "./graph-route.js";
 import { hostStatusHooks, refreshHostStatus } from "./host-status.js";
 import { mountMorphSlot, type RemoteIconName, type MorphSlot } from "./icons-dom.js";
-import {
-  isInstallMuted,
-  recordDismiss,
-  renderInstallBanner,
-  sharedInstallPromptStore,
-  wireInstallBanner,
-} from "./install-banner.js";
+import { InstallControl } from "./install-control.js";
 import { MetricsRoute } from "./metrics-route.js";
 import { NewDialog } from "./new-dialog.js";
 import { OfflineHome } from "./offline-home.js";
 import { PushSection } from "./push-section.js";
-import { isInstalledApp, isIOSBrowser } from "./push-view.js";
 import { SessionMenu } from "./session-menu.js";
-import { Sheet } from "./sheet.js";
 import { SessionGraphsPane } from "./session-graphs-pane.js";
 import { renderGraphsList } from "./graphs-list.js";
 import { defaultDeviceLabel } from "./pairing.js";
@@ -171,6 +163,7 @@ export function createShell(
       signOutError,
       accountOpen,
       showDisconnect: route === "sessions",
+      showInstall: installControl.showMenu(),
       metricsStrip: metricsRoute.stripHtml(),
     });
   const connBanner = (): string => renderConnBanner(connectionState);
@@ -245,54 +238,23 @@ export function createShell(
   );
   const pushSectionHtml = (): string => pushSection.html();
   const wirePushSection = (): void => pushSection.wire();
-  // The install row above the session list: a signed-in owner on the
-  // sessions route, not installed, not muted after two dismisses, with
-  // something to say — the kept prompt, or the iOS sheet where the
-  // browser offers none. It never waits on the host's push feature, so
-  // old hosts show it too.
-  const installBannerHtml = (): string => {
-    if (login === null || route !== "sessions" || isInstalledApp() || isInstallMuted()) {
-      return "";
-    }
-    const ios = isIOSBrowser();
-    if (!sharedInstallPromptStore.installable && !ios) {
-      return "";
-    }
-    return renderInstallBanner({ installable: sharedInstallPromptStore.installable, ios });
-  };
-  const wireInstallBannerSection = (): void =>
-    wireInstallBanner(root, {
-      onInstall: () => {
-        // No kept prompt means an iPhone or iPad tab: the row opens the
-        // home-screen steps sheet instead of the browser dialog.
-        const kept = sharedInstallPromptStore.take();
-        if (kept === null) {
-          const sheet = new Sheet({ kind: "install", title: "Install app" }, () =>
-            sheet.close(),
-          );
-          const body = sheet.mount(root);
-          body.innerHTML =
-            `<p>To install Canopy on your iPhone or iPad: open this page in Safari, ` +
-            `tap Share, then Add to Home Screen, and open the app from there.</p>`;
-          return;
-        }
-        // The take above already hid the row; repaint once the browser
-        // dialog settles so either outcome lands on the sessions home.
-        void (async () => {
-          try {
-            await kept.prompt();
-            await kept.userChoice;
-          } catch {
-            // A rejected prompt still leaves the row taken and hidden.
-          }
-          render();
-        })();
-      },
-      onDismiss: () => {
-        recordDismiss();
-        render();
-      },
-    });
+  // The install control owns the one-time banner above the session list
+  // and the fixed entry in the header account menu: both share the one
+  // kept install prompt, and the menu entry ignores the banner's dismiss
+  // counter. It never waits on the host's push feature, so old hosts
+  // show it too.
+  const installControl = new InstallControl(root, {
+    login: () => login,
+    route: () => route,
+    render: () => render(),
+    closeAccount: () => {
+      accountOpen = false;
+      const details = root.querySelector<HTMLDetailsElement>("#account");
+      if (details !== null) {
+        details.open = false;
+      }
+    },
+  });
 
   // The header banner goes home through the session-leave path; before
   // pairing there is no home to show, so it stays put.
@@ -365,6 +327,7 @@ export function createShell(
       onToggle: (open) => {
         accountOpen = open;
       },
+      onInstall: () => installControl.onMenuClick(),
     });
   }
 
@@ -399,8 +362,8 @@ export function createShell(
       route: () => route,
       pushHtml: () => pushSectionHtml(),
       wirePush: () => wirePushSection(),
-      installHtml: () => installBannerHtml(),
-      wireInstall: () => wireInstallBannerSection(),
+      installHtml: () => installControl.bannerHtml(),
+      wireInstall: () => installControl.wireBanner(),
       ...hostStatusHooks(root, () => ({ login, hostId, hostLabel, online })),
     },
   );
@@ -750,6 +713,7 @@ export function createShell(
     },
     dispose(): void {
       globalThis.clearInterval(ticker);
+      installControl.dispose();
       offlineHome.destroy();
       graphRoute.dispose();
       metricsRoute.dispose();

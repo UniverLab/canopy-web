@@ -299,3 +299,233 @@ describe("sessions home install row", () => {
     expect(root.querySelector('[data-sheet="install"]')).toBeNull();
   });
 });
+
+describe("account menu install entry", () => {
+  let root: HTMLDivElement;
+  let shell: ReturnType<typeof createShell> | null;
+
+  const menuCalls = (): ShellCallbacks => ({
+    onPair: () => {},
+    onConnect: () => {},
+    onDisconnect: () => {},
+    onRetry: () => {},
+    onPairAgain: () => {},
+    onOpenSession: () => {},
+    onLeaveSession: () => {},
+    onSignOut: () => {},
+    onForgetDevice: () => {},
+    onKeyPress: () => {},
+    onTerminalInput: () => {},
+    onControlSize: () => {},
+    onReleaseSize: () => {},
+    onKill: () => true,
+    onSpawn: () => true,
+    onCompose: () => true,
+    onSendDraft: () => true,
+    onSendTyped: () => true,
+    onSchedule: () => true,
+    onScheduledList: () => true,
+    onScheduledCancel: () => true,
+    onGraphsRequest: () => {},
+    onWatchGraph: () => {},
+    onUnwatchGraph: () => {},
+    onGraphControl: () => true,
+  });
+
+  const makeShell = (): void => {
+    root = document.createElement("div");
+    document.body.appendChild(root);
+    const factory: TerminalFactory = () => {
+      throw new Error("no terminal in this test");
+    };
+    shell = createShell(root, new SessionStore(), menuCalls(), {
+      terminalFactory: factory,
+      catalog: new CatalogStore(),
+    });
+    shell.setLogin("octo");
+  };
+
+  const openShell = (): void => {
+    stubMatchMedia(() => false);
+    makeShell();
+  };
+
+  const fireInstallPrompt = (): void => {
+    window.dispatchEvent(new Event("beforeinstallprompt"));
+  };
+
+  const entry = (): HTMLElement | null => root.querySelector("#install-menu");
+
+  beforeEach(() => {
+    localStorage.clear();
+    sharedInstallPromptStore.clear();
+    shell = null;
+  });
+
+  afterEach(() => {
+    shell?.dispose();
+    shell = null;
+    document.body.innerHTML = "";
+    localStorage.clear();
+    sharedInstallPromptStore.clear();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("shows the entry in the sessions header on the install event", () => {
+    openShell();
+    shell?.showSessions();
+    expect(entry()).toBeNull();
+    fireInstallPrompt();
+    const menu = root.querySelector(".account-menu") as HTMLElement;
+    const ids = [...menu.querySelectorAll("button")].map((button) => button.id);
+    expect(ids[0]).toBe("install-menu");
+    expect(ids).toContain("signout-menu");
+  });
+
+  it("patches the entry in place on header routes without sessions", () => {
+    openShell();
+    shell?.showHosts();
+    expect(entry()).toBeNull();
+    fireInstallPrompt();
+    expect(entry()).not.toBeNull();
+    expect(root.querySelector("main.hosts")).not.toBeNull();
+    shell?.showPair();
+    expect(entry()).not.toBeNull();
+    expect(root.querySelector("main.pair")).not.toBeNull();
+  });
+
+  it("ignores the banner's dismiss counter", () => {
+    openShell();
+    fireInstallPrompt();
+    shell?.showSessions();
+    expect(root.querySelector(".install-banner")).not.toBeNull();
+    expect(entry()).not.toBeNull();
+    root.querySelector<HTMLButtonElement>("#install-banner-dismiss")?.click();
+    root.querySelector<HTMLButtonElement>("#install-banner-dismiss")?.click();
+    expect(isInstallMuted()).toBe(true);
+    expect(root.querySelector(".install-banner")).toBeNull();
+    expect(entry()).not.toBeNull();
+    shell?.showSessions();
+    expect(entry()).not.toBeNull();
+  });
+
+  it("hides the entry once installed", () => {
+    stubMatchMedia((query) => query === "(display-mode: standalone)");
+    makeShell();
+    fireInstallPrompt();
+    shell?.showSessions();
+    expect(root.querySelector(".install-banner")).toBeNull();
+    expect(entry()).toBeNull();
+  });
+
+  it("hides the entry while signed out", () => {
+    openShell();
+    shell?.setLogin(null);
+    fireInstallPrompt();
+    shell?.showSessions();
+    expect(entry()).toBeNull();
+  });
+
+  it("shows no entry over an open session", () => {
+    openShell();
+    fireInstallPrompt();
+    shell?.showSessions();
+    expect(entry()).not.toBeNull();
+    shell?.showSession("s1", "build");
+    expect(entry()).toBeNull();
+    fireInstallPrompt();
+    expect(entry()).toBeNull();
+  });
+
+  it("hides the entry where the browser offers no install", () => {
+    openShell();
+    shell?.showSessions();
+    expect(entry()).toBeNull();
+    expect(root.querySelector(".install-banner")).toBeNull();
+  });
+
+  it("runs the kept prompt from the menu and closes the account menu", async () => {
+    openShell();
+    const prompt = vi.fn(async () => {});
+    sharedInstallPromptStore.set({
+      prompt,
+      userChoice: Promise.resolve({ outcome: "accepted" }),
+    });
+    shell?.showSessions();
+    expect(entry()).not.toBeNull();
+    const details = root.querySelector("#account") as HTMLDetailsElement;
+    details.open = true;
+    root.querySelector<HTMLButtonElement>("#install-menu")?.click();
+    expect(prompt).toHaveBeenCalledTimes(1);
+    expect(details.open).toBe(false);
+    await vi.waitFor(() => {
+      expect(entry()).toBeNull();
+    });
+  });
+
+  it("opens the steps sheet from the menu on iOS", () => {
+    openShell();
+    stubUserAgent("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Mobile/15E148");
+    shell?.showSessions();
+    expect(entry()).not.toBeNull();
+    root.querySelector<HTMLButtonElement>("#install-menu")?.click();
+    const sheet = root.querySelector('[data-sheet="install"]');
+    expect(sheet).not.toBeNull();
+    expect(sheet?.textContent).toContain("Add to Home Screen");
+    expect(sheet?.textContent).toContain("Share");
+    root.querySelector<HTMLButtonElement>("#install-close")?.click();
+    expect(root.querySelector('[data-sheet="install"]')).toBeNull();
+  });
+
+  it("clears the entry on the installed event", () => {
+    openShell();
+    fireInstallPrompt();
+    shell?.showSessions();
+    expect(entry()).not.toBeNull();
+    window.dispatchEvent(new Event("appinstalled"));
+    expect(entry()).toBeNull();
+    expect(root.querySelector(".install-banner")).toBeNull();
+  });
+
+  it("clears the entry when the display mode turns standalone", () => {
+    const changes = new Set<(ev: { matches: boolean }) => void>();
+    const query = {
+      matches: false,
+      media: "(display-mode: standalone)",
+      addEventListener: (type: string, fn: (ev: { matches: boolean }) => void) => {
+        if (type === "change") {
+          changes.add(fn);
+        }
+      },
+      removeEventListener: (type: string, fn: (ev: { matches: boolean }) => void) => {
+        if (type === "change") {
+          changes.delete(fn);
+        }
+      },
+    };
+    vi.stubGlobal("matchMedia", (asked: string) =>
+      asked === "(display-mode: standalone)"
+        ? query
+        : { matches: false, media: asked, addEventListener: () => {}, removeEventListener: () => {} },
+    );
+    makeShell();
+    fireInstallPrompt();
+    shell?.showSessions();
+    expect(entry()).not.toBeNull();
+    query.matches = true;
+    for (const fn of changes) {
+      fn({ matches: true });
+    }
+    expect(entry()).toBeNull();
+    expect(root.querySelector(".install-banner")).toBeNull();
+  });
+
+  it("dispose drops the install listeners", () => {
+    openShell();
+    shell?.dispose();
+    shell = null;
+    fireInstallPrompt();
+    expect(sharedInstallPromptStore.installable).toBe(false);
+  });
+});

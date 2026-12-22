@@ -29,6 +29,8 @@ export interface TopbarState {
   accountOpen: boolean;
   /** Show the Disconnect icon button beside the host chip (sessions route). */
   showDisconnect?: boolean;
+  /** Show the fixed Install app entry at the menu's top (owner, installable). */
+  showInstall?: boolean;
   /** The host-metrics strip markup; "" until the first frame lands. */
   metricsStrip?: string;
 }
@@ -42,12 +44,18 @@ export function signOutErrorHtml(error: string | null, id: string): string {
   return `<p class="signout-error" id="${id}" role="alert">${error === null ? "" : esc(error)}</p>`;
 }
 
-function accountHtml(login: string, signOutError: string | null, open: boolean): string {
+/** The fixed Install app entry at the menu's top; the shell decides rest. */
+export function renderInstallMenuButton(): string {
+  return `<button type="button" id="install-menu"><span>Install app</span></button>`;
+}
+
+function accountHtml(login: string, signOutError: string | null, open: boolean, showInstall: boolean): string {
   return (
     `<details class="account" id="account"${open || signOutError !== null ? " open" : ""}>` +
     `<summary class="login chip" aria-label="Account ${esc(login)}">${esc(login)}</summary>` +
     `<div class="account-menu">` +
     `<p class="account-name">${esc(login)}</p>` +
+    (showInstall ? renderInstallMenuButton() : "") +
     `<button type="button" id="signout-menu">${icon("logOut")}<span>Sign out</span></button>` +
     `<button type="button" id="forget-menu"><span>Forget this device</span></button>` +
     signOutErrorHtml(signOutError, "signout-error-menu") +
@@ -75,7 +83,7 @@ export function renderTopbar(state: TopbarState): string {
     `<div class="fondo" id="fondo" aria-hidden="true"></div>` +
     `<div class="topbar-inner">` +
     `<button type="button" id="brand-home" class="brand-home" aria-label="Canopy remote, home">${renderRemoteHomeBanner()}</button>` +
-    (state.login === null ? "" : accountHtml(state.login, state.signOutError, state.accountOpen)) +
+    (state.login === null ? "" : accountHtml(state.login, state.signOutError, state.accountOpen, state.showInstall === true)) +
     host +
     disconnect +
     (state.metricsStrip ?? "") +
@@ -126,12 +134,18 @@ export function renderHostOptions(online: OnlineHost[], draftHostId: string): st
 /** Wire the header account menu: the one sign-out control, on every view. */
 export function wireAccount(
   root: HTMLElement,
-  callbacks: { onSignOut: () => void; onForget: () => void; onToggle: (open: boolean) => void },
+  callbacks: {
+    onSignOut: () => void;
+    onForget: () => void;
+    onToggle: (open: boolean) => void;
+    onInstall?: () => void;
+  },
 ): void {
   const details = root.querySelector("#account");
   details?.addEventListener("toggle", () => {
     callbacks.onToggle((details as HTMLDetailsElement).open);
   });
+  root.querySelector("#install-menu")?.addEventListener("click", () => callbacks.onInstall?.());
   root.querySelector("#signout-menu")?.addEventListener("click", () => callbacks.onSignOut());
   root.querySelector("#forget-menu")?.addEventListener("click", () => {
     if (globalThis.confirm(FORGET_MESSAGE)) {
