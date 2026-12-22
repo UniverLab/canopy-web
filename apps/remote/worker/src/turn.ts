@@ -41,8 +41,8 @@ export interface TurnEnv {
   HOST_RATE_LIMIT?: HostRateLimitNamespace;
 }
 
-/** Credential lifetime requested from Cloudflare, in seconds. */
-const TURN_TTL_S = 900;
+/** Credential lifetime requested from Cloudflare, in seconds (four hours). */
+export const TURN_TTL_S = 14400;
 
 const BEARER_PATTERN = /^Bearer (.+)$/;
 
@@ -271,7 +271,7 @@ export async function handleTurn(
   }
   await recordTurnGrant(stub, caller.uid);
   return json(
-    { iceServers: [...upstream, { urls: "stun:stun.cloudflare.com:3478" }] },
+    { iceServers: [...upstream, { urls: "stun:stun.cloudflare.com:3478" }], ttl: TURN_TTL_S },
     200,
   );
 }

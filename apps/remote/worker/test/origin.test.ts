@@ -303,6 +303,7 @@ describe("GET /turn", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
       iceServers: [...UPSTREAM.iceServers, { urls: "stun:stun.cloudflare.com:3478" }],
+      ttl: 14400,
     });
   });
 

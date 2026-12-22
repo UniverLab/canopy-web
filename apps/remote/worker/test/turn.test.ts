@@ -108,11 +108,12 @@ describe("GET /turn", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
       iceServers: [...UPSTREAM.iceServers, { urls: "stun:stun.cloudflare.com:3478" }],
+      ttl: 14400,
     });
     expect(fake.calls).toEqual([
       "https://rtc.live.cloudflare.com/v1/turn/keys/turn-key-id/credentials/generate-ice-servers",
     ]);
-    expect(JSON.parse(fake.bodies[0] as string)).toEqual({ ttl: 900 });
+    expect(JSON.parse(fake.bodies[0] as string)).toEqual({ ttl: 14400 });
     expect(seen[0]?.["authorization"]).toBe("Bearer turn-api-token");
     expect(rooms.names).toEqual(["123"]);
     expect(rooms.probed).toEqual([TURN_PROBE_PATH, TURN_GRANT_PATH, TURN_GRANT_PATH]);
@@ -144,6 +145,7 @@ describe("GET /turn", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
       iceServers: [...UPSTREAM.iceServers, { urls: "stun:stun.cloudflare.com:3478" }],
+      ttl: 14400,
     });
     expect(fake.calls).toHaveLength(1);
     expect(rooms.names).toEqual(["100"]);
@@ -467,6 +469,7 @@ describe("GET /turn", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
       iceServers: [...UPSTREAM.iceServers, { urls: "stun:stun.cloudflare.com:3478" }],
+      ttl: 14400,
     });
     expect(rooms.names).toEqual(["123"]);
   });
@@ -510,6 +513,7 @@ describe("GET /turn", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
       iceServers: [...UPSTREAM.iceServers, { urls: "stun:stun.cloudflare.com:3478" }],
+      ttl: 14400,
     });
   });
 });

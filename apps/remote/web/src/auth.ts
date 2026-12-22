@@ -13,6 +13,7 @@
 // and logout.
 
 import { SESSION_HINT_COOKIE } from "../../worker/src/protocol.js";
+import { clearTurnCache } from "./peer.js";
 import { clearAllPushSubscriptions } from "./push.js";
 
 /** localStorage hint: "1" while a relay session likely exists. */
@@ -51,8 +52,9 @@ export function armSessionHint(): void {
   }
 }
 
-/** Forget the session hint (401, logout). */
+/** Forget the session hint (401, logout). The relay session is gone, so the TURN credentials minted under it go too. */
 export function clearSessionHint(): void {
+  clearTurnCache();
   try {
     storage()?.removeItem(SESSION_HINT_KEY);
   } catch {

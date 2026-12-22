@@ -127,11 +127,53 @@ function fetchTurnWithTimeout(fetchTurn: TurnFetcher): Promise<{ ok: boolean; js
   });
 }
 
+// Cached TURN credentials: the relay mints them valid for hours and states
+// that lifetime as `ttl` in its answer. New connections reuse them while at
+// least half of it remains, so a session on a TURN-bound network survives
+// past the old quarter-hour expiry and reconnects stop spending an hourly
+// grant each. Memory only, never disk or logs: sign-out, an ended session,
+// or a change of account or host clears the map (see clearTurnCache).
+interface TurnCacheEntry {
+  servers: RTCIceServer[];
+  fetchedAtMs: number;
+  ttlS: number;
+}
+
+const turnCache = new Map<string, TurnCacheEntry>();
+let turnCacheEpoch = 0;
+
+/** Discard cached TURN credentials: sign-out, session end, account/host change. */
+export function clearTurnCache(): void {
+  turnCacheEpoch += 1;
+  turnCache.clear();
+}
+
+function readTurnTtl(data: unknown): number | null {
+  if (typeof data !== "object" || data === null || Array.isArray(data)) {
+    return null;
+  }
+  const ttl = (data as { ttl?: unknown }).ttl;
+  return typeof ttl === "number" && Number.isFinite(ttl) && ttl > 0 ? ttl : null;
+}
+
 // Loads TURN credentials from the relay. Never throws: on any /turn failure
 // (network error, non-2xx, malformed body) it warns and continues with the
 // backup STUN servers so one failing endpoint never aborts the connection.
-export async function loadIceServers(fetchTurn: TurnFetcher): Promise<RTCIceServer[]> {
+export async function loadIceServers(
+  fetchTurn: TurnFetcher,
+  options?: { cacheKey?: string; nowMs?: () => number },
+): Promise<RTCIceServer[]> {
   const fallback = (): RTCIceServer[] => [...FALLBACK_STUN_ICE_SERVERS];
+  const nowMs = options?.nowMs ?? (() => Date.now());
+  const cacheKey = options?.cacheKey ?? "turn";
+  const cached = turnCache.get(cacheKey);
+  if (cached !== undefined) {
+    const elapsed = nowMs() - cached.fetchedAtMs;
+    if (elapsed >= 0 && elapsed <= (cached.ttlS * 1000) / 2) {
+      return [...cached.servers];
+    }
+  }
+  const epoch = turnCacheEpoch;
   let res: { ok: boolean; json(): Promise<unknown> };
   try {
     res = await fetchTurnWithTimeout(fetchTurn);
@@ -164,6 +206,14 @@ export async function loadIceServers(fetchTurn: TurnFetcher): Promise<RTCIceServ
   if (servers.length === 0) {
     console.warn("remote: /turn returned no ICE servers; falling back to STUN");
     return fallback();
+  }
+  const ttl = readTurnTtl(data);
+  if (epoch === turnCacheEpoch && ttl !== null) {
+    turnCache.set(cacheKey, {
+      servers: [...(servers as RTCIceServer[])],
+      fetchedAtMs: nowMs(),
+      ttlS: ttl,
+    });
   }
   return servers as RTCIceServer[];
 }
@@ -219,7 +269,10 @@ export class HostPeer {
     this.started = true;
     this.state = "starting";
     try {
-      const iceServers = await loadIceServers(this.fetchTurn);
+      const iceServers = await loadIceServers(this.fetchTurn, {
+        cacheKey: `host:${this.host.host_id}`,
+        nowMs: this.nowMs,
+      });
       this.hostKey = await importSpkiVerifyKey(b64decode(this.host.host_spki));
       const pc = this.createConnection({ iceServers });
       this.pc = pc;

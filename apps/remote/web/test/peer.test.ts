@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { b64decode, generateDeviceKey, importSpkiVerifyKey } from "../src/crypto.js";
 import type { DeviceKey } from "../src/crypto.js";
 import {
@@ -7,6 +7,7 @@ import {
   HostPeer,
   TURN_FETCH_TIMEOUT_MS,
   asIceCandidate,
+  clearTurnCache,
   loadIceServers,
 } from "../src/peer.js";
 import type { PeerEvent } from "../src/peer.js";
@@ -295,6 +296,104 @@ describe("HostPeer", () => {
     await flush();
     expect(setup.events).not.toContainEqual({ type: "failed", reason: "Host identity check failed" });
     expect(setup.peerHarness.latest().closed).toBe(false);
+  });
+});
+
+describe("loadIceServers TURN cache", () => {
+  const SERVERS = [{ urls: "turn:turn.example:3478" }];
+  const TTL_S = 14400;
+
+  let now: number;
+  let calls: string[];
+  const key = (name: string): { cacheKey: string; nowMs: () => number } => ({
+    cacheKey: name,
+    nowMs: () => now,
+  });
+
+  beforeEach(() => {
+    clearTurnCache();
+    now = 1_000_000;
+    calls = [];
+  });
+
+  function ttlFetcher(ttl: unknown): (url: string) => Promise<{ ok: boolean; json: () => Promise<unknown> }> {
+    return async (url: string) => {
+      calls.push(url);
+      return { ok: true, json: async () => ({ iceServers: [...SERVERS], ttl }) };
+    };
+  }
+
+  it("reuses credentials while at least half the lifetime remains", async () => {
+    const fetchTurn = ttlFetcher(TTL_S);
+    expect(await loadIceServers(fetchTurn, key("a"))).toEqual(SERVERS);
+    now += (TTL_S * 1000) / 2;
+    expect(await loadIceServers(fetchTurn, key("a"))).toEqual(SERVERS);
+    expect(calls).toEqual(["/turn"]);
+  });
+
+  it("refetches once less than half the lifetime remains", async () => {
+    const fetchTurn = ttlFetcher(TTL_S);
+    expect(await loadIceServers(fetchTurn, key("a"))).toEqual(SERVERS);
+    now += (TTL_S * 1000) / 2 + 1;
+    expect(await loadIceServers(fetchTurn, key("a"))).toEqual(SERVERS);
+    expect(calls).toEqual(["/turn", "/turn"]);
+  });
+
+  it("keeps one account/host key from serving another", async () => {
+    const fetchTurn = ttlFetcher(TTL_S);
+    expect(await loadIceServers(fetchTurn, key("a"))).toEqual(SERVERS);
+    expect(await loadIceServers(fetchTurn, key("b"))).toEqual(SERVERS);
+    expect(calls).toEqual(["/turn", "/turn"]);
+  });
+
+  it("discards credentials on clearTurnCache", async () => {
+    const fetchTurn = ttlFetcher(TTL_S);
+    expect(await loadIceServers(fetchTurn, key("a"))).toEqual(SERVERS);
+    clearTurnCache();
+    expect(await loadIceServers(fetchTurn, key("a"))).toEqual(SERVERS);
+    expect(calls).toEqual(["/turn", "/turn"]);
+  });
+
+  it("does not cache answers that state no lifetime", async () => {
+    const fetchTurn = ttlFetcher(undefined);
+    expect(await loadIceServers(fetchTurn, key("a"))).toEqual(SERVERS);
+    expect(await loadIceServers(fetchTurn, key("a"))).toEqual(SERVERS);
+    expect(calls).toEqual(["/turn", "/turn"]);
+  });
+
+  it("skips caching when clearTurnCache runs during an in-flight /turn fetch", async () => {
+    const deferred: {
+      resolve: (value: { ok: boolean; json: () => Promise<unknown> }) => void;
+    } = { resolve: () => {} };
+    const fetchTurn = (url: string) => {
+      calls.push(url);
+      return new Promise<{ ok: boolean; json: () => Promise<unknown> }>((resolve) => {
+        deferred.resolve = resolve;
+      });
+    };
+    const pending = loadIceServers(fetchTurn, key("a"));
+    clearTurnCache();
+    deferred.resolve({ ok: true, json: async () => ({ iceServers: SERVERS, ttl: TTL_S }) });
+    expect(await pending).toEqual(SERVERS);
+    const second = loadIceServers(ttlFetcher(TTL_S), key("a"));
+    expect(await second).toEqual(SERVERS);
+    expect(calls).toEqual(["/turn", "/turn"]);
+  });
+
+  it("refetches when the clock rolls back before the fetch timestamp", async () => {
+    const fetchTurn = ttlFetcher(TTL_S);
+    expect(await loadIceServers(fetchTurn, key("a"))).toEqual(SERVERS);
+    now -= 1;
+    expect(await loadIceServers(fetchTurn, key("a"))).toEqual(SERVERS);
+    expect(calls).toEqual(["/turn", "/turn"]);
+  });
+
+  it("keeps cached servers intact when the caller mutates the returned array", async () => {
+    const fetchTurn = ttlFetcher(TTL_S);
+    const first = await loadIceServers(fetchTurn, key("a"));
+    first.push({ urls: "turn:mutated.example:3478" });
+    expect(await loadIceServers(fetchTurn, key("a"))).toEqual(SERVERS);
+    expect(calls).toEqual(["/turn"]);
   });
 });
 

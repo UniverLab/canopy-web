@@ -130,7 +130,10 @@ export class GuestPeer {
     this.started = true;
     this.state = "starting";
     try {
-      const iceServers = await loadIceServers(() => this.fetchTurn(`/turn?owner=${this.ownerUid}`));
+      const iceServers = await loadIceServers(
+        (url) => this.fetchTurn(url === "/turn" ? `/turn?owner=${this.ownerUid}` : url),
+        { cacheKey: `guest:${this.ownerUid}:${this.hostId}:${this.uid}`, nowMs: this.nowMs },
+      );
       const pc = this.createConnection({ iceServers });
       this.pc = pc;
       const channel = pc.createDataChannel(DATA_CHANNEL_LABEL, { ordered: true });

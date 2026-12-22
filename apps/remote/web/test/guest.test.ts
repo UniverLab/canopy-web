@@ -8,8 +8,8 @@ import type { GuestMountDeps } from "../src/guest.js";
 import { INVITE_FORMAT_ERROR, INVITE_REFUSED_MESSAGE, INVITE_SPENT_MESSAGE, NEW_INVITE_MESSAGE } from "../src/guest-invite.js";
 import type { GuestHostRecord } from "../src/guest-store.js";
 import { guestHostKey } from "../src/guest-store.js";
-import { connectFailMessage } from "../src/peer.js";
-import type { PeerEvent } from "../src/peer.js";
+import { clearTurnCache, connectFailMessage, loadIceServers } from "../src/peer.js";
+import type { PeerEvent, TurnFetcher } from "../src/peer.js";
 import { RelaySocket, defaultRelayUrl } from "../src/relay.js";
 import type { TerminalFactory, TerminalHandle } from "../src/terminal.js";
 import {
@@ -766,6 +766,8 @@ describe("mountGuest", () => {
     stored?: string;
     login?: { login: string; uid: number } | null;
     online?: boolean;
+    signOut?: () => Promise<void>;
+    fetchTurn?: TurnFetcher;
   }): Promise<Mounted> {
     const root = document.createElement("div");
     document.body.appendChild(root);
@@ -791,7 +793,7 @@ describe("mountGuest", () => {
       },
       storage,
       fetchIdentity: async () => (options.login === undefined ? IDENTITY : options.login),
-      signOut: async () => {},
+      signOut: options.signOut ?? (async () => {}),
       ensureDeviceKey: async () => device,
       clearDevice: async () => {},
       createRelay: (url) =>
@@ -802,7 +804,7 @@ describe("mountGuest", () => {
         }),
       isOnline: () => options.online ?? true,
       peer: {
-        fetchTurn: createTurnFetcher(true).fetchTurn,
+        fetchTurn: options.fetchTurn ?? createTurnFetcher(true).fetchTurn,
         createConnection: peerHarness.factory,
         nowMs: () => 1793100000_000,
         getPin: async (ownerUid, hostId) => pins.get(guestHostKey(ownerUid, hostId)) ?? null,
@@ -1070,5 +1072,71 @@ describe("mountGuest", () => {
       ),
     ).resolves.toBe(true);
     m.peerHarness.latest().close();
+  });
+
+  it("clears the TURN cache on 4003 revoke", async () => {
+    clearTurnCache();
+    let turnCalls = 0;
+    const fetchTurn: TurnFetcher = async () => {
+      turnCalls += 1;
+      return {
+        ok: true,
+        json: async () => ({ iceServers: [{ urls: "turn:turn.example:3478" }], ttl: 14400 }),
+      };
+    };
+    const m = await mount({ stored: DOTTED, fetchTurn });
+    await until(() => m.sockets.length === 1);
+    const ws = m.sockets[0] as FakeWebSocket;
+    ws.open();
+    await waitForSend(ws);
+    expect(turnCalls).toBe(1);
+    ws.close(4003);
+    await m.done;
+    await until(() => m.root.textContent?.includes("access revoked") === true);
+    await loadIceServers(fetchTurn, {
+      cacheKey: `guest:${OWNER_UID}:${m.host.record.host_id}:${IDENTITY.uid}`,
+      nowMs: () => 1793100000_000,
+    });
+    expect(turnCalls).toBe(2);
+  });
+
+  it("clears the TURN cache on sign-out", async () => {
+    clearTurnCache();
+    let turnCalls = 0;
+    let signedOut = 0;
+    const fetchTurn: TurnFetcher = async () => {
+      turnCalls += 1;
+      return {
+        ok: true,
+        json: async () => ({ iceServers: [{ urls: "turn:turn.example:3478" }], ttl: 14400 }),
+      };
+    };
+    const m = await mount({
+      stored: DOTTED,
+      fetchTurn,
+      signOut: async () => {
+        signedOut += 1;
+      },
+    });
+    await until(() => m.sockets.length === 1);
+    const ws = m.sockets[0] as FakeWebSocket;
+    ws.open();
+    await waitForSend(ws);
+    expect(turnCalls).toBe(1);
+    ws.receive(
+      `h:${m.host.record.host_id}`,
+      await answerGuestOffer(m.host, IDENTITY.uid, ANSWER_SDP),
+    );
+    await until(() => m.peerHarness.latest().remoteDescription !== null);
+    m.peerHarness.latest().firstChannel().remoteOpen();
+    await m.done;
+    await until(() => m.root.querySelector("#signout-menu") !== null);
+    m.root.querySelector<HTMLButtonElement>("#signout-menu")?.click();
+    await until(() => signedOut === 1 && m.root.querySelector("#signin-go") !== null);
+    await loadIceServers(fetchTurn, {
+      cacheKey: `guest:${OWNER_UID}:${m.host.record.host_id}:${IDENTITY.uid}`,
+      nowMs: () => 1793100000_000,
+    });
+    expect(turnCalls).toBe(2);
   });
 });

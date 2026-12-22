@@ -31,7 +31,7 @@ import type { InviteStorage } from "./guest-invite.js";
 import { createGuestView } from "./guest-views.js";
 import type { GuestView } from "./guest-views.js";
 import type { TerminalFactory } from "./terminal.js";
-import { connectFailMessage } from "./peer.js";
+import { clearTurnCache, connectFailMessage } from "./peer.js";
 import { buildList, newReqId } from "./protocol.js";
 import { RelayKeepalive } from "./keepalive.js";
 import { RelaySocket, defaultRelayUrl } from "./relay.js";
@@ -367,6 +367,7 @@ export async function mountGuest(root: HTMLElement, overrides: Partial<GuestMoun
   }
 
   function closeRelay(): void {
+    clearTurnCache();
     keepalive?.stop();
     keepalive = null;
     const socket = relay;
@@ -464,6 +465,7 @@ export async function mountGuest(root: HTMLElement, overrides: Partial<GuestMoun
           view.setConnectionState("failed: invite not accepted");
           view.showInvite(NEW_INVITE_MESSAGE, "");
         } else if (ev.reason === connectFailMessage("forbidden")) {
+          clearTurnCache();
           view.showForbidden(ev.reason);
         } else {
           view.showConnecting();

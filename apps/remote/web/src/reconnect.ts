@@ -3,7 +3,7 @@
 // the page is hidden. States are plain strings the UI reads directly:
 // "connecting", "connected", "retrying in Ns", "failed: <reason>".
 
-import { HostPeer } from "./peer.js";
+import { clearTurnCache, HostPeer } from "./peer.js";
 import type { PeerDeps, PeerEvent, PeerConnectionFactory, TurnFetcher } from "./peer.js";
 import type { RelaySocket } from "./relay.js";
 import type { DeviceKey } from "./crypto.js";
@@ -144,6 +144,9 @@ export class ConnectionManager {
   }
 
   stop(): void {
+    // The host session is over or the host is changing: credentials cached
+    // for it must not leak into the next one.
+    clearTurnCache();
     this.clearTimers();
     this.stopWatchingVisibility?.();
     this.stopWatchingVisibility = null;
