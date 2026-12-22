@@ -121,6 +121,13 @@ describe("renderKeyBar", () => {
     // Every key keeps a 44 px touch target.
     expect(css).toContain("min-height: 44px");
     expect(css).toContain("min-width: 44px");
+    // On a phone the Paste cell is ~54 px at 360 px (~60 px at 390 px),
+    // so the icon stacks above the two-word label instead of squeezing
+    // beside it and breaking words or spilling past the right edge.
+    expect(css).toContain('.keybar .kc-right .key[data-key="paste"]');
+    expect(css).toContain("flex-direction: column");
+    expect(css).toContain("white-space: normal");
+    expect(css).not.toContain("overflow-wrap: break-word");
   });
 
   it("draws the paste key with its icon and words, and no latch state", () => {

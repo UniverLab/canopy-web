@@ -1130,8 +1130,9 @@ label > textarea {
 /* Paste is the eleventh key: "Paste text" and its icon stay on one line.
  * Its grid cell comes from keybar-clusters.css (third row of the right
  * block). The tight inline padding and nowrap keep the words beside the
- * icon at 360 px: wrapped words would stretch the row past 44 px and push
- * the size row off the viewport. */
+ * icon where the cell fits; on a phone (max-width: 639px) the cell is
+ * ~55 px, so keybar-clusters.css wraps the words to two lines there to
+ * keep the key inside the viewport. */
 .keybar .key[data-key="paste"] {
   white-space: nowrap;
   padding-inline: 0.15rem;

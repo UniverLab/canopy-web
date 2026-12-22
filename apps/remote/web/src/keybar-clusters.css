@@ -69,10 +69,25 @@
 }
 
 /* A 360 px phone: the clusters keep their two columns side by side, the
- * page never scrolls sideways, and only the terminal pane scrolls. */
+ * page never scrolls sideways, and only the terminal pane scrolls. The
+ * Paste key's icon plus "Paste text" needs ~95 px on one line but its
+ * third-row cell is ~54 px at 360 px (~60 px at 390 px): stacking the
+ * icon above the two-word label gives the full cell width to the text
+ * so "Paste" and "text" sit cleanly on two lines without clipping or
+ * splitting words, and the flex-sized terminal absorbs the taller row. */
 @media (max-width: 639px) {
   .keybar {
     grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  }
+
+  .keybar .kc-right .key[data-key="paste"] {
+    flex-direction: column;
+    gap: 0.1rem;
+    padding-block: 0.15rem;
+    white-space: normal;
+    text-align: center;
+    line-height: 1.05;
+    font-size: 0.72rem;
   }
 
   html,

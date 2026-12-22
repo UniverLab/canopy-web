@@ -1,13 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
-// The phone key bar's two clusters at 390x844 against the fake host: the
-// bar screenshots, every key keeps a 44 px touch target, the page never
-// scrolls sideways outside the terminal pane, and a watch-only guest sees
-// no key bar.
+// The phone key bar's two clusters at 360x640 and 390x844 against the fake
+// host: the bar screenshots, every key keeps a 44 px touch target and stays
+// wholly inside the bar and viewport without clipping, the Paste key's
+// icon and two-word label stay inside the button without mid-word breaks,
+// the page never scrolls sideways outside the terminal pane, and a
+// watch-only guest sees no key bar.
 import { expect, test } from "@playwright/test";
-
-test.beforeEach(async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-});
 
 async function ownerOpen(page: import("@playwright/test").Page): Promise<void> {
   await page.goto("/fake.html");
@@ -19,54 +17,130 @@ async function ownerOpen(page: import("@playwright/test").Page): Promise<void> {
   await expect(page.locator("#keybar")).toBeVisible();
 }
 
-test("keybar clusters fit 390px with 44px targets", async ({ page }, testInfo) => {
-  await ownerOpen(page);
-  const bar = page.locator("#keybar");
-  await bar.scrollIntoViewIfNeeded();
-  await expect(bar).toBeVisible();
-  await bar.screenshot({ path: testInfo.outputPath("keybar-clusters.png") });
+for (const viewport of [
+  { width: 360, height: 640 },
+  { width: 390, height: 844 },
+] as const) {
+  test(`keybar clusters fit ${viewport.width}px with 44px targets`, async ({ page }, testInfo) => {
+    await page.setViewportSize(viewport);
+    await ownerOpen(page);
+    const bar = page.locator("#keybar");
+    await bar.scrollIntoViewIfNeeded();
+    await expect(bar).toBeVisible();
+    await bar.screenshot({ path: testInfo.outputPath(`keybar-clusters-${viewport.width}.png`) });
 
-  // The left editing cluster lands before the right arrow block.
-  const clusterClasses = await page.evaluate(() =>
-    [...document.querySelector("#keybar")?.children ?? []].map((el) => el.className),
-  );
-  expect(clusterClasses).toEqual(["kc-left", "kc-right"]);
-  const leftKeys = await page.evaluate(() =>
-    [...document.querySelectorAll("#keybar .kc-left .key")].map(
-      (el) => el.getAttribute("data-key"),
-    ),
-  );
-  expect(leftKeys).toEqual(["esc", "tab", "shift", "ctrl"]);
-  const rightKeys = await page.evaluate(() =>
-    [...document.querySelectorAll("#keybar .kc-right .key")].map(
-      (el) => el.getAttribute("data-key"),
-    ),
-  );
-  expect(rightKeys).toEqual(["up", "left", "down", "right", "backspace", "enter", "paste"]);
+    // The left editing cluster lands before the right arrow block.
+    const clusterClasses = await page.evaluate(() =>
+      [...document.querySelector("#keybar")?.children ?? []].map((el) => el.className),
+    );
+    expect(clusterClasses).toEqual(["kc-left", "kc-right"]);
+    const leftKeys = await page.evaluate(() =>
+      [...document.querySelectorAll("#keybar .kc-left .key")].map(
+        (el) => el.getAttribute("data-key"),
+      ),
+    );
+    expect(leftKeys).toEqual(["esc", "tab", "shift", "ctrl"]);
+    const rightKeys = await page.evaluate(() =>
+      [...document.querySelectorAll("#keybar .kc-right .key")].map(
+        (el) => el.getAttribute("data-key"),
+      ),
+    );
+    expect(rightKeys).toEqual(["up", "left", "down", "right", "backspace", "enter", "paste"]);
 
-  // Every key keeps its 44 px touch target.
-  const boxes = await bar.locator(".key").evaluateAll((els) =>
-    els.map((el) => {
-      const box = el.getBoundingClientRect();
-      return { key: el.getAttribute("data-key"), width: box.width, height: box.height };
-    }),
-  );
-  expect(boxes).toHaveLength(11);
-  for (const box of boxes) {
-    expect(box.width, `${box.key} width`).toBeGreaterThanOrEqual(44);
-    expect(box.height, `${box.key} height`).toBeGreaterThanOrEqual(44);
-  }
+    // Every key keeps its 44 px touch target, stays inside the bar and
+    // viewport, and does not clip its own contents.
+    const measured = await bar.evaluate((barEl) => {
+      const barBox = barEl.getBoundingClientRect();
+      const keys = [...barEl.querySelectorAll<HTMLElement>(".key")].map((el) => {
+        const box = el.getBoundingClientRect();
+        return {
+          key: el.getAttribute("data-key"),
+          width: box.width,
+          height: box.height,
+          left: box.left,
+          right: box.right,
+          scrollWidth: el.scrollWidth,
+          clientWidth: el.clientWidth,
+          scrollHeight: el.scrollHeight,
+          clientHeight: el.clientHeight,
+        };
+      });
+      const paste = barEl.querySelector<HTMLElement>('.key[data-key="paste"]');
+      const pasteBox = paste?.getBoundingClientRect() ?? null;
+      const svgBox = paste?.querySelector("svg")?.getBoundingClientRect() ?? null;
+      const textNode = paste
+        ? [...paste.childNodes].find(
+            (node) => node.nodeType === Node.TEXT_NODE && (node.textContent?.trim().length ?? 0) > 0,
+          )
+        : undefined;
+      let textRects: { left: number; right: number; top: number; bottom: number }[] = [];
+      if (textNode) {
+        const range = document.createRange();
+        range.selectNodeContents(textNode);
+        textRects = [...range.getClientRects()]
+          .filter((r) => r.width > 0 && r.height > 0)
+          .map((r) => ({ left: r.left, right: r.right, top: r.top, bottom: r.bottom }));
+      }
+      return {
+        barRight: barBox.right,
+        keys,
+        paste: pasteBox
+          ? {
+              left: pasteBox.left,
+              right: pasteBox.right,
+              top: pasteBox.top,
+              bottom: pasteBox.bottom,
+            }
+          : null,
+        svg: svgBox
+          ? { left: svgBox.left, right: svgBox.right, top: svgBox.top, bottom: svgBox.bottom }
+          : null,
+        textRects,
+      };
+    });
 
-  // No horizontal page scroll outside the terminal pane.
-  const pageOverflow = await page.evaluate(
-    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-  );
-  expect(pageOverflow).toBeLessThanOrEqual(1);
-  const scrollWidth = await page.evaluate(() => document.scrollingElement?.scrollWidth ?? 0);
-  expect(scrollWidth).toBeLessThanOrEqual(390);
-});
+    expect(measured.keys).toHaveLength(11);
+    for (const keyBox of measured.keys) {
+      expect(keyBox.width, `${keyBox.key} width`).toBeGreaterThanOrEqual(44);
+      expect(keyBox.height, `${keyBox.key} height`).toBeGreaterThanOrEqual(44);
+      expect(keyBox.left, `${keyBox.key} left`).toBeGreaterThanOrEqual(0);
+      expect(keyBox.right, `${keyBox.key} right <= bar`).toBeLessThanOrEqual(measured.barRight + 0.5);
+      expect(keyBox.right, `${keyBox.key} right <= viewport`).toBeLessThanOrEqual(viewport.width);
+      expect(keyBox.scrollWidth, `${keyBox.key} scrollWidth`).toBeLessThanOrEqual(keyBox.clientWidth + 1);
+      expect(keyBox.scrollHeight, `${keyBox.key} scrollHeight`).toBeLessThanOrEqual(keyBox.clientHeight + 1);
+    }
+
+    // No horizontal page scroll outside the terminal pane.
+    const pageOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(pageOverflow).toBeLessThanOrEqual(1);
+    const scrollWidth = await page.evaluate(() => document.scrollingElement?.scrollWidth ?? 0);
+    expect(scrollWidth).toBeLessThanOrEqual(viewport.width);
+
+    // The Paste key's text wraps at the space only (at most 2 lines), and
+    // both its text rects and icon sit inside the button bounds.
+    expect(measured.paste).not.toBeNull();
+    expect(measured.svg).not.toBeNull();
+    expect(measured.textRects.length).toBeGreaterThanOrEqual(1);
+    expect(measured.textRects.length).toBeLessThanOrEqual(2);
+    const pasteBox = measured.paste!;
+    const svgBox = measured.svg!;
+    expect(svgBox.left, "paste svg left").toBeGreaterThanOrEqual(pasteBox.left - 0.5);
+    expect(svgBox.right, "paste svg right").toBeLessThanOrEqual(pasteBox.right + 0.5);
+    expect(svgBox.top, "paste svg top").toBeGreaterThanOrEqual(pasteBox.top - 0.5);
+    expect(svgBox.bottom, "paste svg bottom").toBeLessThanOrEqual(pasteBox.bottom + 0.5);
+    for (const [index, rect] of measured.textRects.entries()) {
+      expect(rect.left, `paste text[${index}] left`).toBeGreaterThanOrEqual(pasteBox.left - 0.5);
+      expect(rect.right, `paste text[${index}] right`).toBeLessThanOrEqual(pasteBox.right + 0.5);
+      expect(rect.top, `paste text[${index}] top`).toBeGreaterThanOrEqual(pasteBox.top - 0.5);
+      expect(rect.bottom, `paste text[${index}] bottom`).toBeLessThanOrEqual(pasteBox.bottom + 0.5);
+    }
+  });
+}
 
 test("a watch-only guest sees no key bar", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/fake.html?screen=guest");
   await page.locator('[data-session="smoke"]').click();
   await expect(page.locator("#term-pane .xterm-screen")).toBeVisible();
