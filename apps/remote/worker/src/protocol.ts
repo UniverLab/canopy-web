@@ -119,14 +119,15 @@ export interface HostItem {
 }
 
 /**
- * The fixed-name UserRoom holding the host directory: host_id to uid and
- * label. A 401 carries no uid, so the Worker cannot address the owner's
- * room; it reads this room first, then writes the rejection to the uid
- * room. Success writes here.
+ * The fixed-name UserRoom holding the host directory: host_id to uid,
+ * label, and the SHA-256 hash of the host's last verified bearer token.
+ * A bare 401 carries no uid, so the Worker checks the presented token's
+ * hash against this room before marking the host rejected; a foreign-app
+ * rejection checks the attested uid instead. Success writes here.
  */
 export const HOST_DIRECTORY_ROOM_NAME = "host-directory";
 
-/** The Worker records a verified host here: `{host_id, uid, label}`. */
+/** The Worker records a verified host here: `{host_id, uid, label, token_hash?}`. */
 export const HOST_SEEN_PATH = "/internal/host-seen";
 
 /** The Worker records a rejected host here: `{host_id, label, rejected_at}`. */
@@ -138,7 +139,11 @@ export const SESSION_LOGOUT_PATH = "/internal/session-logout";
 /** The guest door records a joined owner room on the guest's room: `POST ?jti=...&owner_uid=...&exp=...`. */
 export const GUEST_SESSION_PATH = "/internal/guest-session";
 
-/** The Worker looks a host id up here: `GET ?host_id=...` answers `{uid, label}` or 404. */
+/**
+ * The Worker looks a host id up here: `GET ?host_id=...&token_hash=...`
+ * answers `{uid, label}` (plus `token_matched` when `token_hash` is sent)
+ * or 404.
+ */
 export const HOST_LOOKUP_PATH = "/internal/host-lookup";
 
 /** Storage key holding the rejected hosts map in a uid room. */

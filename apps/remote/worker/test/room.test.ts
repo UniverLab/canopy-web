@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 import { env } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { sha256Hex } from "../src/codec.js";
 import type { Env } from "../src/index.js";
+import { parseStoredDirectory } from "../src/room-host-auth.js";
 import { HOSTS_PROBE_PATH, TURN_GRANT_PATH, TURN_GRANTS_WINDOW_MS, TURN_PROBE_PATH, UserRoom, newConnId } from "../src/room.js";
 import type { RoomAttachment } from "../src/protocol.js";
 import { HOSTS_DELAY_MS } from "../src/protocol.js";
@@ -1130,6 +1132,67 @@ describe("host sign-in expiry", () => {
     const found = room.fetch(new Request(`https://user-room/internal/host-lookup?host_id=${HOST_ID}`));
     expect(found.status).toBe(200);
     expect(await found.json()).toEqual({ uid: 456, label: "devbox" });
+  });
+
+  it("matches token_hash in the directory without exposing it and persists it across eviction", async () => {
+    const shared = new Map<string, unknown>();
+    const firstState = new FakeRoomState(shared);
+    const first = new UserRoom(firstState);
+    await first.ready;
+    const goodHash = await sha256Hex("gho_real");
+    const badHash = await sha256Hex("gho_junk");
+
+    // Legacy row without token_hash never matches a bare 401 hash check.
+    expect(first.fetch(new Request(seenUrl(OTHER_HOST_ID, 456, "legacy"), { method: "POST" })).status).toBe(200);
+    const legacy = await first
+      .fetch(new Request(`https://user-room/internal/host-lookup?host_id=${OTHER_HOST_ID}&token_hash=${goodHash}`))
+      .json();
+    expect(legacy).toEqual({ uid: 456, label: "legacy", token_matched: false });
+
+    // Malformed token_hash is rejected on both seen and lookup.
+    expect(
+      first.fetch(new Request(`${seenUrl(HOST_ID, 456, "devbox")}&token_hash=not-a-hash`, { method: "POST" })).status,
+    ).toBe(400);
+    expect(
+      first.fetch(new Request(`https://user-room/internal/host-lookup?host_id=${HOST_ID}&token_hash=not-a-hash`)).status,
+    ).toBe(400);
+
+    // Valid token_hash persists across eviction and never leaves the DO in lookup responses.
+    expect(
+      first.fetch(new Request(`${seenUrl(HOST_ID, 456, "devbox")}&token_hash=${goodHash}`, { method: "POST" })).status,
+    ).toBe(200);
+    await firstState.drainWrites();
+    const second = new UserRoom(new FakeRoomState(shared));
+    await second.ready;
+
+    const bare = await second.fetch(new Request(`https://user-room/internal/host-lookup?host_id=${HOST_ID}`)).json();
+    expect(bare).toEqual({ uid: 456, label: "devbox" });
+
+    const matched = await second
+      .fetch(new Request(`https://user-room/internal/host-lookup?host_id=${HOST_ID}&token_hash=${goodHash}`))
+      .json();
+    expect(matched).toEqual({ uid: 456, label: "devbox", token_matched: true });
+    expect("token_hash" in matched).toBe(false);
+
+    const mismatched = await second
+      .fetch(new Request(`https://user-room/internal/host-lookup?host_id=${HOST_ID}&token_hash=${badHash}`))
+      .json();
+    expect(mismatched).toEqual({ uid: 456, label: "devbox", token_matched: false });
+    expect("token_hash" in mismatched).toBe(false);
+  });
+
+  it("parseStoredDirectory keeps rows without token_hash and skips malformed hashes", async () => {
+    const validHash = await sha256Hex("gho_real");
+    expect(
+      parseStoredDirectory({
+        [HOST_ID]: { uid: 456, label: "with-hash", seen_at: 1700000000, token_hash: validHash },
+        [OTHER_HOST_ID]: { uid: 456, label: "legacy", seen_at: 1700000000 },
+        "2222222222222222": { uid: 456, label: "bad-hash", seen_at: 1700000000, token_hash: "short" },
+      }),
+    ).toEqual({
+      [HOST_ID]: { uid: 456, label: "with-hash", seen_at: 1700000000, token_hash: validHash },
+      [OTHER_HOST_ID]: { uid: 456, label: "legacy", seen_at: 1700000000 },
+    });
   });
 
   it("caps rejections at 20, pruning the oldest", async () => {

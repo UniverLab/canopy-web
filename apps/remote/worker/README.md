@@ -13,7 +13,7 @@ same GitHub account, and forward opaque signaling messages between them.
 | `POST /auth/logout` | revokes the session server-side, closes that session's live sockets (`4401 logged_out`), clears the cookie, 303 to `/` |
 | `GET /auth/me` | `{login, uid}` for the session cookie, else 401 (`503 revocation_unavailable` when the revocation store cannot be read, as at `/ws/device` and `/turn`) |
 | `GET /ws/device` | upgrades a browser socket into the user's room (cookie) |
-| `GET /ws/host` | upgrades a host socket into the user's room (GitHub token issued to this app + id + label); a rejected token answers 401, ten rejections in ten minutes from one address answer 429 (`rate_limited`), and a GitHub outage answers 503 (`upstream`) |
+| `GET /ws/host` | upgrades a host socket into the user's room (GitHub token issued to this app + id + label); a rejected token answers 401 and marks the host `needs_login` (with its registered label) only when tied to the host's credentials (its last verified token hash on a bare 401, or the owner's uid on a foreign-app/wrong-user check); ten rejections in ten minutes from one address answer 429 (`rate_limited`), and a GitHub outage answers 503 (`upstream`) |
 | `GET /turn` | `{iceServers}`: Cloudflare TURN credentials plus STUN — a session cookie mints for its own room only when that room holds a connected host that passed token verification (`not_in_room` else; a device socket alone is not enough); a guest mints via `?owner=<owner_uid>` through the host's room when admitted there and that host is online (`not_in_room` else); a host bearer mints only while its own room holds a paired device and a connected host (`no_paired_device` else); at most 20 grants per uid per hour (`rate_limited`) on every path. The bearer half mirrors the host door: rejected tokens count per address toward the same 429, a GitHub outage answers 503 (`upstream`) |
 
 Anything else is the discovery files or the SPA fallback: `/llms.txt`,
@@ -50,12 +50,14 @@ revoked jtis; a revocation read failure refuses instead of passing.
 The room closes sockets whose session expired on its alarm (`4401
 session_expired`) and re-arms to the nearest expiry still open. Nothing else persists — no D1, no R2. Room state is
 per-socket attachments plus the guest allowlist, pair-init counters,
-per-uid TURN grant stamps, and the owner rooms each guest session joined
-(so logout fans out past the guest's own room) in
+per-uid TURN grant stamps, the host directory (host id → owner uid,
+registered label, last seen time, and SHA-256 hash of the last verified
+host token — never the token itself), and the owner rooms each guest
+session joined (so logout fans out past the guest's own room) in
 Durable Object storage, so an evicted room wakes with its state intact;
 connection ids are random UUIDs, never reused. The GitHub token is
-discarded after `/user`, and host token verifications live at most 5
-minutes in isolate memory.
+discarded after verification, and host token verifications live at most
+5 minutes in isolate memory.
 
 ## Tests
 
