@@ -36,6 +36,7 @@ import {
   type TurnDailyNamespace,
 } from "./turn-daily.js";
 import { INTERNAL_NOTIFY_PATH } from "./room-notify.js";
+import { TURN_ISSUED_PATH, normalizeDevice } from "./room-turn-credentials.js";
 import type { RoomNamespace, RoomStub } from "./ws.js";
 import { isOriginAllowed, parseAllowedOrigins } from "./origin.js";
 import { applySecurityHeaders } from "./protocol.js";
@@ -74,11 +75,18 @@ function json(body: unknown, status: number, retryAfter?: number): Response {
   return new Response(JSON.stringify(body), { status, headers });
 }
 
-/** A verified caller, keyed by the uid the quota counts. `via` decides the bearer half of the missing-Origin bypass. */
+/**
+ * A verified caller, keyed by the uid the quota counts. `via` decides the
+ * bearer half of the missing-Origin bypass. A session caller carries its
+ * cookie's `jti` and expiry, so the credentials it is issued can be revoked
+ * when that session signs out.
+ */
 interface TurnCaller {
   uid: number;
   login: string;
   via: "session" | "bearer";
+  jti?: string;
+  exp?: number;
 }
 
 /** Room membership and host presence for a TURN caller. Errors mean no. */
@@ -162,7 +170,10 @@ async function verifiedCaller(
         env.SESSION_REVOKED,
       );
       if (session !== null) {
-        return { kind: "ok", caller: { uid: session.uid, login: session.login, via: "session" } };
+        return {
+          kind: "ok",
+          caller: { uid: session.uid, login: session.login, via: "session", jti: session.jti, exp: session.exp },
+        };
       }
     }
   }
@@ -312,6 +323,8 @@ export async function handleTurn(
     return json({ error: "turn_unavailable" }, 502);
   }
   await recordTurnGrant(stub, caller.uid);
+  const device = caller.via === "session" ? normalizeDevice(new URL(req.url).searchParams.get("device_id")) : "";
+  await recordIssued(rooms, caller, targetRoom, device, upstream);
   if (daily.alertDue) {
     // The day just reached 80% of the global cap: always log, and push
     // once through the operator's room when one is configured. Never
@@ -325,6 +338,45 @@ export async function handleTurn(
     { iceServers: [...upstream, { urls: "stun:stun.cloudflare.com:3478" }], ttl: TURN_TTL_S },
     200,
   );
+}
+
+/**
+ * File the minted credentials' identifiers on the caller's own room, with
+ * the session, device and owner they were issued for, so logout, device
+ * removal and a guest drop can revoke them. Best effort: the credentials
+ * are already minted, and a failure only means no early revocation.
+ */
+async function recordIssued(
+  rooms: RoomNamespace,
+  caller: TurnCaller,
+  targetRoom: number,
+  device: string,
+  upstream: unknown[],
+): Promise<void> {
+  const ids = upstream.flatMap((entry) => {
+    const username = (entry as Record<string, unknown> | null)?.["username"];
+    return typeof username === "string" && username !== "" ? [username] : [];
+  });
+  if (ids.length === 0) {
+    return;
+  }
+  try {
+    const params = new URLSearchParams({
+      ids: ids.join(","),
+      exp: String(Math.floor(Date.now() / 1000) + TURN_TTL_S),
+      device,
+    });
+    if (caller.jti !== undefined) {
+      params.set("jti", caller.jti);
+    }
+    if (targetRoom !== caller.uid) {
+      params.set("owner", String(targetRoom));
+    }
+    const stub = rooms.get(rooms.idFromName(String(caller.uid)));
+    await stub.fetch(new Request(`https://user-room${TURN_ISSUED_PATH}?${params}`, { method: "POST" }));
+  } catch {
+    // Best effort: the credentials are already in the caller's hands.
+  }
 }
 
 /** The operator's uid for a configured login, via GitHub's public user lookup. Best effort: null on any failure. */

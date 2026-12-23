@@ -33,6 +33,7 @@ import {
   type RoomState,
 } from "../src/room.js";
 import type { RoomNamespace, RoomStub } from "../src/ws.js";
+import { TURN_ISSUED_PATH } from "../src/room-turn-credentials.js";
 
 /** One stubbed upstream answer. `body` is JSON-encoded, `text` stays raw. */
 export interface Stub {
@@ -243,6 +244,8 @@ export interface FakeTurnRoomConfig {
 export class FakeTurnNamespace implements RoomNamespace {
   names: string[] = [];
   probed: string[] = [];
+  /** Filings of minted credentials: the caller's room and the issue query. */
+  issued: Array<{ room: string; query: string }> = [];
   grantCalls: Array<{ room: string; method: string; uid: number | null }> = [];
   private readonly grants = new Map<string, number[]>();
 
@@ -261,6 +264,10 @@ export class FakeTurnNamespace implements RoomNamespace {
     return {
       fetch: (request: Request): Promise<Response> => {
         const url = new URL(request.url);
+        if (url.pathname === TURN_ISSUED_PATH) {
+          this.issued.push({ room: name, query: url.searchParams.toString() });
+          return Promise.resolve(new Response("{\"ok\":true}", { status: 200 }));
+        }
         this.probed.push(url.pathname);
         if (url.pathname !== HOSTS_PROBE_PATH && url.pathname !== TURN_PROBE_PATH && url.pathname !== TURN_GRANT_PATH) {
           return Promise.resolve(new Response("{}", { status: 404 }));

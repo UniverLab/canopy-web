@@ -163,6 +163,14 @@ export const FALLBACK_STUN_ICE_SERVERS: RTCIceServer[] = [
 // wait that long for ICE servers it can live without.
 export const TURN_FETCH_TIMEOUT_MS = 10000;
 
+/**
+ * The /turn URL with this browser's device id named, so the relay can
+ * revoke the credentials issued to this device when the host removes it.
+ */
+export function turnUrlForDevice(url: string, deviceId: string): string {
+  return `${url}${url.includes("?") ? "&" : "?"}device_id=${encodeURIComponent(deviceId)}`;
+}
+
 function fetchTurnWithTimeout(fetchTurn: TurnFetcher): Promise<{ ok: boolean; json(): Promise<unknown> }> {
   let timer: ReturnType<typeof setTimeout> | null = null;
   const timeout = new Promise<never>((_, reject) => {
@@ -475,7 +483,8 @@ export class HostPeer {
       return refusal === null ? null : connectFailMessage(refusal.scope, refusal.resetAt);
     };
     try {
-      const iceServers = await loadIceServers(this.fetchTurn, {
+      const deviceId = this.device.deviceId;
+      const iceServers = await loadIceServers((url) => this.fetchTurn(turnUrlForDevice(url, deviceId)), {
         cacheKey,
         nowMs: this.nowMs,
       });

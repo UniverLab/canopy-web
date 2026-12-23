@@ -131,7 +131,7 @@ describe("GET /turn", () => {
     ]);
     expect(JSON.parse(fake.bodies[0] as string)).toEqual({ ttl: 14400 });
     expect(seen[0]?.["authorization"]).toBe("Bearer turn-api-token");
-    expect(rooms.names).toEqual(["123"]);
+    expect(rooms.names).toEqual(["123", "123"]);
     expect(rooms.probed).toEqual([TURN_PROBE_PATH, TURN_GRANT_PATH, TURN_GRANT_PATH]);
   });
 
@@ -164,7 +164,7 @@ describe("GET /turn", () => {
       ttl: 14400,
     });
     expect(fake.calls).toHaveLength(1);
-    expect(rooms.names).toEqual(["100"]);
+    expect(rooms.names).toEqual(["100", "222"]);
     expect(rooms.grantCalls).toEqual([
       { room: "100", method: "GET", uid: 222 },
       { room: "100", method: "POST", uid: 222 },
@@ -226,7 +226,7 @@ describe("GET /turn", () => {
     );
     expect(response.status).toBe(200);
     expect(fake.calls).toHaveLength(1);
-    expect(rooms.names).toEqual(["100"]);
+    expect(rooms.names).toEqual(["100", "333"]);
   });
 
   it("denies a stranger naming another room with an online host", async () => {
@@ -305,7 +305,7 @@ describe("GET /turn", () => {
     const second = await handleTurn(request(undefined, "gho_valid"), env, fake.fetchImpl);
     expect(second.status).toBe(200);
     expect(fake.calls.filter((url) => url.includes("api.github.com/user"))).toHaveLength(1);
-    expect(rooms.names).toEqual(["456", "456"]);
+    expect(rooms.names).toEqual(["456", "456", "456", "456"]);
   });
 
   it("denies a host bearer when its room has a paired device but no connected host", async () => {
@@ -374,7 +374,7 @@ describe("GET /turn", () => {
     const req = new Request(new URL("/turn", "http://127.0.0.1/"), { headers });
     const response = await handleTurn(req, turnEnv(rooms), fake.fetchImpl);
     expect(response.status).toBe(200);
-    expect(rooms.names).toEqual(["123"]);
+    expect(rooms.names).toEqual(["123", "123"]);
   });
 
   it("refuses the 21st grant within the hour with 429", async () => {
@@ -390,7 +390,7 @@ describe("GET /turn", () => {
     expect(limited.status).toBe(429);
     expect(await limited.json()).toEqual({ error: "rate_limited" });
     expect(fake.calls).toHaveLength(20);
-    expect(rooms.names).toHaveLength(21);
+    expect(rooms.names).toHaveLength(41);
     expect(rooms.probed.filter((path) => path === TURN_PROBE_PATH)).toHaveLength(21);
     expect(rooms.probed.filter((path) => path === TURN_GRANT_PATH)).toHaveLength(20 * 2 + 1);
   });
@@ -487,7 +487,7 @@ describe("GET /turn", () => {
       iceServers: [...UPSTREAM.iceServers, { urls: "stun:stun.cloudflare.com:3478" }],
       ttl: 14400,
     });
-    expect(rooms.names).toEqual(["123"]);
+    expect(rooms.names).toEqual(["123", "123"]);
   });
 
   it("turn_rejects_missing_origin_without_fetch_metadata", async () => {
@@ -883,5 +883,43 @@ describe("GET /turn daily budget", () => {
     const refused = await mint(await sessionCookie(111, "browser"), env, fake.fetchImpl);
     expect(refused.status).toBe(429);
     expect(await refused.json()).toEqual({ error: "daily_limited", resetAt: resetToday });
+  });
+});
+
+describe("minted credentials are filed on the caller's room", () => {
+  it("files identifiers with the session jti and declared device, never the secret", async () => {
+    const rooms = new FakeTurnNamespace(true);
+    const fake = fakeFetch([{ url: "credentials/generate-ice-servers", status: 200, body: UPSTREAM }]);
+    const response = await handleTurn(
+      request(await sessionCookie(123, "octo"), undefined, ORIGIN, {}, "/turn?device_id=dev-1"),
+      turnEnv(rooms),
+      fake.fetchImpl,
+    );
+    expect(response.status).toBe(200);
+    expect(rooms.issued).toHaveLength(1);
+    expect(rooms.issued[0]?.room).toBe("123");
+    const params = new URLSearchParams(rooms.issued[0]?.query);
+    expect(params.get("ids")).toBe("user");
+    expect(params.get("device")).toBe("dev-1");
+    expect(params.get("jti")).not.toBeNull();
+    expect(params.get("owner")).toBeNull();
+    expect(Number(params.get("exp"))).toBeGreaterThan(Math.floor(Date.now() / 1000));
+    expect(rooms.issued[0]?.query).not.toContain("pass");
+  });
+
+  it("files a guest's mint on its own room with the owner it was issued for", async () => {
+    const rooms = new FakeTurnNamespace(false, {
+      "100": { invites: [{ uid: 333, expires: Math.floor(Date.now() / 1000) + 3600 }], hasHost: true },
+    });
+    const fake = fakeFetch([{ url: "credentials/generate-ice-servers", status: 200, body: UPSTREAM }]);
+    const response = await handleTurn(
+      request(await sessionCookie(333, "invited"), undefined, ORIGIN, {}, "/turn?owner=100"),
+      turnEnv(rooms),
+      fake.fetchImpl,
+    );
+    expect(response.status).toBe(200);
+    expect(rooms.issued).toHaveLength(1);
+    expect(rooms.issued[0]?.room).toBe("333");
+    expect(new URLSearchParams(rooms.issued[0]?.query).get("owner")).toBe("100");
   });
 });

@@ -7,7 +7,7 @@ import type { DeviceKey } from "./crypto.js";
 import { buildGuestOffer } from "./guest-offer.js";
 import { getGuestHost, guestHostKey, saveGuestHost } from "./guest-store.js";
 import type { GuestHostRecord } from "./guest-store.js";
-import { asConnectFail, asIceCandidate, connectFailMessage, getTurnCapRefusal, isBye, loadIceServers } from "./peer.js";
+import { asConnectFail, asIceCandidate, connectFailMessage, getTurnCapRefusal, isBye, loadIceServers, turnUrlForDevice } from "./peer.js";
 import type { PeerConnectionFactory, PeerEvent, TurnFetcher } from "./peer.js";
 import { DATA_CHANNEL_LABEL } from "./peer.js";
 import type { RelayFrame, RelaySocket } from "./relay.js";
@@ -139,7 +139,7 @@ export class GuestPeer {
     const cacheKey = `guest:${this.ownerUid}:${this.hostId}:${this.uid}`;
     try {
       const iceServers = await loadIceServers(
-        (url) => this.fetchTurn(url === "/turn" ? `/turn?owner=${this.ownerUid}` : url),
+        (url) => this.fetchTurn(turnUrlForDevice(url === "/turn" ? `/turn?owner=${this.ownerUid}` : url, this.device.deviceId)),
         { cacheKey, nowMs: this.nowMs },
       );
       const refusal = getTurnCapRefusal(cacheKey);
