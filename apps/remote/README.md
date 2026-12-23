@@ -277,8 +277,8 @@ the app on the home screen, with the steps. When the browser blocked the
 permission the row says so and how to allow it. Guests see no gear and no
 row. Signing out removes every push subscription of the browser.
 
-Until settings is opened once, and while notifications could still be
-turned on for the host, the gear carries a small mark. The sessions home
+Until settings is opened once, and while notifications are off or blocked
+for the host, the gear carries a small mark. The sessions home
 itself starts with New session and the session list: it carries no
 notification row, no install notice and no computer card.
 Settings works offline with what the browser already knows.
