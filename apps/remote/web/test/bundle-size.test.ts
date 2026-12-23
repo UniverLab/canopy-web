@@ -424,12 +424,15 @@ const PDF_MAIN_BUDGET = 1_024;
  */
 const SHELF_CACHE_BUDGET = 1_024;
 /**
- * Allowance for the xterm 6 bump (the Remote terminal's @xterm/xterm 6.0.0
- * and @xterm/addon-webgl 0.19.0): measured +20 766 B gzip over the pre-change
- * main, from the larger CJS builds of both packages. Added in the feature
- * commit like SHELF_CACHE_BUDGET, by the orchestrator decision of 2026-12-23.
+ * The lazy WebGL renderer chunk (@xterm/addon-webgl 0.19.0): measured
+ * 30 504 B gzip of JS, plus the 1 024 B allowance. It is fetched after the
+ * terminal's first frame, so the main bundle does not carry it. With the
+ * addon out of main, the xterm 6 bump needs no allowance of its own in the
+ * main-bundle sum (the xterm 6 allowance is removed, not kept at 0).
  */
-const XTERM6_BUDGET = 21_504;
+const WEBGL_BUDGET = 31_528;
+/** The one string only the WebGL renderer chunk ships. */
+const WEBGL_MARKER = "Webgl2 is only supported on Safari 16 and above";
 /** The one string only the PDF reader chunk ships. */
 const PDF_MARKER = "canopy-pdf-reader";
 /** The one class only the PDF reader's stylesheet carries. */
@@ -503,6 +506,24 @@ describe("the remote's bundle", () => {
     for (const name of pdfFiles) {
       pdfJs += gzipSync(readFileSync(path.join(assets, name))).length;
     }
+    // The WebGL renderer rides its own lazy chunk, fetched after first paint.
+    const webglFiles = filesOf(assets, ".js").filter((name) =>
+      readFileSync(path.join(assets, name), "utf8").includes(WEBGL_MARKER),
+    );
+    expect(webglFiles.length, "the WebGL renderer must ride its own lazy chunk").toBeGreaterThan(0);
+    expect(
+      webglFiles.filter(
+        (name) =>
+          editorFiles.includes(name) ||
+          guestFiles.includes(name) ||
+          pdfFiles.includes(name),
+      ),
+      "the WebGL renderer must not share another lazy chunk",
+    ).toEqual([]);
+    let webglJs = 0;
+    for (const name of webglFiles) {
+      webglJs += gzipSync(readFileSync(path.join(assets, name))).length;
+    }
     const pdfCssFiles = filesOf(assets, ".css").filter((name) =>
       readFileSync(path.join(assets, name), "utf8").includes(PDF_CSS_MARKER),
     );
@@ -524,7 +545,7 @@ describe("the remote's bundle", () => {
     for (const name of editorCssFiles) {
       editorCss += gzipSync(readFileSync(path.join(assets, name))).length;
     }
-    const main = js - editorJs - guestJs - pdfJs + css - editorCss - pdfCss;
+    const main = js - editorJs - guestJs - pdfJs - webglJs + css - editorCss - pdfCss;
     rmSync(OUT, { recursive: true, force: true });
     const report = {
       baseline: BASELINE,
@@ -532,6 +553,7 @@ describe("the remote's bundle", () => {
       editorJs,
       guestJs,
       pdfJs,
+      webglJs,
       css,
       editorCss,
       pdfCss,
@@ -583,8 +605,7 @@ describe("the remote's bundle", () => {
         FILES_TAB_BUDGET +
         SWIPE_TUTORIAL_BUDGET +
         PDF_MAIN_BUDGET +
-        SHELF_CACHE_BUDGET +
-        XTERM6_BUDGET,
+        SHELF_CACHE_BUDGET,
     );
     expect(guestJs, JSON.stringify(report)).toBeLessThanOrEqual(
       GUEST_BUDGET + GUEST_INVITE_BUDGET + TAIL_PIN_BUDGET + FILES_TAB_GUEST_BUDGET,
@@ -593,6 +614,7 @@ describe("the remote's bundle", () => {
     expect(editorCss, JSON.stringify(report)).toBeLessThanOrEqual(EDITOR_CSS_BUDGET);
     expect(pdfJs, JSON.stringify(report)).toBeLessThanOrEqual(PDF_BUDGET);
     expect(pdfCss, JSON.stringify(report)).toBeLessThanOrEqual(PDF_CSS_BUDGET);
+    expect(webglJs, JSON.stringify(report)).toBeLessThanOrEqual(WEBGL_BUDGET);
     // The app still ships the icons inline: no sprite chunk, no font request.
     expect(css).toBeGreaterThan(0);
   }, 120_000);

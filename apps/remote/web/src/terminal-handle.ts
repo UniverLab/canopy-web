@@ -12,7 +12,6 @@ import {
   terminalFontSizeForDpr,
 } from "./terminal-font.js";
 import { THEME } from "./terminal-theme.js";
-import { attachWebgl } from "./terminal-webgl.js";
 
 export interface TerminalHandle {
   write: (data: Uint8Array) => void;
@@ -75,9 +74,21 @@ export function createXtermHandle(
     theme: { ...THEME },
   });
   terminal.open(host);
-  // After open(): the addon needs the screen's canvas. A failure or a
-  // context loss leaves xterm's DOM renderer running.
-  attachWebgl(terminal);
+  // The WebGL renderer loads after the first frame: the terminal is already
+  // on screen and working on the DOM renderer while its chunk is fetched.
+  // A failed load or a context loss leaves xterm's DOM renderer running.
+  let disposed = false;
+  requestAnimationFrame(() => {
+    void import("./terminal-webgl.js")
+      .then(({ attachWebgl }) => {
+        if (!disposed) {
+          attachWebgl(terminal);
+        }
+      })
+      .catch(() => {
+        // The chunk did not load: xterm keeps the DOM renderer.
+      });
+  });
   // Ctrl+Shift+C with a selection copies instead of reaching the session;
   // every other key (plain Ctrl+C included) still goes through.
   terminal.attachCustomKeyEventHandler((ev) => handleCopyKeydown(ev, () => terminal.getSelection()));
@@ -120,6 +131,9 @@ export function createXtermHandle(
     bufferText: (maxLines) => bufferLinesToText(terminal.buffer.active, maxLines),
     resize: (nextCols, nextRows) => terminal.resize(nextCols, nextRows),
     baseScale: TERMINAL_FONT_SIZE / fontSize,
-    dispose: () => terminal.dispose(),
+    dispose: () => {
+      disposed = true;
+      terminal.dispose();
+    },
   };
 }
