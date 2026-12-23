@@ -59,9 +59,13 @@ import {
   runsSummary,
 } from "./copy.js";
 
-/** One line of twin text: flattened, with markdown punctuation backslashed. */
+/**
+ * One line of twin text: flattened, with markdown punctuation backslashed. The
+ * backslash itself is escaped too, so an author's `\` cannot pair with the
+ * bracket that follows it and leave that bracket live.
+ */
 export function mdText(text: string): string {
-  return text.replace(/\r\n|\r|\n/g, " ").replace(/([[\]])/g, "\\$1");
+  return text.replace(/\r\n|\r|\n/g, " ").replace(/([\\[\]])/g, "\\$1");
 }
 
 /** An external link: its words, then the arrow that says it leaves the site. */
