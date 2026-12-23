@@ -79,8 +79,7 @@ Ctrl, Shift, and a tap on the terminal pane open the keyboard; other bar keys
 keep a dismissed keyboard closed, and you can always reopen it with Ctrl,
 Shift, or a pane tap. While the keyboard is up the session view follows it:
 the terminal and the key bar stay above it and the pane keeps its last rows in
-view, with the header row, terminal controls, and first-run
-hint stepping aside.
+view, with the header row and terminal controls stepping aside.
 
 On phones (up to 639 px wide), the toolbar row above the key bar shows
 every tool as an icon-only 44 px-tall button that fits across 360 px
