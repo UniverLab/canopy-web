@@ -8,33 +8,25 @@ ends (see its own README).
 
 ## Before signing in
 
-Opening `remote.univerlab.org` while signed out shows a four-act product
-page with live, local previews of **Sessions**, **Graphs**, **Shelf**,
-and **Push** — no sign-in, WebSocket, or host connection required:
+Opening `remote.univerlab.org` while signed out shows one story that plays
+by itself, about 33 seconds, then repeats: a single live terminal screen
+moves from an old computer at night to a phone in the street, a bus and a
+kitchen, and back to the desk at dawn, while six short scenes play beside
+it. No sign-in, WebSocket, or host connection is needed to watch it.
 
-- **Sessions** replays simulated **Run tests** and **Inspect diff** output
-  in the terminal log.
-- **Graphs** lets you select `spec`, `build`, or `verify` on the graph
-  overlay to read a one-line fixture summary for that step.
-- **Shelf** opens inline previews for `08-remote-mcp.spec.md` (rendered
-  as markdown), `diff.patch`, and `status-check.log`.
-- **Push** offers a simulated `Gate ready: verify` signal with **Approve**
-  (which toggles to **Reset gate** and marks it `Approved`) and **Inspect**.
+A pause/play button and a six-segment scene bar sit under the story. A tap
+on a segment, a horizontal swipe over the story, or the left and right
+arrow keys changes scene; vertical scrolling still works when the finger
+starts on the story. The story stops while it is out of view or the tab is
+hidden, and carries on where it stopped.
 
-Both **Sign in with GitHub** actions start the normal GitHub sign-in
-flow; the hero button is styled as the primary bordered control (no
-accent fill) alongside the underlined **Explore the demo** link, and the
-closing scene keeps the privacy and 30-day session cookie note. When a
-session expires, the notice appears right above the first **Sign in with
-GitHub** action. **Explore the demo** jumps straight to the **Sessions**
-preview. A one-line headline ("Canopy remote: your machine in any
-browser") sits at the top of the opening copy above the fold on phones
-and desktops. On wide desktops (from 1280 px) the
-**Sessions** preview sits inside the drawn terminal screen; on narrower
-widths it stacks below the artwork (and on phones the copy and controls
-stack below the artwork too). With reduced motion enabled, simulated
-terminal output appears at once and the moving graph indicator stays
-hidden.
+**Sign in with GitHub** stays visible during the whole story and starts the
+normal GitHub sign-in flow, as does the second button in the section
+**Nothing to open on your network.** below it, which lists three facts and
+keeps the privacy and 30-day session cookie note. When a session expires,
+the notice appears right above the first sign-in button. With reduced
+motion enabled, the story starts paused on its first scene and the scene
+bar shows each scene as a still image.
 
 ## Working in a session
 

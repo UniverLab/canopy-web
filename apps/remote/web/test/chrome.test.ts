@@ -65,18 +65,15 @@ describe("renderTopbar", () => {
     const vh = col.querySelector(".look-banner-vh") as HTMLElement;
     expect(vh.textContent).toBe("Canopy Remote");
 
-    const tag = col.querySelector(".brand-remote-tag") as HTMLElement;
-    expect(tag.textContent).toBe("remote");
+    // "remote" is drawn in pixels inside the same SVG: no separate text tag.
+    expect(col.querySelector(".brand-remote-tag")).toBeNull();
+    expect(col.querySelectorAll(".look-banner-remote rect")).toHaveLength(44);
 
     const bannerCss = readFileSync(
       join(process.cwd(), "packages/look/banner/banner.css"),
       "utf8",
     );
-    const tagBlock = bannerCss.slice(bannerCss.indexOf(".brand-remote-tag {"));
-    const tagRule = tagBlock.slice(0, tagBlock.indexOf("}"));
-    expect(tagRule).toContain("font-family: var(--font-display)");
-    expect(tagRule).toContain("text-align: left");
-    expect(tagRule).toContain("align-self: flex-start");
+    expect(bannerCss).not.toContain(".brand-remote-tag");
   });
 });
 

@@ -270,7 +270,8 @@ describe("createShell", () => {
       expect(home?.querySelectorAll(".look-banner-line")).toHaveLength(10);
       expect(home?.querySelector(".look-banner-header")?.getAttribute("aria-hidden")).toBe("true");
       expect(home?.querySelector(".look-banner-vh")?.textContent).toBe("Canopy Remote");
-      expect(home?.querySelector(".brand-remote-tag")?.textContent).toBe("remote");
+      expect(home?.querySelector(".brand-remote-tag")).toBeNull();
+      expect(home?.querySelector(".look-banner-remote")).not.toBeNull();
       expect(root.querySelector(".look-banner")).toBeNull();
     }
     // The session view is full screen: no header, so no banner home there.
@@ -281,8 +282,8 @@ describe("createShell", () => {
     // The sign-in screen carries the header too, above its heading.
     shell.showSignIn();
     expect(root.querySelector(".topbar")).not.toBeNull();
-    expect(query("main.signin h1.home-title").textContent).toBe(
-      "Canopy remote: your machine in any browser",
+    expect(query("main.signin .home-story-beat h1").textContent).toBe(
+      "Leave the desk.",
     );
   });
 

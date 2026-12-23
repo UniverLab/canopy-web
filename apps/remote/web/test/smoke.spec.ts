@@ -292,25 +292,14 @@ for (const viewport of [
     const banner = home.locator("svg.look-banner-header.look-banner-header-canopy");
     await expect(banner).toHaveAttribute("aria-hidden", "true");
     await expect(home.locator(".look-banner-vh")).toHaveText("Canopy Remote");
-    const tag = home.locator(".brand-remote-tag");
-    await expect(tag).toHaveText("remote");
+    await expect(home.locator(".brand-remote-tag")).toHaveCount(0);
+    await expect(home.locator(".look-banner-remote rect")).toHaveCount(44);
     await expect(home.locator(".look-banner-line")).toHaveCount(10);
     await expect(page.locator(".topbar a[href*='univerlab.org/canopy']")).toHaveCount(0);
     // About 145 px tall on desktop, 87 px on the phone.
     const art = await banner.boundingBox();
-    const tagBox = await tag.boundingBox();
     expect(art).not.toBeNull();
-    expect(tagBox).not.toBeNull();
     expect(Math.abs((art?.height ?? 0) - (viewport.width < 640 ? 87 : 145))).toBeLessThanOrEqual(6);
-    expect(Math.abs((tagBox?.x ?? 0) - (art?.x ?? 0))).toBeLessThanOrEqual(2);
-    expect(tagBox?.y ?? 0).toBeGreaterThanOrEqual((art?.y ?? 0) + (art?.height ?? 0) - 1);
-    const tagStyle = await tag.evaluate((el) => {
-      const s = getComputedStyle(el);
-      return { fontFamily: s.fontFamily, fontWeight: s.fontWeight, textAlign: s.textAlign };
-    });
-    expect(tagStyle.fontFamily).toContain("Old Standard TT");
-    expect(tagStyle.fontWeight).toBe("400");
-    expect(tagStyle.textAlign).toBe("left");
     // No body banner anywhere; the sessions start under the header.
     await expect(page.locator("main .look-banner")).toHaveCount(0);
     // The banner goes home to the sessions list.

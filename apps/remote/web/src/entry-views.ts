@@ -8,7 +8,7 @@
 import { armSessionHint, takeSessionExpiredNotice } from "./auth.js";
 import { renderHostOptions } from "./chrome.js";
 import { REMOTE_FOOTER } from "./footer.js";
-import { renderHomeDemoHtml, wireHomeDemo } from "./home-demo.js";
+import { renderHomeStoryHtml, wireHomeStory } from "./home-story.js";
 import type { OnlineHost } from "./relay.js";
 import { TERM_COPY_FAILURE, copyText } from "./term-copy.js";
 import type { PairSubmit } from "./ui.js";
@@ -52,8 +52,8 @@ export function renderSignIn(root: HTMLElement, hooks: EntryViewHooks): void {
   // One-time: an expired session arms it on the way out, the first paint
   // after that shows it, and every later visit reads clean.
   const expired = takeSessionExpiredNotice();
-  root.innerHTML = `${hooks.header()}${renderHomeDemoHtml(expired)}${REMOTE_FOOTER}`;
-  wireHomeDemo(root, () => {
+  root.innerHTML = `${hooks.header()}${renderHomeStoryHtml(expired)}${REMOTE_FOOTER}`;
+  wireHomeStory(root, () => {
     // Arm the session hint before leaving for /auth/login: the OAuth
     // landing sets the HttpOnly cookie this page cannot see, so the trip
     // back must fetch /auth/me. A cancelled login self-heals — the next

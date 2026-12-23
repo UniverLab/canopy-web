@@ -169,16 +169,52 @@ export function renderHeaderBanner(app: BannerApp): string {
 }
 
 /**
- * Render the remote app's header banner: Canopy's 10-line DOS Rebel SVG
- * hidden from assistive tech, a visually hidden "Canopy Remote" label, and
- * the lowercase "remote" subtitle underneath in Old Standard TT.
+ * The word "remote" in pixels, under the "canopy" art and left of the p's
+ * descender: `[x, y, width, height, fill]` on the banner's cell grid (one
+ * cell 1 wide, 2 tall), taken from the prototype's pixel banner.
+ */
+export const REMOTE_WORD_RECTS: readonly (readonly [number, number, number, number, string])[] = [
+  [5, 15.5, 0.75, 0.75, "#52fff6"], [6.5, 15.5, 1.5, 0.75, "#52fff6"],
+  [5, 16.25, 1.5, 0.75, "#1ffff3"], [5, 17, 0.75, 0.75, "#1ffff3"],
+  [5, 17.75, 0.75, 0.75, "#00e0d4"], [5, 18.5, 0.75, 0.75, "#00e0d4"],
+  [9.5, 15.5, 1.5, 0.75, "#52fff6"], [8.75, 16.25, 0.75, 0.75, "#1ffff3"],
+  [11, 16.25, 0.75, 0.75, "#1ffff3"], [8.75, 17, 3, 0.75, "#1ffff3"],
+  [8.75, 17.75, 0.75, 0.75, "#00e0d4"], [9.5, 18.5, 2.25, 0.75, "#00e0d4"],
+  [12.5, 15.5, 3, 0.75, "#52fff6"], [12.5, 16.25, 0.75, 0.75, "#1ffff3"],
+  [14, 16.25, 0.75, 0.75, "#1ffff3"], [15.5, 16.25, 0.75, 0.75, "#1ffff3"],
+  [12.5, 17, 0.75, 0.75, "#1ffff3"], [14, 17, 0.75, 0.75, "#1ffff3"],
+  [15.5, 17, 0.75, 0.75, "#1ffff3"], [12.5, 17.75, 0.75, 0.75, "#00e0d4"],
+  [14, 17.75, 0.75, 0.75, "#00e0d4"], [15.5, 17.75, 0.75, 0.75, "#00e0d4"],
+  [12.5, 18.5, 0.75, 0.75, "#00e0d4"], [14, 18.5, 0.75, 0.75, "#00e0d4"],
+  [15.5, 18.5, 0.75, 0.75, "#00e0d4"], [17.75, 15.5, 1.5, 0.75, "#52fff6"],
+  [17, 16.25, 0.75, 0.75, "#1ffff3"], [19.25, 16.25, 0.75, 0.75, "#1ffff3"],
+  [17, 17, 0.75, 0.75, "#1ffff3"], [19.25, 17, 0.75, 0.75, "#1ffff3"],
+  [17, 17.75, 0.75, 0.75, "#00e0d4"], [19.25, 17.75, 0.75, 0.75, "#00e0d4"],
+  [17.75, 18.5, 1.5, 0.75, "#00e0d4"], [21.5, 15.5, 0.75, 0.75, "#52fff6"],
+  [20.75, 16.25, 2.25, 0.75, "#1ffff3"], [21.5, 17, 0.75, 0.75, "#1ffff3"],
+  [21.5, 17.75, 0.75, 0.75, "#00e0d4"], [22.25, 18.5, 1.5, 0.75, "#00e0d4"],
+  [25.25, 15.5, 1.5, 0.75, "#52fff6"], [24.5, 16.25, 0.75, 0.75, "#1ffff3"],
+  [26.75, 16.25, 0.75, 0.75, "#1ffff3"], [24.5, 17, 3, 0.75, "#1ffff3"],
+  [24.5, 17.75, 0.75, 0.75, "#00e0d4"], [25.25, 18.5, 2.25, 0.75, "#00e0d4"],
+];
+
+/** The "remote" pixel word as SVG rects, appended to the canopy art. */
+function remoteWordSvg(): string {
+  return REMOTE_WORD_RECTS.map(
+    ([x, y, width, height, fill]) =>
+      `<rect x="${x}" y="${y}" width="${width}" height="${height}" fill="${fill}"/>`,
+  ).join("");
+}
+
+/**
+ * Render the remote app's header banner: Canopy's 10-line DOS Rebel SVG with
+ * the pixel word "remote" drawn into the same SVG, hidden from assistive
+ * tech, and a visually hidden "Canopy Remote" label.
  */
 export function renderRemoteHomeBanner(): string {
-  return (
-    `<span class="brand-banner-col">` +
-    bannerSvg(BANNER_LINES, "look-banner-header look-banner-header-canopy") +
-    `<span class="look-banner-vh">Canopy Remote</span>` +
-    `<span class="brand-remote-tag">remote</span>` +
-    `</span>`
+  const art = bannerSvg(BANNER_LINES, "look-banner-header look-banner-header-canopy").replace(
+    "</svg>",
+    `<g class="look-banner-remote">${remoteWordSvg()}</g></svg>`,
   );
+  return `<span class="brand-banner-col">${art}<span class="look-banner-vh">Canopy Remote</span></span>`;
 }
