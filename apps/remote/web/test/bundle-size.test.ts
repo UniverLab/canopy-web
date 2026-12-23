@@ -423,6 +423,13 @@ const PDF_MAIN_BUDGET = 1_024;
  * its restore path and the scope wiring all ride the main bundle.
  */
 const SHELF_CACHE_BUDGET = 1_024;
+/**
+ * Allowance for the xterm 6 bump (the Remote terminal's @xterm/xterm 6.0.0
+ * and @xterm/addon-webgl 0.19.0): measured +20 766 B gzip over the pre-change
+ * main, from the larger CJS builds of both packages. Added in the feature
+ * commit like SHELF_CACHE_BUDGET, by the orchestrator decision of 2026-12-23.
+ */
+const XTERM6_BUDGET = 21_504;
 /** The one string only the PDF reader chunk ships. */
 const PDF_MARKER = "canopy-pdf-reader";
 /** The one class only the PDF reader's stylesheet carries. */
@@ -576,7 +583,8 @@ describe("the remote's bundle", () => {
         FILES_TAB_BUDGET +
         SWIPE_TUTORIAL_BUDGET +
         PDF_MAIN_BUDGET +
-        SHELF_CACHE_BUDGET,
+        SHELF_CACHE_BUDGET +
+        XTERM6_BUDGET,
     );
     expect(guestJs, JSON.stringify(report)).toBeLessThanOrEqual(
       GUEST_BUDGET + GUEST_INVITE_BUDGET + TAIL_PIN_BUDGET + FILES_TAB_GUEST_BUDGET,

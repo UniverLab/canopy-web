@@ -20,6 +20,8 @@ export interface TerminalHandle {
   focus: () => void;
   blur: () => void;
   scrollToBottom: () => void;
+  /** Scroll the normal buffer by amount rows (negative is up). Absent means no scrollback control. */
+  scrollLines?: (amount: number) => void;
   isAtBottom: () => boolean;
   /** True while xterm's alternate (fullscreen) buffer is active. Absent means always normal. */
   isAlternateBuffer?: () => boolean;
@@ -88,6 +90,7 @@ export function createXtermHandle(
     focus: () => terminal.focus(),
     blur: () => terminal.blur(),
     scrollToBottom: () => terminal.scrollToBottom(),
+    scrollLines: (amount) => terminal.scrollLines(amount),
     isAtBottom: () => {
       const buffer = terminal.buffer.active;
       return buffer.viewportY >= buffer.baseY;
