@@ -2,7 +2,7 @@
 // The Files tab on the home and in the session: three tabs in order,
 // the unseen badge clearing when Files shows, uploads from the page,
 // and no Files surface for guests or without the shelf.
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createShell } from "../src/app.js";
 import type { Shell, ShellCallbacks } from "../src/app.js";
 import { HOME_TAB_KEY } from "../src/graph-route.js";
@@ -204,9 +204,14 @@ describe("home files tab", () => {
     const file = new File(["hello"], "notes.txt", { type: "text/plain" });
     Object.defineProperty(input, "files", { value: [file], configurable: true });
     input?.dispatchEvent(new Event("change", { bubbles: true }));
-    for (let i = 0; i < 8; i += 1) {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    }
+    // Wait for the frame itself, not a fixed number of turns: a loaded runner is slow.
+    await vi.waitFor(
+      () => {
+        const sentBegin = sent.some((line) => (JSON.parse(line) as { t: string }).t === "shelf_put_begin");
+        if (!sentBegin) throw new Error("no shelf_put_begin frame was sent after the file input changed");
+      },
+      { timeout: 5000 },
+    );
     const begin = sent.map((line) => JSON.parse(line) as { t: string }).find((frame) => frame.t === "shelf_put_begin");
     expect(begin).toBeDefined();
     // Progress renders in the page's own tray.
