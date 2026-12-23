@@ -167,6 +167,14 @@ to long-lived storage, and they are dropped when the tab closes, on sign-out,
 on session expiry, when a session ends or is refused, or on a change of
 account or host.
 
+The relay also revokes them at once, so they stop working before they
+expire, when the session signs out, when its guest is dropped from the
+host's allow list, or when the host removes the device that asked for
+them. Only the caller's own credentials can be revoked this way: other
+sessions and devices of the account keep theirs. If the revocation fails,
+the sign-out or removal still goes through and the credential simply
+expires on its own.
+
 The relay also caps TURN credentials per UTC day: 200 in total across the
 whole service and 40 per account. When either cap is hit the browser still
 tries the direct connection and says which cap it is — "you reached your
@@ -349,10 +357,12 @@ the page says so and asks again. Each code opens the door once, so a
 guest whose relay socket closes after joining needs a fresh invite.
 Logging out or letting that session expire also closes the guest's open
 relay sockets (other sessions of the same account and other accounts
-stay connected). Each host of an owner keeps its own guest list and
-invites: an invite admits a guest only to that host (one socket per
-login per host), and revoking trust or publishing an empty list on one
-host leaves another host's guests and invites untouched.
+stay connected), and it revokes the TURN credentials issued to that
+session. Dropping a guest from a host's allow list revokes the TURN
+credentials of that guest's sessions the same way. Each host of an owner
+keeps its own guest list and invites: an invite admits a guest only to
+that host (one socket per login per host), and revoking trust or publishing
+an empty list on one host leaves another host's guests and invites untouched.
 If the host never answers the offer — nothing back within 20 seconds,
 or an answer the page cannot read — the page leaves the loading screen,
 says the host did not answer, and offers a Try again button that sends
