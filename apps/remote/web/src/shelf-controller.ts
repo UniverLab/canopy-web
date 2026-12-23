@@ -383,6 +383,7 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
     if (!on) {
       this.close();
       this.lru.clear();
+      this.fetcher.forget();
     }
     this.store.setEnabled(on);
     if (on) {
@@ -429,6 +430,7 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
     // Those bytes belonged to a file the host took back: a future file
     // wearing the same id must be fetched again, never served stale.
     this.lru.evict(fileId);
+    this.fetcher.forget(fileId);
     if (this.scope) {
       void this.files.delete(this.scope, fileId);
     }
@@ -521,6 +523,7 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
     this.close();
     this.closePage();
     this.fetcher.reset();
+    this.fetcher.forget();
     this.queue.reset();
     this.lru.clear();
     this.staleSessions.clear();
@@ -586,6 +589,7 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
     if (!scope) {
       return;
     }
+    this.fetcher.forget();
     await this.files.clearUser(scope.uid);
     this.scope = null;
   }

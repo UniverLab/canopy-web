@@ -12,6 +12,7 @@ import { buildShelfGet, buildShelfList, newReqId } from "./protocol.js";
 import type { FilePart, PromptDraft, ReplyError, ShelfItem, ShelfList } from "./protocol.js";
 import { previewKind, resolveMime } from "./preview.js";
 import type { CachedFileScope } from "./shelf-file-cache.js";
+import { PartialDownloads } from "./shelf-partial.js";
 
 /** A shelf to address: a session id, or null for the host's own shelf. */
 export type ShelfKey = string | null;
@@ -343,6 +344,7 @@ interface FetchDeps {
 interface Transfer {
   item: ShelfItem;
   parts: { part: number; data: Uint8Array }[];
+  fromPart?: number;
 }
 
 /**
@@ -357,6 +359,8 @@ export class ShelfFetcher {
   private readonly wanted = new Set<string>();
   private readonly inFlight = new Map<string, Transfer>();
   private readonly timers = new Set<ReturnType<typeof setTimeout>>();
+  /** Parts a cut-short download received, kept for the next request. */
+  private readonly partials = new PartialDownloads();
   /** Files being read back from the stored copies, not yet queued. */
   private readonly restoring = new Map<string, ShelfItem>();
   /** Bumped by reset(): a read that lands after it is stale and dropped. */
@@ -411,12 +415,15 @@ export class ShelfFetcher {
         return;
       }
       const req = newReqId();
+      const kept = this.partials.take(item);
+      const transfer: Transfer = { item, parts: kept?.parts ?? [], fromPart: kept?.fromPart };
       // Registered before sending: a host that answers inside the send
       // (the fake one does) would otherwise race its own registration.
-      this.inFlight.set(req, { item, parts: [] });
-      if (!this.deps.send(buildShelfGet(req, item.file_id))) {
+      this.inFlight.set(req, transfer);
+      if (!this.deps.send(buildShelfGet(req, item.file_id, transfer.fromPart))) {
         this.inFlight.delete(req);
         this.wanted.delete(item.file_id);
+        this.partials.keep(item, transfer.parts);
       }
     }
   }
@@ -426,6 +433,13 @@ export class ShelfFetcher {
     const transfer = this.inFlight.get(part.req);
     if (!transfer || transfer.item.file_id !== part.file_id) {
       return false;
+    }
+    if (transfer.fromPart !== undefined) {
+      // A host that answers from part 0 again restarted the file: begin afresh.
+      if (part.part !== transfer.fromPart) {
+        transfer.parts = [];
+      }
+      transfer.fromPart = undefined;
     }
     transfer.parts.push({ part: part.part, data: part.data });
     if (!part.last) {
@@ -442,6 +456,7 @@ export class ShelfFetcher {
   /** A file's bytes are here: show them, and the wait for it is over. */
   private finish(item: ShelfItem, bytes: Uint8Array): void {
     this.wanted.delete(item.file_id);
+    this.partials.forget(item.file_id);
     // The blob carries the effective mime (preview.ts): a file the host
     // left as application/octet-stream keeps the type its extension
     // earned, so the viewer frame plays it instead of downloading it.
@@ -469,6 +484,7 @@ export class ShelfFetcher {
     }
     this.inFlight.delete(error.req);
     if (error.code === "busy") {
+      this.partials.keep(transfer.item, transfer.parts);
       const timer = globalThis.setTimeout(() => {
         this.timers.delete(timer);
         this.queue.unshift(transfer.item);
@@ -478,6 +494,7 @@ export class ShelfFetcher {
     } else {
       // not_found and forbidden: asking again changes nothing.
       this.wanted.delete(transfer.item.file_id);
+      this.partials.forget(transfer.item.file_id);
     }
     this.pump();
     return true;
@@ -492,11 +509,20 @@ export class ShelfFetcher {
     return items;
   }
 
+  /** The file is gone or changed: its kept parts go too. No id drops them all. */
+  forget(fileId?: string): void {
+    if (fileId === undefined) this.partials.clear();
+    else this.partials.forget(fileId);
+  }
+
   /** A new connection (hello) invalidates every request in flight. */
   reset(): void {
     this.generation += 1;
     this.queue.length = 0;
     this.restoring.clear();
+    for (const transfer of this.inFlight.values()) {
+      this.partials.keep(transfer.item, transfer.parts);
+    }
     this.inFlight.clear();
     this.wanted.clear();
     for (const timer of this.timers) {
