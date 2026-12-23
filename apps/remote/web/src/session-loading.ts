@@ -4,6 +4,9 @@
 import { mountHiveLoading } from "./hive-loading.js";
 import type { HiveLoadingHandle, HiveLoadingMode } from "./hive-loading.js";
 
+/** A first attach shows no text until it has waited this long. */
+const CONNECT_STATUS_DELAY_MS = 5000;
+
 /** Owns the terminal pane's loading hive across attach/retry/snapshot. */
 export class SessionLoadingHive {
   private hive: HiveLoadingHandle | null = null;
@@ -15,7 +18,11 @@ export class SessionLoadingHive {
       return;
     }
     this.hive?.destroy();
-    this.hive = mountHiveLoading(pane, { initialStatus: detail, mode });
+    this.hive = mountHiveLoading(pane, {
+      initialStatus: detail,
+      mode,
+      statusDelayMs: mode === "connecting" ? CONNECT_STATUS_DELAY_MS : 0,
+    });
     this.mode = mode;
   }
 
@@ -31,7 +38,7 @@ export class SessionLoadingHive {
   }
 
   drop(): void {
-    this.hive?.destroy();
+    this.hive?.dissolve();
     this.hive = null;
     this.mode = null;
   }

@@ -917,7 +917,7 @@ label > textarea {
   font-family: var(--font-mono);
   font-size: 0.75rem;
   color: var(--surface-ink-dim);
-  opacity: 0.72;
+  opacity: 0.9;
   overflow-wrap: anywhere;
 }
 
