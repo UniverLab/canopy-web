@@ -207,7 +207,7 @@ union oldest first, like a chat — on the home screen beside Sessions
 and Graphs, and inside a session as the third pane. Terminal sessions
 contribute none of their files to the union. New arrivals badge the
 Files tab until it is shown, which clears the badge. A List/Mosaic switch above the grid
-changes the layout and the choice is remembered on the device. Small
+changes the layout and the choice is remembered on the device. An **Upload** button above the grid sends files to the host — or to the open session from its Files pane — on hosts that speak `shelf_upload`. Small
 files (256 KiB or less) are fetched ahead so their previews are local;
 larger images load as their cells come into view, and other larger files
 download when opened or when Download is tapped. A reconnect re-asks for
@@ -228,7 +228,7 @@ in list order.
 
 ## Watching graphs
 
-The home screen switches between **Sessions** and **Graphs**. Graphs lists
+The home screen switches between three tabs — **Sessions**, **Graphs** and **Files** — and remembers the open one on the device across reloads. The Files tab shows the files page described below and carries the unseen-files count; when the host offers no files (guests never get any) the tab is hidden. Graphs lists
 every graph running on the machine — name, status, `done/total` with a
 progress bar that follows the running spec through the graph's nodes,
 the current spec and the workdir — refreshed when shown and
