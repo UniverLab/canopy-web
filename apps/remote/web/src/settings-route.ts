@@ -13,6 +13,7 @@ import type { PushController } from "./push.js";
 import { PushSection } from "./push-section.js";
 import { renderSettings } from "./settings-view.js";
 import type { SettingsModel } from "./settings-view.js";
+import { resetOnboarding } from "./swipe-pane.js";
 
 /** The query that marks the settings address. */
 export const SETTINGS_QUERY = "settings";
@@ -156,7 +157,17 @@ export class SettingsRoute {
     this.hooks.wireBanner();
     this.root.querySelector("#settings-back")?.addEventListener("click", () => this.close());
     this.root.querySelector("#settings-install")?.addEventListener("click", () => this.hooks.install());
+    this.root.querySelector("#settings-swipe-tip")?.addEventListener("click", () => this.showSwipeTip());
     this.pushSection.wire();
+  }
+
+  /** Re-arm the swipe tutorial for the next session open and say so. */
+  private showSwipeTip(): void {
+    resetOnboarding();
+    const status = this.root.querySelector("#settings-swipe-tip-status");
+    if (status) {
+      status.textContent = "Shown the next time a session opens.";
+    }
   }
 
   /** The settings model: the shell's state, nothing fetched. */

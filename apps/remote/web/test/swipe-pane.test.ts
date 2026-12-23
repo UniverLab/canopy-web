@@ -11,6 +11,7 @@ import {
   attachSwipe,
   isOnboarded,
   ONBOARD_KEY,
+  resetOnboarding,
   setOnboarded,
   SWIPE_MAX_MS,
   SWIPE_MIN,
@@ -487,6 +488,14 @@ describe("onboarded flag", () => {
     expect(isOnboarded()).toBe(true);
   });
 
+  it("resetOnboarding clears the flag so the tutorial shows again", () => {
+    setOnboarded();
+    expect(isOnboarded()).toBe(true);
+    resetOnboarding();
+    expect(localStorage.getItem(ONBOARD_KEY)).toBeNull();
+    expect(isOnboarded()).toBe(false);
+  });
+
   it("survives a corrupt store without throwing", () => {
     const broken: Storage = {
       getItem: () => {
@@ -495,7 +504,9 @@ describe("onboarded flag", () => {
       setItem: () => {
         throw new Error("denied");
       },
-      removeItem: () => {},
+      removeItem: () => {
+        throw new Error("denied");
+      },
       clear: () => {},
       key: () => null,
       get length() {
@@ -504,5 +515,6 @@ describe("onboarded flag", () => {
     };
     expect(isOnboarded(broken)).toBe(false);
     expect(() => setOnboarded(broken)).not.toThrow();
+    expect(() => resetOnboarding(broken)).not.toThrow();
   });
 });

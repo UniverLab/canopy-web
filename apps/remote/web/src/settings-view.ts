@@ -47,7 +47,18 @@ function installHtml(canInstall: boolean): string {
   );
 }
 
-/** The settings view's markup: the back control, then the four sections. */
+/** The row that shows the swipe tutorial again on the next session open. */
+function tutorialHtml(): string {
+  return (
+    `<section class="settings-section settings-tutorial" aria-label="Swipe tip">` +
+    `<h3>Swipe tip</h3>` +
+    `<p><button type="button" id="settings-swipe-tip">Show the swipe tip again</button></p>` +
+    `<p role="status" id="settings-swipe-tip-status"></p>` +
+    `</section>`
+  );
+}
+
+/** The settings view's markup: the back control, then the sections. */
 export function renderSettings(model: SettingsModel): string {
   const name = model.hostName === "" ? "No computer" : model.hostName;
   return (
@@ -58,6 +69,7 @@ export function renderSettings(model: SettingsModel): string {
     `<h2 id="settings-title" tabindex="-1">Settings</h2>` +
     `</div>` +
     `<section class="settings-section" aria-label="Notifications">${pushHtml(model.push)}</section>` +
+    tutorialHtml() +
     `<section class="settings-section settings-computer" aria-label="Computer">` +
     `<h3>Computer</h3>` +
     `<p class="settings-name">${esc(name)}</p>` +

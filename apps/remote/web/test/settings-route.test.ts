@@ -11,6 +11,7 @@ import { CatalogStore } from "../src/catalog.js";
 import { PushController } from "../src/push.js";
 import { SessionStore } from "../src/sessions.js";
 import { SETTINGS_OPENED_KEY } from "../src/settings-route.js";
+import { ONBOARD_KEY } from "../src/swipe-pane.js";
 import { sharedInstallPromptStore } from "../src/install-banner.js";
 
 function noopCalls(): ShellCallbacks {
@@ -154,6 +155,18 @@ describe("the settings view", () => {
   it("hides the gear's mark when notifications cannot be offered", () => {
     boot(null);
     expect(root.querySelector("#settings-open .gear-mark")).toBeNull();
+  });
+
+  it("re-arms the swipe tip for the next session open", () => {
+    boot();
+    localStorage.setItem(ONBOARD_KEY, "1");
+    root.querySelector<HTMLButtonElement>("#settings-open")?.click();
+    expect(root.querySelector("#settings-swipe-tip")).not.toBeNull();
+    root.querySelector<HTMLButtonElement>("#settings-swipe-tip")?.click();
+    expect(localStorage.getItem(ONBOARD_KEY)).toBeNull();
+    expect(root.querySelector("#settings-swipe-tip-status")?.textContent).toBe(
+      "Shown the next time a session opens.",
+    );
   });
 
   it("closes on the back button, returning to the sessions home", async () => {

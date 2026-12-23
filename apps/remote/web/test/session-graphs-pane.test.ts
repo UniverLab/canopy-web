@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // The session/graphs/files pane switch: the three tabs move between
 // panes in swipe order, Escape and the back button return straight to
-// the session pane with focus on its heading, and Skip retires the
-// onboarding overlay once.
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+// the session pane with focus on its heading, and the swipe tutorial
+// teaches the gesture once on a touch screen.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ONBOARD_KEY } from "../src/swipe-pane.js";
 import { SessionGraphsPane } from "../src/session-graphs-pane.js";
 import type { SessionPane } from "../src/session-graphs-pane.js";
@@ -12,6 +12,33 @@ import { createShell } from "../src/app.js";
 import { SessionStore } from "../src/sessions.js";
 import { ShelfController } from "../src/shelf-controller.js";
 import type { TerminalFactory, TerminalHandle } from "../src/terminal.js";
+
+/** Report a coarse (touch) or fine pointer to the tutorial's media query. */
+function stubTouch(coarse: boolean): void {
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: coarse && query === "(pointer: coarse)",
+    media: query,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }));
+}
+
+function pointer(el: HTMLElement | null, type: "pointerdown" | "pointerup", x: number): void {
+  const event = new Event(type, { bubbles: true, cancelable: true });
+  (event as unknown as Record<string, unknown>).clientX = x;
+  (event as unknown as Record<string, unknown>).clientY = 0;
+  el?.dispatchEvent(event);
+}
+
+function tapAt(el: HTMLElement | null, x: number): void {
+  pointer(el, "pointerdown", x);
+  pointer(el, "pointerup", x);
+}
+
+function swipeAt(el: HTMLElement | null, fromX: number, toX: number): void {
+  pointer(el, "pointerdown", fromX);
+  pointer(el, "pointerup", toX);
+}
 
 describe("session graphs pane", () => {
   let root: HTMLElement;
@@ -31,6 +58,7 @@ describe("session graphs pane", () => {
   });
 
   afterEach(() => {
+    vi.unstubAllGlobals();
     document.body.innerHTML = "";
   });
 
@@ -208,35 +236,102 @@ describe("session graphs pane", () => {
     }
   });
 
-  it("places the onboarding inside the session view between chrome and panes", () => {
+  it("shows the swipe tutorial on a touch screen's first run and no Skip bar", () => {
+    stubTouch(true);
     const pane = mountPane();
     try {
-      const main = root.querySelector("#swipe-session-view");
-      const onboard = main?.querySelector("#swipe-onboard");
-      expect(onboard?.parentElement).toBe(main);
-      expect(onboard?.previousElementSibling?.classList.contains("session-chrome")).toBe(true);
-      expect(onboard?.nextElementSibling?.classList.contains("swipe-panes")).toBe(true);
+      expect(root.querySelector("#swipe-tutorial")).not.toBeNull();
+      expect(root.querySelector("#swipe-skip")).toBeNull();
+      expect(root.querySelector("#swipe-onboard")).toBeNull();
+      expect(root.textContent).not.toContain("Skip");
     } finally {
       pane.teardown();
     }
   });
 
-  it("shows the onboarding once and retires it on Skip", () => {
-    const first = mountPane();
+  it("does not show the tutorial without a touch screen", () => {
+    stubTouch(false);
+    const pane = mountPane();
     try {
-      expect(root.querySelector("#swipe-onboard")).not.toBeNull();
-      root.querySelector<HTMLElement>("#swipe-skip")?.click();
+      expect(root.querySelector("#swipe-tutorial")).toBeNull();
+    } finally {
+      pane.teardown();
+    }
+  });
+
+  it("does not show the tutorial once the flag is set", () => {
+    stubTouch(true);
+    localStorage.setItem(ONBOARD_KEY, "1");
+    const pane = mountPane();
+    try {
+      expect(root.querySelector("#swipe-tutorial")).toBeNull();
+    } finally {
+      pane.teardown();
+    }
+  });
+
+  it("a tap on the tutorial sets the flag and removes the layer", () => {
+    stubTouch(true);
+    const pane = mountPane();
+    try {
+      const layer = root.querySelector<HTMLElement>("#swipe-tutorial");
+      tapAt(layer, 100);
       expect(localStorage.getItem(ONBOARD_KEY)).toBe("1");
-      expect(root.querySelector("#swipe-onboard")).toBeNull();
+      expect(root.querySelector("#swipe-tutorial")).toBeNull();
+      expect(changes).toEqual([]);
     } finally {
-      first.teardown();
+      pane.teardown();
     }
-    const second = mountPane();
+  });
+
+  it("a leftward swipe on the tutorial opens graphs and retires the layer", () => {
+    stubTouch(true);
+    const pane = mountPane();
     try {
-      expect(root.querySelector("#swipe-onboard")).toBeNull();
+      const layer = root.querySelector<HTMLElement>("#swipe-tutorial");
+      swipeAt(layer, 200, 100);
+      expect(pane.pane).toBe("graphs");
+      expect(changes).toEqual(["graphs"]);
+      expect(localStorage.getItem(ONBOARD_KEY)).toBe("1");
+      expect(root.querySelector("#swipe-tutorial")).toBeNull();
     } finally {
-      second.teardown();
+      pane.teardown();
     }
+  });
+
+  it("Escape closes the tutorial and sets the flag", () => {
+    stubTouch(true);
+    const pane = mountPane();
+    try {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+      expect(localStorage.getItem(ONBOARD_KEY)).toBe("1");
+      expect(root.querySelector("#swipe-tutorial")).toBeNull();
+    } finally {
+      pane.teardown();
+    }
+  });
+
+  it("a swipe without a tutorial on screen still sets the flag", () => {
+    stubTouch(false);
+    const pane = mountPane();
+    try {
+      swipeAt(root.querySelector<HTMLElement>(".swipe-panes"), 200, 100);
+      expect(changes).toEqual(["graphs"]);
+      expect(localStorage.getItem(ONBOARD_KEY)).toBe("1");
+    } finally {
+      pane.teardown();
+    }
+  });
+
+  it("teardown removes the tutorial without setting the flag", () => {
+    stubTouch(true);
+    const pane = mountPane();
+    const layer = root.querySelector<HTMLElement>("#swipe-tutorial");
+    pane.teardown();
+    expect(layer?.isConnected).toBe(false);
+    expect(localStorage.getItem(ONBOARD_KEY)).toBeNull();
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    expect(localStorage.getItem(ONBOARD_KEY)).toBeNull();
   });
 
   it("switchSessionPane toggles visibility, data-pane and aria in place", () => {

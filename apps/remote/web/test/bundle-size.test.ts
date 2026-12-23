@@ -380,6 +380,14 @@ const TAIL_PIN_BUDGET = 512;
  * on its allowed total and the title rides that chunk.
  */
 const FILES_TAB_GUEST_BUDGET = 64;
+/**
+ * Allowance for the swipe tutorial (the first-run layer, its inline hand and
+ * arrow, its gesture and the settings row that re-arms it). Measured: the main
+ * bundle was 28 B gzip over the allowance before this line was added (213 346
+ * against 213 318). The exact pre-change delta was not measured separately.
+ * 1 024 B gives the tutorial headroom; the old inline bar's rules left the CSS.
+ */
+const SWIPE_TUTORIAL_BUDGET = 1_024;
 /** The budget the lazy editor chunk is allowed, gzip bytes of JS. */
 const EDITOR_BUDGET = 30_000;
 /** The budget the editor's own stylesheet is allowed, gzip bytes of CSS. */
@@ -513,7 +521,8 @@ describe("the remote's bundle", () => {
         SHELF_UNION_BUDGET +
         HOME_DEMO_BUDGET +
         DICTATION_BUDGET +
-        FILES_TAB_BUDGET,
+        FILES_TAB_BUDGET +
+        SWIPE_TUTORIAL_BUDGET,
     );
     expect(guestJs, JSON.stringify(report)).toBeLessThanOrEqual(
       GUEST_BUDGET + GUEST_INVITE_BUDGET + TAIL_PIN_BUDGET + FILES_TAB_GUEST_BUDGET,

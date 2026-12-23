@@ -2,12 +2,13 @@
 // The session view's three panes: the terminal session and the graphs
 // list and files page of the same host, switched by swipe or tab —
 // never a page load. Only the visible session pane stays attached; the
-// onboarding overlay teaches the gesture once and never shows again.
-// The header row (menu, back, title, close and the three tabs) sits
-// above the panes, so it stays put while the panes change.
+// swipe tutorial teaches the gesture once on a touch screen and never
+// shows again. The header row (menu, back, title, close and the three
+// tabs) sits above the panes, so it stays put while the panes change.
 
 import { icon } from "./icons-dom.js";
 import { attachSwipe, isOnboarded, setOnboarded } from "./swipe-pane.js";
+import { isTouchScreen, mountTutorial } from "./swipe-tutorial.js";
 
 /** Which half of the session view shows: the terminal, graphs or files. */
 export type SessionPane = "session" | "graphs" | "files";
@@ -40,6 +41,7 @@ export interface SessionGraphsPaneCallbacks {
 export class SessionGraphsPane {
   private current: SessionPane = "session";
   private disposeSwipe: (() => void) | null = null;
+  private disposeTutorial: (() => void) | null = null;
   private onKeyDown: ((event: KeyboardEvent) => void) | null = null;
   private onPopState: (() => void) | null = null;
   private chrome: HTMLElement | null = null;
@@ -116,15 +118,14 @@ export class SessionGraphsPane {
   /**
    * Paint the pane layout into `root`: the session-view main holding
    * the shared header row (menu, back, title, close and the three
-   * tabs), the session, graphs and files sections, plus the onboarding
-   * overlay on its first run. The main stays the fullscreen session
-   * view (it keeps the 100dvh the phone suites assert); the route
-   * renders its own view inside the session host. Returns the hosts
-   * the shell fills after mounting.
+   * tabs), the session, graphs and files sections. On a touch screen's
+   * first run the swipe tutorial layer goes over them. The main stays
+   * the fullscreen session view (it keeps the 100dvh the phone suites
+   * assert); the route renders its own view inside the session host.
+   * Returns the hosts the shell fills after mounting.
    */
   mount(root: HTMLElement): { sessionHost: HTMLElement; graphsHost: HTMLElement; filesHost: HTMLElement } {
     this.teardown();
-    const onboarded = isOnboarded();
     const tab = (pane: SessionPane, label: string, iconName: "squareTerminal" | "blocks" | "folder"): string =>
       `<button type="button" role="tab" id="pane-tab-${pane}" aria-selected="${this.current === pane}" aria-label="${label}">` +
       `<span class="tab-icon" aria-hidden="true">${icon(iconName)}</span>` +
@@ -144,14 +145,6 @@ export class SessionGraphsPane {
       `</div>` +
       `<button type="button" id="session-close" aria-label="Close session">${icon("x")}</button>` +
       `</div>` +
-      (onboarded
-        ? ""
-        : `<div class="swipe-onboard" id="swipe-onboard" role="dialog" aria-label="Swipe to graphs">` +
-          `<div class="swipe-onboard-card">` +
-          `<p class="swipe-onboard-text">Swipe to graphs</p>` +
-          `<div class="swipe-hint" aria-hidden="true"><span class="swipe-dot"></span></div>` +
-          `<button type="button" id="swipe-skip">Skip</button>` +
-          `</div></div>`) +
       `<div class="swipe-panes" data-pane="${this.current}">` +
       `<section class="swipe-pane" id="session-pane" aria-labelledby="session-pane-h"${this.current === "session" ? "" : " hidden"}>` +
       `<h2 class="pane-h" id="session-pane-h" tabindex="-1">Session</h2>` +
@@ -178,8 +171,6 @@ export class SessionGraphsPane {
     root.querySelector("#pane-tab-files")?.addEventListener("click", () => this.setPane("files"));
     root.querySelector("#session-back")?.addEventListener("click", () => this.callbacks.onBack());
     root.querySelector("#session-close")?.addEventListener("click", () => this.callbacks.onClose());
-    root.querySelector("#swipe-skip")?.addEventListener("click", () => this.dismissOnboarding(root));
-
     const panes = root.querySelector<HTMLElement>(".swipe-panes");
     if (panes) {
       const hasSelection = this.callbacks.hasSelection;
@@ -191,10 +182,20 @@ export class SessionGraphsPane {
           if (next !== undefined) {
             this.setPane(next);
           }
-          this.dismissOnboarding(root);
+          this.dismissTutorial();
         },
         hasSelection ? { hasSelection } : undefined,
       );
+    }
+
+    if (!isOnboarded() && isTouchScreen()) {
+      this.disposeTutorial = mountTutorial(root, {
+        onSwipe: () => {
+          this.setPane("graphs");
+          this.dismissTutorial();
+        },
+        onDismiss: () => this.dismissTutorial(),
+      });
     }
 
     const keyDown = (event: KeyboardEvent): void => {
@@ -223,10 +224,12 @@ export class SessionGraphsPane {
     return { sessionHost, graphsHost, filesHost };
   }
 
-  /** Drop the swipe and key listeners before the next mount. */
+  /** Drop the swipe, tutorial and key listeners before the next mount. */
   teardown(): void {
     this.disposeSwipe?.();
     this.disposeSwipe = null;
+    this.disposeTutorial?.();
+    this.disposeTutorial = null;
     if (this.onKeyDown) {
       document.removeEventListener("keydown", this.onKeyDown);
       this.onKeyDown = null;
@@ -245,12 +248,13 @@ export class SessionGraphsPane {
     root.querySelector<HTMLElement>(id)?.focus();
   }
 
-  private dismissOnboarding(root: HTMLElement): void {
-    const overlay = root.querySelector("#swipe-onboard");
-    if (!overlay) {
-      return;
-    }
+  /**
+   * Any completed swipe or dismissal sets the once-only flag, as the
+   * old hint did; the layer and its listeners go only when mounted.
+   */
+  private dismissTutorial(): void {
     setOnboarded();
-    overlay.remove();
+    this.disposeTutorial?.();
+    this.disposeTutorial = null;
   }
 }

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// Swiping between the session and graphs panes at 390x844: the
-// onboarding shows once, a left swipe lands on the graphs pane and
+// Swiping between the session and graphs panes at 390x844: the swipe
+// tutorial shows once on a touch screen, a left swipe lands on the graphs pane and
 // detaches the session, a right swipe comes back and re-attaches it,
 // so exactly one attach is ever live. Escape returns too.
 import { expect, test, type Page } from "@playwright/test";
@@ -59,6 +59,8 @@ function detachCount(frames: unknown[]): number {
 test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/fake.html");
+  // Most tests start past the tutorial; the tutorial tests clear the flag.
+  await page.evaluate(() => localStorage.setItem("canopy.swipe.onboarded", "1"));
   await expect(page.locator('[data-session="smoke"]')).toBeVisible();
   await page.locator('[data-session="smoke"]').click();
   await expect
@@ -67,10 +69,14 @@ test.beforeEach(async ({ page }) => {
   await expect(page.locator("#session-pane")).toBeVisible();
 });
 
-test("onboarding shows once, swipes switch panes and move the attach", async ({ page }) => {
+test("the tutorial shows once, swipes switch panes and move the attach", async ({ page }) => {
   // First run teaches the gesture.
-  await expect(page.locator("#swipe-onboard")).toBeVisible();
-  await expect(page.locator("#swipe-onboard")).toContainText("Swipe to graphs");
+  await page.evaluate(() => localStorage.removeItem("canopy.swipe.onboarded"));
+  await page.reload();
+  await expect(page.locator('[data-session="smoke"]')).toBeVisible();
+  await page.locator('[data-session="smoke"]').click();
+  await expect(page.locator("#swipe-tutorial")).toBeVisible();
+  await expect(page.locator("#swipe-tutorial")).toContainText("Swipe left to open graphs");
 
   await page.evaluate(() => window.__fake.clearSent());
 
@@ -81,7 +87,7 @@ test("onboarding shows once, swipes switch panes and move the attach", async ({ 
   await swipe(page, from, { x: from.x - 150, y: from.y });
   await expect(page.locator("#graphs-pane")).toBeVisible();
   await expect(page.locator("#session-pane")).toBeHidden();
-  await expect(page.locator("#swipe-onboard")).toBeHidden();
+  await expect(page.locator("#swipe-tutorial")).toBeHidden();
   await expect
     .poll(() => page.evaluate(() => localStorage.getItem("canopy.swipe.onboarded")))
     .toBe("1");
@@ -102,17 +108,16 @@ test("onboarding shows once, swipes switch panes and move the attach", async ({ 
     .toBe(1);
   await expect(page.locator("#session-pane-h")).toBeFocused();
 
-  // A reload never shows the overlay again.
+  // A reload never shows the tutorial again.
   await page.reload();
   await expect(page.locator('[data-session="smoke"]')).toBeVisible();
   await page.locator('[data-session="smoke"]').click();
   await expect(page.locator("#session-pane")).toBeVisible();
-  await expect(page.locator("#swipe-onboard")).toBeHidden();
+  await expect(page.locator("#swipe-tutorial")).toBeHidden();
 });
 
 test("the tabs and Escape switch panes without swiping", async ({ page }) => {
   await page.evaluate(() => window.__fake.clearSent());
-  await expect(page.locator("#swipe-onboard")).toBeVisible();
 
   // The graphs tab offers the same switch for non-swipers.
   await page.locator("#pane-tab-graphs").click();
@@ -120,11 +125,6 @@ test("the tabs and Escape switch panes without swiping", async ({ page }) => {
   await expect
     .poll(async () => detachCount(await sentFrames(page)))
     .toBe(1);
-
-  // The onboarding stays until a swipe or Skip: tabs never retire it.
-  await expect(page.locator("#swipe-onboard")).toBeVisible();
-  await page.locator("#swipe-skip").click();
-  await expect(page.locator("#swipe-onboard")).toBeHidden();
 
   // The session tab returns without swiping; Escape skips Files outright.
   await page.locator("#pane-tab-session").click();
@@ -163,81 +163,7 @@ test("the header row fits 360px with every control visible", async ({ page }) =>
   expect(titleOverflow).toBeLessThanOrEqual(1);
 });
 
-function onboardingOverlaps(page: Page): Promise<string[]> {
-  return page.evaluate(() => {
-    const issues: string[] = [];
-    const card = document.querySelector(".swipe-onboard-card");
-    const skip = document.querySelector("#swipe-skip");
-    if (!card || !skip) {
-      return ["missing .swipe-onboard-card or #swipe-skip"];
-    }
-    const cardBox = card.getBoundingClientRect();
-    const skipBox = skip.getBoundingClientRect();
-    if (cardBox.width === 0 || cardBox.height === 0) {
-      issues.push("empty .swipe-onboard-card");
-    }
-    if (skipBox.width === 0 || skipBox.height === 0) {
-      issues.push("empty #swipe-skip");
-    }
-    const cardBg = getComputedStyle(card).backgroundColor;
-    if (cardBg === "transparent" || cardBg === "rgba(0, 0, 0, 0)") {
-      issues.push("transparent .swipe-onboard-card background");
-    }
-    const inViewport = (box: DOMRect): boolean =>
-      box.left >= -0.5 &&
-      box.top >= -0.5 &&
-      box.right <= window.innerWidth + 0.5 &&
-      box.bottom <= window.innerHeight + 0.5;
-    if (!inViewport(cardBox)) {
-      issues.push("card clipped outside viewport");
-    }
-    if (!inViewport(skipBox)) {
-      issues.push("skip clipped outside viewport");
-    }
-    const overlaps = (a: DOMRect, b: DOMRect): boolean =>
-      a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-    for (const sel of [".session-chrome", ".term-controls", ".keybar"]) {
-      const el = document.querySelector(sel);
-      if (!el) {
-        issues.push(`missing ${sel}`);
-        continue;
-      }
-      const box = el.getBoundingClientRect();
-      if (box.width === 0 || box.height === 0) {
-        issues.push(`empty ${sel}`);
-        continue;
-      }
-      if (overlaps(cardBox, box)) {
-        issues.push(`card overlaps ${sel}`);
-      }
-    }
-    const stage = document.querySelector(".term-stage");
-    if (stage) {
-      const box = stage.getBoundingClientRect();
-      if (box.width > 0 && box.height > 0 && overlaps(cardBox, box)) {
-        issues.push("card overlaps .term-stage");
-      }
-    }
-    for (const el of document.querySelectorAll("button, input")) {
-      if (card.contains(el)) {
-        continue;
-      }
-      const box = el.getBoundingClientRect();
-      if (box.width === 0 || box.height === 0) {
-        continue;
-      }
-      if (overlaps(cardBox, box)) {
-        issues.push(`card overlaps ${el.tagName.toLowerCase()}#${el.id || el.className}`);
-      }
-      if (overlaps(skipBox, box)) {
-        issues.push(`skip overlaps ${el.tagName.toLowerCase()}#${el.id || el.className}`);
-      }
-    }
-    return issues;
-  });
-}
-
-test("onboarding covers no controls at 360px portrait or landscape and Skip persists", async ({
+test("the tutorial covers the screen at 360px portrait and landscape; a tap closes it for good", async ({
   page,
 }) => {
   for (const viewport of [
@@ -245,17 +171,19 @@ test("onboarding covers no controls at 360px portrait or landscape and Skip pers
     { width: 640, height: 360 },
   ]) {
     await page.setViewportSize(viewport);
-    await expect(page.locator(".swipe-onboard-card")).toBeVisible();
-    await expect(page.locator("#swipe-skip")).toBeVisible();
-    await expect
-      .poll(() => onboardingOverlaps(page), {
-        message: `onboarding overlaps at ${viewport.width}x${viewport.height}`,
-      })
-      .toEqual([]);
+    await page.evaluate(() => localStorage.removeItem("canopy.swipe.onboarded"));
+    await page.reload();
+    await expect(page.locator('[data-session="smoke"]')).toBeVisible();
+    await page.locator('[data-session="smoke"]').click();
+    const layer = page.locator("#swipe-tutorial");
+    await expect(layer).toBeVisible();
+    await expect(page.locator("#swipe-tutorial .swipe-tutorial-hand")).toBeVisible();
+    await expect(page.locator("#swipe-tutorial .swipe-tutorial-text")).toBeVisible();
+    const box = await layer.boundingBox();
+    expect(box).toEqual({ x: 0, y: 0, width: viewport.width, height: viewport.height });
+    await layer.click();
+    await expect(layer).toBeHidden();
   }
-
-  await page.locator("#swipe-skip").click();
-  await expect(page.locator("#swipe-onboard")).toBeHidden();
   await expect
     .poll(() => page.evaluate(() => localStorage.getItem("canopy.swipe.onboarded")))
     .toBe("1");
@@ -264,7 +192,7 @@ test("onboarding covers no controls at 360px portrait or landscape and Skip pers
   await expect(page.locator('[data-session="smoke"]')).toBeVisible();
   await page.locator('[data-session="smoke"]').click();
   await expect(page.locator("#session-pane")).toBeVisible();
-  await expect(page.locator("#swipe-onboard")).toBeHidden();
+  await expect(page.locator("#swipe-tutorial")).toBeHidden();
 });
 
 test("returning from graphs keeps the terminal mounted and shows old text before the snapshot", async ({

@@ -61,9 +61,11 @@ once until the fresh state replaces it. Touch swipes may start on the
 terminal, while mouse drags there stay text selection and swipes
 starting in a text field are ignored. Vertical scrolls, text selection,
 multi-touch gestures, pinch-zoom, and sideways pans of a wide terminal
-win over the swipe. The first visit shows a one-time "Swipe to graphs"
-hint until the first swipe or Skip. The hint sits in its own row and
-never covers the session title or its buttons. Escape or the back button
+win over the swipe. On a touch screen the first visit shows a one-time
+swipe tutorial: a full-screen layer with a hand sweeping right to left
+and the line "Swipe left to open graphs". A tap closes it, a leftward
+swipe closes it and opens graphs, and Escape closes it. It shows again
+after Settings → "Show the swipe tip again". Escape or the back button
 returns straight to the session.
 
 The key bar under the terminal carries what a phone keyboard lacks in two

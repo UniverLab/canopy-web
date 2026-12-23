@@ -1196,7 +1196,6 @@ label > textarea {
 
 .session-view[data-keyboard] .session-bar,
 .session-view[data-keyboard] .term-controls,
-.session-view[data-keyboard] .swipe-onboard,
 .session-view[data-keyboard] .flash-ok {
   display: none;
 }
@@ -3242,90 +3241,4 @@ figure.plate.is-live {
   flex: 1;
   min-height: 0;
   overflow: auto;
-}
-
-/* The first-run onboarding: an in-flow row between the pane chrome and
- * the panes until the first swipe or Skip, so it reserves its own box
- * and never covers the session bar, its controls or the keybar. */
-.swipe-onboard {
-  display: flex;
-  justify-content: center;
-  background: transparent;
-}
-
-.swipe-onboard-card {
-  pointer-events: auto;
-  display: flex;
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.75rem;
-  padding: 0.25rem 0.75rem;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-  background: var(--surface-bg-raise);
-  max-width: 100%;
-  min-width: 0;
-}
-
-.swipe-onboard-text {
-  margin: 0;
-  font-family: var(--font-mono);
-  font-size: 0.9rem;
-  order: 1;
-}
-
-.swipe-hint {
-  position: relative;
-  width: 4rem;
-  height: 1.5rem;
-  overflow: hidden;
-  flex-shrink: 0;
-  order: 3;
-}
-
-.swipe-dot {
-  position: absolute;
-  top: 50%;
-  left: 0.75rem;
-  width: 1rem;
-  height: 1rem;
-  margin-top: -0.5rem;
-  border-radius: 50%;
-  background: var(--accent);
-  animation: swipe-hint 1.6s ease-in-out infinite;
-}
-
-@keyframes swipe-hint {
-  0%,
-  100% {
-    transform: translateX(0);
-    opacity: 1;
-  }
-
-  50% {
-    transform: translateX(2.5rem);
-    opacity: 0.4;
-  }
-}
-
-#swipe-skip {
-  min-height: 2.75rem;
-  padding: 0.25rem 1.25rem;
-  pointer-events: auto;
-  order: 2;
-}
-
-/* A sheet owns every tap while open: retire Skip beneath it so the
- * hint never covers a sheet's own actions (the builder's Send lives
- * where Skip parks). Sheets remove their overlay on close, so Skip
- * returns with it; no suite clicks Skip with a sheet open. */
-body:has(.sheet-overlay) #swipe-skip {
-  display: none;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .swipe-dot {
-    animation: none;
-  }
 }

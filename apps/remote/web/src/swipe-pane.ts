@@ -45,6 +45,16 @@ export function setOnboarded(storage?: Storage): void {
   }
 }
 
+/** Forget the onboarding so the tutorial shows again on the next session open. */
+export function resetOnboarding(storage?: Storage): void {
+  try {
+    const store = storage ?? globalThis.localStorage;
+    store.removeItem(ONBOARD_KEY);
+  } catch {
+    // A denied store leaves the flag as it is: nothing else breaks.
+  }
+}
+
 export type SwipeDirection = "left" | "right";
 
 export interface AttachSwipeOptions {
