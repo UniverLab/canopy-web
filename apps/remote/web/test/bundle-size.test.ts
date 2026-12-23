@@ -414,6 +414,15 @@ const PDF_CSS_BUDGET = 1_445;
  * is the allowance, not a measured delta.
  */
 const PDF_MAIN_BUDGET = 1_024;
+/**
+ * Allowance for the shelf file cache (the IndexedDB stored copies, the
+ * fetcher's restore-before-fetch path, the controller scope with its
+ * remember/last-owner and sign-out purge, and the offline boot scope):
+ * measured +232 B gzip over the allowed total (main 218 414 vs 218 182),
+ * JS only. Added in the feature commit like PDF_MAIN_BUDGET: the cache,
+ * its restore path and the scope wiring all ride the main bundle.
+ */
+const SHELF_CACHE_BUDGET = 1_024;
 /** The one string only the PDF reader chunk ships. */
 const PDF_MARKER = "canopy-pdf-reader";
 /** The one class only the PDF reader's stylesheet carries. */
@@ -566,7 +575,8 @@ describe("the remote's bundle", () => {
         DICTATION_BUDGET +
         FILES_TAB_BUDGET +
         SWIPE_TUTORIAL_BUDGET +
-        PDF_MAIN_BUDGET,
+        PDF_MAIN_BUDGET +
+        SHELF_CACHE_BUDGET,
     );
     expect(guestJs, JSON.stringify(report)).toBeLessThanOrEqual(
       GUEST_BUDGET + GUEST_INVITE_BUDGET + TAIL_PIN_BUDGET + FILES_TAB_GUEST_BUDGET,

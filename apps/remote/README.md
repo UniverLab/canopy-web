@@ -332,6 +332,15 @@ persist in `localStorage` under a 1 MiB FIFO cap
 after an offline reload and reconcile with the host shelf on reconnect
 without overwriting prompt drafts.
 
+Downloaded shelf files (images, videos, PDFs and other large files) are
+also kept on the device in IndexedDB (`canopy-remote-shelf`), capped at
+256 MiB with the oldest copy evicted first. A stored copy opens after a
+reload without a new transfer, also offline, only while its name, type
+and size match the file the shelf lists. Copies are kept apart per
+signed-in user and host; a removed file, an ended session, a sign-out
+or a forgotten host removes them. A browser that refuses storage keeps
+working from the network as before.
+
 ## Guests
 
 A host shares sessions with another GitHub account through an invite:

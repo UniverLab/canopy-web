@@ -23,6 +23,8 @@ import {
   shelfMarker,
 } from "./shelf-store.js";
 import type { ShelfKey } from "./shelf-store.js";
+import { ShelfFileCache } from "./shelf-file-cache.js";
+import type { CachedFileScope } from "./shelf-file-cache.js";
 import { ShelfSheet } from "./shelf.js";
 import { ShelfPage } from "./shelf-page.js";
 import type { ShelfPageOwner } from "./shelf-page.js";
@@ -81,6 +83,8 @@ export interface ShelfDeps {
   sessions?: SessionStore;
   /** Blob byte cap; tests use a small one to reach eviction fast. */
   lruBytes?: number;
+  /** The on-phone copies of downloaded files; tests inject a fake store. */
+  files?: ShelfFileCache;
 }
 
 export class ShelfController implements ShelfHandle, ShelfFrames {
@@ -115,11 +119,15 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
   private readonly offlinePreviews = new Map<string, string>();
   private readonly utf8Decoder = new TextDecoder();
   private readonly utf8Encoder = new TextEncoder();
+  private readonly files: ShelfFileCache;
+  /** The user and host whose stored copies apply; null while either is unknown. */
+  private scope: CachedFileScope | null = null;
 
   constructor(deps: ShelfDeps) {
     this.send = deps.send;
     this.sessions = deps.sessions ?? null;
     this.lru = new BlobLru(deps.lruBytes ?? LRU_MAX_BYTES);
+    this.files = deps.files ?? new ShelfFileCache();
     this.queue = new UploadQueue({
       send: deps.send,
       notify: () => this.notifyUi(),
@@ -127,6 +135,8 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
     this.fetcher = new ShelfFetcher({
       send: deps.send,
       lru: this.lru,
+      files: this.files,
+      scope: () => this.scope,
       onBlob: (fileId, url, bytes) => {
         this.captureOfflinePreview(fileId, bytes);
         this.sheet?.applyBlob(fileId, url);
@@ -419,6 +429,9 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
     // Those bytes belonged to a file the host took back: a future file
     // wearing the same id must be fetched again, never served stale.
     this.lru.evict(fileId);
+    if (this.scope) {
+      void this.files.delete(this.scope, fileId);
+    }
     this.persistOffline();
     // A push landing ahead of its reply settles the delete it answers:
     // the file is gone, so the late ok or error is swallowed, never shown.
@@ -528,9 +541,53 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
     for (const id of [...this.staleSessions]) {
       if (!live.has(id)) {
         this.staleSessions.delete(id);
+        this.dropStoredFiles(id);
         this.store.dropSession(id);
       }
     }
+  }
+
+  /** An ended session's files leave the phone with its shelf. */
+  private dropStoredFiles(sessionId: string): void {
+    const scope = this.scope;
+    if (!scope) {
+      return;
+    }
+    for (const item of this.store.unionItems(this.sessionKinds())) {
+      if (item.session_id === sessionId) {
+        void this.files.delete(scope, item.file_id);
+      }
+    }
+  }
+
+  /**
+   * The user and host this shelf belongs to, from now on. Naming a user
+   * remembers them, so an offline boot can still find their copies.
+   */
+  setScope(scope: CachedFileScope | null): void {
+    this.scope = scope;
+    if (scope) {
+      void this.files.rememberOwner(scope.uid);
+    }
+  }
+
+  /** The user this browser last showed files for, or null when none is known. */
+  lastOwnerUid(): Promise<number | null> {
+    return this.files.lastOwner();
+  }
+
+  /**
+   * Sign-out (and Forget, which signs out too) drops the user's stored
+   * copies on every host. Waits, so the copies are gone before the sign-in
+   * screen shows.
+   */
+  async purgeStoredFiles(): Promise<void> {
+    const scope = this.scope;
+    if (!scope) {
+      return;
+    }
+    await this.files.clearUser(scope.uid);
+    this.scope = null;
   }
 
   /** Ask for every shelf the union needs, once per connection. */

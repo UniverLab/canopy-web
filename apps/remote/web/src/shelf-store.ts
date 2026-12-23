@@ -11,6 +11,7 @@ import { DRAFT_STORAGE_KEY, parseStoredDraft, readRawDraft } from "./draft.js";
 import { buildShelfGet, buildShelfList, newReqId } from "./protocol.js";
 import type { FilePart, PromptDraft, ReplyError, ShelfItem, ShelfList } from "./protocol.js";
 import { previewKind, resolveMime } from "./preview.js";
+import type { CachedFileScope } from "./shelf-file-cache.js";
 
 /** A shelf to address: a session id, or null for the host's own shelf. */
 export type ShelfKey = string | null;
@@ -321,12 +322,22 @@ export class BlobLru {
   }
 }
 
+/** The stored copies the fetcher reads before asking the host again. */
+export interface StoredFiles {
+  get: (scope: CachedFileScope, item: ShelfItem) => Promise<Uint8Array | null>;
+  put: (scope: CachedFileScope, item: ShelfItem, bytes: Uint8Array) => Promise<boolean>;
+}
+
 interface FetchDeps {
   /** False when the frame could not be sent; the file is then retried. */
   send: (data: string) => boolean;
   lru: BlobLru;
   /** A finished file: its object URL and the bytes that made it. */
   onBlob: (fileId: string, url: string, bytes: Uint8Array) => void;
+  /** The stored copies; with no store or no scope every file is fetched. */
+  files?: StoredFiles;
+  /** Whose copies apply right now (null while the user or host is unknown). */
+  scope?: () => CachedFileScope | null;
 }
 
 interface Transfer {
@@ -346,6 +357,10 @@ export class ShelfFetcher {
   private readonly wanted = new Set<string>();
   private readonly inFlight = new Map<string, Transfer>();
   private readonly timers = new Set<ReturnType<typeof setTimeout>>();
+  /** Files being read back from the stored copies, not yet queued. */
+  private readonly restoring = new Map<string, ShelfItem>();
+  /** Bumped by reset(): a read that lands after it is stale and dropped. */
+  private generation = 0;
 
   constructor(deps: FetchDeps) {
     this.deps = deps;
@@ -356,8 +371,37 @@ export class ShelfFetcher {
       return;
     }
     this.wanted.add(item.file_id);
+    const scope = this.deps.files && this.deps.scope ? this.deps.scope() : null;
+    if (this.deps.files && scope) {
+      void this.restore(this.deps.files, scope, item, this.generation);
+      return;
+    }
+    this.enqueue(item);
+  }
+
+  private enqueue(item: ShelfItem): void {
     this.queue.push(item);
     this.pump();
+  }
+
+  /** A stored copy opens with no transfer; a miss queues the file as before. */
+  private async restore(
+    files: StoredFiles,
+    scope: CachedFileScope,
+    item: ShelfItem,
+    generation: number,
+  ): Promise<void> {
+    this.restoring.set(item.file_id, item);
+    const bytes = await files.get(scope, item).catch(() => null);
+    if (generation !== this.generation) {
+      return;
+    }
+    this.restoring.delete(item.file_id);
+    if (bytes === null) {
+      this.enqueue(item);
+      return;
+    }
+    this.finish(item, bytes);
   }
 
   pump(): void {
@@ -388,16 +432,30 @@ export class ShelfFetcher {
       return true;
     }
     this.inFlight.delete(part.req);
-    this.wanted.delete(transfer.item.file_id);
     const bytes = joinParts(transfer.parts);
+    this.finish(transfer.item, bytes);
+    this.remember(transfer.item, bytes);
+    this.pump();
+    return true;
+  }
+
+  /** A file's bytes are here: show them, and the wait for it is over. */
+  private finish(item: ShelfItem, bytes: Uint8Array): void {
+    this.wanted.delete(item.file_id);
     // The blob carries the effective mime (preview.ts): a file the host
     // left as application/octet-stream keeps the type its extension
     // earned, so the viewer frame plays it instead of downloading it.
-    const mime = resolveMime(transfer.item.mime, transfer.item.name) || transfer.item.mime;
-    const url = this.deps.lru.put(transfer.item.file_id, bytes, mime);
-    this.deps.onBlob(transfer.item.file_id, url, bytes);
-    this.pump();
-    return true;
+    const mime = resolveMime(item.mime, item.name) || item.mime;
+    const url = this.deps.lru.put(item.file_id, bytes, mime);
+    this.deps.onBlob(item.file_id, url, bytes);
+  }
+
+  /** Keep a downloaded file on the phone too; a refused store is no error. */
+  private remember(item: ShelfItem, bytes: Uint8Array): void {
+    const scope = this.deps.files && this.deps.scope ? this.deps.scope() : null;
+    if (this.deps.files && scope) {
+      void this.deps.files.put(scope, item, bytes).catch(() => false);
+    }
   }
 
   /** True when the error answered one of this fetcher's requests. */
@@ -425,9 +483,9 @@ export class ShelfFetcher {
     return true;
   }
 
-  /** The files a reconnect must ask for again: queued plus in flight. */
+  /** The files a reconnect must ask for again: queued, restoring and in flight. */
   suspendedItems(): ShelfItem[] {
-    const items = [...this.queue];
+    const items = [...this.queue, ...this.restoring.values()];
     for (const transfer of this.inFlight.values()) {
       items.push(transfer.item);
     }
@@ -436,7 +494,9 @@ export class ShelfFetcher {
 
   /** A new connection (hello) invalidates every request in flight. */
   reset(): void {
+    this.generation += 1;
     this.queue.length = 0;
+    this.restoring.clear();
     this.inFlight.clear();
     this.wanted.clear();
     for (const timer of this.timers) {
