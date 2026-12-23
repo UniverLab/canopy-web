@@ -46,9 +46,14 @@ reloading; a failed or retrying connection still shows as a one-line strip
 above the terminal. Escape or a tap outside closes the menu.
 
 While a session is still attaching, the terminal pane shows a dark
-honeycomb instead of a spinner: tapping or dragging it sends light ripples
-across the cells, and the real connection state sits as a small quiet line
-at the bottom-left.
+honeycomb instead of a spinner. It opens from the last touch (or from the
+centre) and, as soon as the terminal has its first screen, fades into the
+terminal within about a third of a second. Tapping or dragging it sends light
+ripples across the cells, and keys can be typed at once: the honeycomb never
+holds back the terminal. The connection state appears as a small quiet line
+at the bottom-left only after five seconds of waiting, and at once while a
+retry is under way. With reduced motion the honeycomb stays still and the
+change is a plain fade.
 
 A sideways swipe (at least 60 px, quick and mostly horizontal) moves
 between the session, its host's graphs list and the files page without
