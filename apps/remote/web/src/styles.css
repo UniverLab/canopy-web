@@ -1361,6 +1361,26 @@ label > textarea {
   margin: 0.25rem 0 0.75rem;
 }
 
+/* The Raw toggle in the prompt builder: one left-aligned row, the box beside
+ * its label, the whole row a 44 px touch target. The reset undoes the global
+ * label > input rule, which would stretch the checkbox into a block field. */
+.builder-raw {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0.4rem;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.builder-raw input {
+  display: inline-block;
+  width: auto;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+}
+
 .yolo-hint[hidden] {
   display: none;
 }

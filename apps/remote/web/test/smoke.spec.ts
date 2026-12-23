@@ -501,6 +501,53 @@ test("builder composer stacks its controls at 390x844", async ({ page }, testInf
   await testInfo.attach("builder-composer-390x844", { body: shot, contentType: "image/png" });
 });
 
+test("lays the Raw checkbox beside its label in one 44 px row at 390x844", async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator("#term-builder").click();
+  await expect(page.locator("#builder-form")).toBeVisible();
+  const measured = await page.evaluate(() => {
+    const row = document.querySelector(".builder-raw") as HTMLLabelElement;
+    const box = document.querySelector("#builder-raw") as HTMLInputElement;
+    const area = document.querySelector("#builder-text") as HTMLTextAreaElement;
+    const text = [...row.childNodes].find(
+      (node) => node.nodeType === Node.TEXT_NODE && (node.textContent ?? "").trim() !== "",
+    );
+    const range = document.createRange();
+    range.selectNodeContents(text as Node);
+    const words = range.getBoundingClientRect();
+    const rowBox = row.getBoundingClientRect();
+    const boxBox = box.getBoundingClientRect();
+    return {
+      rowHeight: rowBox.height,
+      rowLeft: rowBox.left,
+      areaLeft: area.getBoundingClientRect().left,
+      boxWidth: boxBox.width,
+      boxLeft: boxBox.left,
+      boxRight: boxBox.right,
+      boxCenter: boxBox.top + boxBox.height / 2,
+      wordsLeft: words.left,
+      wordsCenter: words.top + words.height / 2,
+      rowTop: rowBox.top,
+      rowBottom: rowBox.bottom,
+      text: (text?.textContent ?? "").trim(),
+    };
+  });
+  expect(measured.text).toBe("Raw");
+  // One left-aligned row: the row starts where the composer's fields start.
+  expect(Math.abs(measured.rowLeft - measured.areaLeft)).toBeLessThanOrEqual(1);
+  expect(measured.rowHeight).toBeGreaterThanOrEqual(44);
+  // The box is a small square, not a full-width block, and sits left of its label
+  // on the same line.
+  expect(measured.boxWidth).toBeLessThanOrEqual(24);
+  expect(measured.boxRight).toBeLessThanOrEqual(measured.wordsLeft);
+  expect(Math.abs(measured.boxCenter - measured.wordsCenter)).toBeLessThanOrEqual(4);
+  expect(measured.boxCenter).toBeGreaterThanOrEqual(measured.rowTop);
+  expect(measured.boxCenter).toBeLessThanOrEqual(measured.rowBottom);
+  expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
+  const shot = await page.screenshot({ path: testInfo.outputPath("builder-raw-390x844.png") });
+  await testInfo.attach("builder-raw-390x844", { body: shot, contentType: "image/png" });
+});
+
 test("terminal stays fitted after resize steps", async ({ page }) => {
   // Resizing re-grids the PTY instead of scaling, so the terminal always
   // fits the pane: no step overflows it.

@@ -377,7 +377,7 @@ export class NewDialog {
       ? `<span class="dir-row">${input}<button type="button" id="new-directory-browse" class="dir-browse" aria-label="Browse directories">${icon("folderOpen")}</button></span>`
       : input;
     return `
-        <label>📁 Directory
+        <label>${icon("folder")} Directory
           ${control}
         </label>
         <datalist id="new-directory-list">${options}</datalist>
