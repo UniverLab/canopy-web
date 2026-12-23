@@ -337,9 +337,10 @@ also kept on the device in IndexedDB (`canopy-remote-shelf`), capped at
 256 MiB with the oldest copy evicted first. A stored copy opens after a
 reload without a new transfer, also offline, only while its name, type
 and size match the file the shelf lists. Copies are kept apart per
-signed-in user and host; a removed file, an ended session, a sign-out
-or a forgotten host removes them. A browser that refuses storage keeps
-working from the network as before.
+signed-in user and host; a removed file or an ended session removes its
+copies, and a sign-out (or Forget, which signs out) removes the signed-in
+user's copies on every host. A browser that refuses storage keeps working
+from the network as before.
 
 ## Guests
 
