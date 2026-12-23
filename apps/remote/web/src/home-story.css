@@ -72,6 +72,18 @@
   display: block;
 }
 
+/* Narrow stages: the photo can be narrower than the stage, so its sides fade. */
+@media (max-width: 899px) {
+  .home-story-photo {
+    -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 14%, #000 86%, transparent 100%),
+      linear-gradient(transparent 0, #000 24%, #000 88%, transparent);
+    mask-image: linear-gradient(90deg, transparent 0, #000 14%, #000 86%, transparent 100%),
+      linear-gradient(transparent 0, #000 24%, #000 88%, transparent);
+    -webkit-mask-composite: source-in;
+    mask-composite: intersect;
+  }
+}
+
 .home-story-veil {
   position: absolute;
   left: 0;
@@ -133,7 +145,7 @@
   display: flex;
   width: 400%;
   height: 100%;
-  will-change: transform;
+  transform-origin: 0 0;
 }
 
 .home-story-pane {
@@ -163,6 +175,7 @@
 }
 
 .home-story-term > div {
+  flex: none;
   white-space: pre-wrap;
   min-height: 1.6em;
 }
@@ -347,7 +360,7 @@
   left: 0;
   right: 0;
   bottom: 0;
-  height: 190px;
+  height: 24px;
   background: linear-gradient(rgba(1, 29, 28, 0), rgba(1, 29, 28, 0.9) 62%, #011d1c);
   pointer-events: none;
 }

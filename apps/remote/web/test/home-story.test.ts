@@ -8,6 +8,7 @@ import { armSessionExpiredNotice } from "../src/auth.js";
 import { type EntryViewHooks, renderSignIn } from "../src/entry-views.js";
 import { HOME_STORY_SCENES } from "../src/home-story-copy.js";
 import { renderHomeStoryHtml, wireHomeStory } from "../src/home-story.js";
+import { PHONE_SCREEN, camera, placeBox, screenZoom } from "../src/home-story-timeline.js";
 
 function entryHooks(): EntryViewHooks {
   return {
@@ -178,5 +179,31 @@ describe("the signed-out home story", () => {
     wireHomeStory(root, () => {});
     const page = root.querySelector<HTMLElement>(".home-story-page");
     expect(page?.style.getPropertyValue("--home-header-h")).toBe("64px");
+  });
+});
+
+describe("the story's camera", () => {
+  const narrow = (width: number, height: number) => ({ wide: false, low: height < 766, width, height });
+
+  it("sizes the phone by the stage's height alone and keeps it whole", () => {
+    for (const height of [400, 560, 800]) {
+      const cam = camera(narrow(360, height), true, 1.06);
+      const [, y, , h] = placeBox(cam, PHONE_SCREEN);
+      expect(y + h).toBeLessThanOrEqual(height);
+      expect(camera(narrow(430, height), true, 1.06)[2]).toBe(cam[2]);
+    }
+  });
+
+  it("scales the screen's content with the glass", () => {
+    const ratio = (height: number): number => {
+      const cam = camera(narrow(390, height), true, 1.03);
+      return placeBox(cam, PHONE_SCREEN)[2] / screenZoom(cam[2]);
+    };
+    expect(ratio(400)).toBeCloseTo(170);
+    expect(ratio(800)).toBeCloseTo(170);
+  });
+
+  it("never turns the photo inside out on a stage too short for the fit", () => {
+    expect(camera(narrow(844, 150), true, 1)[2]).toBeGreaterThan(0);
   });
 });

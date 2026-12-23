@@ -16,7 +16,9 @@ it. No sign-in, WebSocket, or host connection is needed to watch it.
 
 The header, the story, the sign-in button, a pause/play button and a
 six-segment scene bar all fit the first screen, so nothing needs
-scrolling on a phone. A tap
+scrolling on a phone. The photo, the phone and the screen on it scale
+together with the height of the story, so a short phone shows a smaller, but
+whole, scene. A tap
 on a segment, a horizontal swipe over the story, or the left and right
 arrow keys changes scene; vertical scrolling still works when the finger
 starts on the story. The story stops while it is out of view or the tab is

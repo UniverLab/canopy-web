@@ -18,6 +18,7 @@ import {
   placeBox,
   progressAt,
   sceneAt,
+  screenZoom,
   smooth,
 } from "./home-story-timeline.js";
 import { HOME_STORY_ASK_HTML, HOME_STORY_TERM } from "./home-story-copy.js";
@@ -203,10 +204,11 @@ export function createPlayer(parts: StoryParts, still = prefersReducedMotion()):
     });
   }
 
-  function paintDevice(p: number, cams: { oldAt: ReturnType<typeof camera>; phone: ReturnType<typeof camera>; dawn: ReturnType<typeof camera>; }, go: number, ho: number): Box {
+  function paintDevice(p: number, cams: { oldAt: ReturnType<typeof camera>; phone: ReturnType<typeof camera>; dawn: ReturnType<typeof camera>; }, go: number, ho: number): { box: Box; zoom: number } {
     const g1 = go * (1 - ho);
     const mid = Math.sin(g1 * Math.PI);
-    const from = placeBox(p < 0.5 ? cams.oldAt : cams.dawn, OLD_SCREEN);
+    const desk = p < 0.5 ? cams.oldAt : cams.dawn;
+    const from = placeBox(desk, OLD_SCREEN);
     const to = placeBox(cams.phone, PHONE_SCREEN);
     const [x, top, w, h] = from.map((v, i) => mix(v, at(to, i, v), g1));
     const y = (top ?? 0) - mid * 16;
@@ -219,7 +221,17 @@ export function createPlayer(parts: StoryParts, still = prefersReducedMotion()):
     parts.device.style.boxShadow = `0 0 ${mid * 70}px rgba(31,255,243,${mid * 0.35}), inset 0 0 ${mix(26, 0, g1)}px #000`;
     parts.glass.style.opacity = String(1 - g1);
     parts.shine.style.opacity = String(g1);
-    return [x ?? 0, y, width, height];
+    return { box: [x ?? 0, y, width, height], zoom: screenZoom(mix(desk[2], cams.phone[2], g1)) };
+  }
+
+  /** Lay the screens out at their design size and scale them onto the glass. */
+  function paintRail(p: number, zoom: number): void {
+    const cut = smooth(p, 0.515, 0.57) + smooth(p, 0.705, 0.76) + smooth(p, 0.86, 0.9);
+    // An unmeasured stage has no positive scale: leave the screens unscaled.
+    const k = zoom > 0 ? zoom : 1;
+    parts.rail.style.width = `${400 / k}%`;
+    parts.rail.style.height = `${100 / k}%`;
+    parts.rail.style.transform = `scale(${k}) translateX(${-cut * 25}%)`;
   }
 
   function paintFinger(p: number, screen: Box): void {
@@ -261,12 +273,11 @@ export function createPlayer(parts: StoryParts, still = prefersReducedMotion()):
     };
     paintPhotos(p, cams);
     const screen = paintDevice(p, cams, go, ho);
-    const cut = smooth(p, 0.515, 0.57) + smooth(p, 0.705, 0.76) + smooth(p, 0.86, 0.9);
-    parts.rail.style.transform = `translateX(${-cut * 25}%)`;
+    paintRail(p, screen.zoom);
     paintTerm(p, still);
     paintGraph(p);
     parts.sheet.style.transform = `translateY(${(1 - smooth(p, 0.785, 0.825)) * 130}%)`;
-    paintFinger(p, screen);
+    paintFinger(p, screen.box);
     parts.night.style.opacity = String(Math.max(clamp((clock - STORY_LAST_SECOND) / 1), on ? 1 - clamp(clock / 0.7) : 0));
     paintBeats(p);
     paintBar();

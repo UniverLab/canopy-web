@@ -64,19 +64,51 @@ export function sceneAt(seconds: number): number {
   return SCENE_STARTS.filter((start) => start <= seconds).length - 1;
 }
 
-/** Frame the photos: the stage's camera for a photo, breathing with zoom. */
+/** The largest breath zoom of the photos; the fit leaves room for it. */
+const MAX_BREATH = 1.06;
+/** Room kept under the phone for the foot fade. */
+const PHONE_BOTTOM_ROOM = 16;
+/** The glass height a stage too short for the fit (landscape) still gets. */
+const MIN_PHONE_HEIGHT = 160;
+/** The width in CSS pixels the phone's screen content is laid out at. */
+const SCREEN_DESIGN_WIDTH = 170;
+
+/**
+ * The unzoomed scale at which the phone's glass fills the stage's height,
+ * below the header band and above the bottom room, at the largest breath.
+ */
+export function unitScale(view: StageView): number {
+  const room = Math.max(MIN_PHONE_HEIGHT, view.height - stageTop(view) - PHONE_BOTTOM_ROOM);
+  return room / (PHONE_SCREEN[3] * MAX_BREATH);
+}
+
+/**
+ * How much the screen's content is scaled on a photo drawn at a camera scale,
+ * so the text keeps its proportion to the glass at every stage size.
+ */
+export function screenZoom(cameraScale: number): number {
+  return (cameraScale * PHONE_SCREEN[2]) / SCREEN_DESIGN_WIDTH;
+}
+
+/** Where the phone's glass top sits on the stage, below the header band. */
+function stageTop(view: StageView): number {
+  return view.low ? 150 : 200;
+}
+
+/**
+ * Frame the photos: the stage's camera for a photo, breathing with zoom. The
+ * photo, the phone and its screen scale as one group to the stage's height;
+ * the width only centres it, so narrow stages show the photo's sides fading.
+ */
 export function camera(view: StageView, phone: boolean, zoom: number): Camera {
   if (view.wide) {
     const scale = (view.height / (phone ? 1180 : 1250)) * zoom;
     return [view.width * 0.71 - 416 * scale, view.height * 0.5 - (phone ? 800 : 850) * scale, scale];
   }
-  const fit = phone
-    ? Math.min((view.height - (view.low ? 194 : 248) - 124) / 811, (view.width * 0.6) / 402)
-    : Math.min((view.height - 262 - 60) / 800, view.width / 690);
-  const scale = Math.max(view.width / 832, fit) * zoom;
+  const scale = unitScale(view) * zoom;
   const x = view.width / 2 - (phone ? 421 : 416) * scale;
-  const y = (view.low ? (phone ? 194 : 204) : phone ? 248 : 262) - (phone ? 389 : 534) * scale;
-  return [Math.min(0, Math.max(x, view.width - 832 * scale)), y, scale];
+  const y = stageTop(view) - 400 * scale;
+  return [x, y, scale];
 }
 
 /** Map a glass box in photo pixels onto the stage through a camera. */
