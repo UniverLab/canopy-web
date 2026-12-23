@@ -83,14 +83,43 @@ describe("session loading hive", () => {
     route.dispose();
   });
 
-  it("leaving the route drops the hive", async () => {
+  it("shows no status text for the first five seconds of a connect", () => {
     const { root, route } = setup();
     route.open("s1", "build");
     route.render();
+    const status = () => root.querySelector("#term-pane [role='status']")?.textContent;
+    vi.advanceTimersByTime(4999);
+    expect(status()).toBe("");
+    vi.advanceTimersByTime(1);
+    expect(status()).toBe("Attaching…");
+    route.dispose();
+  });
+
+  it("a retry shows its status text at once, even inside the first five seconds", () => {
+    const { root, route } = setup();
+    route.open("s1", "build");
+    route.render();
+    route.setLoadingStatus("retrying (2)");
+    expect(root.querySelector("#term-pane [role='status']")?.textContent).toBe("retrying (2)");
+    route.dispose();
+  });
+
+  it("leaving the route dissolves the hive, then removes it", async () => {
+    const { route } = setup();
+    route.open("s1", "build");
+    route.render();
+    // happy-dom lays nothing out: give the pane a size so the dissolve fades.
+    const pane = document.querySelector<HTMLElement>("#term-pane");
+    if (pane) {
+      pane.getBoundingClientRect = () =>
+        ({ left: 0, top: 0, right: 300, bottom: 400, width: 300, height: 400 }) as DOMRect;
+    }
     await vi.runAllTimersAsync();
-    expect(root.querySelector(".hive-loading")).not.toBeNull();
+    expect(document.querySelector(".hive-loading")).not.toBeNull();
     route.leave();
-    expect(root.querySelector(".hive-loading")).toBeNull();
+    expect(document.querySelector<HTMLElement>(".hive-loading")?.style.opacity).toBe("0");
+    vi.advanceTimersByTime(400);
+    expect(document.querySelector(".hive-loading")).toBeNull();
     route.dispose();
   });
 });

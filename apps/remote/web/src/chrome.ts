@@ -33,6 +33,8 @@ export interface TopbarState {
   showInstall?: boolean;
   /** The host-metrics strip markup; "" until the first frame lands. */
   metricsStrip?: string;
+  /** The gear carries a small mark until settings is opened once. */
+  gearMark?: boolean;
 }
 
 /** The Forget confirmation: keys go, pairing goes, the sign-out follows. */
@@ -47,6 +49,16 @@ export function signOutErrorHtml(error: string | null, id: string): string {
 /** The fixed Install app entry at the menu's top; the shell decides rest. */
 export function renderInstallMenuButton(): string {
   return `<button type="button" id="install-menu"><span>Install app</span></button>`;
+}
+
+/** The gear opens the settings view; its mark asks once for notifications. */
+export function gearHtml(mark: boolean): string {
+  return (
+    `<button type="button" id="settings-open" class="gear" aria-label="Settings">` +
+    `${icon("settings")}` +
+    (mark ? `<span class="gear-mark" aria-hidden="true"></span>` : "") +
+    `</button>`
+  );
 }
 
 function accountHtml(login: string, signOutError: string | null, open: boolean, showInstall: boolean): string {
@@ -83,7 +95,10 @@ export function renderTopbar(state: TopbarState): string {
     `<div class="fondo" id="fondo" aria-hidden="true"></div>` +
     `<div class="topbar-inner">` +
     `<button type="button" id="brand-home" class="brand-home" aria-label="Canopy remote, home">${renderRemoteHomeBanner()}</button>` +
-    (state.login === null ? "" : accountHtml(state.login, state.signOutError, state.accountOpen, state.showInstall === true)) +
+    (state.login === null
+      ? ""
+      : gearHtml(state.gearMark === true) +
+        accountHtml(state.login, state.signOutError, state.accountOpen, state.showInstall === true)) +
     host +
     disconnect +
     (state.metricsStrip ?? "") +

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-// The sessions home's status/config card: the connected host and its state,
-// the sign-in hint and the app version sit above the session list — one
-// compact card at phone and desktop widths, with no sideways scroll.
+// The sessions home starts with New session and the session list: the
+// connected computer's card moved to the settings view, so the home carries
+// no card and no notification row. The home keeps no sideways scroll and
+// the dark contrast under a light OS preference.
 import { expect, test } from "@playwright/test";
 
 async function horizontalOverflow(page: import("@playwright/test").Page): Promise<number> {
@@ -15,33 +16,28 @@ for (const viewport of [
   { label: "390x844", width: 390, height: 844 },
   { label: "1280x800", width: 1280, height: 800 },
 ] as const) {
-  test(`shows the host status above the session list at ${viewport.label}`, async ({ page }) => {
+  test(`the home starts with the session list and no computer card at ${viewport.label}`, async ({
+    page,
+  }) => {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     await page.goto("/fake.html");
     await expect(page.locator('[data-session="smoke"]')).toBeVisible();
-    const section = page.locator("#host-status");
-    await expect(section).toBeVisible();
-    await expect(section).toContainText("smoke host");
-    await expect(section).toContainText("online");
-    await expect(section).toContainText("sign-in lasts 30 days");
-    await expect(section).toContainText("Remote app v");
-    // Above the session list, compact — three rows max on a phone.
-    const order = await page.evaluate(() => {
-      const card = document.querySelector("#host-status")?.getBoundingClientRect();
-      const list = document.querySelector("#session-list")?.getBoundingClientRect();
-      return {
-        cardBottom: card?.bottom ?? -1,
-        listTop: list?.top ?? -1,
-        cardHeight: (card?.bottom ?? 0) - (card?.top ?? 0),
-      };
-    });
-    expect(order.cardBottom).toBeLessThanOrEqual(order.listTop + 1);
-    expect(order.cardHeight).toBeLessThan(260);
-    // Tapping the host row keeps the session list up, never a connection.
-    await section.locator("#host-status-open").click();
     await expect(page.locator("#session-list")).toBeVisible();
-    expect(page.url()).toContain("/fake.html");
+    // Gone from the home: the card, the notification row, the install banner.
+    await expect(page.locator("#host-status")).toHaveCount(0);
+    await expect(page.locator(".push-row")).toHaveCount(0);
+    await expect(page.locator(".install-banner")).toHaveCount(0);
+    // The connected computer's state is in the settings view instead.
+    await page.locator("#settings-open").click();
+    await expect(page.locator("#settings-view")).toBeVisible();
+    await expect(page.locator(".settings-name")).toContainText("smoke host");
+    await expect(page.locator(".settings-state")).toContainText("online");
+    await expect(page.locator(".settings-signin")).toContainText("sign-in lasts 30 days");
+    await expect(page.locator(".settings-version")).toContainText("Remote app v");
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
+    // Back closes settings and returns to the session list.
+    await page.locator("#settings-back").click();
+    await expect(page.locator("#session-list")).toBeVisible();
   });
 
   test(`keeps the dark home contrast under a light scheme at ${viewport.label}`, async ({
@@ -51,7 +47,6 @@ for (const viewport of [
     // The app is dark-only: a light OS preference must not wash the home.
     await page.emulateMedia({ colorScheme: "light" });
     await page.goto("/fake.html");
-    await expect(page.locator("#host-status")).toBeVisible();
     await expect(page.locator("#session-list")).toBeVisible();
     // Body text on the home background clears the 7:1 floor.
     const contrast = await page.evaluate((): number => {

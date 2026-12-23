@@ -964,7 +964,7 @@ describe("live room", () => {
       from: `h:${OTHER_HOST_ID}`,
       body: { t: "answer" },
     });
-  });
+  }, 30_000); // a cold real object under the full suite's load exceeds the 5 s default
 
   it("refuses the 9th device on the real object", async () => {
     const namespace = (env as unknown as Env).USER_ROOM;

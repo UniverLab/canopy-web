@@ -64,26 +64,14 @@
   width: 436px;
 }
 
-/* Centered column wrapper for the remote header banner: the Canopy SVG
- * and the left-aligned "remote" tag underneath share the SVG's width. */
+/* Centered column wrapper for the remote header banner: the Canopy SVG,
+ * which also draws the pixel word "remote", sets the column's width. */
 .brand-banner-col {
   display: flex;
   flex-direction: column;
   align-items: stretch;
   max-width: 100%;
   margin-inline: auto;
-}
-
-.brand-remote-tag {
-  font-family: var(--font-display);
-  font-weight: 400;
-  letter-spacing: normal;
-  font-size: clamp(0.95rem, 2.6vw, 1.15rem);
-  line-height: 1.1;
-  margin: 0.25rem 0 0;
-  color: var(--surface-ink);
-  text-align: left;
-  align-self: flex-start;
 }
 
 /* The eleven lines' ink lives in `fill` attributes on the SVG groups

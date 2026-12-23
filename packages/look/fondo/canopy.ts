@@ -20,7 +20,7 @@ export const DRAW_MS = 33;
 export const BLUR_DOWN = 4;
 const BIRTH = 0.8;
 const HALO = 0.5;
-const COMB_ALPHA = 0.035;
+export const COMB_ALPHA = 0.035;
 const REVIVE_IDLE = 4000;
 const REVIVE_GAP = 3000;
 // The header mount's own mask stays as it was: a hole in the middle for

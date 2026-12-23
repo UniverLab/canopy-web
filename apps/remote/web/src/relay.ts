@@ -114,8 +114,10 @@ export function parseHostsList(body: unknown): OnlineHost[] | null {
 export class RelaySocket {
   private ws: WebSocket | null = null;
   private pending: Promise<void> | null = null;
+  private cancelPending: (() => void) | null = null;
   private readonly frameHandlers = new Set<(frame: RelayFrame) => void>();
   private readonly closeHandlers = new Set<(ev: CloseEvent) => void>();
+  private readonly openHandlers = new Set<() => void>();
 
   constructor(
     private readonly url: string,
@@ -145,6 +147,13 @@ export class RelaySocket {
     };
   }
 
+  onOpen(handler: () => void): () => void {
+    this.openHandlers.add(handler);
+    return () => {
+      this.openHandlers.delete(handler);
+    };
+  }
+
   // Idempotent: resolves at once when already open, joins a pending attempt.
   // A socket that neither opens nor closes (a suspended phone radio) must
   // not hang forever: the timeout closes it and rejects, so the caller's
@@ -156,20 +165,29 @@ export class RelaySocket {
     if (this.pending) {
       return this.pending;
     }
-    this.pending = new Promise<void>((resolve, reject) => {
+    const attempt: Promise<void> = new Promise<void>((resolve, reject) => {
       let settled = false;
       const ws = this.createWs(this.url);
       this.ws = ws;
+      let cancel: (() => void) | null = null;
       const settle = (fn: () => void) => {
         if (settled) {
           return;
         }
         settled = true;
         clearTimeout(timer);
+        if (this.cancelPending === cancel) {
+          this.cancelPending = null;
+        }
         fn();
       };
+      cancel = () => settle(() => reject(new Error("Could not reach the relay")));
+      this.cancelPending = cancel;
       const timer = setTimeout(() => {
         settle(() => {
+          if (this.ws === ws) {
+            this.ws = null;
+          }
           try {
             ws.close();
           } catch {
@@ -179,7 +197,15 @@ export class RelaySocket {
         });
       }, OPEN_TIMEOUT_MS);
       ws.onopen = () => {
-        settle(() => resolve());
+        if (this.ws !== ws) {
+          return;
+        }
+        settle(() => {
+          resolve();
+          for (const handler of this.openHandlers) {
+            handler();
+          }
+        });
       };
       // An error never settles: the close that always follows it carries
       // the code the failure message is mapped from.
@@ -187,15 +213,23 @@ export class RelaySocket {
         // Settled by the close below.
       };
       ws.onclose = (ev) => {
-        if (this.ws === ws) {
+        const current = this.ws === ws;
+        if (current) {
           this.ws = null;
         }
         settle(() => reject(new Error(relayCloseMessage(ev.code))));
-        for (const handler of this.closeHandlers) {
-          handler(ev);
+        // A replaced socket's late close must not disturb the current
+        // one — except the sign-in expiry, which the page signs out on.
+        if (current || ev.code === SESSION_EXPIRED_CLOSE_CODE) {
+          for (const handler of this.closeHandlers) {
+            handler(ev);
+          }
         }
       };
       ws.onmessage = (ev: MessageEvent) => {
+        if (this.ws !== ws) {
+          return;
+        }
         const frame = parseFrame(ev.data);
         if (frame) {
           for (const handler of this.frameHandlers) {
@@ -203,10 +237,21 @@ export class RelaySocket {
           }
         }
       };
-    }).finally(() => {
-      this.pending = null;
     });
-    return this.pending;
+    this.pending = attempt;
+    // A close() between attempts clears the slot itself; only clear when
+    // this attempt is still the current one. The derived promise is
+    // swallowed: callers observe `attempt` itself.
+    void attempt
+      .finally(() => {
+        if (this.pending === attempt) {
+          this.pending = null;
+        }
+      })
+      .catch(() => {
+        // Callers observe `attempt` itself; this only clears the slot.
+      });
+    return attempt;
   }
 
   send(to: string, body: unknown): void {
@@ -226,7 +271,15 @@ export class RelaySocket {
   }
 
   close(): void {
-    this.ws?.close();
+    const ws = this.ws;
+    const cancel = this.cancelPending;
     this.ws = null;
+    this.pending = null;
+    this.cancelPending = null;
+    // Reject the in-flight attempt first; the socket's own close below
+    // then arrives on a stale socket and stays silent (unless 4401), so
+    // the next connect() opens a fresh socket undisturbed.
+    cancel?.();
+    ws?.close();
   }
 }

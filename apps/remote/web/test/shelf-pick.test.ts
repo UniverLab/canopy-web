@@ -7,6 +7,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { createShell } from "../src/app.js";
 import type { Shell, ShellCallbacks } from "../src/app.js";
+import { icon } from "../src/icons-dom.js";
 import type { SessionItem, ShelfItem } from "../src/protocol.js";
 import { ShelfController } from "../src/shelf-controller.js";
 import { SessionStore } from "../src/sessions.js";
@@ -149,6 +150,14 @@ describe("attach from the shelf", () => {
     h.shell.showSession("s1", "build");
     expect(h.root.querySelector("#term-attach")).not.toBeNull();
     expect(h.root.querySelector("#term-attach-shelf")).not.toBeNull();
+    // Attach from shelf wears the box icon, unlike the Files tab's folder.
+    const boxSlot = document.createElement("span");
+    boxSlot.innerHTML = icon("box");
+    const folderSlot = document.createElement("span");
+    folderSlot.innerHTML = icon("folder");
+    expect(h.root.querySelector("#term-attach-shelf svg")?.outerHTML).toBe(boxSlot.innerHTML);
+    expect(h.root.querySelector("#term-attach-shelf svg")?.outerHTML).not.toBe(folderSlot.innerHTML);
+    expect(h.root.querySelector("#pane-tab-files .tab-icon svg")?.outerHTML).toBe(folderSlot.innerHTML);
 
     // FEAT-28's landed path: an upload finishes and its chip types.
     const path = "/home/u/demo/notes.txt";
@@ -228,13 +237,14 @@ describe("attach from the shelf", () => {
 
     const before = h.sent.length;
     h.root.querySelector<HTMLButtonElement>("#term-attach-shelf")?.click();
-    const titles = [...h.root.querySelectorAll(".shelf-cell")].map((cell) =>
+    // The picker is the flat sheet: scope to it, not the Files page grid.
+    const titles = [...h.root.querySelectorAll(".shelf-pick .shelf-cell")].map((cell) =>
       cell.getAttribute("title"),
     );
     // The first copy of a duplicate wins, oldest first, in one flat list.
     expect(titles).toEqual(["a.png", "b.png", "host.png", "dup-s1.png"]);
-    expect(h.root.querySelectorAll(".shelf-section-title")).toHaveLength(0);
-    expect(h.root.querySelectorAll(".shelf-download")).toHaveLength(0);
+    expect(h.root.querySelectorAll(".shelf-pick .shelf-section-title")).toHaveLength(0);
+    expect(h.root.querySelectorAll(".shelf-pick .shelf-download")).toHaveLength(0);
     // The cell keeps the sheet's caption and `from · age` meta.
     expect(h.root.querySelector(".shelf-cell .shelf-meta")?.textContent).toContain("muse");
     expect(h.sent.slice(before).filter((frame) => frame.t === "shelf_get")).toEqual([]);

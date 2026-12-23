@@ -3,7 +3,7 @@
 // footer: the sessions home (both tabs), the graph and SysInfo views, and
 // the guest list and session. The footer sits at the end of the scroll — after the
 // main in the DOM and below it on the page — so it never overlays the
-// terminal, the key bar, the size row or the session list, and the
+// terminal, the key bar or the session list, and the
 // terminal keeps its size. Phone assertions run at 390 px, the reference
 // width, with no sideways scroll.
 import { expect, test, type Page } from "@playwright/test";
@@ -70,22 +70,20 @@ test("leaves the session full screen: no header, no footer at 390x844", async ({
   await expect.poll(() => terminalText(page)).toContain("hello from the host");
   await expect(page.locator("#term-pane .xterm-screen")).toBeVisible();
   // The key bar is hidden under a fine pointer by default: show it so its
-  // box sits in the terminal → key bar → size row order below.
+  // box sits in the terminal → key bar order below.
   if (!(await page.locator("#keybar").isVisible())) {
     await page.locator("#term-keys").click();
   }
   // Full screen: neither the header nor the footer renders in a session.
   await expect(page.locator(".topbar")).toHaveCount(0);
   await expect(page.locator("#app > footer.look-colophon")).toHaveCount(0);
-  // Top to bottom: terminal, key bar, size row — nothing overlays any of
-  // them, the terminal keeps its height, and the view fills the viewport.
-  const [term, keys, size] = await vboxes(page, ["#term-pane", "#keybar", ".term-size"]);
+  // Top to bottom: terminal, key bar — nothing overlays either of them,
+  // the terminal keeps its height, and the view fills the viewport.
+  const [term, keys] = await vboxes(page, ["#term-pane", "#keybar"]);
   const view = await page.locator("main.session-view").boundingBox();
   expect(term).not.toBeNull();
   expect(keys).not.toBeNull();
-  expect(size).not.toBeNull();
   expect(term!.bottom).toBeLessThanOrEqual(keys!.top + 1);
-  expect(keys!.bottom).toBeLessThanOrEqual(size!.top + 1);
   expect(term!.bottom - term!.top).toBeGreaterThan(200);
   expect(view).not.toBeNull();
   expect(Math.abs((view?.height ?? 0) - 844)).toBeLessThanOrEqual(2);

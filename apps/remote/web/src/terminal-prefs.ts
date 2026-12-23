@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Per-device terminal preferences. The key bar is shown on touch by default
 // and hidden under a fine pointer; a tap on the Keys switch remembers the
-// choice. The terminal width is per session: each session remembers the
-// slider's columns on this device. Every storage access is guarded: Safari
+// choice. The terminal width is per session: each session remembers its
+// columns on this device. Every storage access is guarded: Safari
 // private mode and embedded webviews throw on localStorage, and a terminal
 // must still open without it.
 
@@ -61,7 +61,7 @@ export function writeKeyBarVisible(value: boolean): void {
 
 export const CONTROL_WIDTH_KEY_PREFIX = "canopy.remote.term.controlWidth.";
 export const CONTROL_WIDTH_STEP = 5;
-/** The slider width on a phone with nothing remembered yet. */
+/** The width on a phone with nothing remembered yet. */
 export const PHONE_DEFAULT_COLS = 40;
 
 export function controlWidthKey(sessionId: string): string {
@@ -69,11 +69,11 @@ export function controlWidthKey(sessionId: string): string {
 }
 
 /**
- * The remembered slider width in columns, or null when never set. A stored
- * value outside the slider's range clamps into it and snaps to the slider
- * step, so an old stop still lands on the slider; only an unparseable
- * value reads null. The range is the phone's 40..120 unless the caller
- * passes a wide screen's higher maximum.
+ * The remembered width in columns, or null when never set. A stored value
+ * outside the owned range clamps into it and snaps to the width step, so
+ * an old stop still lands on a step; only an unparseable value reads
+ * null. The range is the phone's 40..120 unless the caller passes a wide
+ * screen's higher maximum.
  */
 export function readControlWidth(sessionId: string, maxCols = OWNED_MAX_COLS): number | null {
   try {

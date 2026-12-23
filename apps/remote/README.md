@@ -8,33 +8,29 @@ ends (see its own README).
 
 ## Before signing in
 
-Opening `remote.univerlab.org` while signed out shows a four-act product
-page with live, local previews of **Sessions**, **Graphs**, **Shelf**,
-and **Push** — no sign-in, WebSocket, or host connection required:
+Opening `remote.univerlab.org` while signed out shows one story that plays
+by itself, about 33 seconds, then repeats: a single live terminal screen
+moves from an old computer at night to a phone in the street, a bus and a
+kitchen, and back to the desk at dawn, while six short scenes play beside
+it. No sign-in, WebSocket, or host connection is needed to watch it.
 
-- **Sessions** replays simulated **Run tests** and **Inspect diff** output
-  in the terminal log.
-- **Graphs** lets you select `spec`, `build`, or `verify` on the graph
-  overlay to read a one-line fixture summary for that step.
-- **Shelf** opens inline previews for `08-remote-mcp.spec.md` (rendered
-  as markdown), `diff.patch`, and `status-check.log`.
-- **Push** offers a simulated `Gate ready: verify` signal with **Approve**
-  (which toggles to **Reset gate** and marks it `Approved`) and **Inspect**.
+The header, the story, the sign-in button, a pause/play button and a
+six-segment scene bar all fit the first screen, so nothing needs
+scrolling on a phone. The photo, the phone and the screen on it scale
+together with the height of the story, so a short phone shows a smaller, but
+whole, scene. A tap
+on a segment, a horizontal swipe over the story, or the left and right
+arrow keys changes scene; vertical scrolling still works when the finger
+starts on the story. The story stops while it is out of view or the tab is
+hidden, and carries on where it stopped.
 
-Both **Sign in with GitHub** actions start the normal GitHub sign-in
-flow; the hero button is styled as the primary bordered control (no
-accent fill) alongside the underlined **Explore the demo** link, and the
-closing scene keeps the privacy and 30-day session cookie note. When a
-session expires, the notice appears right above the first **Sign in with
-GitHub** action. **Explore the demo** jumps straight to the **Sessions**
-preview. A one-line headline ("Canopy remote: your machine in any
-browser") sits at the top of the opening copy above the fold on phones
-and desktops. On wide desktops (from 1280 px) the
-**Sessions** preview sits inside the drawn terminal screen; on narrower
-widths it stacks below the artwork (and on phones the copy and controls
-stack below the artwork too). With reduced motion enabled, simulated
-terminal output appears at once and the moving graph indicator stays
-hidden.
+**Sign in with GitHub** stays visible during the whole story and starts the
+normal GitHub sign-in flow, as does the second button in the section
+**Nothing to open on your network.** below it, which lists three facts and
+keeps the privacy and 30-day session cookie note. When a session expires,
+the notice appears right above the first sign-in button. With reduced
+motion enabled, the story starts paused on its first scene and the scene
+bar shows each scene as a still image.
 
 ## Working in a session
 
@@ -43,37 +39,53 @@ is open and return on Home. The hamburger at the top-left opens the session
 menu — the host's sessions with the current one marked, a New session entry,
 and Home back to the session list. Choosing a session switches to it without
 reloading; a failed or retrying connection still shows as a one-line strip
-above the session bar. Escape or a tap outside closes the menu.
+above the terminal. Escape or a tap outside closes the menu.
 
 While a session is still attaching, the terminal pane shows a dark
-honeycomb instead of a spinner: tapping or dragging it sends light ripples
-across the cells, and the real connection state sits as a small quiet line
-at the bottom-left.
+honeycomb instead of a spinner. It opens from the last touch (or from the
+centre) and, as soon as the terminal has its first screen, fades into the
+terminal within about a third of a second. Tapping or dragging it sends light
+ripples across the cells, and keys can be typed at once: the honeycomb never
+holds back the terminal. The connection state appears as a small quiet line
+at the bottom-left only after five seconds of waiting, and at once while a
+retry is under way. With reduced motion the honeycomb stays still and the
+change is a plain fade.
 
 A sideways swipe (at least 60 px, quick and mostly horizontal) moves
-between the session and its host's graphs list without reloading; the
-edge handle and the Session/Graphs tabs offer the same switch, and only
-the visible session stays attached. Swipes starting in the terminal or
-a text field are ignored, so scrolling never switches panes. The first
-visit shows a one-time "Swipe to graphs" hint until the first swipe or
-Skip. The hint sits in its own row and never covers the session title,
-its buttons, or the size row. Escape or the back button returns to the
-previous pane.
+between the session, its host's graphs list and the files page without
+reloading; the pane follows the finger past a short lock and springs
+back when the swipe is abandoned (or returns at once with reduced
+motion). The Session/Graphs/Files tabs in the shared header row offer
+the same switch, and only the visible session stays attached. Returning
+to the session keeps its terminal mounted, showing the last screen at
+once until the fresh state replaces it. Touch swipes may start on the
+terminal, while mouse drags there stay text selection and swipes
+starting in a text field are ignored. Vertical scrolls, text selection,
+multi-touch gestures, pinch-zoom, and sideways pans of a wide terminal
+win over the swipe. On a touch screen the first visit shows a one-time
+swipe tutorial: a hand sweeping right to left and the line "Swipe left to
+open graphs", shown inside the terminal area so it covers neither the
+icon row nor the key bar. A tap closes it, a leftward
+swipe closes it and opens graphs, and Escape closes it. It shows again
+after Settings → "Show the swipe tip again". Escape or the back button
+returns straight to the session.
 
-The key bar under the terminal carries what a phone keyboard lacks: Esc,
-Tab, Shift, and Ctrl on the left, and the arrows in an inverted T with
-Backspace, Enter, and Paste on the right. On narrow phones (up to 639 px
-wide), Paste stacks its icon above its two-word label so every key stays
-whole and tappable inside the screen from 360 px without clipping or
-sideways scrolling. Ctrl and Shift are one-shot
-modifiers: a tap arms the key and opens the keyboard, the
+The key bar under the terminal carries what a phone keyboard lacks in two
+rows of five keys: Esc, Tab, Backspace, up, and Enter on the first row;
+Shift, Ctrl, left, down, and right on the second. Every key keeps a 44 px
+touch target inside the screen from 360 px wide without sideways scrolling,
+freeing the third row's height for the terminal. Ctrl and Shift are
+one-shot modifiers: a tap arms the key and opens the keyboard, the
 next key goes out with it, and a second tap disarms it. On a phone, only
 Ctrl, Shift, and a tap on the terminal pane open the keyboard; other bar keys
 keep a dismissed keyboard closed, and you can always reopen it with Ctrl,
 Shift, or a pane tap. While the keyboard is up the session view follows it:
 the terminal and the key bar stay above it and the pane keeps its last rows in
-view, with the session bar, terminal controls, size row, and first-run
-hint stepping aside.
+view, with the header row and terminal controls stepping aside.
+
+On phones (up to 639 px wide), the toolbar row above the key bar shows
+every tool as an icon-only 44 px-tall button that fits across 360 px
+without sliding the row; pressing or focusing a tool reveals its name.
 
 **Quick input** is a one-line native text area above the key bar, open on
 phones and behind the Quick toggle on wide screens: type (or dictate with
@@ -85,13 +97,13 @@ peer over the session channel to the host's own transcription, and the
 returned text lands in the text area for review — never straight into the
 session. Guests never see the Mic.
 
-**Paste text** reads the clipboard and types it into the session with nothing
-submitted, so you can review it before pressing Enter. Pasted text with line
-breaks goes out wrapped while the session has bracketed paste on, and asks
-first otherwise. When the browser refuses clipboard access the key opens a
-one-field box to paste into by hand. Pasting into the terminal with the
-system gesture or `Ctrl+V` works the same way, while image pastes still
-start an upload as before.
+**Paste text** (the icon beside Copy) reads the clipboard and types it into
+the session with nothing submitted, so you can review it before pressing
+Enter. Pasted text with line breaks goes out wrapped while the session has
+bracketed paste on, and asks first otherwise. When the browser refuses
+clipboard access the button opens a one-field box to paste into by hand.
+Pasting into the terminal with the system gesture or `Ctrl+V` works the
+same way, while image pastes still start an upload as before.
 
 **Copy** opens the terminal's text in a sheet where the phone's own long-press
 selection works, with Copy selection and Copy all. With a mouse, drag over the
@@ -104,22 +116,21 @@ first tap arms a "Close?" confirm for a few seconds, the second sends
 closed" note. A host refusal shows its message beside the title and the
 button re-arms.
 
-**Size** controls the terminal width from this device: the size row below
-the key bar holds a Size slider (40 to 120 columns in steps of 5, 40 by
-default on a phone and the fitted columns on a wide screen, with min/max
-ends, while rows stay fitted to the panel) that sets
-the width and a readout naming the cols x rows in effect. On a wide screen
-the slider runs to the columns that fit the panel when those exceed 120. Opening a session
-sends its current width at once, and a rotation, the keyboard,
-or fullscreen re-sends the refitted rows; leaving the session sends
-`resize_release`. The width is remembered per session on that device. When
-another client resizes the session, this device follows in place
-and takes its own size back on the next tap, key, button press, or slider
-move. Guests never send a size: they follow the host's with no slider.
-
-**Resize** (`+`, `−`) steps the PTY width by 10 columns inside the
-40-to-120 range (rows stay fitted to the panel) and asks the host for the
-new size at once, so text stays legible on a phone with no pinch-zooming.
+**Resize** (`+`, `−`) controls the terminal width from this device: `+`
+shows fewer columns so the text is larger, and `−` shows more columns so
+the text is smaller. Each press steps the width by 10 columns inside the
+40-to-120 range on a phone (or up to the columns that fit the panel on a
+wide screen when those exceed 120), starting at 40 by default on a phone
+and the fitted columns on a wide screen, while rows stay fitted to the
+panel. At either end the button that can do nothing more is disabled.
+For screen readers each button is named by what it does to the text:
+`+` is "Show larger text" and `−` is "Show smaller text".
+Opening a session sends its current width at once, and a rotation, the
+keyboard, or fullscreen re-sends the refitted rows; leaving the session
+sends `resize_release`. The width is remembered per session on that
+device. When another client resizes the session, this device follows in
+place and takes its own size back on the next tap, key, or button press.
+Guests never send a size: they follow the host's with no resize buttons.
 While following output, resizing, reconnecting, or opening and closing
 the phone keyboard keeps the terminal's last row in view.
 
@@ -153,12 +164,21 @@ without a session id is refused everywhere the relay checks sessions, the
 same way an expired one is, so the browser returns to sign-in.
 
 When a connection needs the relay's TURN server, the issued credentials last
-four hours. The browser keeps them in memory and reuses them for
-reconnects and new connections while at least half of that lifetime remains,
-so reconnects do not spend another grant from the hourly limit; a page
-reload in the same tab reuses the same credential. It discards
-them on sign-out, session expiry, an ended or refused session, or a change
-of account or host.
+four hours. The browser keeps them in memory and in the tab's `sessionStorage`
+and reuses them for reconnects and new connections while at least half of
+that lifetime remains, so reconnects and reloads of the same tab do not
+spend another grant from the hourly limit. They are never written to logs or
+to long-lived storage, and they are dropped when the tab closes, on sign-out,
+on session expiry, when a session ends or is refused, or on a change of
+account or host.
+
+The relay also revokes them at once, so they stop working before they
+expire, when the session signs out, when its guest is dropped from the
+host's allow list, or when the host removes the device that asked for
+them. Only the caller's own credentials can be revoked this way: other
+sessions and devices of the account keep theirs. If the revocation fails,
+the sign-out or removal still goes through and the credential simply
+expires on its own.
 
 The relay also caps TURN credentials per UTC day: 200 in total across the
 whole service and 40 per account. When either cap is hit the browser still
@@ -193,27 +213,40 @@ and `?resume=error` refuses the request.
 
 ## Files
 
-The **Files** sheet lists the host's and every session's files as one
-union oldest first, like a chat, and opening it jumps to the newest file.
-Terminal sessions contribute none of their files to the union. New
-arrivals badge the union row and the session bar until the sheet is
-opened, which clears the badge. A List/Mosaic switch above the grid
-changes the layout and the choice is remembered on the device. Small
+The **Files** tab lists the host's and every session's files as one
+union oldest first, like a chat — on the home screen beside Sessions
+and Graphs, and inside a session as the third pane. Terminal sessions
+contribute none of their files to the union. New arrivals badge the
+Files tab until it is shown, which clears the badge. A List/Mosaic switch above the grid
+changes the layout and the choice is remembered on the device. An **Upload** button above the grid sends files to the host — or to the open session from its Files pane — on hosts that speak `shelf_upload`. Small
 files (256 KiB or less) are fetched ahead so their previews are local;
 larger images load as their cells come into view, and other larger files
 download when opened or when Download is tapped. A reconnect re-asks for
-downloads still in flight, so they resume instead of stalling. A failed upload offers **Retry** beside its
+downloads still in flight and continues each from the first part it is
+missing, keeping the parts already received. A file that changed on the
+shelf (its name, type, size or creation time) downloads from the start,
+and so does a host that answers from the first part again. A failed upload offers **Retry** beside its
 dismiss, re-sending without reselecting the file, and files dropped
-together get unique names (`a.txt`, `a (2).txt`). The viewer plays videos
-and audio with the native controls, animates GIFs, renders markdown as
-formatted text (links open in a new tab), and shows HTML pages sandboxed
-with no scripts; a file the browser cannot play or read falls back to a
-download card. Download and Delete stay available for every file, and
-swiping or using the arrow keys steps through the files in list order.
+together get unique names (`a.txt`, `a (2).txt`). Each file is titled
+with its own name in every shelf list and the viewer, wrapped in full so
+files sharing a caption or differing only at the end stay distinguishable.
+When a file has a caption, it appears below the name as a quieter
+secondary line (not shown when empty or blank). Thumbnail and viewer
+images use the file name as their alternative text. The viewer plays videos (centered and fitted inside the stage without
+scrolling) and audio with the native controls, animates GIFs, renders
+markdown as formatted text (links open in a new tab), and shows HTML
+pages sandboxed with no scripts; PDFs show their pages one below the
+other, fitted to the width, with the current page and the total shown,
+pinch and double-tap zoom, and scrolling to move around a zoomed page
+(links inside a PDF do nothing); a file the browser cannot play or read,
+or a PDF that is damaged or needs a password, falls back to a download
+card with the reason.
+Download and Delete stay available for every file, and swiping or using
+the arrow keys steps through the files in list order.
 
 ## Watching graphs
 
-The home screen switches between **Sessions** and **Graphs**. Graphs lists
+The home screen switches between three tabs — **Sessions**, **Graphs** and **Files** — and remembers the open one on the device across reloads. The Files tab shows the files page described below and carries the unseen-files count; when the host offers no files (guests never get any) the tab is hidden. Graphs lists
 every graph running on the machine — name, status, `done/total` with a
 progress bar that follows the running spec through the graph's nodes,
 the current spec and the workdir — refreshed when shown and
@@ -246,28 +279,27 @@ view, the running one advancing every 2 seconds.
 
 ## Notifications
 
-The sessions home carries a **Notifications** row for a host that speaks
-`push`. Turning it on asks the browser's permission, fetches the host's
+The signed-in header carries a gear: **Settings** opens the settings view
+at its own address, so the phone's back button closes it. The view holds the
+**Notifications** row for a host that speaks `push`, the connected
+computer's name and state, how long the sign-in lasts, the app version and,
+while the app is not installed, an **Install app** button. Turning
+notifications on asks the browser's permission, fetches the host's
 key, subscribes, and hands the subscription to the host; turning it off
 unsubscribes and tells the host to forget this browser. Each host holds
 its own subscription, so one host never silences another. A tap on a
 graph notification opens the graph after sign-in and the connection; a
 notification the page cannot read appears as a generic Canopy notification.
 On an iPhone or iPad the row instead explains that notifications need
-the app on the home screen, with the steps. Installing the app lives in
-the separate install notice above the session list and in the header
-account menu, and once installed no install hint appears. When the browser blocked the permission
-the row says so and how to allow it. Guests
-see no row. Signing out removes every push subscription of the browser.
+the app on the home screen, with the steps. When the browser blocked the
+permission the row says so and how to allow it. Guests see no gear and no
+row. Signing out removes every push subscription of the browser.
 
-Above the session list, a signed-in owner also sees a
-short install notice with a **Not now** dismiss button,
-whatever version the host has: where the browser offers
-installation it carries an **Install app** button opening the browser's own
-install dialog, while on an iPhone or iPad the button opens a sheet with
-the home-screen steps and a **Close** button. The
-notice never appears once the page runs as the installed app, while a
-session is open, or after it was dismissed twice on that browser.
+Until settings is opened once, and while notifications are off or blocked
+for the host, the gear carries a small mark. The sessions home
+itself starts with New session and the session list: it carries no
+notification row, no install notice and no computer card.
+Settings works offline with what the browser already knows.
 
 The header account menu carries a fixed **Install app** entry (above
 **Sign out**) on every signed-in screen where the menu exists —
@@ -275,18 +307,16 @@ sessions, hosts, pair, graphs, and metrics — for as long as the page is
 not installed and the browser offers installation (or the device is an
 iPhone or iPad, where it opens the same home-screen steps sheet). In
 browsers that offer no way to install, the entry is hidden. It shares
-the notice's install prompt, so there is only one prompt to accept;
-dismissing or muting the notice never hides it, and it disappears
-without a reload once the app is installed or detected as installed. It
+the settings view's install prompt, so there is only one prompt to accept,
+and it disappears without a reload once the app is installed or detected
+as installed. It
 never appears on the sign-in screen, in the guest view, or over an open
 session.
 
-Above the session list, a **Host status** card names the connected host
-and its state (online, offline, or sign-in expired), the sign-in hint,
-and the remote app version. Tapping the host row scrolls to the session
-list below; the card never connects by itself. A host whose sign-in
-expired instead names the fix — run `canopy remote login` on the host —
-with a **Copy** button, and is never offered for connection.
+The connected host's badge in the header names its state. When the host's
+sign-in expired, the sessions home says so above the session list: the fix
+is to run `canopy remote login` on the host, with a **Copy** button. That
+host is never offered for connection.
 
 When an agent needs input or finishes, its row in the session list
 carries a dot badge plus a one-line `title — body` entry ("Needs your
@@ -309,6 +339,16 @@ persist in `localStorage` under a 1 MiB FIFO cap
 (`canopy.remote.offline-shelf.v1`), so cached shelf items remain readable
 after an offline reload and reconcile with the host shelf on reconnect
 without overwriting prompt drafts.
+
+Downloaded shelf files (images, videos, PDFs and other large files) are
+also kept on the device in IndexedDB (`canopy-remote-shelf`), capped at
+256 MiB with the oldest copy evicted first. A stored copy opens after a
+reload without a new transfer, also offline, only while its name, type
+and size match the file the shelf lists. Copies are kept apart per
+signed-in user and host; a removed file or an ended session removes its
+copies, and a sign-out (or Forget, which signs out) removes the signed-in
+user's copies on every host. A browser that refuses storage keeps working
+from the network as before.
 
 ## Guests
 
@@ -335,10 +375,12 @@ the page says so and asks again. Each code opens the door once, so a
 guest whose relay socket closes after joining needs a fresh invite.
 Logging out or letting that session expire also closes the guest's open
 relay sockets (other sessions of the same account and other accounts
-stay connected). Each host of an owner keeps its own guest list and
-invites: an invite admits a guest only to that host (one socket per
-login per host), and revoking trust or publishing an empty list on one
-host leaves another host's guests and invites untouched.
+stay connected), and it revokes the TURN credentials issued to that
+session. Dropping a guest from a host's allow list revokes the TURN
+credentials of that guest's sessions the same way. Each host of an owner
+keeps its own guest list and invites: an invite admits a guest only to
+that host (one socket per login per host), and revoking trust or publishing
+an empty list on one host leaves another host's guests and invites untouched.
 If the host never answers the offer — nothing back within 20 seconds,
 or an answer the page cannot read — the page leaves the loading screen,
 says the host did not answer, and offers a Try again button that sends
@@ -348,5 +390,5 @@ Against the fake host, `/fake.html?screen=guest` starts connected,
 first code.
 
 A guest the host leaves watch-only stays on the session with no key bar
-and no prompt builder: typing, the Paste key and sends are dropped for
+and no prompt builder: typing, the Paste button and sends are dropped for
 that session.

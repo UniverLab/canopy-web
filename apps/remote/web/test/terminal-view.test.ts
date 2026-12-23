@@ -205,7 +205,7 @@ describe("owned size", () => {
 
   it("measures past the phone maximum for a wide screen", () => {
     // 2000 × 340 CSS px at 8.4 × 17 px cells: 238 columns, 20 rows. The
-    // phone slider still caps at 120; the wide screen raises it to these.
+    // phone bound still caps at 120; the wide screen raises it to these.
     expect(computeOwnedSize(2000, 340, 8.4, 17)).toEqual({ cols: 238, rows: 20 });
   });
 

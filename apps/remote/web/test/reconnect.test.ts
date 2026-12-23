@@ -5,6 +5,7 @@ import type { DeviceKey } from "../src/crypto.js";
 import { clearTurnCache } from "../src/peer.js";
 import type { TurnFetcher } from "../src/peer.js";
 import { ConnectionManager, documentVisibility } from "../src/reconnect.js";
+import type { Network } from "../src/reconnect.js";
 import {
   createPeerHarness,
   createRelayHarness,
@@ -58,7 +59,31 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-async function createManager(fetchTurn?: TurnFetcher): Promise<ManagerSetup> {
+interface NetworkHarness {
+  network: Network;
+  goOnline: () => void;
+}
+
+function createNetworkHarness(): NetworkHarness {
+  const listeners = new Set<() => void>();
+  return {
+    network: {
+      onOnline: (callback: () => void) => {
+        listeners.add(callback);
+        return () => {
+          listeners.delete(callback);
+        };
+      },
+    },
+    goOnline: () => {
+      for (const listener of [...listeners]) {
+        listener();
+      }
+    },
+  };
+}
+
+async function createManager(fetchTurn?: TurnFetcher, network?: Network): Promise<ManagerSetup> {
   const relayHarness = createRelayHarness();
   const peerHarness = createPeerHarness();
   const turn = createTurnFetcher();
@@ -73,6 +98,7 @@ async function createManager(fetchTurn?: TurnFetcher): Promise<ManagerSetup> {
     fetchTurn: fetchTurn ?? turn.fetchTurn,
     createConnection: peerHarness.factory,
     visibility: visibility.visibility,
+    network,
   });
   manager.onState((state) => states.push(state));
   active = { relayHarness, peerHarness, visibility, device, host, states, manager };
@@ -316,10 +342,152 @@ describe("ConnectionManager", () => {
     setup.visibility.setVisible(false);
     await vi.advanceTimersByTimeAsync(30000);
     setup.visibility.setVisible(true);
-    expect(lastState(setup)).toBe("retrying in 1s");
-    await vi.advanceTimersByTimeAsync(1000);
+    // No 1s wait: the fresh attempt starts at once on a new socket.
+    expect(lastState(setup)).toBe("connecting");
+    expect(setup.relayHarness.sockets).toHaveLength(2);
+    expect(setup.relayHarness.sockets[0]?.readyState).toBe(3);
     setup.relayHarness.latest().open();
     await waitForOffers(setup, 2);
+  });
+
+  it("recycles a waiting session hidden past the recycle threshold", async () => {
+    const setup = await createManager();
+    await startAndOffer(setup);
+    await dropChannel(setup);
+    expect(lastState(setup)).toBe("retrying in 1s");
+    setup.visibility.setVisible(false);
+    await vi.advanceTimersByTimeAsync(30000);
+    setup.visibility.setVisible(true);
+    expect(lastState(setup)).toBe("connecting");
+    expect(setup.relayHarness.sockets).toHaveLength(2);
+    setup.relayHarness.latest().open();
+    await waitForOffers(setup, 2);
+    // The backoff was reset: the next failure retries in 1s, not 2s.
+    await dropChannel(setup);
+    expect(lastState(setup)).toBe("retrying in 1s");
+  });
+
+  it("recycles a handshake hidden past the recycle threshold", async () => {
+    const setup = await createManager();
+    await startAndOffer(setup);
+    setup.visibility.setVisible(false);
+    await vi.advanceTimersByTimeAsync(30000);
+    setup.visibility.setVisible(true);
+    expect(lastState(setup)).toBe("connecting");
+    expect(setup.relayHarness.sockets).toHaveLength(2);
+    setup.relayHarness.latest().open();
+    await waitForOffers(setup, 2);
+  });
+
+  it("restarts at once on online while open", async () => {
+    const net = createNetworkHarness();
+    const setup = await createManager(undefined, net.network);
+    await startAndOffer(setup);
+    await completeHandshake(setup);
+    expect(lastState(setup)).toBe("connected");
+    net.goOnline();
+    expect(lastState(setup)).toBe("connecting");
+    expect(setup.relayHarness.sockets).toHaveLength(2);
+    expect(setup.relayHarness.sockets[0]?.readyState).toBe(3);
+    setup.relayHarness.latest().open();
+    await waitForOffers(setup, 2);
+    // The backoff was reset: the next failure retries in 1s.
+    await dropChannel(setup);
+    expect(lastState(setup)).toBe("retrying in 1s");
+  });
+
+  it("restarts at once on online while waiting", async () => {
+    const net = createNetworkHarness();
+    const setup = await createManager(undefined, net.network);
+    await startAndOffer(setup);
+    await dropChannel(setup);
+    expect(lastState(setup)).toBe("retrying in 1s");
+    net.goOnline();
+    expect(lastState(setup)).toBe("connecting");
+    expect(setup.relayHarness.sockets).toHaveLength(2);
+    setup.relayHarness.latest().open();
+    await waitForOffers(setup, 2);
+  });
+
+  it("restarts at once on online while attempting", async () => {
+    const net = createNetworkHarness();
+    const setup = await createManager(undefined, net.network);
+    await startAndOffer(setup);
+    net.goOnline();
+    expect(lastState(setup)).toBe("connecting");
+    expect(setup.relayHarness.sockets).toHaveLength(2);
+    setup.relayHarness.latest().open();
+    await waitForOffers(setup, 2);
+  });
+
+  it("ignores online while hidden", async () => {
+    const net = createNetworkHarness();
+    const setup = await createManager(undefined, net.network);
+    await startAndOffer(setup);
+    await dropChannel(setup);
+    setup.visibility.setVisible(false);
+    net.goOnline();
+    await settle(5);
+    expect(lastState(setup)).toBe("retrying in 1s");
+    expect(setup.relayHarness.sockets).toHaveLength(1);
+    expect(offerCount(setup)).toBe(1);
+  });
+
+  it("ignores online while failed", async () => {
+    const net = createNetworkHarness();
+    const setup = await createManager(undefined, net.network);
+    await startAndOffer(setup);
+    setup.relayHarness.latest().receive(`h:${setup.host.record.host_id}`, {
+      t: "connect_fail",
+      reason: "busy",
+    });
+    await settle(10);
+    expect(lastState(setup)).toBe("failed: Too many devices connected");
+    net.goOnline();
+    await settle(5);
+    expect(lastState(setup)).toBe("failed: Too many devices connected");
+    expect(setup.relayHarness.sockets).toHaveLength(1);
+    expect(offerCount(setup)).toBe(1);
+  });
+
+  it("ignores a late close from a replaced relay socket", async () => {
+    const setup = await createManager();
+    await startAndOffer(setup);
+    await completeHandshake(setup);
+    expect(lastState(setup)).toBe("connected");
+    // Defer the old socket's close event like a real browser would, then
+    // recycle past the threshold and deliver the stale close late.
+    const old = setup.relayHarness.latest();
+    const oldOnclose = old.onclose;
+    old.close = () => {
+      old.readyState = 3;
+    };
+    setup.visibility.setVisible(false);
+    await vi.advanceTimersByTimeAsync(30000);
+    setup.visibility.setVisible(true);
+    expect(lastState(setup)).toBe("connecting");
+    oldOnclose?.(new CloseEvent("close", { code: 1006 }));
+    await settle(5);
+    expect(lastState(setup)).toBe("connecting");
+    expect(setup.relayHarness.sockets).toHaveLength(2);
+    setup.relayHarness.latest().open();
+    await waitForOffers(setup, 2);
+  });
+
+  it("ignores a stale relay failure after recycling", async () => {
+    const net = createNetworkHarness();
+    const setup = await createManager(undefined, net.network);
+    setup.manager.start();
+    await settle(5);
+    expect(lastState(setup)).toBe("connecting");
+    net.goOnline();
+    expect(setup.relayHarness.sockets).toHaveLength(2);
+    // The old socket fails late, after the fresh attempt began.
+    setup.relayHarness.sockets[0]?.fail();
+    await settle(5);
+    expect(lastState(setup)).toBe("connecting");
+    setup.relayHarness.latest().open();
+    await waitForOffers(setup, 1);
   });
 
   it("reuses TURN credentials across drop and retry", async () => {

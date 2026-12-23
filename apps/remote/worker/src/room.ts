@@ -53,15 +53,23 @@ import { INTERNAL_NOTIFY_PATH, isNotifyFrame, notifyFromUrl } from "./room-notif
 import * as sessions from "./room-sessions.js";
 import * as guests from "./room-guests.js";
 import {
-  checkTurnLimited,
   parseStoredGrants,
   pruneTurnGrants,
-  recordTurnGrant as recordGrantStamp,
   serializeTurnGrants,
-  TURN_GRANT_PATH,
   TURN_GRANTS_KEY,
   TURN_PROBE_PATH,
 } from "./room-turn.js";
+import {
+  applyDeviceRemoved,
+  parseStoredTurnCredentials,
+  revokeDroppedGuests,
+  revokeIdsInBackground,
+  serveTurnLedgerRequest,
+  TURN_CREDENTIALS_KEY,
+  type TurnCredentialRecord,
+} from "./room-turn-credentials.js";
+import type { TurnRevokeEnv } from "./turn-revoke.js";
+import type { RoomNamespace } from "./ws.js";
 
 export {
   TURN_GRANT_PATH,
@@ -86,6 +94,11 @@ export interface AutoResponsePair {
   readonly response: string;
 }
 
+/** The Durable Object's bindings the room uses: the TURN key and the room namespace. */
+export interface RoomEnv extends TurnRevokeEnv {
+  USER_ROOM?: RoomNamespace;
+}
+
 /** The object's storage, narrowed to the calls the room makes. */
 export interface RoomStorage {
   get(keys: string[]): Promise<Map<string, unknown>>;
@@ -99,6 +112,7 @@ export interface RoomStorage {
 /** The hibernation state, narrowed to what the room uses. */
 export interface RoomState {
   readonly storage: RoomStorage;
+  readonly id?: { readonly name?: string }; // the object's name: this room's uid
   acceptWebSocket(socket: RoomSocket): void;
   getWebSockets(): RoomSocket[];
   setWebSocketAutoResponse(pair?: AutoResponsePair): void;
@@ -217,12 +231,17 @@ export class UserRoom {
   directory: DirectoryMap = {};
   /** Granted-at TURN stamps per uid, newest last; pruned on read and write. */
   turnGrants: Map<number, number[]> = new Map();
+  /** TURN credentials this room's users were issued: identifiers and expiries only. */
+  turnCredentials: TurnCredentialRecord[] = [];
   /** Owner rooms each guest session joined, kept in the guest's own room. */
   guestSessions: sessions.GuestSessionsMap = {};
   /** Resolves once the stored guest lists and pair counters have loaded. */
   readonly ready: Promise<void>;
 
-  constructor(private readonly state: RoomState) {
+  constructor(
+    private readonly state: RoomState,
+    private readonly env: RoomEnv = {},
+  ) {
     // Hosts ping with plain-text pings (protocol pings never reach us):
     // the edge answers without waking this room.
     this.state.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
@@ -240,6 +259,7 @@ export class UserRoom {
         HOST_REJECTED_KEY,
         HOST_DIRECTORY_KEY,
         TURN_GRANTS_KEY,
+        TURN_CREDENTIALS_KEY,
         sessions.GUEST_SESSIONS_KEY,
       ]);
       const loaded = guests.loadGuestState(stored);
@@ -248,6 +268,7 @@ export class UserRoom {
       this.hasPerHostGuestState = loaded.hasPerHost;
       this.pairInit = parseStoredStamps(stored.get(PAIR_INIT_KEY));
       this.turnGrants = parseStoredGrants(stored.get(TURN_GRANTS_KEY));
+      this.turnCredentials = parseStoredTurnCredentials(stored.get(TURN_CREDENTIALS_KEY), Math.floor(Date.now() / 1000));
       pruneTurnGrants(this.turnGrants, Date.now());
       this.guestSessions = sessions.parseGuestSessions(stored.get(sessions.GUEST_SESSIONS_KEY));
       sessions.pruneGuestSessions(this.guestSessions, Math.floor(Date.now() / 1000));
@@ -268,14 +289,9 @@ export class UserRoom {
         200,
       );
     }
-    if (url.pathname === TURN_GRANT_PATH) {
-      const uid = parseUid(url.searchParams.get("uid"));
-      if (request.method === "GET") {
-        return json({ limited: this.turnLimited(uid) }, 200);
-      }
-      if (request.method === "POST") {
-        return json({ limited: this.recordTurnGrant(uid) }, 200);
-      }
+    const ledger = serveTurnLedgerRequest(this, request, url, Date.now());
+    if (ledger !== null) {
+      return ledger;
     }
     if (request.method === "POST" && url.pathname === INTERNAL_NOTIFY_PATH) {
       return notifyFromUrl(this.state.getWebSockets(), url);
@@ -527,16 +543,28 @@ export class UserRoom {
       socket.send(errorFrame("forbidden"));
       return;
     }
+    if (typeof body === "object" && body !== null && (body as Record<string, unknown>)["t"] === "device_removed") {
+      const removed = applyDeviceRemoved(this, body as Record<string, unknown>, Math.floor(Date.now() / 1000));
+      if (!removed) socket.send(errorFrame("bad_frame"));
+      return;
+    }
     const allow = guests.parseGuestAllow(body);
     if (allow === null) {
       socket.send(errorFrame("bad_frame"));
       return;
     }
     const hostId = attachment.host_id ?? guests.LEGACY_HOST_KEY;
+    const before = this.guestAllow;
     guests.applyGuestAllow(this.guestAllowByHost, this.guestInvitesByHost, hostId, allow, this.hasPerHostGuestState);
     this.hasPerHostGuestState = true;
     this.save();
     guests.pruneRevokedGuests(this.state.getWebSockets(), hostId, allow.uids, this.guestAllowByHost);
+    revokeDroppedGuests(this.env, this.state, before.filter((uid) => !this.guestAllow.includes(uid)));
+  }
+
+  /** Revoke the identifiers at Cloudflare; the room never waits on them. */
+  revokeTurnIds(ids: string[]): void {
+    revokeIdsInBackground(this.env, this.state, ids);
   }
 
   /**
@@ -544,7 +572,7 @@ export class UserRoom {
    * eviction. Called only on guest/pair/grant mutations — never per frame
    * or per ping.
    */
-  private save(): void {
+  save(): void {
     const entries: Record<string, unknown> = {
       [guests.GUEST_ALLOW_KEY]: [...this.guestAllow],
       [guests.GUEST_INVITES_KEY]: this.guestInvites.map((invite) => ({ ...invite })),
@@ -553,6 +581,7 @@ export class UserRoom {
       [sessions.GUEST_SESSIONS_KEY]: sessions.serializeGuestSessions(this.guestSessions),
       [HOST_REJECTED_KEY]: { ...this.rejected },
       [HOST_DIRECTORY_KEY]: { ...this.directory },
+      [TURN_CREDENTIALS_KEY]: this.turnCredentials.map((record) => ({ ...record })),
     };
     if (this.hasPerHostGuestState) {
       entries[guests.GUEST_ALLOW_BY_HOST_KEY] = guests.serializeAllowByHost(this.guestAllowByHost);
@@ -583,26 +612,6 @@ export class UserRoom {
       }
     }
     return false;
-  }
-
-  /**
-   * True when `uid` already spent its grants window. A missing uid fails
-   * closed: limited, so no probe without an identity mints.
-   */
-  private turnLimited(uid: number | null): boolean {
-    return checkTurnLimited(this.turnGrants, uid, Date.now());
-  }
-
-  /**
-   * Record one granted mint for `uid`: prune, push, persist. True when
-   * already limited — nothing is recorded then — or the uid is missing.
-   */
-  private recordTurnGrant(uid: number | null): boolean {
-    const limited = recordGrantStamp(this.turnGrants, uid, Date.now());
-    if (!limited) {
-      this.save();
-    }
-    return limited;
   }
 
   /** True when the body is an object whose `t` is `pair_init`. */

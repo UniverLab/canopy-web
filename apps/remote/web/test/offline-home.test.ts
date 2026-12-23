@@ -124,6 +124,7 @@ describe("OfflineHome", () => {
         host.appendChild(el);
         return {
           setStatus: setStatusSpy,
+          dissolve: () => {},
           destroy: () => {
             destroySpy();
             el.remove();

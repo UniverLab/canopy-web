@@ -270,7 +270,8 @@ describe("createShell", () => {
       expect(home?.querySelectorAll(".look-banner-line")).toHaveLength(10);
       expect(home?.querySelector(".look-banner-header")?.getAttribute("aria-hidden")).toBe("true");
       expect(home?.querySelector(".look-banner-vh")?.textContent).toBe("Canopy Remote");
-      expect(home?.querySelector(".brand-remote-tag")?.textContent).toBe("remote");
+      expect(home?.querySelector(".brand-remote-tag")).toBeNull();
+      expect(home?.querySelector(".look-banner-remote")).not.toBeNull();
       expect(root.querySelector(".look-banner")).toBeNull();
     }
     // The session view is full screen: no header, so no banner home there.
@@ -281,8 +282,8 @@ describe("createShell", () => {
     // The sign-in screen carries the header too, above its heading.
     shell.showSignIn();
     expect(root.querySelector(".topbar")).not.toBeNull();
-    expect(query("main.signin h1.home-title").textContent).toBe(
-      "Canopy remote: your machine in any browser",
+    expect(query("main.signin .home-story-beat h1").textContent).toBe(
+      "Leave the desk.",
     );
   });
 
@@ -398,7 +399,7 @@ describe("createShell", () => {
     shell.showSession("s1", "build");
     const main = query("main.session-view");
     expect(main.querySelector("#term-pane")).not.toBeNull();
-    expect(main.querySelectorAll("#keybar .key").length).toBe(11);
+    expect(main.querySelectorAll("#keybar .key").length).toBe(10);
     expect(main.querySelector("#term-builder")).not.toBeNull();
     // The quick input sits above the keybar with its native textarea and Send.
     expect(main.querySelector("#quick-input-text")).not.toBeNull();
@@ -522,7 +523,7 @@ describe("createShell", () => {
     shell.showSession("s1", "build");
     expect(query(".session-title").textContent).toBe("build");
     const keys = [...root.querySelectorAll<HTMLButtonElement>("#keybar .key")];
-    expect(keys).toHaveLength(11);
+    expect(keys).toHaveLength(10);
     keys[0]?.click();
     expect(calls.keys.map((bytes) => [...bytes])).toEqual([[0x1b]]);
 
@@ -552,7 +553,8 @@ describe("createShell", () => {
       writable: true,
     });
     try {
-      query<HTMLButtonElement>('#keybar .key[data-key="paste"]').click();
+      expect(query("#term-copy").nextElementSibling).toBe(query("#term-paste"));
+      query<HTMLButtonElement>("#term-paste").click();
       for (let i = 0; i < 10; i += 1) {
         await Promise.resolve();
       }
@@ -574,7 +576,7 @@ describe("createShell", () => {
     const had = "clipboard" in navigator;
     Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true, writable: true });
     try {
-      query<HTMLButtonElement>('#keybar .key[data-key="paste"]').click();
+      query<HTMLButtonElement>("#term-paste").click();
       for (let i = 0; i < 10; i += 1) {
         await Promise.resolve();
       }
@@ -741,13 +743,11 @@ describe("createShell", () => {
     }
   });
 
-  it("offers the width slider on every session, with no switch", () => {
+  it("offers no size row on any session, with no switch", () => {
     shell.showSession("s1", "build");
-    const input = query<HTMLInputElement>("#term-size-scale");
-    expect(input.type).toBe("range");
-    expect(input.min).toBe("40");
-    expect(input.max).toBe("120");
-    expect(input.step).toBe("5");
+    expect(root.querySelector(".term-size")).toBeNull();
+    expect(root.querySelector("#term-size-scale")).toBeNull();
+    expect(root.querySelector("#term-size-value")).toBeNull();
     expect(root.querySelector("#term-control-size")).toBeNull();
     expect(root.querySelector(".term-size-toggle")).toBeNull();
     expect(root.querySelector(".term-size-note")).toBeNull();
@@ -819,15 +819,16 @@ describe("createShell", () => {
     shell.showSession("s1", "build");
     shell.ensureTerminal("s1", 80, 24);
     layOutAndSettle();
-    // The + button widens the PTY by a step: a resize frame goes out at once.
-    query<HTMLButtonElement>("#term-zoom-in").click();
+    // The − button widens the PTY by a step (smaller text): a resize frame
+    // goes out at once.
+    query<HTMLButtonElement>("#term-zoom-out").click();
     expect(calls.controlSizes).toEqual([
       { cols: 50, rows: 20 },
       { cols: 60, rows: 20 },
     ]);
     expect(handles[0]?.resizes.at(-1)).toEqual({ cols: 60, rows: 20 });
-    // …and the − button narrows it back.
-    query<HTMLButtonElement>("#term-zoom-out").click();
+    // …and the + button narrows it back (bigger text).
+    query<HTMLButtonElement>("#term-zoom-in").click();
     expect(calls.controlSizes.at(-1)).toEqual({ cols: 50, rows: 20 });
     expect(handles[0]?.resizes.at(-1)).toEqual({ cols: 50, rows: 20 });
     expect(released).toBe(0);
@@ -1034,10 +1035,11 @@ describe("createShell", () => {
     shell.ensureTerminal("s1", 80, 24);
     layOutAndSettle();
     expect(calls.controlSizes).toEqual([{ cols: 50, rows: 20 }]);
-    // The press remembers the stepped width and asserts it at once.
-    query<HTMLButtonElement>("#term-zoom-in").click();
-    expect(calls.controlSizes.at(-1)).toEqual({ cols: 60, rows: 20 });
+    // The press remembers the stepped width and asserts it at once: −
+    // widens (smaller text), + narrows (bigger text).
     query<HTMLButtonElement>("#term-zoom-out").click();
+    expect(calls.controlSizes.at(-1)).toEqual({ cols: 60, rows: 20 });
+    query<HTMLButtonElement>("#term-zoom-in").click();
     expect(calls.controlSizes.at(-1)).toEqual({ cols: 50, rows: 20 });
     expect(handles).toHaveLength(1);
   });

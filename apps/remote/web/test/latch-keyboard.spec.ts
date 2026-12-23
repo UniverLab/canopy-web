@@ -34,6 +34,8 @@ async function xtermTextareaIsFocused(page: import("@playwright/test").Page): Pr
 test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 640 });
   await page.goto("/fake.html");
+  // The swipe tutorial covers the screen until seen: these specs test the keybar and the terminal, not the tutorial.
+  await page.evaluate(() => localStorage.setItem("canopy.swipe.onboarded", "1"));
   await page.locator('[data-session="smoke"]').click();
   await expect.poll(() => terminalText(page)).toContain("hello from the host");
   // A fine pointer hides the key bar by default; pin it visible the way a

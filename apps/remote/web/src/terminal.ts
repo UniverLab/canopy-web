@@ -105,6 +105,8 @@ export class TerminalView {
   private rows = 0;
   private following = true;
   private alternate = false;
+  /** Fractional history rows carried between touch steps. */
+  private touchLineRemainder = 0;
   private readonly pasteMode = new BracketedPasteTracker();
   private stopObserving: (() => void) | null = null;
   private paneClick: { parent: HTMLElement; handler: () => void } | null = null;
@@ -657,8 +659,8 @@ export class TerminalView {
   }
 
   // One vertical step in finger space (positive when the finger moved down):
-  // the pane absorbs what it can, the rest reaches xterm as a synthetic
-  // wheel on .xterm — history scroll or mouse reports, like a real wheel.
+  // the pane absorbs what it can, the rest reaches xterm: history rows in the
+  // normal buffer, a synthetic wheel on .xterm in the alternate buffer.
   private applyTouchScroll(fingerDy: number, clientX: number, clientY: number): void {
     const scrollDelta = -fingerDy;
     if (scrollDelta === 0) {
@@ -676,6 +678,13 @@ export class TerminalView {
     if (terminalPx === 0) {
       return;
     }
+    // The normal buffer's history moves by xterm's own scrollLines: a
+    // synthetic wheel no longer reaches xterm 6's smooth scroller. The
+    // alternate buffer keeps the wheel on .xterm (xterm turns it into keys).
+    if (!this.alternate && this.handle?.scrollLines) {
+      this.scrollHistoryBy(terminalPx);
+      return;
+    }
     const target = this.host?.querySelector(".xterm");
     if (!target) {
       return;
@@ -691,6 +700,23 @@ export class TerminalView {
         cancelable: true,
       }),
     );
+  }
+
+  // Finger-space px to whole rows: the remainder carries over so slow drags
+  // still move the history. Negative px (finger down) scrolls up.
+  private scrollHistoryBy(px: number): void {
+    const rowHeight = Number(this.fit?.dataset.rowHeight);
+    const rowPx = rowHeight > 0 ? rowHeight * this.currentScale() : 0;
+    if (!(rowPx > 0)) {
+      return;
+    }
+    this.touchLineRemainder += px / rowPx;
+    const lines = Math.trunc(this.touchLineRemainder);
+    if (lines === 0) {
+      return;
+    }
+    this.touchLineRemainder -= lines;
+    this.handle?.scrollLines?.(lines);
   }
 
   private currentScale(): number {

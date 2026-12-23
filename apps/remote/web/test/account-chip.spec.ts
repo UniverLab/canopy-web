@@ -2,15 +2,18 @@
 import { expect, test } from "@playwright/test";
 
 // The hosts header stacks at every width (banner.css): the banner centred
-// on its own row, the account chip in the centred row below. The hosts
-// screen is the account-only header (no host chip, no Disconnect), the
-// same opening the sign-out walk uses.
+// on its own row, the account chip in the centred row below. The gear that
+// opens settings sits beside the account chip, so the centred group is the
+// gear and the account together. The hosts screen is the account-only
+// header (no host chip, no Disconnect), the same opening the sign-out walk
+// uses.
 
 test("account_chip_aligns_with_header", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/fake.html?screen=hosts");
   await expect(page.locator("#host-list")).toBeVisible();
   await expect(page.locator(".topbar #account")).toBeVisible();
+  await expect(page.locator(".topbar #settings-open")).toBeVisible();
   // Box widths depend on the loaded mono face (graphs visual.spec.ts).
   await page.evaluate(() => document.fonts.ready);
 
@@ -23,7 +26,16 @@ test("account_chip_aligns_with_header", async ({ page }) => {
     const account = document.querySelector(".topbar #account") as HTMLElement;
     const banner = document.querySelector(".topbar .look-banner-header") as HTMLElement;
     const innerBox = inner.getBoundingClientRect();
-    const chipBox = account.getBoundingClientRect();
+    const gear = document.querySelector(".topbar #settings-open") as HTMLElement;
+    const accountBox = account.getBoundingClientRect();
+    const gearBox = gear.getBoundingClientRect();
+    // The centred group: the gear beside the account chip, one box.
+    const chipBox = {
+      left: Math.min(gearBox.left, accountBox.left),
+      right: Math.max(gearBox.right, accountBox.right),
+      top: Math.min(gearBox.top, accountBox.top),
+      bottom: Math.max(gearBox.bottom, accountBox.bottom),
+    };
     const bannerBox = banner.getBoundingClientRect();
     return {
       view: window.innerWidth,

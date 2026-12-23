@@ -170,12 +170,11 @@ describe("guest entry screens", () => {
     // it, so nothing scrolls the terminal out or covers it.
     const main = root.querySelector("main.session-view");
     expect(main?.querySelector("#term-pane")).not.toBeNull();
-    expect(main?.querySelectorAll("#keybar .key").length).toBe(11);
-    // A guest never resizes: no resize or size controls at all.
+    expect(main?.querySelectorAll("#keybar .key").length).toBe(10);
+    // A guest never resizes: no resize controls at all.
     expect(main?.querySelector(".term-controls")).toBeNull();
     expect(main?.querySelector("#term-zoom-in")).toBeNull();
     expect(main?.querySelector("#term-zoom-out")).toBeNull();
-    expect(main?.querySelector("#term-size-scale")).toBeNull();
     expect(main?.querySelector("textarea")).toBeNull();
     expect(root.querySelector("main.session-view footer.look-colophon")).toBeNull();
   });
@@ -245,7 +244,7 @@ describe("guest session view", () => {
     view.showSession("s1", "build");
     expect(root.querySelector(".session-title")?.textContent).toBe("build");
     expect(root.querySelector("#term-pane .term-placeholder")?.textContent).toBe("Attaching…");
-    expect(root.querySelectorAll("#keybar button.key").length).toBe(11);
+    expect(root.querySelectorAll("#keybar button.key").length).toBe(10);
     // The terminal is the only text input; no builder, no Files either.
     expect(root.querySelector("textarea")).toBeNull();
     expect(root.querySelector("#term-builder")).toBeNull();
@@ -346,13 +345,18 @@ describe("guest session view", () => {
       writable: true,
     });
     try {
-      root.querySelector<HTMLButtonElement>('#keybar button[data-key="paste"]')?.click();
+      const copy = root.querySelector<HTMLButtonElement>("#term-copy");
+      const paste = root.querySelector<HTMLButtonElement>("#term-paste");
+      expect(paste).not.toBeNull();
+      expect(copy?.nextElementSibling).toBe(paste);
+      paste?.click();
       for (let i = 0; i < 10; i += 1) {
         await Promise.resolve();
       }
       expect(textOf(inputs)).toBe("from keys");
       view.setReadOnly(true);
-      root.querySelector<HTMLButtonElement>('#keybar button[data-key="paste"]')?.click();
+      expect(paste?.hidden).toBe(true);
+      paste?.click();
       for (let i = 0; i < 10; i += 1) {
         await Promise.resolve();
       }

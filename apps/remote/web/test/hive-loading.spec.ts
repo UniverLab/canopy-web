@@ -40,9 +40,12 @@ test("loading hive renders full-bleed, ripples on tap, keeps status readable", a
 }) => {
   await page.goto("/fake.html");
   await page.emulateMedia({ reducedMotion: "reduce" });
+  // Listen before mounting: the mount starts the asset fetch, and a fast
+  // response can land before a listener attached after it has returned.
+  const celdas = page.waitForResponse((response) => response.url().includes("celdas.json"));
   await mountHive(page);
   // The asset fetch and the sliced label decode settle before the tap.
-  await page.waitForResponse((response) => response.url().includes("celdas.json"));
+  await celdas;
 
   // Full-bleed: the stage covers the phone viewport on the deep surface.
   // Polled, not slept-then-read: under a loaded full-suite run the style

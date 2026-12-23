@@ -1,0 +1,633 @@
+/* SPDX-License-Identifier: Apache-2.0
+ * The signed-out home's story, ported from the approved prototype and scoped
+ * under .home-story so nothing leaks into the app. Fonts are the app's own
+ * faces (Old Standard TT, EB Garamond, Sometype Mono). */
+
+.home-story-page {
+  background: #011d1c;
+  color: #edfffe;
+  font-family: "EB Garamond", Garamond, Georgia, serif;
+  font-size: 19px;
+  line-height: 1.4;
+}
+
+/* The page is the first screen: styles.css's .signin card adds a padding
+ * and a max-width that push the sign-in button below the fold. */
+.home-story-page.signin {
+  padding: 0;
+  margin: 0;
+  max-width: none;
+}
+
+.home-story h1,
+.home-story h2 {
+  font-family: "Old Standard TT", Georgia, serif;
+  font-weight: 400;
+  line-height: 1.1;
+  margin: 0;
+  text-wrap: balance;
+}
+
+/* The story fills the first screen; the controls take their own rows below
+ * the stage on a narrow screen, so the phone's camera never runs under them. */
+.home-story {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  /* What the header above leaves of the first screen. */
+  height: calc(100vh - var(--home-header-h, 0px));
+  height: calc(100svh - var(--home-header-h, 0px));
+}
+
+.home-story-stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  touch-action: pan-y;
+}
+
+.home-story-world {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+.home-story-photo {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 832px;
+  height: 1472px;
+  transform-origin: 0 0;
+  opacity: 0;
+  will-change: transform, opacity;
+  -webkit-mask-image: linear-gradient(transparent 0, #000 24%, #000 88%, transparent);
+  mask-image: linear-gradient(transparent 0, #000 24%, #000 88%, transparent);
+}
+
+.home-story-photo img {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* Narrow stages: the photo can be narrower than the stage, so its sides fade. */
+@media (max-width: 899px) {
+  .home-story-photo {
+    -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 14%, #000 86%, transparent 100%),
+      linear-gradient(transparent 0, #000 24%, #000 88%, transparent);
+    mask-image: linear-gradient(90deg, transparent 0, #000 14%, #000 86%, transparent 100%),
+      linear-gradient(transparent 0, #000 24%, #000 88%, transparent);
+    -webkit-mask-composite: source-in;
+    mask-composite: intersect;
+  }
+}
+
+.home-story-veil {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 240px;
+  background: linear-gradient(#011d1c 138px, rgba(1, 29, 28, 0.8) 185px, rgba(1, 29, 28, 0));
+  pointer-events: none;
+}
+
+.home-story-beats {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 40px;
+  padding-inline: max(22px, env(safe-area-inset-left, 0px));
+  text-align: center;
+}
+
+.home-story-beat {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  padding-inline: max(22px, env(safe-area-inset-left, 0px));
+  text-align: center;
+  opacity: 0;
+  pointer-events: none;
+  will-change: opacity, transform;
+}
+
+.home-story-beat h1,
+.home-story-beat h2 {
+  font-size: clamp(25px, 7.1vw, 34px);
+  line-height: 1.2;
+}
+
+.home-story-beat p {
+  margin: 12px auto 0;
+  max-width: 36ch;
+  color: #c9dbd9;
+  font-size: 18px;
+  text-wrap: balance;
+}
+
+/* The one live screen: the glass of the old computer or the phone. */
+.home-story-device {
+  position: absolute;
+  left: 0;
+  top: 0;
+  background: #020807;
+  overflow: hidden;
+  will-change: transform, width, height;
+}
+
+.home-story-rail {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  width: 400%;
+  height: 100%;
+  transform-origin: 0 0;
+}
+
+.home-story-pane {
+  width: 25%;
+  height: 100%;
+  padding: 18px 11px 14px;
+  position: relative;
+  overflow: hidden;
+  font: 10.6px/1.6 "Sometype Mono", ui-monospace, Menlo, monospace;
+  color: #d8ecea;
+}
+
+.home-story-pane svg {
+  width: 100%;
+  height: calc(100% - 40px);
+}
+
+.home-story-pane text {
+  font: 12px "Sometype Mono", monospace;
+  fill: #d8ecea;
+}
+
+.home-story-term {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+.home-story-term > div {
+  flex: none;
+  white-space: pre-wrap;
+  min-height: 1.6em;
+}
+
+.home-story-term .c {
+  color: #1ffff3;
+}
+
+.home-story-term .g {
+  color: #5fe08d;
+}
+
+.home-story-term .a {
+  color: #ffb454;
+}
+
+.home-story-term .d {
+  color: #7f9a98;
+}
+
+.home-story-ask {
+  border: 1px solid #ffb454;
+  border-radius: 8px;
+  padding: 11px;
+  margin-top: 9px;
+  background: #0d0a03;
+  white-space: normal;
+}
+
+/* The approval card keeps its height: on a short screen the plain rows
+ * above it shrink and clip instead, so Approve never spills under the
+ * device and over the sign-in button. */
+.home-story-term > .home-story-ask {
+  flex: none;
+  min-height: 0;
+}
+
+.home-story-ask b {
+  display: block;
+  font-weight: 600;
+  color: #ffb454;
+}
+
+.home-story-ask span {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.home-story-ask i {
+  flex: 1;
+  font-style: normal;
+  text-align: center;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 6px;
+  padding: 9px 0;
+}
+
+.home-story-ask i:first-of-type {
+  background: #1ffff3;
+  color: #012624;
+  border-color: #1ffff3;
+  font-weight: 600;
+}
+
+.home-story-pt {
+  font: 600 11px "Sometype Mono", monospace;
+  color: #3fb8b0;
+  margin: 14px 0 6px;
+}
+
+.home-story-file {
+  display: flex;
+  gap: 11px;
+  align-items: center;
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  border-radius: 8px;
+  padding: 10px;
+  margin-bottom: 8px;
+  background: #031413;
+}
+
+.home-story-file small {
+  display: block;
+  color: #7f9a98;
+  font-size: 10.5px;
+}
+
+.home-story-sheet {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 16px;
+  border-radius: 8px;
+  background: #f4efe3;
+  color: #26231c;
+  padding: 15px;
+  font: 14px/1.35 "EB Garamond", serif;
+}
+
+.home-story-sheet b {
+  font: 18px "Old Standard TT", serif;
+  display: block;
+  margin-bottom: 9px;
+}
+
+.home-story-bar-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  margin: 5px 0;
+}
+
+.home-story-bar-row u {
+  height: 8px;
+  background: #00706a;
+  display: block;
+  border-radius: 1px;
+}
+
+.home-story-home b {
+  font: 600 11px "Sometype Mono", monospace;
+  color: #1ffff3;
+  display: block;
+  margin-bottom: 8px;
+}
+
+.home-story-home > div {
+  display: flex;
+  justify-content: space-between;
+  border-top: 1px solid rgba(255, 255, 255, 0.13);
+  padding: 7px 0;
+}
+
+.home-story-home i {
+  font-style: normal;
+  color: #5fe08d;
+}
+
+.home-story-glass,
+.home-story-shine {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.home-story-glass {
+  background: repeating-linear-gradient(rgba(0, 0, 0, 0) 0 2px, rgba(0, 0, 0, 0.28) 2px 3px),
+    radial-gradient(ellipse at 50% 45%, rgba(31, 255, 243, 0.1), rgba(0, 0, 0, 0.55) 100%);
+}
+
+.home-story-shine {
+  background: linear-gradient(115deg, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0) 34%);
+  opacity: 0;
+}
+
+.home-story-touch {
+  position: absolute;
+  left: -26px;
+  top: -26px;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  border: 2px solid #fde9ff;
+  background: rgba(253, 233, 255, 0.2);
+  box-shadow: 0 0 26px rgba(253, 233, 255, 0.4);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.home-story-night {
+  position: absolute;
+  inset: 0;
+  background: #011d1c;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.home-story-foot {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 24px;
+  background: linear-gradient(rgba(1, 29, 28, 0), rgba(1, 29, 28, 0.9) 62%, #011d1c);
+  pointer-events: none;
+}
+
+/* Controls: the sign-in button and the scene bar, above the story's foot. */
+.home-story-controls {
+  position: relative;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 10px max(24px, env(safe-area-inset-right, 0px)) max(10px, env(safe-area-inset-bottom, 0px))
+    max(24px, env(safe-area-inset-left, 0px));
+}
+
+.home-story-cta {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 0 22px;
+  margin: 0;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.75);
+  background: linear-gradient(180deg, #fbfaf7 0, #e9e8e6 46%, #d3d5d8 100%);
+  color: #12211f;
+  box-shadow: inset 0 1px 0 #fff, 0 6px 22px rgba(0, 0, 0, 0.38);
+  font: 600 16px "Sometype Mono", ui-monospace, monospace;
+  cursor: pointer;
+}
+
+.home-story-cta:hover {
+  background: linear-gradient(180deg, #fff, #eeedeb 46%, #dcdee0);
+}
+
+.home-story-cta:active {
+  background: #d3d5d8;
+}
+
+.home-story-cta:focus-visible,
+.home-story-segment:focus-visible,
+.home-story-play:focus-visible {
+  outline: 2px solid #fde9ff;
+  outline-offset: 3px;
+}
+
+.home-story-cta svg {
+  width: 18px;
+  height: 18px;
+  fill: currentColor;
+}
+
+.home-story-bar {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  max-width: 340px;
+}
+
+.home-story-play {
+  appearance: none;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  color: #edfffe;
+}
+
+.home-story-play svg {
+  width: 14px;
+  height: 14px;
+  display: block;
+  margin: auto;
+  fill: currentColor;
+}
+
+.home-story-segments {
+  display: flex;
+  flex: 1;
+  align-items: center;
+}
+
+.home-story-segment {
+  appearance: none;
+  flex: 1;
+  height: 44px;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+
+.home-story-segment i {
+  display: block;
+  height: 3px;
+  margin: 0 3px;
+  border-radius: 2px;
+  background: rgba(237, 255, 254, 0.25);
+  overflow: hidden;
+}
+
+.home-story-segment i::after {
+  content: "";
+  display: block;
+  height: 100%;
+  width: calc(var(--f, 0) * 100%);
+  background: #1ffff3;
+}
+
+.home-story-notice,
+.session-expired {
+  margin: 0;
+  color: #ffb454;
+  text-align: center;
+}
+
+/* The section below the story: the three facts and the second sign-in. */
+.home-story-end {
+  position: relative;
+  background: #011d1c;
+  padding-block: 88px 100px;
+  padding-inline: max(24px, env(safe-area-inset-left, 0px));
+}
+
+.home-story-end-inner {
+  max-width: 620px;
+  margin: auto;
+}
+
+.home-story-end h2 {
+  font-size: clamp(28px, 6.6vw, 42px);
+  margin-bottom: 34px;
+  line-height: 1.2;
+}
+
+.home-story-end ol {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 30px;
+}
+
+.home-story-end li {
+  padding: 22px 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  color: #a9bfbd;
+}
+
+.home-story-end li strong {
+  display: block;
+  margin-bottom: 6px;
+  font-weight: 500;
+  color: #fff;
+}
+
+.home-story-end li code {
+  color: #1ffff3;
+  font-size: 15px;
+}
+
+.home-privacy {
+  margin: 22px 0 0;
+  color: #a9bfbd;
+  font-size: 16px;
+}
+
+/* A short screen: the banner and the texts take less room. */
+.home-story-stage.low .home-story-beats {
+  top: 24px;
+}
+
+.home-story-stage.low .home-story-beat h1,
+.home-story-stage.low .home-story-beat h2 {
+  font-size: 24px;
+}
+
+.home-story-stage.low .home-story-beat p {
+  margin-top: 8px;
+  font-size: 16px;
+}
+
+/* A wide screen: the story sits on the left, the screen stays on the photo. */
+@media (min-width: 900px) {
+  .home-story-veil {
+    display: none;
+  }
+
+  .home-story-photo {
+    -webkit-mask-image: linear-gradient(90deg, transparent 1%, #000 24%, #000 76%, transparent 99%),
+      linear-gradient(transparent 4%, #000 24%, #000 84%, transparent 97%);
+    mask-image: linear-gradient(90deg, transparent 1%, #000 24%, #000 76%, transparent 99%),
+      linear-gradient(transparent 4%, #000 24%, #000 84%, transparent 97%);
+    -webkit-mask-composite: source-in;
+    mask-composite: intersect;
+  }
+
+  .home-story-beats {
+    top: 50%;
+    left: 7vw;
+    right: auto;
+    width: 36vw;
+    padding: 0;
+  }
+
+  .home-story-beat {
+    top: 0;
+    text-align: left;
+    padding: 0;
+  }
+
+  .home-story-beat h1,
+  .home-story-beat h2 {
+    font-size: clamp(40px, 4.2vw, 60px);
+    line-height: 1.14;
+  }
+
+  .home-story-beat p {
+    margin: 22px 0 0;
+    font-size: 22px;
+  }
+
+  .home-story-controls {
+    position: absolute;
+    left: 7vw;
+    right: auto;
+    bottom: 44px;
+    width: 340px;
+    padding: 0;
+    align-items: flex-start;
+    z-index: 1;
+  }
+
+  .home-story-foot {
+    display: none;
+  }
+}
+
+/* The still image of each scene replaces its progress bar under reduced motion. */
+.home-story-still {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home-story-touch,
+  .home-story-beat {
+    transition: none;
+  }
+
+  .home-story-segment i {
+    display: none;
+  }
+
+  .home-story-still {
+    display: block;
+    width: 100%;
+    height: 40px;
+    object-fit: cover;
+    border-radius: 3px;
+    opacity: 0.75;
+  }
+
+  .home-story-segment:hover .home-story-still {
+    opacity: 1;
+  }
+}

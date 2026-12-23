@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // The session view's terminal controls: the resize buttons, the key-bar
 // switch, the Prompt Builder button, the fullscreen button, the latest
-// button, and the per-session width slider. Rendered as HTML beside the
+// button. Rendered as HTML beside the
 // terminal pane (the latest button floats over the pane's bottom-right
 // corner) and wired to the open TerminalView plus the shell's live
 // session state.
@@ -10,13 +10,13 @@
 // its own panel (TerminalView.ownedSize), resizes the local terminal to
 // them and asserts them to the host, then re-asserts (debounced) whenever
 // the panel changes — a resize, an orientation change, fullscreen. The
-// slider and the resize buttons reach assertSize directly: the buttons
-// step the remembered width by RESIZE_STEP_COLS columns and assert at
-// once, rows always staying fitted to the panel.
+// resize buttons reach assertSize directly: they step the remembered
+// width by RESIZE_STEP_COLS columns and assert at once, rows always
+// staying fitted to the panel.
 // The host's `resized` frame lands in handleResized: an echo of this
 // device's own size is ignored, anything else is followed in place with
-// no answer back (no resize ping-pong) — the next tap, key, button press
-// or slider move re-asserts this device's size again.
+// no answer back (no resize ping-pong) — the next tap, key or button press
+// re-asserts this device's size again.
 
 import { icon } from "./icons-dom.js";
 import {
@@ -27,7 +27,6 @@ import {
 } from "./terminal-geometry.js";
 import type { TermSize, TerminalView } from "./terminal.js";
 import {
-  CONTROL_WIDTH_STEP,
   PHONE_DEFAULT_COLS,
   pointerIsFine,
   readControlWidth,
@@ -56,12 +55,12 @@ function fullscreenAvailable(): boolean {
 export function termControlsHtml(): string {
   const fullscreen = fullscreenAvailable()
     ? `
-        <button type="button" id="term-fullscreen" aria-pressed="false" aria-label="Enter fullscreen">${icon("maximize")}</button>`
+        <button type="button" id="term-fullscreen" aria-pressed="false" aria-label="Enter fullscreen" title="Enter fullscreen">${icon("maximize")}</button>`
     : "";
   return `
       <div class="term-controls">
-        <button type="button" id="term-zoom-out" aria-label="Show fewer columns">${icon("minus")}</button>
-        <button type="button" id="term-zoom-in" aria-label="Show more columns">${icon("plus")}</button>
+        <button type="button" id="term-zoom-out" aria-label="Show smaller text" title="Show smaller text">${icon("minus")}</button>
+        <button type="button" id="term-zoom-in" aria-label="Show larger text" title="Show larger text">${icon("plus")}</button>
         <button
           type="button"
           id="term-keys"
@@ -69,9 +68,10 @@ export function termControlsHtml(): string {
           aria-label="Show terminal keys"
           title="Show or hide the terminal keys"
         >${icon("keyboard")}<span>Keys</span></button>
-        <button type="button" id="term-quickinput" aria-pressed="false" aria-label="Show quick input" title="Show or hide the quick input">${icon("cornerDownLeft")}<span>Quick</span></button>
-        <button type="button" id="term-builder" aria-label="Builder">${icon("blocks")}<span>Builder</span></button>
-        <button type="button" id="term-copy" aria-label="Copy text" title="Copy text from the terminal">${icon("copy")}</button>${fullscreen}
+        <button type="button" id="term-quickinput" aria-pressed="false" aria-label="Show quick input" title="Show or hide the quick input">${icon("pencilRuler")}<span>Quick</span></button>
+        <button type="button" id="term-builder" aria-label="Builder" title="Builder">${icon("blocks")}<span>Builder</span></button>
+        <button type="button" id="term-copy" aria-label="Copy text" title="Copy text from the terminal">${icon("copy")}</button>
+        <button type="button" id="term-paste" aria-label="Paste text" title="Paste text">${icon("clipboardPaste")}</button>${fullscreen}
       </div>`;
 }
 
@@ -123,12 +123,10 @@ export function isPhoneLayout(): boolean {
   return !pointerIsFine();
 }
 
-// The size row lives below the keybar, not beside the controls: the ten
-// keys must all stay inside a 360×640 viewport, and any row above them
-// pushes the second key row out of view. The whole label is the slider's
-// 44 px target and the output names the cols × rows in effect.
-/** The slider's maximum: the phone bound, or the fitted cols on a wide screen. */
-export function sliderMaxCols(fittedCols: number | null): number {
+// The width's maximum: the phone bound, or the fitted cols on a wide
+// screen. Kept inside the module: the buttons clamp into it, and the
+// stored width is read against it.
+function maxOwnedCols(fittedCols: number | null): number {
   if (!isPhoneLayout() && fittedCols !== null) {
     return Math.max(OWNED_MAX_COLS, fittedCols);
   }
@@ -136,13 +134,13 @@ export function sliderMaxCols(fittedCols: number | null): number {
 }
 
 /**
- * The width the slider shows and sends: the remembered cols inside the
- * slider's range; else the phone default, or on a wide screen the cols
+ * The width the buttons step from and send: the remembered cols inside
+ * the owned range; else the phone default, or on a wide screen the cols
  * that fit the panel. Null fitted (no terminal yet) starts at the phone
- * default; the first assert syncs the thumb to the truth.
+ * default; the first assert sends the truth.
  */
-export function sliderCols(sessionId: string | null, fittedCols: number | null): number {
-  const max = sliderMaxCols(fittedCols);
+function currentOwnedCols(sessionId: string | null, fittedCols: number | null): number {
+  const max = maxOwnedCols(fittedCols);
   if (sessionId !== null) {
     const stored = readControlWidth(sessionId, max);
     if (stored !== null) {
@@ -153,22 +151,6 @@ export function sliderCols(sessionId: string | null, fittedCols: number | null):
     return Math.max(OWNED_MIN_COLS, fittedCols);
   }
   return PHONE_DEFAULT_COLS;
-}
-
-export function termSizeHtml(sessionId: string | null, fittedCols: number | null): string {
-  const max = sliderMaxCols(fittedCols);
-  return `
-      <div class="term-size">
-        ${sizeScaleHtml(sliderCols(sessionId, fittedCols), max)}
-      </div>`;
-}
-
-// The slider that names the width in columns: OWNED_MIN_COLS at its
-// narrowest, the slider maximum at its widest (OWNED_MAX_COLS on a phone,
-// the fitted cols on a wide screen), named as text at the slider's ends;
-// rows always stay fitted to the panel.
-function sizeScaleHtml(value: number, max: number): string {
-  return `<label class="term-size-scale"><span>Size</span><span aria-hidden="true">${OWNED_MIN_COLS}</span><input type="range" id="term-size-scale" min="${OWNED_MIN_COLS}" max="${max}" step="${CONTROL_WIDTH_STEP}" value="${value}" aria-label="Terminal size"><span aria-hidden="true">${max}</span><output id="term-size-value"></output></label>`;
 }
 
 /** The slice of the open TerminalView the controls drive. */
@@ -191,6 +173,8 @@ export interface TermControlsDeps {
   onBuilder: () => void;
   /** Open the Copy sheet; the controls row owns its button. */
   onCopy: () => void;
+  /** Paste from the clipboard (or open the hand-paste box); the controls row owns its button. */
+  onPaste: () => void;
 }
 
 export interface TermControls {
@@ -205,7 +189,7 @@ export interface TermControls {
   /** The panel layout changed: re-assert, debounced. */
   schedule: () => void;
   /**
-   * A tap, a key or a slider move: re-assert this device's size at once
+   * A tap, a key or a button press: re-assert this device's size at once
    * (a no-op when nothing changed). After a foreign size this is the tap
    * that takes the size back.
    */
@@ -239,13 +223,15 @@ function sameSize(a: TermSize | null, b: TermSize): boolean {
 
 export function wireTermControls(deps: TermControlsDeps): TermControls {
   const { root } = deps;
-  // The same +/− buttons, now resize controls: they step the remembered
-  // width and assert it at once. The ids stay, so guests (who never render
-  // this row) and old selectors keep working.
-  root.querySelector("#term-zoom-in")?.addEventListener("click", () => stepWidth(RESIZE_STEP_COLS));
-  root.querySelector("#term-zoom-out")?.addEventListener("click", () => stepWidth(-RESIZE_STEP_COLS));
+  // The +/− buttons resize the text: + steps the remembered width down
+  // (fewer columns, bigger text), − steps it up (more columns, smaller
+  // text), and each press asserts at once. The ids stay, so guests (who
+  // never render this row) and old selectors keep working.
+  root.querySelector("#term-zoom-in")?.addEventListener("click", () => stepWidth(-RESIZE_STEP_COLS));
+  root.querySelector("#term-zoom-out")?.addEventListener("click", () => stepWidth(RESIZE_STEP_COLS));
   root.querySelector("#term-builder")?.addEventListener("click", () => deps.onBuilder());
   root.querySelector("#term-copy")?.addEventListener("click", () => deps.onCopy());
+  root.querySelector("#term-paste")?.addEventListener("click", () => deps.onPaste());
   // The Keys switch hides the ten-key bar and nothing else: the resize
   // buttons and the builder stay put. The choice is remembered per device.
   const keysButton = root.querySelector<HTMLButtonElement>("#term-keys");
@@ -278,6 +264,7 @@ export function wireTermControls(deps: TermControlsDeps): TermControls {
       const active = document.fullscreenElement !== null;
       fsButton.setAttribute("aria-pressed", active ? "true" : "false");
       fsButton.setAttribute("aria-label", active ? "Exit fullscreen" : "Enter fullscreen");
+      fsButton.title = active ? "Exit fullscreen" : "Enter fullscreen";
       fsButton.innerHTML = icon(active ? "minimize" : "maximize");
     };
     fsButton.addEventListener("click", () => {
@@ -313,7 +300,7 @@ export function wireTermControls(deps: TermControlsDeps): TermControls {
   // scheduled assert) forces the send even when the size compares equal.
   let needsReassert = false;
   // The host shows a size this device never asked for. Only the user takes
-  // it back (tap, key, slider), never a layout settling by itself.
+  // it back (tap, key, button press), never a layout settling by itself.
   let foreignSize = false;
   // Asserted at least once without a release since: dispose releases then.
   let active = false;
@@ -333,43 +320,6 @@ export function wireTermControls(deps: TermControlsDeps): TermControls {
     }, SIZE_DEBOUNCE_MS);
   };
 
-  const paintScaleValue = (size: TermSize): void => {
-    const value = root.querySelector<HTMLOutputElement>("#term-size-value");
-    if (value !== null) {
-      value.textContent = `${size.cols} × ${size.rows}`;
-    }
-  };
-
-  // Dragging the slider remembers the cols and lets the panel's own
-  // debounce re-send the width: no second timer. Typed or dragged values
-  // clamp to the slider's own range and the thumb writes back, so the
-  // slider never names a width outside it.
-  const bindScale = (input: HTMLInputElement): void => {
-    input.addEventListener("input", () => {
-      const id = deps.sessionId();
-      if (id === null) {
-        return;
-      }
-      const max = Number.parseInt(input.max, 10) || OWNED_MAX_COLS;
-      const parsed = Number.parseInt(input.value, 10);
-      const cols = Number.isInteger(parsed)
-        ? Math.min(max, Math.max(OWNED_MIN_COLS, parsed))
-        : OWNED_MIN_COLS;
-      if (input.value !== String(cols)) {
-        input.value = String(cols);
-      }
-      writeControlWidth(id, cols);
-      // Moving the slider takes a foreign size back, same value or not.
-      needsReassert = needsReassert || foreignSize;
-      schedule();
-    });
-  };
-
-  const initialScale = root.querySelector<HTMLInputElement>("#term-size-scale");
-  if (initialScale !== null) {
-    bindScale(initialScale);
-  }
-
   // The +/− buttons resize the PTY by one step: the remembered width
   // moves cols ± STEP inside the host-accepted range (40..max), and the
   // assert sends resize{id,cols,rows} with the rows fitted to the panel at
@@ -382,22 +332,35 @@ export function wireTermControls(deps: TermControlsDeps): TermControls {
       return;
     }
     const fitted = view.ownedSize();
-    const max = sliderMaxCols(fitted?.cols ?? null);
-    const current = sliderCols(sessionId, fitted?.cols ?? null);
+    const max = maxOwnedCols(fitted?.cols ?? null);
+    const current = currentOwnedCols(sessionId, fitted?.cols ?? null);
     const next = Math.min(max, Math.max(OWNED_MIN_COLS, current + delta));
     writeControlWidth(sessionId, next);
-    // A press at the clamp changes nothing and sends nothing (the slider's
-    // own rule); after a foreign size needsReassert still forces the send,
-    // so the press takes this device's size back either way.
+    // A press at the clamp changes nothing and sends nothing; after a
+    // foreign size needsReassert still forces the send, so the press takes
+    // this device's size back either way.
     needsReassert = needsReassert || foreignSize;
     assertSize(next !== current);
   }
 
+  // A button that can do nothing more shows as disabled: + at the
+  // narrowest width (the text cannot get bigger), − at the widest (it
+  // cannot get smaller).
+  function paintZoomLimits(cols: number, max: number): void {
+    const zoomIn = root.querySelector<HTMLButtonElement>("#term-zoom-in");
+    const zoomOut = root.querySelector<HTMLButtonElement>("#term-zoom-out");
+    if (zoomIn !== null) {
+      zoomIn.disabled = cols <= OWNED_MIN_COLS;
+    }
+    if (zoomOut !== null) {
+      zoomOut.disabled = cols >= max;
+    }
+  }
+
   // Measure and send: an unchanged size is not sent again unless forced
   // (a fresh mount, where the host may hold any size, or a foreign size
-  // waiting to be taken back). The slider names the cols outright; rows
-  // stay fitted. The thumb syncs to the sent size, so a fresh mount shows
-  // the width in effect, not a stale stop.
+  // waiting to be taken back). The remembered width names the cols
+  // outright; rows stay fitted.
   function assertSize(force: boolean): void {
     if (needsReassert) {
       needsReassert = false;
@@ -425,17 +388,11 @@ export function wireTermControls(deps: TermControlsDeps): TermControls {
       return;
     }
     retries = 0;
-    const width = setOwnedWidth(
-      fitted,
-      sliderCols(sessionId, fitted.cols),
-      sliderMaxCols(fitted.cols),
-    );
+    const max = maxOwnedCols(fitted.cols);
+    const width = setOwnedWidth(fitted, currentOwnedCols(sessionId, fitted.cols), max);
     // Narrower glyphs fit more rows: recount them at the chosen width.
     const size = { cols: width.cols, rows: view.rowsFor(width.cols) ?? width.rows };
-    const thumb = root.querySelector<HTMLInputElement>("#term-size-scale");
-    if (thumb !== null && thumb.value !== String(size.cols)) {
-      thumb.value = String(size.cols);
-    }
+    paintZoomLimits(size.cols, max);
     if (!force && sameSize(lastSent, size)) {
       return;
     }
@@ -448,7 +405,6 @@ export function wireTermControls(deps: TermControlsDeps): TermControls {
     active = true;
     deps.onLocalSize(size.cols, size.rows);
     deps.onControlSize(size.cols, size.rows);
-    paintScaleValue(size);
   }
 
   // The panel changes that move the size: its own box (a window resize, a
@@ -533,8 +489,7 @@ export function wireTermControls(deps: TermControlsDeps): TermControls {
       }
       // Another device (or the host's own TUI) set a size this device
       // never asked for: follow it in place and answer nothing back. The
-      // next tap, key, button press or slider move re-asserts this
-      // device's.
+      // next tap, key or button press re-asserts this device's.
       foreignSize = true;
       deps.onLocalSize(cols, rows);
     },

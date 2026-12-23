@@ -47,13 +47,16 @@ export function shellTitle(route: string, state: ShellTitleState): string {
     return remoteTitle("Choose a host");
   }
   if (route === "sessions") {
-    return remoteTitle(state.homeTab === "graphs" ? "Graphs" : "Sessions");
+    return remoteTitle(state.homeTab === "graphs" ? "Graphs" : state.homeTab === "files" ? "Files" : "Sessions");
   }
   if (route === "graph") {
     return graphTitle(state.graphName);
   }
   if (route === "metrics") {
     return remoteTitle("SysInfo");
+  }
+  if (route === "settings") {
+    return remoteTitle("Settings");
   }
   return sessionTitle(state.sessionName);
 }

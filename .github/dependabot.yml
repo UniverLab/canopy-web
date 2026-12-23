@@ -4,6 +4,12 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      # @types/node follows the project's Node version (Node 22). Ignore its
+      # major updates because they describe a newer Node; minor and patch
+      # updates still arrive. Change this rule when the project's Node version changes.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:

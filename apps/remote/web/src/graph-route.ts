@@ -24,11 +24,15 @@ import { newReqId } from "./protocol.js";
 import type { SessionItem } from "./protocol.js";
 import { renderSessions } from "./sessions.js";
 import type { SessionNotify } from "./sessions.js";
-import type { SessionListShelf } from "./sessions.js";
 import type { ShelfHandle } from "./shelf-controller.js";
+import { mountUploads } from "./upload-view.js";
+import type { UploadView } from "./upload-view.js";
 
-/** The home screen's two tabs: the session list or the graphs list. */
-export type HomeTab = "sessions" | "graphs";
+/** The home screen's three tabs: sessions, graphs, or the files page. */
+export type HomeTab = "sessions" | "graphs" | "files";
+
+/** The localStorage key the home tab persists under across reloads. */
+export const HOME_TAB_KEY = "canopy.home-tab";
 
 export interface GraphRouteCallbacks {
   /** Ask the host for the graphs list (the Graphs tab shows and polls it). */
@@ -67,23 +71,15 @@ export interface GraphRouteHooks {
   connectionState: () => string;
   /** The shell's current route name ("sessions", "graph", …). */
   route: () => string;
-  /** The push row's markup for the sessions home; "" hides it. */
-  pushHtml?: () => string;
-  /** Wire the push row's buttons after the home paints. */
-  wirePush?: () => void;
-  /** The status card's markup above the session list; "" hides it. */
-  statusHtml?: () => string;
-  /** Wire the status card's buttons after the home paints. */
-  wireStatus?: () => void;
-  /** The install banner's markup for the sessions home; "" hides it. */
-  installHtml?: () => string;
-  /** Wire the install banner's buttons after the home paints. */
-  wireInstall?: () => void;
+  /** The expired-sign-in notice slot above the session list. */
+  expiredHtml?: () => string;
+  /** Wire the expired notice's copy button after the home paints. */
+  wireExpired?: () => void;
 }
 
 export class GraphRoute {
-  /** The home tab showing now; it persists between visits. */
-  homeTab: HomeTab = "sessions";
+  /** The home tab showing now; it persists between visits and reloads. */
+  homeTab: HomeTab = GraphRoute.storedTab();
   /** The open graph: its id drives watch/unwatch, its name the header. */
   private graphId: string | null = null;
   private graphName = "";
@@ -103,6 +99,8 @@ export class GraphRoute {
   private pendingReq: string | null = null;
   /** The last control refusal, on the view's note until a success. */
   private controlError: string | null = null;
+  /** The Files tab's upload tray, mounted with the page. */
+  private filesUploads: UploadView | null = null;
   // The tactile loading hive on the graph stage, while the watch reply's
   // drawing is still on its way. Its quiet line carries the watch state.
   private hive: HiveLoadingHandle | null = null;
@@ -121,12 +119,44 @@ export class GraphRoute {
     this.hooks = hooks;
   }
 
-  /** The two-way switch: the selected tab carries the accent border. */
+  /** The tab the home shows: Files needs the shelf, the rest always show. */
+  private effectiveTab(): HomeTab {
+    if (this.homeTab === "files" && !this.filesTabVisible()) {
+      return "sessions";
+    }
+    return this.homeTab;
+  }
+
+  private filesTabVisible(): boolean {
+    return this.shelf?.enabled() === true;
+  }
+
+  /** Read the persisted home tab; anything unknown falls back to sessions. */
+  private static storedTab(): HomeTab {
+    try {
+      const stored = globalThis.localStorage?.getItem(HOME_TAB_KEY);
+      if (stored === "sessions" || stored === "graphs" || stored === "files") {
+        return stored;
+      }
+    } catch {
+      // A blocked store keeps the default tab only.
+    }
+    return "sessions";
+  }
+
+  /** The three-way switch: the selected tab carries the accent border. */
   tabSwitchHtml(): string {
+    const tab = this.effectiveTab();
+    const unseen = this.shelf?.unseenTotal() ?? 0;
     return (
       `<div class="tab-switch" role="tablist" aria-label="Home">` +
-      `<button type="button" role="tab" data-tab="sessions" aria-selected="${this.homeTab === "sessions"}">Sessions</button>` +
-      `<button type="button" role="tab" data-tab="graphs" aria-selected="${this.homeTab === "graphs"}">Graphs</button>` +
+      `<button type="button" role="tab" data-tab="sessions" aria-selected="${tab === "sessions"}">Sessions</button>` +
+      `<button type="button" role="tab" data-tab="graphs" aria-selected="${tab === "graphs"}">Graphs</button>` +
+      (this.filesTabVisible()
+        ? `<button type="button" role="tab" data-tab="files" id="home-files-tab" aria-selected="${tab === "files"}">Files` +
+          `<span class="files-badge" id="home-files-badge"${unseen === 0 ? " hidden" : ""}>` +
+          `${unseen === 0 ? "" : unseen}</span></button>`
+        : "") +
       `</div>`
     );
   }
@@ -135,10 +165,18 @@ export class GraphRoute {
     for (const button of this.root.querySelectorAll<HTMLButtonElement>("[data-tab]")) {
       button.addEventListener("click", () => {
         const tab = button.getAttribute("data-tab");
-        if ((tab !== "sessions" && tab !== "graphs") || tab === this.homeTab) {
+        if ((tab !== "sessions" && tab !== "graphs" && tab !== "files") || tab === this.homeTab) {
+          return;
+        }
+        if (tab === "files" && !this.filesTabVisible()) {
           return;
         }
         this.homeTab = tab;
+        try {
+          globalThis.localStorage?.setItem(HOME_TAB_KEY, tab);
+        } catch {
+          // A full or blocked store keeps the session's tab only.
+        }
         this.hooks.render();
       });
     }
@@ -152,15 +190,17 @@ export class GraphRoute {
   renderSessionsRoute(): void {
     const flash = this.listFlash;
     this.listFlash = null;
+    if (this.effectiveTab() !== "files") {
+      this.shelf?.closePage();
+      this.filesUploads = null;
+    }
     this.root.innerHTML = `
     ${this.hooks.header()}
     <main class="sessions">
       ${this.hooks.banner()}
       ${this.tabSwitchHtml()}
-      ${this.hooks.pushHtml?.() ?? ""}
       ${flash === null ? "" : `<p class="flash-ok" role="status">${icon("check")}<span>${esc(flash)}</span></p>`}
-      ${this.hooks.installHtml?.() ?? ""}
-      ${this.hooks.statusHtml?.() ?? ""}
+      ${this.hooks.expiredHtml?.() ?? ""}
       <div id="offline-hive"></div>
       <div id="session-list"></div>
     </main>
@@ -168,9 +208,7 @@ export class GraphRoute {
     this.hooks.wireBanner();
     this.wireTabSwitch();
     this.paintHome();
-    this.hooks.wirePush?.();
-    this.hooks.wireInstall?.();
-    this.hooks.wireStatus?.();
+    this.hooks.wireExpired?.();
     // Showing the Graphs tab asks the host for the list — on a tab click,
     // on the way back from a graph, or on landing here with the tab
     // already up; the 10 s poll keeps it while it stays visible.
@@ -185,26 +223,21 @@ export class GraphRoute {
     if (!slot) {
       return;
     }
-    if (this.homeTab === "sessions") {
+    const tab = this.effectiveTab();
+    if (tab === "sessions") {
       this.renderSessionsList(slot);
+      this.syncHomeFilesBadge();
       return;
     }
-    renderGraphsList(slot, this.graphs?.list() ?? [], {
-      onOpen: (id, name) => this.hooks.openGraph(id, name),
-      onReload: () => this.callbacks.onGraphsRequest(),
-    }, this.graphs?.hasListed() ?? false);
-  }
-
-  private shelfListArgs(): SessionListShelf | undefined {
-    const shelf = this.shelf;
-    if (!shelf) {
-      return undefined;
+    if (tab === "graphs") {
+      renderGraphsList(slot, this.graphs?.list() ?? [], {
+        onOpen: (id, name) => this.hooks.openGraph(id, name),
+        onReload: () => this.callbacks.onGraphsRequest(),
+      }, this.graphs?.hasListed() ?? false);
+      this.syncHomeFilesBadge();
+      return;
     }
-    return {
-      enabled: shelf.enabled(),
-      unseen: shelf.unseenTotal(),
-      onOpenShelf: () => shelf.open(this.root),
-    };
+    this.paintFiles(slot);
   }
 
   private renderSessionsList(slot: HTMLElement): void {
@@ -216,11 +249,44 @@ export class GraphRoute {
         onOpen: (id) => this.hooks.openSession(id),
         onNew: () => this.hooks.newSession(),
       },
-      this.shelfListArgs(),
+      undefined,
       this.hooks.sessionsLoaded(),
       false,
       this.hooks.notifies?.(),
     );
+  }
+
+  /** The Files tab: the union shelf as a page, with the upload tray. */
+  private paintFiles(slot: HTMLElement): void {
+    const shelf = this.shelf;
+    if (!shelf) {
+      return;
+    }
+    if (slot.querySelector(".shelf-page") === null) {
+      slot.replaceChildren();
+      shelf.mountPage(slot, () => null);
+      this.filesUploads =
+        mountUploads({
+          root: slot,
+          shelf,
+          sessionId: () => null,
+          typeText: () => {},
+        });
+      shelf.setPageVisible(true);
+    }
+    this.filesUploads?.render();
+    this.syncHomeFilesBadge();
+  }
+
+  /** The Files tab's unseen badge follows the shelf in place. */
+  private syncHomeFilesBadge(): void {
+    const badge = this.root.querySelector<HTMLElement>("#home-files-badge");
+    if (!badge) {
+      return;
+    }
+    const unseen = this.shelf?.unseenTotal() ?? 0;
+    badge.hidden = unseen === 0;
+    badge.textContent = unseen === 0 ? "" : String(unseen);
   }
 
   /** Open the graph view: the watch follows the mount, the pushes repaint. */

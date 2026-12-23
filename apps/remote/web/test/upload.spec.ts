@@ -49,10 +49,12 @@ test("uploads txt, pdf and zip and downloads the same bytes", async ({ page }) =
       ),
     )
     .toBe(fixtures.length);
-  await expect(page.locator(".upload-attach")).toHaveCount(fixtures.length);
+  // The session pane paints its own tray; the hidden Files pane keeps
+  // none behind it, so the visible tray holds one chip per upload.
+  await expect(page.locator("#session-pane .upload-attach")).toHaveCount(fixtures.length);
 
   // The Attach chip types the host's path as input bytes, then goes.
-  const chip = page.locator(".upload-attach", { hasText: "notes.txt" });
+  const chip = page.locator("#session-pane .upload-attach", { hasText: "notes.txt" });
   await chip.click();
   const typed = await page.evaluate(() => {
     const frames = window.__fake.sent() as { t?: string; data?: string }[];
@@ -62,10 +64,10 @@ test("uploads txt, pdf and zip and downloads the same bytes", async ({ page }) =
   expect(typed).toBe("Attachment: /home/u/demo/notes.txt");
   await expect(chip).toHaveCount(0);
 
-  await page.locator("#session-files").click();
-  await expect(page.locator(".shelf-section-title").first()).toHaveText("From agent");
-  await expect(page.locator(".shelf-section-title").nth(1)).toHaveText("Yours");
-  const yours = page.locator(".shelf-section", { hasText: "Yours" });
+  await page.locator("#pane-tab-files").click();
+  await expect(page.locator("#files-pane .shelf-section-title").first()).toHaveText("From agent");
+  await expect(page.locator("#files-pane .shelf-section-title").nth(1)).toHaveText("Yours");
+  const yours = page.locator("#files-pane .shelf-section", { hasText: "Yours" });
 
   for (const fixture of fixtures) {
     const cell = yours.locator(`.shelf-cell[title="${fixture.name}"]`);
@@ -88,7 +90,7 @@ test("refuses a 25 MiB upload before any data flows", async ({ page }) => {
   await upload(page, [
     { name: "huge.bin", mimeType: "application/octet-stream", buffer: Buffer.alloc(25 * 1024 * 1024) },
   ]);
-  const error = page.locator(".upload-error");
+  const error = page.locator("#session-pane .upload-error");
   await expect(error).toContainText("huge.bin");
   await expect(error).toContainText("too_large");
   const parts = await page.evaluate(
@@ -108,7 +110,8 @@ test("picks a shelved file and types its Attachment chip with no upload", async 
 
   // The union is one flat list, oldest first. The host's push lands two
   // seconds after attach; once it is here, the whole order is stable.
-  await expect(page.locator('.shelf-cell[title="pushed.png"]')).toHaveCount(1);
+  // The picker sheet carries its own grid over the hidden Files page.
+  await expect(page.locator('[data-sheet="shelf"] .shelf-cell[title="pushed.png"]')).toHaveCount(1);
   const titles = await page
     .locator('[data-sheet="shelf"] .shelf-cell')
     .evaluateAll((cells) => cells.map((cell) => cell.getAttribute("title")));
@@ -119,10 +122,11 @@ test("picks a shelved file and types its Attachment chip with no upload", async 
     "gradient.png",
     "pushed.png",
   ]);
-  // Nothing was downloaded to list the shelf: the pick attaches on metadata.
-  expect(await frameTypes(page)).not.toContain("shelf_get");
+  // The picker attaches on metadata and starts no upload: the Files
+  // page behind it may still fetch previews, so only put frames matter.
+  expect((await frameTypes(page)).filter((type) => type.startsWith("shelf_put"))).toEqual([]);
 
-  await page.locator('.shelf-cell[title="host-mark.png"]').click();
+  await page.locator('[data-sheet="shelf"] .shelf-cell[title="host-mark.png"]').click();
   await expect(sheet).toHaveCount(0);
   await expect.poll(() => lastInput(page)).toBe("Attachment: /home/u/shelf/host-mark.png");
   expect((await frameTypes(page)).filter((type) => type.startsWith("shelf_put"))).toEqual([]);
@@ -132,7 +136,7 @@ test("a guest without upload sees the forbidden message", async ({ page }) => {
   await openSession(page, "?upload=denied");
   await expect(page.locator("#term-attach")).toBeVisible();
   await upload(page, [textFixture()]);
-  const error = page.locator(".upload-error");
+  const error = page.locator("#session-pane .upload-error");
   await expect(error).toContainText("notes.txt");
   await expect(error).toContainText("forbidden");
 });

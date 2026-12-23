@@ -9,6 +9,7 @@ import type { Shell } from "./app.js";
 import {
   armSessionExpiredNotice,
   clearSessionHint,
+  fetchIdentity,
   fetchLogin,
   sessionHinted,
   signOut,
@@ -90,7 +91,11 @@ async function main(): Promise<void> {
   }
   const prefill = consumePairFragment();
   const hintBefore = sessionHinted();
-  const login = await fetchLogin();
+  const identity = await fetchIdentity();
+  const login = identity?.login ?? null;
+  // The user whose stored shelf files apply: from the identity, or from
+  // the last one this browser showed when the boot happens offline.
+  let ownerUid: number | null = identity?.uid ?? null;
 
   // A notification tap lands on /?graph=<id>: keep the id until the
   // first host connection, then open it there and forget it — a refresh
@@ -247,6 +252,7 @@ async function main(): Promise<void> {
     shell.setHostLabel(host.label);
     shell.setHostId(host.host_id);
     shell.showSessions();
+    shelf.setScope(ownerUid === null ? null : { uid: ownerUid, host: host.host_id });
     const frames = createChannelHandler({
       onSnapshot: router.handleSnapshot,
       onFrame: router.handleFrame,
@@ -385,6 +391,9 @@ async function main(): Promise<void> {
     // The server session is gone: drop everything that only made sense
     // signed in — the peer, the relay socket, the caches — and, on
     // Forget, the pairing keys themselves. The keys stay otherwise.
+    // The user's stored copies go before the connection closes.
+    await shelf.purgeStoredFiles();
+    ownerUid = null;
     controller.close();
     metrics.unwatch();
     manager?.stop();
@@ -480,15 +489,18 @@ async function main(): Promise<void> {
         shell.setHostId(offlineHost.host_id);
         shell.setConnectionState("offline");
         shell.showSessions();
+        ownerUid = await shelf.lastOwnerUid();
+        shelf.setScope(ownerUid === null ? null : { uid: ownerUid, host: offlineHost.host_id });
         globalThis.window?.addEventListener(
           "online",
           () => {
-            void fetchLogin().then((nextLogin) => {
-              if (nextLogin === null) {
+            void fetchIdentity().then((nextIdentity) => {
+              if (nextIdentity === null) {
                 shell.showSignIn();
                 return;
               }
-              shell.setLogin(nextLogin);
+              ownerUid = nextIdentity.uid;
+              shell.setLogin(nextIdentity.login);
               keepalive.start();
               startSession(offlineHost);
               void relay.connect().catch(() => {});

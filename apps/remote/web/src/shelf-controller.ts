@@ -23,7 +23,11 @@ import {
   shelfMarker,
 } from "./shelf-store.js";
 import type { ShelfKey } from "./shelf-store.js";
+import { ShelfFileCache } from "./shelf-file-cache.js";
+import type { CachedFileScope } from "./shelf-file-cache.js";
 import { ShelfSheet } from "./shelf.js";
+import { ShelfPage } from "./shelf-page.js";
+import type { ShelfPageOwner } from "./shelf-page.js";
 import type { SessionStore } from "./sessions.js";
 import { UploadQueue } from "./upload.js";
 import type { ShelfPutAck, ShelfPutReady, UploadAttachment, UploadTaskView } from "./upload.js";
@@ -43,6 +47,12 @@ export interface ShelfHandle {
    */
   openPick: (parent: HTMLElement, onPick: (item: ShelfItem) => void) => void;
   close: () => void;
+  /** Mount the Files page into a home slot or session pane (one at a time). */
+  mountPage: (host: HTMLElement, uploadTarget: () => string | null) => void;
+  /** Drop the Files page; the sheet picker is untouched. */
+  closePage: () => void;
+  /** The Files page shows now: arrivals land on screen, nothing stays unseen. */
+  setPageVisible: (visible: boolean) => void;
   /** hello.features carried shelf_upload: the attach UI may exist. */
   uploadEnabled: () => boolean;
   uploads: () => UploadTaskView[];
@@ -73,6 +83,8 @@ export interface ShelfDeps {
   sessions?: SessionStore;
   /** Blob byte cap; tests use a small one to reach eviction fast. */
   lruBytes?: number;
+  /** The on-phone copies of downloaded files; tests inject a fake store. */
+  files?: ShelfFileCache;
 }
 
 export class ShelfController implements ShelfHandle, ShelfFrames {
@@ -94,6 +106,9 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
   private readonly stopSessions: (() => void) | null;
   private stopStore: (() => void) | null = null;
   private sheet: ShelfSheet | null = null;
+  private page: ShelfPage | null = null;
+  /** True while the mounted Files page is the visible pane. */
+  private pageVisible = false;
   /** The shell's listeners: store changes plus the sheet opening/closing. */
   private readonly uiListeners = new Set<() => void>();
   /** While a hello swaps the shelves, the sheet keeps showing the old list. */
@@ -104,11 +119,15 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
   private readonly offlinePreviews = new Map<string, string>();
   private readonly utf8Decoder = new TextDecoder();
   private readonly utf8Encoder = new TextEncoder();
+  private readonly files: ShelfFileCache;
+  /** The user and host whose stored copies apply; null while either is unknown. */
+  private scope: CachedFileScope | null = null;
 
   constructor(deps: ShelfDeps) {
     this.send = deps.send;
     this.sessions = deps.sessions ?? null;
     this.lru = new BlobLru(deps.lruBytes ?? LRU_MAX_BYTES);
+    this.files = deps.files ?? new ShelfFileCache();
     this.queue = new UploadQueue({
       send: deps.send,
       notify: () => this.notifyUi(),
@@ -116,9 +135,12 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
     this.fetcher = new ShelfFetcher({
       send: deps.send,
       lru: this.lru,
+      files: this.files,
+      scope: () => this.scope,
       onBlob: (fileId, url, bytes) => {
         this.captureOfflinePreview(fileId, bytes);
         this.sheet?.applyBlob(fileId, url);
+        this.page?.applyBlob(fileId, url);
       },
     });
     this.stopStore = this.store.subscribe(() => {
@@ -129,11 +151,16 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
       }
       if (!this.store.enabled) {
         this.close();
+        this.closePage();
         return;
       }
       const sheet = this.sheet;
       if (sheet?.isOpen) {
         sheet.refresh(this.store.unionItems(this.sessionKinds()));
+      }
+      const page = this.page;
+      if (page?.isMounted) {
+        page.refresh(this.store.unionItems(this.sessionKinds()));
       }
     });
     this.stopSessions =
@@ -230,8 +257,39 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
     return kinds;
   }
 
-  private createSheet(): ShelfSheet {
-    const sheet = new ShelfSheet({
+  mountPage(host: HTMLElement, uploadTarget: () => string | null): void {
+    if (!this.store.enabled) {
+      return;
+    }
+    this.closePage();
+    const page = new ShelfPage({
+      ...this.pageOwner(),
+      uploadEnabled: () => this.uploadEnabled(),
+      startUploads: (files, target) => this.startUploads(files, target),
+      uploadTarget,
+    });
+    this.page = page;
+    page.mount(host);
+    this.notifyUi();
+  }
+
+  closePage(): void {
+    this.page?.unmount();
+    this.page = null;
+    this.pageVisible = false;
+  }
+
+  setPageVisible(visible: boolean): void {
+    this.pageVisible = visible;
+    if (visible && this.page?.isMounted) {
+      // Showing the page marks everything on it as seen, like the sheet.
+      this.store.markSeen();
+      this.notifyUi();
+    }
+  }
+
+  private pageOwner(): Omit<ShelfPageOwner, "uploadEnabled" | "startUploads" | "uploadTarget"> {
+    return {
       items: () => this.store.unionItems(this.sessionKinds()),
       ensure: (item) => this.fetcher.ensure(item),
       requestAll: () => this.requestShelves(false),
@@ -243,6 +301,12 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
       isYours: (item) =>
         this.uploaded.has(item.file_id) || item.origin === "device" || item.origin === "upload",
       onDelete: (item) => this.deleteFile(item),
+    };
+  }
+
+  private createSheet(): ShelfSheet {
+    const sheet = new ShelfSheet({
+      ...this.pageOwner(),
       onClosed: () => {
         if (this.sheet === sheet) {
           this.sheet = null;
@@ -270,6 +334,7 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
     this.deletes.set(req, { fileId: item.file_id, label: deleteLabel(item) });
     this.pendingDeletes.add(item.file_id);
     this.sheet?.deleteState(item.file_id, true, null);
+    this.page?.deleteState(item.file_id, true, null);
   }
 
   // --- frame handlers -------------------------------------------------
@@ -318,6 +383,7 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
     if (!on) {
       this.close();
       this.lru.clear();
+      this.fetcher.forget();
     }
     this.store.setEnabled(on);
     if (on) {
@@ -346,8 +412,8 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
       return;
     }
     // The union sheet shows every shelf, so any arrival while it is up
-    // is already on screen.
-    const viewing = this.sheet?.isOpen === true;
+    // is already on screen — and so is the Files page while it shows.
+    const viewing = this.sheet?.isOpen === true || (this.page?.isMounted === true && this.pageVisible);
     if (this.queue.confirmAdded(item) || item.origin === "device" || item.origin === "upload") {
       this.uploaded.add(item.file_id);
     }
@@ -364,6 +430,10 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
     // Those bytes belonged to a file the host took back: a future file
     // wearing the same id must be fetched again, never served stale.
     this.lru.evict(fileId);
+    this.fetcher.forget(fileId);
+    if (this.scope) {
+      void this.files.delete(this.scope, fileId);
+    }
     this.persistOffline();
     // A push landing ahead of its reply settles the delete it answers:
     // the file is gone, so the late ok or error is swallowed, never shown.
@@ -375,6 +445,7 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
     }
     if (this.pendingDeletes.delete(fileId)) {
       this.sheet?.deleteState(fileId, false, null);
+      this.page?.deleteState(fileId, false, null);
     }
   }
 
@@ -432,6 +503,7 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
   private finishDelete(fileId: string, error: string | null = null): void {
     this.pendingDeletes.delete(fileId);
     this.sheet?.deleteState(fileId, false, error);
+    this.page?.deleteState(fileId, false, error);
   }
 
   handlePutReady(frame: ShelfPutReady): void {
@@ -449,7 +521,9 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
 
   dispose(): void {
     this.close();
+    this.closePage();
     this.fetcher.reset();
+    this.fetcher.forget();
     this.queue.reset();
     this.lru.clear();
     this.staleSessions.clear();
@@ -470,9 +544,54 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
     for (const id of [...this.staleSessions]) {
       if (!live.has(id)) {
         this.staleSessions.delete(id);
+        this.dropStoredFiles(id);
         this.store.dropSession(id);
       }
     }
+  }
+
+  /** An ended session's files leave the phone with its shelf. */
+  private dropStoredFiles(sessionId: string): void {
+    const scope = this.scope;
+    if (!scope) {
+      return;
+    }
+    for (const item of this.store.unionItems(this.sessionKinds())) {
+      if (item.session_id === sessionId) {
+        void this.files.delete(scope, item.file_id);
+      }
+    }
+  }
+
+  /**
+   * The user and host this shelf belongs to, from now on. Naming a user
+   * remembers them, so an offline boot can still find their copies.
+   */
+  setScope(scope: CachedFileScope | null): void {
+    this.scope = scope;
+    if (scope) {
+      void this.files.rememberOwner(scope.uid);
+    }
+  }
+
+  /** The user this browser last showed files for, or null when none is known. */
+  lastOwnerUid(): Promise<number | null> {
+    return this.files.lastOwner();
+  }
+
+  /**
+   * Sign-out (and Forget, which signs out too) drops the user's stored
+   * copies on every host. Waits, so the copies are gone before the sign-in
+   * screen shows.
+   */
+  async purgeStoredFiles(): Promise<void> {
+    const scope = this.scope;
+    if (!scope) {
+      return;
+    }
+    this.fetcher.forget();
+    await this.files.clearUser(scope.uid);
+    this.scope = null;
   }
 
   /** Ask for every shelf the union needs, once per connection. */

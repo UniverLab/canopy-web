@@ -50,7 +50,7 @@ test.beforeEach(async ({ page }) => {
 test("renders the terminal and the key bar at 360x640", async ({ page }) => {
   expect(await terminalText(page)).toContain("$ muse run");
   const keys = page.locator("#keybar .key");
-  await expect(keys).toHaveCount(11);
+  await expect(keys).toHaveCount(10);
   // Live output flows into the terminal.
   await page.evaluate(() => window.__fake.pushOut("live line\n"));
   await expect.poll(() => terminalText(page)).toContain("live line");
@@ -165,9 +165,9 @@ test("keeps the terminal text off its border at 1280x900", async ({ page }) => {
   );
 });
 
-test("shows all eleven keys inside the viewport at 360x640", async ({ page }) => {
+test("shows all ten keys inside the viewport at 360x640", async ({ page }) => {
   const keys = page.locator("#keybar .key");
-  await expect(keys).toHaveCount(11);
+  await expect(keys).toHaveCount(10);
   // The keybar follows the terminal's first fit, which lands after its
   // face loads — measuring before that blames the placeholder height
   // (the 46dvh fallback) for keys the settled layout holds in view.
@@ -178,25 +178,24 @@ test("shows all eleven keys inside the viewport at 360x640", async ({ page }) =>
       return { x: r.x, y: r.y, width: r.width, height: r.height, right: r.right, bottom: r.bottom };
     }),
   );
-  // Two clusters side by side: the editing keys on the left (Esc, Tab,
-  // Shift, Ctrl) and the inverted-T arrow block with Backspace, Enter and
-  // Paste on the right — every one a touch target in view.
-  const leftKeys = await page
-    .locator("#keybar .kc-left .key")
+  // Two rows of five equal keys: Esc, Tab, Backspace, up, Enter; then
+  // Shift, Ctrl, left, down, right — every one a touch target in view.
+  const row1Keys = await page
+    .locator("#keybar .kc-row1 .key")
     .evaluateAll((els) => els.map((el) => el.getAttribute("data-key")));
-  expect(leftKeys).toEqual(["esc", "tab", "shift", "ctrl"]);
-  const rightKeys = await page
-    .locator("#keybar .kc-right .key")
+  expect(row1Keys).toEqual(["esc", "tab", "backspace", "up", "enter"]);
+  const row2Keys = await page
+    .locator("#keybar .kc-row2 .key")
     .evaluateAll((els) => els.map((el) => el.getAttribute("data-key")));
-  expect(rightKeys).toEqual(["up", "left", "down", "right", "backspace", "enter", "paste"]);
-  const clusters = await page.locator("#keybar > div").evaluateAll((els) =>
+  expect(row2Keys).toEqual(["shift", "ctrl", "left", "down", "right"]);
+  const rows = await page.locator("#keybar > div").evaluateAll((els) =>
     els.map((el) => {
       const r = el.getBoundingClientRect();
-      return { right: r.right, left: r.left };
+      return { top: r.top, bottom: r.bottom };
     }),
   );
-  expect(clusters).toHaveLength(2);
-  expect(clusters[0]!.right).toBeLessThanOrEqual(clusters[1]!.left + 1);
+  expect(rows).toHaveLength(2);
+  expect(rows[0]!.bottom).toBeLessThanOrEqual(rows[1]!.top + 1);
   for (const box of boxes) {
     expect(box.width).toBeGreaterThanOrEqual(44);
     expect(box.height).toBeGreaterThanOrEqual(44);
@@ -293,25 +292,14 @@ for (const viewport of [
     const banner = home.locator("svg.look-banner-header.look-banner-header-canopy");
     await expect(banner).toHaveAttribute("aria-hidden", "true");
     await expect(home.locator(".look-banner-vh")).toHaveText("Canopy Remote");
-    const tag = home.locator(".brand-remote-tag");
-    await expect(tag).toHaveText("remote");
+    await expect(home.locator(".brand-remote-tag")).toHaveCount(0);
+    await expect(home.locator(".look-banner-remote rect")).toHaveCount(44);
     await expect(home.locator(".look-banner-line")).toHaveCount(10);
     await expect(page.locator(".topbar a[href*='univerlab.org/canopy']")).toHaveCount(0);
     // About 145 px tall on desktop, 87 px on the phone.
     const art = await banner.boundingBox();
-    const tagBox = await tag.boundingBox();
     expect(art).not.toBeNull();
-    expect(tagBox).not.toBeNull();
     expect(Math.abs((art?.height ?? 0) - (viewport.width < 640 ? 87 : 145))).toBeLessThanOrEqual(6);
-    expect(Math.abs((tagBox?.x ?? 0) - (art?.x ?? 0))).toBeLessThanOrEqual(2);
-    expect(tagBox?.y ?? 0).toBeGreaterThanOrEqual((art?.y ?? 0) + (art?.height ?? 0) - 1);
-    const tagStyle = await tag.evaluate((el) => {
-      const s = getComputedStyle(el);
-      return { fontFamily: s.fontFamily, fontWeight: s.fontWeight, textAlign: s.textAlign };
-    });
-    expect(tagStyle.fontFamily).toContain("Old Standard TT");
-    expect(tagStyle.fontWeight).toBe("400");
-    expect(tagStyle.textAlign).toBe("left");
     // No body banner anywhere; the sessions start under the header.
     await expect(page.locator("main .look-banner")).toHaveCount(0);
     // The banner goes home to the sessions list.
@@ -513,11 +501,58 @@ test("builder composer stacks its controls at 390x844", async ({ page }, testInf
   await testInfo.attach("builder-composer-390x844", { body: shot, contentType: "image/png" });
 });
 
+test("lays the Raw checkbox beside its label in one 44 px row at 390x844", async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator("#term-builder").click();
+  await expect(page.locator("#builder-form")).toBeVisible();
+  const measured = await page.evaluate(() => {
+    const row = document.querySelector(".builder-raw") as HTMLLabelElement;
+    const box = document.querySelector("#builder-raw") as HTMLInputElement;
+    const area = document.querySelector("#builder-text") as HTMLTextAreaElement;
+    const text = [...row.childNodes].find(
+      (node) => node.nodeType === Node.TEXT_NODE && (node.textContent ?? "").trim() !== "",
+    );
+    const range = document.createRange();
+    range.selectNodeContents(text as Node);
+    const words = range.getBoundingClientRect();
+    const rowBox = row.getBoundingClientRect();
+    const boxBox = box.getBoundingClientRect();
+    return {
+      rowHeight: rowBox.height,
+      rowLeft: rowBox.left,
+      areaLeft: area.getBoundingClientRect().left,
+      boxWidth: boxBox.width,
+      boxLeft: boxBox.left,
+      boxRight: boxBox.right,
+      boxCenter: boxBox.top + boxBox.height / 2,
+      wordsLeft: words.left,
+      wordsCenter: words.top + words.height / 2,
+      rowTop: rowBox.top,
+      rowBottom: rowBox.bottom,
+      text: (text?.textContent ?? "").trim(),
+    };
+  });
+  expect(measured.text).toBe("Raw");
+  // One left-aligned row: the row starts where the composer's fields start.
+  expect(Math.abs(measured.rowLeft - measured.areaLeft)).toBeLessThanOrEqual(1);
+  expect(measured.rowHeight).toBeGreaterThanOrEqual(44);
+  // The box is a small square, not a full-width block, and sits left of its label
+  // on the same line.
+  expect(measured.boxWidth).toBeLessThanOrEqual(24);
+  expect(measured.boxRight).toBeLessThanOrEqual(measured.wordsLeft);
+  expect(Math.abs(measured.boxCenter - measured.wordsCenter)).toBeLessThanOrEqual(4);
+  expect(measured.boxCenter).toBeGreaterThanOrEqual(measured.rowTop);
+  expect(measured.boxCenter).toBeLessThanOrEqual(measured.rowBottom);
+  expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
+  const shot = await page.screenshot({ path: testInfo.outputPath("builder-raw-390x844.png") });
+  await testInfo.attach("builder-raw-390x844", { body: shot, contentType: "image/png" });
+});
+
 test("terminal stays fitted after resize steps", async ({ page }) => {
   // Resizing re-grids the PTY instead of scaling, so the terminal always
   // fits the pane: no step overflows it.
-  await page.locator("#term-zoom-in").click();
-  await page.locator("#term-zoom-in").click();
+  await page.locator("#term-zoom-out").click();
+  await page.locator("#term-zoom-out").click();
   const pan = await page.evaluate(() => {
     const pane = document.querySelector(".term-pane") as HTMLElement;
     return {
@@ -585,7 +620,7 @@ for (const viewport of [
     await expect(page.locator("#conn-icon")).toHaveAttribute("data-icon", "wifi");
     // The host pushes a fourth shelf file 2 s after attach and the list
     // repaints around it, recreating New mid-click; wait it out first.
-    await expect(page.locator("#shelf-row-badge")).toHaveText("1");
+    await expect(page.locator("#home-files-badge")).toHaveText("1");
     // The session row says what it is, and New wears its plus.
     await expect(page.locator('[data-session="smoke"] .session-kind')).toHaveAttribute("data-kind", "bot");
     await expect(page.locator("#session-new svg.icon")).toBeVisible();
@@ -625,7 +660,7 @@ test("latches Ctrl so the keyboard's c sends 0x03", async ({ page }) => {
 test("spawns a terminal from the New dialog", async ({ page }) => {
   await page.locator("#session-back").click();
   // Same 2 s shelf push as the icons test: the repaint recreates New.
-  await expect(page.locator("#shelf-row-badge")).toHaveText("1");
+  await expect(page.locator("#home-files-badge")).toHaveText("1");
   await page.locator("#session-new").click();
   await expect(page.locator("#new-form")).toBeVisible();
   await page.locator("#new-kind-terminal").check();
@@ -673,7 +708,7 @@ test("gives the terminal pane the freed height at 360x640", async ({ page }) => 
     const pane = document.querySelector("#term-pane") as HTMLElement;
     const paneBox = pane.getBoundingClientRect();
     const style = getComputedStyle(pane);
-    const size = document.querySelector(".term-size") as HTMLElement;
+    const keybar = document.querySelector("#keybar") as HTMLElement;
     return {
       paneHeight: paneBox.height,
       visualHeight: Number(pane.style.getPropertyValue("--term-visual-h").replace("px", "")),
@@ -685,7 +720,7 @@ test("gives the terminal pane the freed height at 360x640", async ({ page }) => 
       keyBottoms: [...document.querySelectorAll("#keybar .key")].map(
         (key) => key.getBoundingClientRect().bottom,
       ),
-      sizeBottom: size.getBoundingClientRect().bottom,
+      keybarBottom: keybar.getBoundingClientRect().bottom,
       textareas: document.querySelectorAll("main.session-view textarea").length,
       helperTextareas: document.querySelectorAll(".xterm-helper-textarea").length,
     };
@@ -694,12 +729,12 @@ test("gives the terminal pane the freed height at 360x640", async ({ page }) => 
   // engaged, so the terminal took the freed height.
   expect(layout.visualHeight).toBeGreaterThan(0);
   expect(layout.paneHeight - layout.chrome).toBeGreaterThan(layout.visualHeight);
-  // ...while every key and the whole size row stay inside the viewport.
-  expect(layout.keyBottoms).toHaveLength(11);
+  // ...while every key and the whole keybar stay inside the viewport.
+  expect(layout.keyBottoms).toHaveLength(10);
   for (const bottom of layout.keyBottoms) {
     expect(bottom).toBeLessThanOrEqual(640);
   }
-  expect(layout.sizeBottom).toBeLessThanOrEqual(640);
+  expect(layout.keybarBottom).toBeLessThanOrEqual(640);
   // Two text inputs share the view: xterm's hidden helper textarea and
   // the quick input's native textarea above the keybar.
   expect(layout.textareas).toBe(2);
@@ -755,8 +790,8 @@ async function gridColumns(page: import("@playwright/test").Page): Promise<numbe
   });
 }
 
-test("shelf badge, sheet and viewer at 390x844", async ({ page }, testInfo) => {
-  const badge = page.locator("#session-files-badge");
+test("shelf badge, page and viewer at 390x844", async ({ page }, testInfo) => {
+  const badge = page.locator("#pane-files-badge");
   // Nothing is unseen until the host pushes a file two seconds after attach.
   await expect(badge).toBeHidden();
   await page.setViewportSize({ width: 390, height: 844 });
@@ -767,12 +802,9 @@ test("shelf badge, sheet and viewer at 390x844", async ({ page }, testInfo) => {
   });
   await testInfo.attach("shelf-badge-390x844", { body: pushedShot, contentType: "image/png" });
 
-  await expect(page.locator("#session-files-icon")).toHaveAttribute("data-icon", "folder");
-  await page.locator("#session-files").click();
-  await expect(page.locator(".shelf-cell")).toHaveCount(5);
-  // The folder opens with the sheet.
-  await expect(page.locator("#session-files-icon")).toHaveAttribute("data-icon", "folderOpen");
-  // The shelf was looked at, so the badge clears as the sheet opens.
+  await page.locator("#pane-tab-files").click();
+  await expect(page.locator("#files-pane .shelf-cell")).toHaveCount(5);
+  // The shelf was looked at, so the badge clears as the page shows.
   await expect(badge).toBeHidden();
   // Two columns on a phone.
   expect(await gridColumns(page)).toBe(2);
@@ -783,7 +815,7 @@ test("shelf badge, sheet and viewer at 390x844", async ({ page }, testInfo) => {
   expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
 
   // The SVG is a file like any other: fetched once, shown through an img.
-  const svg = page.locator('.shelf-cell[title="layout.svg"] img');
+  const svg = page.locator('#files-pane .shelf-cell[title="layout.svg"] img');
   await expect(svg).toBeVisible();
   await expect
     .poll(() => svg.evaluate((el) => (el as HTMLImageElement).naturalWidth))
@@ -792,8 +824,8 @@ test("shelf badge, sheet and viewer at 390x844", async ({ page }, testInfo) => {
   // Never inlined, never in a frame.
   expect(await page.locator(".sheet object, .sheet iframe, .sheet embed").count()).toBe(0);
 
-  // The viewer opens on a tap and closes on Esc, leaving the sheet up.
-  await page.locator('.shelf-cell[title="layout.svg"]').click();
+  // The viewer opens on a tap and closes on Esc, leaving the page up.
+  await page.locator('#files-pane .shelf-cell[title="layout.svg"]').click();
   await expect(page.locator("#shelf-viewer")).toBeVisible();
   await expect(page.locator("#shelf-viewer-img")).toBeVisible();
   await expect(page.locator("#shelf-count")).toHaveText("3 / 5");
@@ -804,27 +836,25 @@ test("shelf badge, sheet and viewer at 390x844", async ({ page }, testInfo) => {
   expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
   await page.keyboard.press("Escape");
   await expect(page.locator("#shelf-viewer")).toBeHidden();
-  await expect(page.locator(".shelf-cell")).toHaveCount(5);
-  await page.keyboard.press("Escape");
-  await expect(page.locator('[data-sheet="shelf"]')).toBeHidden();
+  await expect(page.locator("#files-pane .shelf-cell")).toHaveCount(5);
 });
 
 test("shelf grid, arrow steps and list counts at 1280x900", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1280, height: 900 });
-  const badge = page.locator("#session-files-badge");
+  const badge = page.locator("#pane-files-badge");
   await expect(badge).toBeVisible();
   await expect(badge).toHaveText("1");
 
-  await page.locator("#session-files").click();
-  await expect(page.locator(".shelf-cell")).toHaveCount(5);
+  await page.locator("#pane-tab-files").click();
+  await expect(page.locator("#files-pane .shelf-cell")).toHaveCount(5);
   // Four columns from 900 px up.
   expect(await gridColumns(page)).toBe(4);
-  await expect(page.locator('.shelf-cell[title="gradient.png"] img')).toBeVisible();
-  await expect(page.locator('.shelf-cell[title="layout.svg"] img')).toBeVisible();
+  await expect(page.locator('#files-pane .shelf-cell[title="gradient.png"] img')).toBeVisible();
+  await expect(page.locator('#files-pane .shelf-cell[title="layout.svg"] img')).toBeVisible();
   expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
 
   // The viewer steps with the arrow keys and downloads the blob URL.
-  await page.locator(".shelf-cell").first().click();
+  await page.locator("#files-pane .shelf-cell").first().click();
   await expect(page.locator("#shelf-viewer")).toBeVisible();
   await expect(page.locator("#shelf-count")).toHaveText("1 / 5");
   await expect(page.locator("#shelf-download")).toHaveAttribute("href", /^blob:/);
@@ -836,28 +866,22 @@ test("shelf grid, arrow steps and list counts at 1280x900", async ({ page }, tes
   await testInfo.attach("shelf-viewer-1280x900", { body: viewerShot, contentType: "image/png" });
   await page.keyboard.press("Escape");
   await expect(page.locator("#shelf-viewer")).toBeHidden();
-  await page.keyboard.press("Escape");
-  await expect(page.locator('[data-sheet="shelf"]')).toBeHidden();
 
-  // The home carries one union Shelf row and no per-row counts.
+  // The home carries a Files tab and no Shelf row.
   await page.locator("#session-back").click();
-  await expect(page.locator("#host-shelf-row")).toBeVisible();
-  await expect(page.locator("#host-shelf-row .session-sub")).toHaveText(
-    "Files from the host and its sessions",
-  );
+  await expect(page.locator("#host-shelf-row")).toHaveCount(0);
+  await expect(page.locator('[data-tab="files"]')).toBeVisible();
   await expect(page.locator(".session-files-count")).toHaveCount(0);
-  // The row's folder is an icon, not a glyph in the text.
-  await expect(page.locator("#host-shelf-row .session-kind svg.icon")).toBeVisible();
   const listShot = await page.screenshot({
     path: testInfo.outputPath("shelf-list-1280x900.png"),
   });
   await testInfo.attach("shelf-list-1280x900", { body: listShot, contentType: "image/png" });
   expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
 
-  // The Shelf row opens the union sheet: the host file beside the
-  // session's, under the one Shelf title — and never the terminal's.
-  await page.locator("#host-shelf-row").click();
-  await expect(page.locator('[data-sheet="shelf"] .sheet-head h2')).toHaveText("Shelf");
+  // The Files tab opens the union page: the host file beside the
+  // session's — and never the terminal's.
+  await page.locator('[data-tab="files"]').click();
+  await expect(page.locator(".shelf-page")).toBeVisible();
   await expect(page.locator(".shelf-cell")).toHaveCount(5);
   await expect(page.locator('.shelf-cell[title="host-mark.png"] img')).toBeVisible();
   await expect(page.locator('.shelf-cell[title="terminal-note.txt"]')).toHaveCount(0);
@@ -867,6 +891,4 @@ test("shelf grid, arrow steps and list counts at 1280x900", async ({ page }, tes
   await expect(page.locator("#shelf-meta")).toContainText("muse · ");
   await page.keyboard.press("Escape");
   await expect(page.locator("#shelf-viewer")).toBeHidden();
-  await page.keyboard.press("Escape");
-  await expect(page.locator('[data-sheet="shelf"]')).toBeHidden();
 });

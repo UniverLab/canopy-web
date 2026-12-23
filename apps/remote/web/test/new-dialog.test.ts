@@ -312,9 +312,15 @@ describe("NewDialog", () => {
   it("directory_label_has_space", () => {
     const labelText = (): string =>
       query<HTMLInputElement>("#new-directory")?.closest("label")?.textContent ?? "";
-    expect(labelText()).toContain("📁 Directory");
+    const iconSvg = (): boolean =>
+      query<HTMLInputElement>("#new-directory")?.closest("label")?.querySelector("svg") != null;
+    expect(labelText()).toContain("Directory");
+    expect(labelText()).not.toMatch(/\p{Extended_Pictographic}/u);
+    expect(iconSvg()).toBe(true);
     pickKind("terminal");
-    expect(labelText()).toContain("📁 Directory");
+    expect(labelText()).toContain("Directory");
+    expect(labelText()).not.toMatch(/\p{Extended_Pictographic}/u);
+    expect(iconSvg()).toBe(true);
   });
 });
 

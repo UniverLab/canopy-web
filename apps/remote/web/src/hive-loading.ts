@@ -9,6 +9,7 @@
 
 import {
   BLUR_DOWN,
+  COMB_ALPHA,
   DRAW_MS,
   ON,
   STEP_MS,
@@ -30,6 +31,8 @@ export type HiveLoadingMode = "connecting" | "retrying" | "graphs" | "offline";
 export interface HiveLoadingHandle {
   /** Replace the quiet secondary status line (never a headline). */
   setStatus(detail: string): void;
+  /** Stop the comb and fade it out in place, then destroy. */
+  dissolve(): void;
   /** Cancel timers/frames, remove listeners, release canvas references. */
   destroy(): void;
 }
@@ -57,6 +60,10 @@ export interface HiveLoadingOptions {
   cells?: Array<CanopyCell | null>;
   /** Map size for test geometry (needed to build sprite pixels). */
   mapSize?: { w: number; h: number };
+  /** Milliseconds of waiting before the status line shows; 0 shows it at once. */
+  statusDelayMs?: number;
+  /** Test hook: the comb image (skips the asset fetch). */
+  comb?: { source: unknown; width: number; height: number };
   /** Test hook: map a host-relative pointer position (CSS px) to a cell. */
   locate?: (x: number, y: number) => number;
   /** Test hook: build frame contexts (happy-dom has no canvas 2d). */
@@ -75,6 +82,13 @@ const TEAL = "#3fb8b0";
 const PULSE_A = "#52fff6";
 const PULSE_B = "#fde9ff";
 const HALO = 0.5;
+/** The opening reveal grows from the touch (or centre) over this long. */
+const OPEN_MS = 350;
+const FADE_MS = 340;
+const REDUCED_FADE_MS = 180;
+const FADE_SLACK_MS = 20;
+/** Last touch in client px: a hive mounted next opens from it. */
+let lastTouch: { x: number; y: number } | null = null;
 
 function hexRgb(hex: string): [number, number, number] {
   const parts = hex.match(/\w\w/g) as string[];
@@ -105,10 +119,48 @@ export function mountHiveLoading(host: HTMLElement, opts: HiveLoadingOptions): H
   status.className = "hive-status";
   status.setAttribute("role", "status");
   status.setAttribute("aria-live", "polite");
-  status.textContent = opts.initialStatus;
+  // The status line stays empty until its delay passes (or a retry says
+  // what is happening); the latest detail waits quietly until then.
+  const statusDelay = opts.statusDelayMs ?? 0;
+  let latestDetail = opts.initialStatus;
+  let statusShown = statusDelay <= 0;
+  let statusTimer: ReturnType<typeof setTimeout> | null = null;
+  const paintStatus = (): void => {
+    status.textContent = statusShown ? latestDetail : "";
+  };
+  const setStatus = (detail: string): void => {
+    latestDetail = detail;
+    if (detail.startsWith("retrying")) {
+      statusShown = true;
+    }
+    paintStatus();
+  };
+  if (statusDelay > 0) {
+    statusTimer = setTimeout(() => {
+      statusTimer = null;
+      statusShown = true;
+      paintStatus();
+    }, statusDelay);
+  }
+  paintStatus();
   stage.appendChild(canvases);
   stage.appendChild(status);
   host.appendChild(stage);
+
+  let dissolving = false;
+  let openFrame: number | null = null;
+  const clearStatusTimer = (): void => {
+    if (statusTimer !== null) {
+      clearTimeout(statusTimer);
+      statusTimer = null;
+    }
+  };
+  const cancelOpening = (): void => {
+    if (openFrame !== null) {
+      cancelAnimationFrame(openFrame);
+      openFrame = null;
+    }
+  };
 
   const makeCtx = opts.createContext ?? ((canvas: HTMLCanvasElement): HiveFrameCtx | null =>
     canvas.getContext("2d") as unknown as HiveFrameCtx | null);
@@ -132,6 +184,8 @@ export function mountHiveLoading(host: HTMLElement, opts: HiveLoadingOptions): H
     }
     destroyed = true;
     clearRippleTimers();
+    clearStatusTimer();
+    cancelOpening();
     canvases.removeEventListener("pointerdown", onPointerDown);
     canvases.removeEventListener("pointermove", onPointerMove);
     stopLoop?.();
@@ -145,12 +199,51 @@ export function mountHiveLoading(host: HTMLElement, opts: HiveLoadingOptions): H
     stage.remove();
   };
 
+  // Stop the comb at once and fade the stage out over the new terminal;
+  // the pointer passes through it, so the terminal beneath takes input
+  // meanwhile. The stage lifts out of the pane first: the snapshot path
+  // clears the pane in the same tick (replaceChildren), which would cut
+  // the fade before a frame paints.
+  const dissolve = (): void => {
+    if (destroyed || dissolving) {
+      return;
+    }
+    dissolving = true;
+    const rect = host.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) {
+      // Nothing visible to fade over a hidden pane: remove it at once,
+      // rather than leave a relative stage in the body.
+      destroy();
+      return;
+    }
+    clearRippleTimers();
+    clearStatusTimer();
+    cancelOpening();
+    stopLoop?.();
+    stopLoop = null;
+    stage.style.position = "fixed";
+    stage.style.left = `${rect.left}px`;
+    stage.style.top = `${rect.top}px`;
+    stage.style.width = `${rect.width}px`;
+    stage.style.height = `${rect.height}px`;
+    stage.style.margin = "0";
+    stage.style.zIndex = "5";
+    if (stage.parentElement !== document.body) {
+      document.body.appendChild(stage);
+    }
+    const fade = reduced ? REDUCED_FADE_MS : FADE_MS;
+    stage.style.pointerEvents = "none";
+    stage.style.transition = `opacity ${fade}ms ease-out`;
+    stage.style.opacity = "0";
+    setTimeout(destroy, fade + FADE_SLACK_MS);
+  };
+
   // No 2d canvas, no honeycomb: the container and the truthful status
   // line still mount, and every handler below guards the missing state.
   const probe = document.createElement("canvas");
   const hasCanvas = makeCtx(probe) !== null;
   if (!hasCanvas) {
-    return { setStatus: (detail) => status.textContent = detail, destroy };
+    return { setStatus, dissolve, destroy };
   }
 
   // Geometry: injected in tests, fetched from the kit's assets otherwise.
@@ -164,7 +257,7 @@ export function mountHiveLoading(host: HTMLElement, opts: HiveLoadingOptions): H
   let pulse = new Float32Array(cells.length);
   let store: SpriteStore | null = opts.sprites ?? null;
   let pulseStore: SpriteStore | null = opts.pulseSprites ?? null;
-  let comb: { source: unknown; width: number; height: number } | null = null;
+  let comb: { source: unknown; width: number; height: number } | null = opts.comb ?? null;
   let ready = cells.length > 0;
 
   const bg = document.createElement("canvas");
@@ -172,11 +265,15 @@ export function mountHiveLoading(host: HTMLElement, opts: HiveLoadingOptions): H
   const glow = document.createElement("canvas");
   const tiny = document.createElement("canvas");
   const combGlow = document.createElement("canvas");
-  for (const el of [bg, lit, glow]) {
+  // The background fills the pane; lit and glow are placed over the comb's
+  // own box in layout(), exactly like the header's canopy mount.
+  bg.style.position = "absolute";
+  bg.style.inset = "0";
+  bg.style.width = "100%";
+  bg.style.height = "100%";
+  canvases.appendChild(bg);
+  for (const el of [lit, glow]) {
     el.style.position = "absolute";
-    el.style.inset = "0";
-    el.style.width = "100%";
-    el.style.height = "100%";
     canvases.appendChild(el);
   }
   const bc = makeCtx(bg);
@@ -185,7 +282,7 @@ export function mountHiveLoading(host: HTMLElement, opts: HiveLoadingOptions): H
   const tc = makeCtx(tiny);
   const cgc = makeCtx(combGlow);
   if (!bc || !lc || !gc || !tc || !cgc) {
-    return { setStatus: (detail) => status.textContent = detail, destroy };
+    return { setStatus, dissolve, destroy };
   }
 
   let w = 0;
@@ -220,10 +317,8 @@ export function mountHiveLoading(host: HTMLElement, opts: HiveLoadingOptions): H
     if (w === 0 || h === 0) {
       return;
     }
-    for (const el of [bg, lit, glow]) {
-      el.width = w;
-      el.height = h;
-    }
+    bg.width = w;
+    bg.height = h;
     if (!comb || mapW === 0) {
       return;
     }
@@ -231,16 +326,38 @@ export function mountHiveLoading(host: HTMLElement, opts: HiveLoadingOptions): H
     ox = (w - mapW * s) / 2;
     oy = (h - mapH * s) / 2;
     bc.setTransform(1, 0, 0, 1, 0, 0);
+    bc.globalAlpha = 1;
     bc.fillStyle = "#011d1c";
     bc.fillRect(0, 0, w, h);
+    bc.globalAlpha = COMB_ALPHA;
     bc.drawImage(comb.source, ox, oy, mapW * s, mapH * s);
-    lit.width = glow.width = combGlow.width = Math.max(1, Math.round(mapW * s * HALO));
-    lit.height = glow.height = combGlow.height = Math.max(1, Math.round(mapH * s * HALO));
-    tiny.width = Math.max(1, Math.round(lit.width / BLUR_DOWN));
-    tiny.height = Math.max(1, Math.round(lit.height / BLUR_DOWN));
+    bc.globalAlpha = 1;
+    placeBuffers();
+  };
+
+  // Lit, glow and the glow source share one buffer in map units (HALO per
+  // map px), shown over the comb's own box, so a cell's sprite lands on
+  // its outline in the background at any pane size and pixel ratio.
+  const placeBuffers = (): void => {
+    const bufW = Math.max(1, Math.round(mapW * HALO));
+    const bufH = Math.max(1, Math.round(mapH * HALO));
+    for (const el of [lit, glow, combGlow]) {
+      el.width = bufW;
+      el.height = bufH;
+    }
+    for (const el of [lit, glow]) {
+      el.style.left = `${ox}px`;
+      el.style.top = `${oy}px`;
+      el.style.width = `${mapW * s}px`;
+      el.style.height = `${mapH * s}px`;
+    }
+    tiny.width = Math.max(1, Math.round(bufW / BLUR_DOWN));
+    tiny.height = Math.max(1, Math.round(bufH / BLUR_DOWN));
     cgc.setTransform(1, 0, 0, 1, 0, 0);
-    cgc.clearRect(0, 0, combGlow.width, combGlow.height);
-    cgc.drawImage(comb.source, 0, 0, combGlow.width, combGlow.height);
+    cgc.clearRect(0, 0, bufW, bufH);
+    if (comb) {
+      cgc.drawImage(comb.source, 0, 0, bufW, bufH);
+    }
   };
 
   const locate =
@@ -373,6 +490,7 @@ export function mountHiveLoading(host: HTMLElement, opts: HiveLoadingOptions): H
     if (destroyed) {
       return;
     }
+    lastTouch = { x: clientX, y: clientY };
     const rect = canvases.getBoundingClientRect();
     const k = locate(clientX - rect.left, clientY - rect.top);
     if (k < 0) {
@@ -451,6 +569,34 @@ export function mountHiveLoading(host: HTMLElement, opts: HiveLoadingOptions): H
     ro.observe(host);
   }
 
+  // The reveal: a circle grows from the last touch (else the centre) until
+  // it covers the pane. Reduced motion skips it, so the stage simply shows.
+  const startOpening = (): void => {
+    if (reduced) {
+      return;
+    }
+    const rect = host.getBoundingClientRect();
+    const origin = lastTouch
+      ? { x: lastTouch.x - rect.left, y: lastTouch.y - rect.top }
+      : { x: rect.width / 2, y: rect.height / 2 };
+    const radius = Math.hypot(rect.width, rect.height);
+    const start = performance.now();
+    const grow = (now: number): void => {
+      const t = Math.min(1, (now - start) / OPEN_MS);
+      const eased = 1 - (1 - t) ** 3;
+      canvases.style.clipPath =
+        `circle(${(radius * eased).toFixed(1)}px at ${origin.x.toFixed(1)}px ${origin.y.toFixed(1)}px)`;
+      if (t < 1) {
+        openFrame = requestAnimationFrame(grow);
+      } else {
+        openFrame = null;
+        canvases.style.clipPath = "";
+      }
+    };
+    openFrame = requestAnimationFrame(grow);
+  };
+  startOpening();
+
   if (!reduced) {
     stopLoop = loop(host, frame);
   }
@@ -513,10 +659,5 @@ export function mountHiveLoading(host: HTMLElement, opts: HiveLoadingOptions): H
     layout();
   }
 
-  return {
-    setStatus: (detail: string): void => {
-      status.textContent = detail;
-    },
-    destroy,
-  };
+  return { setStatus, dissolve, destroy };
 }

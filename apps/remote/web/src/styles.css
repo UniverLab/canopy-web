@@ -489,11 +489,71 @@ label > textarea {
   padding: 0.25rem 0.75rem;
 }
 
-/* The home status card above the session list: the connected host and its
- * state, the sign-in hint and the app version — three rows max on a phone.
- * The host row is a bare button (a scroll to the list, never a connect),
- * the expired line reuses the hosts screen's unstyled paragraph. */
-.host-status {
+/* The sign-in expired notice above the session list: the one line the home
+ * carries about the connected host, because then the user must act. The
+ * command and its copy button read like the hosts screen's paragraph. */
+.host-expired {
+  margin: 0 0 var(--gap);
+  overflow-wrap: anywhere;
+}
+
+.host-expired button {
+  min-height: 2.25rem;
+  padding: 0.25rem 0.75rem;
+}
+
+/* The header gear opens settings; a small mark asks once for notifications. */
+.topbar .gear {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  padding: 0;
+  background: none;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.gear-mark {
+  position: absolute;
+  top: 0.3rem;
+  right: 0.3rem;
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 50%;
+  background: var(--accent, currentColor);
+}
+
+/* The settings view: a column of raised sections, one per concern. */
+.settings-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+}
+
+.settings-head {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.settings-head h2 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.settings-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-height: 2.5rem;
+}
+
+.settings-section {
   background: var(--surface-bg-raise);
   border: 1px solid var(--line);
   border-radius: var(--radius);
@@ -501,54 +561,27 @@ label > textarea {
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
-  margin: 0 0 var(--gap);
 }
 
-.host-status-row {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  width: 100%;
-  text-align: left;
-  background: none;
-  border: none;
-  padding: 0;
-  min-height: 2.75rem;
+.settings-section h3 {
+  margin: 0;
+  font-size: 0.95rem;
 }
 
-.host-status-main {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  flex: 1;
+.settings-section p {
+  margin: 0;
 }
 
-.host-status-name {
+.settings-name {
   font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.host-status-sub {
-  font-size: 0.85rem;
-  color: var(--muted);
-}
-
-.host-status-line {
-  margin: 0;
-  font-size: 0.85rem;
-  color: var(--muted);
-}
-
-.host-status .host-expired {
-  margin: 0;
   overflow-wrap: anywhere;
 }
 
-.host-status .host-expired button {
-  min-height: 2.25rem;
-  padding: 0.25rem 0.75rem;
+.settings-state,
+.settings-signin,
+.settings-version {
+  font-size: 0.85rem;
+  color: var(--muted);
 }
 
 /* The sign-in hero, in the page's display face and one line wide. */
@@ -884,7 +917,7 @@ label > textarea {
   font-family: var(--font-mono);
   font-size: 0.75rem;
   color: var(--surface-ink-dim);
-  opacity: 0.72;
+  opacity: 0.9;
   overflow-wrap: anywhere;
 }
 
@@ -892,7 +925,7 @@ label > textarea {
  * this width, and because .term-fit itself never scrolls (the pane does)
  * its clientWidth cannot feed back into the scale. The floor keeps the
  * pane taller than the fitted 24 rows at 360x640: the pane grows past
- * the visual box while the key bar and the size row stay in view. */
+ * the visual box while the key bar stays in view. */
 .term-fit {
   width: 100%;
   height: min(var(--term-visual-h, 46dvh), 60vh);
@@ -924,8 +957,8 @@ label > textarea {
 
 /* The row wraps rather than clips as a last resort: the latest button
  * floats over the terminal (below) instead of taking a toolbar slot. On a
- * phone the row never wraps (a second row would cost the terminal a row):
- * it scrolls sideways instead (see the phone breakpoint below). */
+ * phone every tool turns icon-only and shares the single row equally so
+ * nothing wraps or scrolls sideways (see the phone breakpoint below). */
 .term-controls {
   display: flex;
   flex-wrap: wrap;
@@ -935,8 +968,10 @@ label > textarea {
 /* Every control beside the terminal keeps the 44x44 touch floor: the base
  * button height is 2.75rem and this widens the short icon buttons. A
  * labelled button grows to its label (icon and word side by side, never
- * stacked) instead of squeezing it past its border. */
+ * stacked) instead of squeezing it past its border. Pressing (or focusing
+ * with the keyboard) reveals its aria-label as a tooltip. */
 .term-controls button {
+  position: relative;
   min-width: 2.75rem;
   flex: none;
   display: inline-flex;
@@ -945,6 +980,41 @@ label > textarea {
   gap: 0.35rem;
   padding-inline: 0.6rem;
   white-space: nowrap;
+}
+
+.term-controls button:active::after,
+.term-controls button:focus-visible::after {
+  content: attr(aria-label);
+  position: absolute;
+  bottom: calc(100% + 0.35rem);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 0.25rem 0.5rem;
+  background: var(--surface-bg-raise);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font-size: 0.75rem;
+  line-height: 1.2;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 20;
+}
+
+.term-controls button:first-of-type::after {
+  left: 0;
+  transform: none;
+}
+
+.term-controls button:last-of-type::after {
+  left: auto;
+  right: 0;
+  transform: none;
+}
+
+.term-controls button:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 /* The mobile quick input directly above the keybar: a native textarea for
@@ -1061,59 +1131,14 @@ label > textarea {
   display: none;
 }
 
-/* The per-session size control: the width slider below the keybar. The
- * label spans the row, so the whole 44 px row is the slider's target
- * (audit E4, like .yolo-row). */
-.term-size {
-  display: grid;
-  grid-template-columns: 4.125rem minmax(0, 1fr);
-  column-gap: 0.5rem;
-}
-
-/* The slider that names the width: a row that stays inside a 360 px
- * viewport, the whole label a 44 px target. Its colours come from the
- * tokens. */
-.term-size-scale {
-  grid-area: 1 / 2 / 2 / 3;
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  min-height: 44px;
-  max-width: 100%;
-  font-size: 0.85rem;
-  color: var(--muted);
-}
-
-/* The global label > input rule would make the range a block spanning the
- * card; here it takes the row's slack, still 44 px tall. */
-.term-size-scale input {
-  flex: 1;
-  width: auto;
-  min-width: 0;
-  min-height: 44px;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  accent-color: var(--accent);
-}
-
-.term-size-scale output {
-  flex: none;
-  min-width: 4.5rem;
-  text-align: end;
-  color: var(--ink);
-  font-variant-numeric: tabular-nums;
-}
-
-/* Eleven keys, all visible: the bar is one info block and the keys inside
- * stay flat so the tint reads once. The column layout lives in
- * keybar-clusters.css (the editing keys left, the inverted-T arrow block
- * right), which loads after this sheet and owns grid-template-columns;
- * the columns below are only the pre-cluster fallback. */
+/* Ten keys, all visible: the bar is one info block and the keys inside
+ * stay flat so the tint reads once. The two-row layout lives in
+ * keybar-clusters.css, which loads after this sheet and owns
+ * grid-template-columns; the columns below are only the pre-cluster
+ * fallback. */
 .keybar {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: var(--gap);
   background: var(--tint-info);
   border: 1px solid var(--tint-line);
@@ -1134,18 +1159,6 @@ label > textarea {
   gap: 0.3rem;
 }
 
-/* Paste is the eleventh key: "Paste text" and its icon stay on one line.
- * Its grid cell comes from keybar-clusters.css (third row of the right
- * block). The tight inline padding and nowrap keep the words beside the
- * icon where the cell fits; on a phone (max-width: 639px) the cell is
- * ~55 px, so keybar-clusters.css wraps the words to two lines there to
- * keep the key inside the viewport. */
-.keybar .key[data-key="paste"] {
-  white-space: nowrap;
-  padding-inline: 0.15rem;
-  gap: 0.25rem;
-}
-
 /* The Keys switch hides the bar without touching the zoom or the builder. */
 .keybar[hidden] {
   display: none;
@@ -1162,8 +1175,8 @@ label > textarea {
 /* The phone keyboard is open (followKeyboard sets data-keyboard and the
  * --vv-* props from the visual viewport): the session view pins itself to
  * the visual viewport so the terminal and the key bar end above the
- * keyboard instead of behind it. The bar, the terminal controls, the size
- * row, the onboarding hint and the spawn flash step aside — the banner
+ * keyboard instead of behind it. The bar, the terminal controls, the
+ * onboarding hint and the spawn flash step aside — the banner
  * and the upload tray stay. The stage takes what is left and the pane
  * and fit fill it, so the smaller box feeds the rows through the
  * usual ResizeObserver path; the
@@ -1183,8 +1196,6 @@ label > textarea {
 
 .session-view[data-keyboard] .session-bar,
 .session-view[data-keyboard] .term-controls,
-.session-view[data-keyboard] .term-size,
-.session-view[data-keyboard] .swipe-onboard,
 .session-view[data-keyboard] .flash-ok {
   display: none;
 }
@@ -1212,11 +1223,11 @@ label > textarea {
 }
 
 /* A 360x640 phone: the 96 px banner leaves no slack in the session column,
- * and the eleven keys plus the size row must sit inside the viewport without
- * scrolling. The terminal keeps its 24 rows, so the chrome around it
- * tightens instead: topbar padding and row gap, the column gaps, the
- * keybar padding and gap. The size row holds two short lines, and the
- * terminal floor above leaves the second key row ending near 586 px. */
+ * and the ten keys must sit inside the viewport without scrolling. The
+ * terminal keeps its 24 rows, so the chrome around it tightens instead:
+ * topbar padding and row gap, the column gaps, the keybar padding and gap,
+ * and the terminal floor above leaves the second key row ending near
+ * 586 px. */
 @media (max-width: 639px) {
   .topbar-inner {
     padding-top: max(0.5rem, env(safe-area-inset-top));
@@ -1229,56 +1240,59 @@ label > textarea {
   }
 
   /* An open session fills the phone: the terminal card takes every free
-   * pixel between the session bar and the size row, so no empty band
-   * stays below the last control. The pane is flex-sized, never
-   * content-sized, so the rows ownedSize measures from it cannot feed
-   * back into themselves; the row clamp keeps the minimum on a very
-   * short screen. */
-  .session-view:has(.term-size) .term-stage {
+   * pixel between the session bar and the last control, so no empty band
+   * stays below it. A guest has no terminal controls and keeps its natural
+   * height, with the footer after it. The pane is flex-sized, never content-sized,
+   * so the rows ownedSize measures from it cannot feed back into
+   * themselves; the row clamp keeps the minimum on a very short screen. */
+  .session-view:has(.term-controls) .term-stage {
     flex: 1;
     min-height: 0;
     display: flex;
     flex-direction: column;
   }
 
-  .session-view:has(.term-size) .term-pane {
+  .session-view:has(.term-controls) .term-pane {
     flex: 1;
     min-height: 0;
   }
 
   /* A percentage height does not resolve against a flex-sized pane, so the
    * fit box is a flex item: its height is the pane's, never its content's. */
-  .session-view:has(.term-size) .term-pane {
+  .session-view:has(.term-controls) .term-pane {
     display: flex;
     flex-direction: column;
   }
 
-  .session-view:has(.term-size) .term-pane .term-fit {
+  .session-view:has(.term-controls) .term-pane .term-fit {
     flex: 1 1 0;
     height: 0;
     min-height: 0;
   }
 
-  main.session-view:has(.term-size) {
+  main.session-view:has(.term-controls) {
     padding-bottom: 0;
   }
 
-  /* Nine 44 px controls no longer fit 328 px once the copy and quick
-   * buttons join the row beside the fullscreen and both attach buttons,
-   * and a wrapped second row would cost the terminal a row: the row stays
-   * one row tall and scrolls sideways instead, reaching the last button
-   * with a swipe. The tight gap keeps the swipe to a stub. */
+  /* Ten icon-only tools fit one 328 px row at 360 px wide with no
+   * sideways scroll: each shares the width equally while keeping the
+   * 44 px touch-target height, so no row is lost from the terminal. */
   .term-controls {
     gap: 0.15rem;
     flex-wrap: nowrap;
-    overflow-x: auto;
+    overflow-x: visible;
+  }
+
+  .term-controls button {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 44px;
+    padding-inline: 0;
   }
 
   /* The labelled controls go icon-only on a phone: the aria-label (and
    * the title tooltip) names them, so no word overflows its button. */
-  #term-builder span,
-  #term-keys span,
-  #term-quickinput span {
+  .term-controls button span {
     display: none;
   }
 
@@ -1345,6 +1359,26 @@ label > textarea {
   color: var(--muted);
   font-size: 0.85rem;
   margin: 0.25rem 0 0.75rem;
+}
+
+/* The Raw toggle in the prompt builder: one left-aligned row, the box beside
+ * its label, the whole row a 44 px touch target. The reset undoes the global
+ * label > input rule, which would stretch the checkbox into a block field. */
+.builder-raw {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0.4rem;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.builder-raw input {
+  display: inline-block;
+  width: auto;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
 }
 
 .yolo-hint[hidden] {
@@ -1961,25 +1995,8 @@ label > textarea {
   visibility: hidden;
 }
 
-/* The Files button in the session bar: hidden until hello.features
- * carries "shelf", its badge counting files nobody has looked at. */
-#session-files {
-  margin-left: 0;
-  flex-shrink: 0;
-  min-height: 2.75rem;
-  padding: 0.25rem 0.7rem;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  font-family: var(--font-mono);
-  font-size: 0.78rem;
-  letter-spacing: 0.06em;
-}
-
-#session-files[hidden] {
-  display: none;
-}
-
+/* The unseen-files badge rides the Files tab now, on the home and in
+ * the session, counting files nobody has looked at. */
 .files-badge {
   min-width: 1.2rem;
   padding: 0 0.3rem;
@@ -2052,9 +2069,25 @@ label > textarea {
   display: none;
 }
 
-.shelf-caption {
+.shelf-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.shelf-name {
   font-size: 0.85rem;
   line-height: 1.3;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.shelf-caption {
+  font-size: 0.78rem;
+  line-height: 1.3;
+  color: var(--muted);
+  min-width: 0;
   overflow: hidden;
   overflow-wrap: anywhere;
   display: -webkit-box;
@@ -2345,13 +2378,25 @@ label > textarea {
   gap: 0.1rem;
 }
 
-.viewer-caption {
+.viewer-name {
   min-width: 0;
   font-family: var(--font-mono);
   font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+
+.viewer-caption {
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.viewer-caption[hidden] {
+  display: none;
 }
 
 .viewer-count {
@@ -2385,6 +2430,8 @@ label > textarea {
 .viewer-video {
   max-width: 100%;
   max-height: 100%;
+  min-width: 0;
+  min-height: 0;
 }
 
 .viewer-video[hidden],
@@ -2398,7 +2445,12 @@ label > textarea {
   width: min(100%, 28rem);
 }
 
-.viewer-stage[data-kind="video"],
+.viewer-stage[data-kind="video"] {
+  touch-action: auto;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+
 .viewer-stage[data-kind="markdown"],
 .viewer-stage[data-kind="html"] {
   display: block;
@@ -3025,44 +3077,112 @@ figure.plate.is-live {
 
 /* --- The session view's swipe panes ---------------------------------- */
 
-/* The edge handle and the tabs: the no-swipe affordance beside the
- * gesture. Both sit in the view's own row, never widening the page,
- * and keep the 44 px touch floor. */
-.swipe-chrome {
-  display: flex;
+/* The header row the three panes share: menu, back, the session's name,
+ * close and the three tabs in one grid row, so nothing jumps when the
+ * pane changes. Every control keeps the 44 px touch floor; a long name
+ * cuts with an ellipsis and no control is ever cut. */
+.session-chrome {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto auto;
   align-items: center;
   gap: 0.5rem;
+  min-height: 2.75rem;
 }
 
-#swipe-edge {
+.session-chrome #session-menu,
+.session-chrome #session-back,
+.session-chrome #session-close {
   min-width: 2.75rem;
   min-height: 2.75rem;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 1.1rem;
-  line-height: 1;
+  flex-shrink: 0;
+}
+
+.session-chrome .session-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-chrome .pane-tabs {
+  margin-left: 0;
 }
 
 .pane-tabs {
   display: flex;
   gap: 0.25rem;
   margin-left: auto;
+  flex-shrink: 0;
 }
 
 .pane-tabs [role="tab"] {
   min-height: 2.75rem;
+  min-width: 2.75rem;
   padding: 0.25rem 0.9rem;
   font-family: var(--font-mono);
   font-size: 0.78rem;
   letter-spacing: 0.08em;
   text-transform: uppercase;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  position: relative;
+}
+
+/* The unseen count rides the tab's corner without widening it: the tab
+ * keeps its 44 px touch floor and the title keeps the room. */
+.pane-tabs .files-badge {
+  position: absolute;
+  top: 0.1rem;
+  right: 0.1rem;
+}
+
+.pane-tabs [role="tab"][hidden] {
+  display: none;
 }
 
 .pane-tabs [role="tab"][aria-selected="true"] {
   border-color: var(--accent);
   color: var(--accent);
   background: var(--tint-info);
+}
+
+.pane-tabs .tab-icon {
+  display: inline-flex;
+  align-items: center;
+}
+
+.pane-tabs .tab-icon svg {
+  width: 1.1rem;
+  height: 1.1rem;
+}
+
+/* A phone shows the tab icons only; the names stay for screen readers. */
+@media (max-width: 639px) {
+  .pane-tabs .tab-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .pane-tabs [role="tab"] {
+    padding: 0.25rem 0.4rem;
+  }
+
+  .pane-tabs {
+    gap: 0.2rem;
+  }
+
+  .session-chrome {
+    gap: 0.2rem;
+  }
 }
 
 /* The two panes sit side by side in a clipped flex row; the hidden one
@@ -3086,6 +3206,16 @@ figure.plate.is-live {
 
 .swipe-pane[hidden] {
   display: none;
+}
+
+/* A drag shows both panes side by side so the row follows the finger;
+ * the hidden one flexes back into the row until the gesture settles. */
+.swipe-panes[data-swiping] .swipe-pane[hidden] {
+  display: flex;
+}
+
+.swipe-panes[data-swiping] .swipe-pane {
+  will-change: transform;
 }
 
 /* The pane headings take focus after a switch, never the eye: the
@@ -3131,90 +3261,4 @@ figure.plate.is-live {
   flex: 1;
   min-height: 0;
   overflow: auto;
-}
-
-/* The first-run onboarding: an in-flow row between the pane chrome and
- * the panes until the first swipe or Skip, so it reserves its own box
- * and never covers the session bar, its controls or the size row. */
-.swipe-onboard {
-  display: flex;
-  justify-content: center;
-  background: transparent;
-}
-
-.swipe-onboard-card {
-  pointer-events: auto;
-  display: flex;
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.75rem;
-  padding: 0.25rem 0.75rem;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-  background: var(--surface-bg-raise);
-  max-width: 100%;
-  min-width: 0;
-}
-
-.swipe-onboard-text {
-  margin: 0;
-  font-family: var(--font-mono);
-  font-size: 0.9rem;
-  order: 1;
-}
-
-.swipe-hint {
-  position: relative;
-  width: 4rem;
-  height: 1.5rem;
-  overflow: hidden;
-  flex-shrink: 0;
-  order: 3;
-}
-
-.swipe-dot {
-  position: absolute;
-  top: 50%;
-  left: 0.75rem;
-  width: 1rem;
-  height: 1rem;
-  margin-top: -0.5rem;
-  border-radius: 50%;
-  background: var(--accent);
-  animation: swipe-hint 1.6s ease-in-out infinite;
-}
-
-@keyframes swipe-hint {
-  0%,
-  100% {
-    transform: translateX(0);
-    opacity: 1;
-  }
-
-  50% {
-    transform: translateX(2.5rem);
-    opacity: 0.4;
-  }
-}
-
-#swipe-skip {
-  min-height: 2.75rem;
-  padding: 0.25rem 1.25rem;
-  pointer-events: auto;
-  order: 2;
-}
-
-/* A sheet owns every tap while open: retire Skip beneath it so the
- * hint never covers a sheet's own actions (the builder's Send lives
- * where Skip parks). Sheets remove their overlay on close, so Skip
- * returns with it; no suite clicks Skip with a sheet open. */
-body:has(.sheet-overlay) #swipe-skip {
-  display: none;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .swipe-dot {
-    animation: none;
-  }
 }

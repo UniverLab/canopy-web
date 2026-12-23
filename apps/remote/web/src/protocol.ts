@@ -686,7 +686,15 @@ export function buildShelfList(req: string, id?: string): string {
     : JSON.stringify({ t: "shelf_list", req, id });
 }
 
-export function buildShelfGet(req: string, fileId: string): string {
+/**
+ * `fromPart` asks the host to continue from that part index. It is sent
+ * only when positive: no argument (or 0) is the exact whole-file request,
+ * and an older host ignores the field and answers from part 0.
+ */
+export function buildShelfGet(req: string, fileId: string, fromPart?: number): string {
+  if (fromPart !== undefined && fromPart > 0) {
+    return JSON.stringify({ t: "shelf_get", req, file_id: fileId, from_part: fromPart });
+  }
   return JSON.stringify({ t: "shelf_get", req, file_id: fileId });
 }
 

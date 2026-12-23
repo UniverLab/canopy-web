@@ -163,6 +163,14 @@ export const FALLBACK_STUN_ICE_SERVERS: RTCIceServer[] = [
 // wait that long for ICE servers it can live without.
 export const TURN_FETCH_TIMEOUT_MS = 10000;
 
+/**
+ * The /turn URL with this browser's device id named, so the relay can
+ * revoke the credentials issued to this device when the host removes it.
+ */
+export function turnUrlForDevice(url: string, deviceId: string): string {
+  return `${url}${url.includes("?") ? "&" : "?"}device_id=${encodeURIComponent(deviceId)}`;
+}
+
 function fetchTurnWithTimeout(fetchTurn: TurnFetcher): Promise<{ ok: boolean; json(): Promise<unknown> }> {
   let timer: ReturnType<typeof setTimeout> | null = null;
   const timeout = new Promise<never>((_, reject) => {
@@ -179,8 +187,11 @@ function fetchTurnWithTimeout(fetchTurn: TurnFetcher): Promise<{ ok: boolean; js
 // that lifetime as `ttl` in its answer. New connections reuse them while at
 // least half of it remains, so a session on a TURN-bound network survives
 // past the old quarter-hour expiry and reconnects stop spending an hourly
-// grant each. Memory only, never disk or logs: sign-out, an ended session,
-// or a change of account or host clears the map (see clearTurnCache).
+// grant each. Held in memory and in the tab's `sessionStorage` (key
+// `canopy.remote.turn`) so a reload of the same tab reuses them; never
+// written to logs or long-lived storage. Dropped when the tab closes, and
+// cleared on sign-out, an ended session, or a change of account or host
+// (see clearTurnCache).
 interface TurnCacheEntry {
   servers: RTCIceServer[];
   fetchedAtMs: number;
@@ -472,7 +483,8 @@ export class HostPeer {
       return refusal === null ? null : connectFailMessage(refusal.scope, refusal.resetAt);
     };
     try {
-      const iceServers = await loadIceServers(this.fetchTurn, {
+      const deviceId = this.device.deviceId;
+      const iceServers = await loadIceServers((url) => this.fetchTurn(turnUrlForDevice(url, deviceId)), {
         cacheKey,
         nowMs: this.nowMs,
       });

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-// The in-app PWA install row on the sessions home: it appears only while
-// the browser keeps a deferred prompt (or on iOS, where it opens the
-// home-screen steps sheet), never when installed or after two dismisses.
+// The in-app PWA install action lives in the settings view: it appears only
+// while the browser keeps a deferred prompt (or on iOS, where it opens the
+// home-screen steps sheet), never when installed. The sessions home carries
+// no install banner.
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
@@ -50,64 +51,54 @@ async function stubIPhone(page: Page): Promise<void> {
   });
 }
 
-test("the install row appears on the prompt event and hides on accept", async ({
+async function openSettings(page: Page): Promise<void> {
+  await page.locator("#settings-open").click();
+  await expect(page.locator("#settings-view")).toBeVisible();
+}
+
+test("the sessions home carries no install banner, even when installable", async ({
   page,
 }) => {
   await page.goto("/fake.html");
   await expect(page.locator("main.sessions")).toBeVisible();
-  await expect(page.locator(".install-banner")).toHaveCount(0);
   await fireInstallPrompt(page, "accepted");
-  const row = page.locator(".install-banner");
-  await expect(row).toBeVisible();
-  await expect(page.locator("#install-banner-install")).toHaveText("Install app");
-  await page.locator("#install-banner-install").click();
+  await expect(page.locator(".install-banner")).toHaveCount(0);
+});
+
+test("the settings install button runs the kept prompt", async ({ page }) => {
+  await page.goto("/fake.html");
+  await expect(page.locator("main.sessions")).toBeVisible();
+  await fireInstallPrompt(page, "accepted");
+  await openSettings(page);
+  await expect(page.locator("#settings-install")).toHaveText("Install app");
+  await page.locator("#settings-install").click();
   await expect.poll(() => page.evaluate(() => (window as unknown as Record<string, unknown>).__prompted)).toBe(true);
-  await expect(row).toHaveCount(0);
 });
 
-test("the install row mutes after two dismisses and stays muted on reload", async ({
-  page,
-}) => {
-  await page.goto("/fake.html");
-  await expect(page.locator("main.sessions")).toBeVisible();
-  await fireInstallPrompt(page, "accepted");
-  const row = page.locator(".install-banner");
-  await expect(row).toBeVisible();
-  await page.locator("#install-banner-dismiss").click();
-  await expect(row).toBeVisible();
-  await page.locator("#install-banner-dismiss").click();
-  await expect(row).toHaveCount(0);
-  await page.reload();
-  await expect(page.locator("main.sessions")).toBeVisible();
-  await fireInstallPrompt(page, "accepted");
-  await expect(page.locator(".install-banner")).toHaveCount(0);
-});
-
-test("the install row never shows when installed", async ({ page }) => {
+test("settings offers no install once the app is installed", async ({ page }) => {
   await stubStandalone(page);
   await page.goto("/fake.html");
   await expect(page.locator("main.sessions")).toBeVisible();
   await fireInstallPrompt(page, "accepted");
-  await expect(page.locator(".install-banner")).toHaveCount(0);
+  await openSettings(page);
+  await expect(page.locator("#settings-install")).toHaveCount(0);
 });
 
-test("the install row never shows after two stored dismisses", async ({ page }) => {
+test("two stored dismisses never hide the settings install", async ({ page }) => {
   await stubDismissedTwice(page);
   await page.goto("/fake.html");
   await expect(page.locator("main.sessions")).toBeVisible();
   await fireInstallPrompt(page, "accepted");
-  await expect(page.locator(".install-banner")).toHaveCount(0);
+  await openSettings(page);
+  await expect(page.locator("#settings-install")).toBeVisible();
 });
 
-test("the install row opens the steps sheet on iOS and closes it", async ({
-  page,
-}) => {
+test("settings opens the steps sheet on iOS and closes it", async ({ page }) => {
   await stubIPhone(page);
   await page.goto("/fake.html");
   await expect(page.locator("main.sessions")).toBeVisible();
-  const row = page.locator(".install-banner");
-  await expect(row).toBeVisible();
-  await page.locator("#install-banner-install").click();
+  await openSettings(page);
+  await page.locator("#settings-install").click();
   const sheet = page.locator('[data-sheet="install"]');
   await expect(sheet).toBeVisible();
   await expect(sheet).toContainText("Add to Home Screen");
@@ -138,13 +129,11 @@ test("the account menu carries a fixed install entry on the hosts screen", async
   await expect(page.locator("#install-menu")).toHaveCount(0);
 });
 
-test("two banner dismisses never hide the menu entry", async ({ page }) => {
+test("two stored dismisses never hide the menu entry", async ({ page }) => {
+  await stubDismissedTwice(page);
   await page.goto("/fake.html");
   await expect(page.locator("main.sessions")).toBeVisible();
   await fireInstallPrompt(page, "accepted");
-  await page.locator("#install-banner-dismiss").click();
-  await page.locator("#install-banner-dismiss").click();
-  await expect(page.locator(".install-banner")).toHaveCount(0);
   await openAccountMenu(page);
   await expect(page.locator("#install-menu")).toBeVisible();
 });

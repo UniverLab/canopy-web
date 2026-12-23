@@ -120,10 +120,10 @@ test("terminal_autofits_panel keeps the line start visible after resize steps", 
       return settled.paneScroll;
     })
     .toBeLessThanOrEqual(1);
-  // Widen twice through the + button: each press sends a resize frame with
+  // Widen twice through the − button: each press sends a resize frame with
   // more columns, and the terminal stays fitted — no overflow appears.
   for (let i = 0; i < 2; i += 1) {
-    await page.locator("#term-zoom-in").click();
+    await page.locator("#term-zoom-out").click();
   }
   await expect
     .poll(() =>

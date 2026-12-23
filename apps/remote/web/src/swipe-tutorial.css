@@ -1,0 +1,125 @@
+/* The swipe tutorial: a full-screen layer over the session view. It
+ * darkens the screen, sweeps a drawn hand from right to left at the
+ * pace of a real swipe, and lets the graphs pane's edge follow it and
+ * go back. Under reduced motion the hand, arrow and text stay still. */
+
+.swipe-tutorial {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  /* The band is the terminal stage (set by fitGuideToTerminal); with no
+   * stage the guide centres on the whole screen. */
+  justify-content: center;
+  padding-top: var(--guide-top, 0px);
+  padding-bottom: var(--guide-bottom, 0px);
+  gap: 1.5rem;
+  background: rgba(0, 0, 0, 0.6);
+  color: var(--accent);
+  touch-action: none;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.swipe-tutorial:focus {
+  outline: none;
+}
+
+.swipe-tutorial-stage {
+  position: relative;
+  width: min(80vw, 22rem);
+  flex: 0 1 auto;
+  min-height: 0;
+  height: 40vh;
+  max-height: 22rem;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* The graphs pane's edge: it enters from the right with the finger and
+ * goes back when the hand lifts. */
+.swipe-tutorial-edge {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 60%;
+  height: 100%;
+  border-left: 2px solid var(--accent);
+  background: rgba(0, 0, 0, 0.35);
+  animation: swipe-tutorial-edge 1.4s ease-in-out infinite;
+}
+
+.swipe-tutorial-hand {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 6rem;
+  height: 6rem;
+  margin: -3rem 0 0 -3rem;
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  animation: swipe-tutorial-hand 1.4s ease-in-out infinite;
+}
+
+.swipe-tutorial-arrow {
+  width: 3rem;
+  height: 1rem;
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.swipe-tutorial-text {
+  margin: 0;
+  padding: 0 1rem;
+  font-family: var(--font-mono);
+  font-size: 1.1rem;
+  text-align: center;
+  color: var(--accent);
+}
+
+@keyframes swipe-tutorial-hand {
+  0%,
+  10% {
+    transform: translateX(40vw);
+  }
+
+  85%,
+  100% {
+    transform: translateX(-40vw);
+  }
+}
+
+@keyframes swipe-tutorial-edge {
+  0%,
+  10% {
+    transform: translateX(100%);
+  }
+
+  85%,
+  100% {
+    transform: translateX(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .swipe-tutorial-hand,
+  .swipe-tutorial-edge {
+    animation: none;
+  }
+
+  .swipe-tutorial-hand {
+    transform: translateX(-10vw);
+  }
+
+  .swipe-tutorial-edge {
+    transform: translateX(0);
+  }
+}

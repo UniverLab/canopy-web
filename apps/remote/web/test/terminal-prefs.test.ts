@@ -79,7 +79,7 @@ describe("control width prefs", () => {
     expect(PHONE_DEFAULT_COLS).toBe(40);
   });
 
-  it("clamps a stored width into the slider range and snaps it to the step", () => {
+  it("clamps a stored width into the owned range and snaps it to the step", () => {
     // Stale stops from the old wider range clamp into it.
     for (const [stored, expected] of [
       ["20", 40],

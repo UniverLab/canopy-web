@@ -170,6 +170,14 @@ const GUEST_RETURN_BUDGET = 512;
  */
 const FLOW_AXIS_BUDGET = 512;
 /**
+ * Allowance for the settings view (header gear, the `?settings` route with
+ * its back handling, and the settings markup): measured +379 B gzip over the
+ * allowed total (main 212 673 against 212 294 before this budget). Added in
+ * the feature commit like FLOW_AXIS_BUDGET: the gear's icon and the settings
+ * route ride the main bundle.
+ */
+const SETTINGS_BUDGET = 1_024;
+/**
  * Allowance for the unit-glow spec (the lit unit twins behind the
  * catalogue's walk, the static twin under a running unit's ring, and their
  * stylesheet rules): measured +464 B gzip over the pre-change main
@@ -320,12 +328,14 @@ const HOST_STATUS_BUDGET = 1_024;
  */
 const SHELF_UNION_BUDGET = 3_072;
 /**
- * Allowance for the logged-out theatrical product home and its four local
- * fixture demos (home-demo.ts + home-demo.css): measured +1 884 B gzip over
- * the previous allowance (main 203 426 vs 201 542), well under the spec's
- * 12 KiB gzip limit.
+ * Allowance for the logged-out home's one self-playing story (home-story.ts,
+ * home-story-player.ts, home-story-timeline.ts, home-story-copy.ts and
+ * home-story.css), which replaced the four fixture demos. The allowance stays
+ * within the spec's 12 KiB gzip limit. The player's listener teardown pushed
+ * the measured main bundle 13 B past the old allowance, so it is raised from
+ * 6 400 to 6 912 B.
  */
-const HOME_DEMO_BUDGET = 4_096;
+const HOME_STORY_BUDGET = 6_912;
 /**
  * Allowance for the mobile quick-input and dictation spec (the transcribe
  * and transcribed frames, the MediaRecorder capture with its 120 s cap
@@ -336,6 +346,16 @@ const HOME_DEMO_BUDGET = 4_096;
  * true delta.
  */
 const DICTATION_BUDGET = 6_144;
+/**
+ * Allowance for the header files-tab spec (Sessions/Graphs/Files switch on
+ * the home, Session/Graphs/Files panes in-session with the shared one-row
+ * header, the Files page reusing the sheet's grid/viewer/upload tray, and
+ * the unseen badge): measured +256 B gzip over the allowed total
+ * (main 211 782 → 212 038), JS and CSS. Added in the feature commit like
+ * DICTATION_BUDGET: the switch, the page and their styles all ride the
+ * main bundle.
+ */
+const FILES_TAB_BUDGET = 512;
 /** The budget the lazy guest chunk is allowed, gzip bytes of JS. */
 const GUEST_BUDGET = 6_144;
 /**
@@ -348,12 +368,28 @@ const GUEST_BUDGET = 6_144;
 const GUEST_INVITE_BUDGET = 1_536;
 /**
  * Allowance for the width-only tail pin (the fitted minimum zoom, the tail
- * pin after every resize/reconnect/keyboard change and the slider's owned
+ * pin after every resize/reconnect/keyboard change and the width's owned
  * bounds): measured +20 B gzip over the allowed guest total (7 680 → 7 700).
  * Added in the fix commit like GUEST_INVITE_BUDGET: the guest chunk sat on
  * its allowed total and the pin rides that chunk.
  */
 const TAIL_PIN_BUDGET = 512;
+/**
+ * Allowance for the header files-tab spec on the guest chunk (the Files
+ * tab title branch in the shared titles module the guest views import):
+ * measured +2 B gzip over the allowed guest total (8 192 → 8 194).
+ * Added in the feature commit like TAIL_PIN_BUDGET: the guest chunk sat
+ * on its allowed total and the title rides that chunk.
+ */
+const FILES_TAB_GUEST_BUDGET = 64;
+/**
+ * Allowance for the swipe tutorial (the first-run layer, its inline hand and
+ * arrow, its gesture and the settings row that re-arms it). Measured: the main
+ * bundle was 28 B gzip over the allowance before this line was added (213 346
+ * against 213 318). The exact pre-change delta was not measured separately.
+ * 1 024 B gives the tutorial headroom; the old inline bar's rules left the CSS.
+ */
+const SWIPE_TUTORIAL_BUDGET = 1_024;
 /** The budget the lazy editor chunk is allowed, gzip bytes of JS. */
 const EDITOR_BUDGET = 30_000;
 /** The budget the editor's own stylesheet is allowed, gzip bytes of CSS. */
@@ -364,6 +400,43 @@ const EDITOR_MARKER = "spec is not connected";
 const EDITOR_CSS_MARKER = ".remote-editor";
 /** The one string only the guest chunk ships. */
 const GUEST_MARKER = "canopy-remote-guests";
+/**
+ * The lazy PDF reader chunk (pdf.js): measured 133 957 B gzip of JS, plus
+ * the 1 024 B allowance. It rides its own chunk behind the viewer's first
+ * PDF, so the main bundle does not carry it.
+ */
+const PDF_BUDGET = 134_981;
+/** The PDF reader's own stylesheet: measured 421 B gzip of CSS, plus 1 024 B. */
+const PDF_CSS_BUDGET = 1_445;
+/**
+ * Allowance for the viewer's PDF hook and the preview kind on the main
+ * bundle. The pre-change headroom was not measured separately, so this
+ * is the allowance, not a measured delta.
+ */
+const PDF_MAIN_BUDGET = 1_024;
+/**
+ * Allowance for the shelf file cache (the IndexedDB stored copies, the
+ * fetcher's restore-before-fetch path, the controller scope with its
+ * remember/last-owner and sign-out purge, and the offline boot scope):
+ * measured +232 B gzip over the allowed total (main 218 414 vs 218 182),
+ * JS only. Added in the feature commit like PDF_MAIN_BUDGET: the cache,
+ * its restore path and the scope wiring all ride the main bundle.
+ */
+const SHELF_CACHE_BUDGET = 1_024;
+/**
+ * The lazy WebGL renderer chunk (@xterm/addon-webgl 0.19.0): measured
+ * 30 504 B gzip of JS, plus the 1 024 B allowance. It is fetched after the
+ * terminal's first frame, so the main bundle does not carry it. With the
+ * addon out of main, the xterm 6 bump needs no allowance of its own in the
+ * main-bundle sum (the xterm 6 allowance is removed, not kept at 0).
+ */
+const WEBGL_BUDGET = 31_528;
+/** The one string only the WebGL renderer chunk ships. */
+const WEBGL_MARKER = "Webgl2 is only supported on Safari 16 and above";
+/** The one string only the PDF reader chunk ships. */
+const PDF_MARKER = "canopy-pdf-reader";
+/** The one class only the PDF reader's stylesheet carries. */
+const PDF_CSS_MARKER = ".pdf-count";
 
 function filesOf(dir: string, extension: string): string[] {
   const names = readdirSync(dir, { recursive: true }) as string[];
@@ -420,6 +493,45 @@ describe("the remote's bundle", () => {
     for (const name of guestFiles) {
       guestJs += gzipSync(readFileSync(path.join(assets, name))).length;
     }
+    // The PDF reader rides its own lazy chunk, and so does its stylesheet.
+    const pdfFiles = filesOf(assets, ".js").filter((name) =>
+      readFileSync(path.join(assets, name), "utf8").includes(PDF_MARKER),
+    );
+    expect(pdfFiles.length, "the PDF reader must ride its own lazy chunk").toBeGreaterThan(0);
+    expect(
+      pdfFiles.filter((name) => editorFiles.includes(name) || guestFiles.includes(name)),
+      "the PDF reader must not share the editor or guest chunk",
+    ).toEqual([]);
+    let pdfJs = 0;
+    for (const name of pdfFiles) {
+      pdfJs += gzipSync(readFileSync(path.join(assets, name))).length;
+    }
+    // The WebGL renderer rides its own lazy chunk, fetched after first paint.
+    const webglFiles = filesOf(assets, ".js").filter((name) =>
+      readFileSync(path.join(assets, name), "utf8").includes(WEBGL_MARKER),
+    );
+    expect(webglFiles.length, "the WebGL renderer must ride its own lazy chunk").toBeGreaterThan(0);
+    expect(
+      webglFiles.filter(
+        (name) =>
+          editorFiles.includes(name) ||
+          guestFiles.includes(name) ||
+          pdfFiles.includes(name),
+      ),
+      "the WebGL renderer must not share another lazy chunk",
+    ).toEqual([]);
+    let webglJs = 0;
+    for (const name of webglFiles) {
+      webglJs += gzipSync(readFileSync(path.join(assets, name))).length;
+    }
+    const pdfCssFiles = filesOf(assets, ".css").filter((name) =>
+      readFileSync(path.join(assets, name), "utf8").includes(PDF_CSS_MARKER),
+    );
+    expect(pdfCssFiles.length, "the PDF reader's stylesheet must be its own asset").toBeGreaterThan(0);
+    let pdfCss = 0;
+    for (const name of pdfCssFiles) {
+      pdfCss += gzipSync(readFileSync(path.join(assets, name))).length;
+    }
     const js = gzipOf(assets, ".js");
     const css = gzipOf(assets, ".css");
     // The editor's stylesheet is its own asset, linked when its chunk loads
@@ -433,15 +545,18 @@ describe("the remote's bundle", () => {
     for (const name of editorCssFiles) {
       editorCss += gzipSync(readFileSync(path.join(assets, name))).length;
     }
-    const main = js - editorJs - guestJs + css - editorCss;
+    const main = js - editorJs - guestJs - pdfJs - webglJs + css - editorCss - pdfCss;
     rmSync(OUT, { recursive: true, force: true });
     const report = {
       baseline: BASELINE,
       js,
       editorJs,
       guestJs,
+      pdfJs,
+      webglJs,
       css,
       editorCss,
+      pdfCss,
       main,
       added: main - BASELINE,
     };
@@ -466,6 +581,7 @@ describe("the remote's bundle", () => {
         RESIZED_BUDGET +
         GUEST_RETURN_BUDGET +
         FLOW_AXIS_BUDGET +
+        SETTINGS_BUDGET +
         UNIT_GLOW_BUDGET +
         SWITCH_WIDTH_BUDGET +
         SESSION_CLOSE_BUDGET +
@@ -484,12 +600,21 @@ describe("the remote's bundle", () => {
         PUSH_BUDGET +
         HOST_STATUS_BUDGET +
         SHELF_UNION_BUDGET +
-        HOME_DEMO_BUDGET +
-        DICTATION_BUDGET,
+        HOME_STORY_BUDGET +
+        DICTATION_BUDGET +
+        FILES_TAB_BUDGET +
+        SWIPE_TUTORIAL_BUDGET +
+        PDF_MAIN_BUDGET +
+        SHELF_CACHE_BUDGET,
     );
-    expect(guestJs, JSON.stringify(report)).toBeLessThanOrEqual(GUEST_BUDGET + GUEST_INVITE_BUDGET + TAIL_PIN_BUDGET);
+    expect(guestJs, JSON.stringify(report)).toBeLessThanOrEqual(
+      GUEST_BUDGET + GUEST_INVITE_BUDGET + TAIL_PIN_BUDGET + FILES_TAB_GUEST_BUDGET,
+    );
     expect(editorJs, JSON.stringify(report)).toBeLessThanOrEqual(EDITOR_BUDGET);
     expect(editorCss, JSON.stringify(report)).toBeLessThanOrEqual(EDITOR_CSS_BUDGET);
+    expect(pdfJs, JSON.stringify(report)).toBeLessThanOrEqual(PDF_BUDGET);
+    expect(pdfCss, JSON.stringify(report)).toBeLessThanOrEqual(PDF_CSS_BUDGET);
+    expect(webglJs, JSON.stringify(report)).toBeLessThanOrEqual(WEBGL_BUDGET);
     // The app still ships the icons inline: no sprite chunk, no font request.
     expect(css).toBeGreaterThan(0);
   }, 120_000);

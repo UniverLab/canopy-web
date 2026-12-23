@@ -22,6 +22,7 @@ import {
   type RoomAttachment,
 } from "./protocol.js";
 import type { RoomSocket, RoomState } from "./room.js";
+import { revokeMatchingTurnCredentials, type TurnLedgerHost } from "./room-turn-credentials.js";
 
 /** Storage key holding the owner rooms a user's guest sessions joined. */
 export const GUEST_SESSIONS_KEY = "guestSessions";
@@ -41,8 +42,8 @@ export interface GuestSessionEntry {
 /** Guest sessions by jti, stored in the guest's own room. */
 export type GuestSessionsMap = Record<string, GuestSessionEntry>;
 
-/** The slice of UserRoom that session endpoints read and mutate. */
-export interface GuestSessionHost {
+/** The slice of UserRoom that session endpoints read and mutate: guest sessions and the TURN ledger. */
+export interface GuestSessionHost extends TurnLedgerHost {
   guestSessions: GuestSessionsMap;
 }
 
@@ -226,6 +227,8 @@ export function handleSessionRequest(
     return json({ error: "bad_request" }, 400);
   }
   const closed = closeRevokedSession(state.getWebSockets(), jti);
+  // Sign-out also revokes every TURN credential this session was issued.
+  revokeMatchingTurnCredentials(host, Math.floor(Date.now() / 1000), (record) => record.jti === jti);
   const entry = Object.hasOwn(host.guestSessions, jti) ? host.guestSessions[jti] : undefined;
   const guestRooms = entry !== undefined ? [...entry.owners] : [];
   let changed = false;

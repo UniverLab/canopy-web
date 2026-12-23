@@ -248,7 +248,7 @@ describe("GuestPeer", () => {
     });
     const pending = peer.connect();
     await waitForSend(ws);
-    expect(turn.calls).toEqual([`/turn?owner=${OWNER_UID}`]);
+    expect(turn.calls).toEqual([`/turn?owner=${OWNER_UID}&device_id=${setup.device.deviceId}`]);
     peer.close();
     await expect(pending).rejects.toThrow("Connection closed");
   });

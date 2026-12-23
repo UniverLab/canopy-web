@@ -4,11 +4,20 @@
 // decides. Images (GIF included) render inside <img>, video and audio
 // play with native controls, markdown renders as formatted text
 // (shelf-markdown.ts), HTML renders inside a sandboxed <iframe> with an
-// opaque origin and no scripts, text-like types render as plain text,
-// and everything else is a download card. SVG only ever renders inside
-// <img> — never as markup.
+// opaque origin and no scripts, PDFs are drawn page by page on a canvas
+// (shelf-pdf.ts), text-like types render as plain text, and everything
+// else is a download card. SVG only ever renders inside <img> — never as
+// markup.
 
-export type PreviewKind = "image" | "video" | "audio" | "markdown" | "html" | "text" | "card";
+export type PreviewKind =
+  | "image"
+  | "video"
+  | "audio"
+  | "markdown"
+  | "html"
+  | "pdf"
+  | "text"
+  | "card";
 
 const TEXT_APPLICATION = new Set([
   "application/json",
@@ -37,6 +46,7 @@ const EXT_MIME: Record<string, string> = {
   markdown: "text/markdown",
   html: "text/html",
   htm: "text/html",
+  pdf: "application/pdf",
 };
 
 function normalizeMime(mime: string): string {
@@ -75,6 +85,9 @@ export function previewKind(mime: string, name = ""): PreviewKind {
   }
   if (type === "text/markdown") {
     return "markdown";
+  }
+  if (type === "application/pdf") {
+    return "pdf";
   }
   if (type.startsWith("image/")) {
     return "image";

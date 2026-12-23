@@ -225,7 +225,7 @@ describe("HostPeer", () => {
       const pending = setup.peer.connect();
       await waitForSend(setup.ws);
       // Exactly one /turn attempt, then the backup STUN list: no retry, no throw.
-      expect(setup.turnCalls).toEqual(["/turn"]);
+      expect(setup.turnCalls).toEqual([`/turn?device_id=${setup.device.deviceId}`]);
       expect(setup.peerHarness.latest().config.iceServers).toEqual(FALLBACK_STUN_ICE_SERVERS);
       expect(FALLBACK_STUN_ICE_SERVERS).toEqual([{ urls: "stun:stun.l.google.com:19302" }]);
       expect(warn).toHaveBeenCalledWith(expect.stringContaining("/turn"));

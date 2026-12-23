@@ -6,7 +6,8 @@
 // says nothing): images in <img src="blob:…">, video in <video controls
 // playsinline>, audio in <audio controls>, markdown as formatted text,
 // HTML inside a sandboxed <iframe> with an opaque origin and no scripts,
-// other text as text nodes, and everything else as a download card —
+// other text as text nodes, PDFs page by page through the lazy reader
+// (shelf-pdf.ts), and everything else as a download card —
 // and every download carries a blob URL with download=, never a tab.
 // The HTML frame also carries a csp attribute blocking its network
 // (inline styles and data: images still work); a file the browser
@@ -18,10 +19,12 @@ import { formatBytes, previewKind } from "./preview.js";
 import type { PreviewKind } from "./preview.js";
 import { createViewerDelete, metaLine } from "./shelf-delete.js";
 import { renderMarkdown } from "./shelf-markdown.js";
+import type { PdfReader } from "./shelf-pdf.js";
 
 const MIN_ZOOM = 1;
 const MAX_ZOOM = 6;
 const SWIPE_PX = 60;
+const PDF_LOAD_FAILED = "The PDF reader failed to load.";
 
 interface ViewerDeps {
   ensure: (item: ShelfItem) => void;
@@ -54,6 +57,7 @@ export class ShelfViewer {
   private kind: PreviewKind = "image";
   private shownFileId = "";
   private shownUrl: string | null = null;
+  private title: HTMLElement | null = null;
   private caption: HTMLElement | null = null;
   private meta: HTMLElement | null = null;
   private counter: HTMLElement | null = null;
@@ -71,6 +75,10 @@ export class ShelfViewer {
   private pinchScale = 1;
   private dragStart: { x: number; y: number; tx: number; ty: number } | null = null;
   private lastFocus: Element | null = null;
+  private pdfRoot: HTMLElement | null = null;
+  private pdfReader: PdfReader | null = null;
+  private pdfToken = 0;
+  private pdfSwipe: { x: number; y: number } | null = null;
 
   constructor(deps: ViewerDeps) {
     this.deps = deps;
@@ -150,13 +158,17 @@ export class ShelfViewer {
     prev.innerHTML = icon("chevronLeft");
     const captionBlock = document.createElement("div");
     captionBlock.className = "viewer-caption-block";
+    const title = document.createElement("span");
+    title.className = "viewer-name";
+    title.id = "shelf-name";
     const caption = document.createElement("span");
     caption.className = "viewer-caption";
     caption.id = "shelf-caption";
+    caption.hidden = true;
     const meta = document.createElement("span");
     meta.className = "viewer-meta";
     meta.id = "shelf-meta";
-    captionBlock.append(caption, meta);
+    captionBlock.append(title, caption, meta);
     const counter = document.createElement("span");
     counter.className = "viewer-count";
     counter.id = "shelf-count";
@@ -191,6 +203,7 @@ export class ShelfViewer {
     this.text = text;
     this.card = card;
     this.note = note;
+    this.title = title;
     this.caption = caption;
     this.meta = meta;
     this.counter = counter;
@@ -220,6 +233,7 @@ export class ShelfViewer {
     if (this.shownFileId !== "") {
       this.deps.unpin(this.shownFileId);
     }
+    this.closePdf();
     this.clearMedia();
     this.overlay = null;
     this.stage = null;
@@ -233,6 +247,7 @@ export class ShelfViewer {
     this.note = null;
     this.shownFileId = "";
     this.shownUrl = null;
+    this.title = null;
     this.caption = null;
     this.meta = null;
     this.counter = null;
@@ -332,7 +347,17 @@ export class ShelfViewer {
     }
   }
 
+  /** Free the PDF reader and its document, if one is open. */
+  private closePdf(): void {
+    this.pdfToken += 1;
+    this.pdfReader?.destroy();
+    this.pdfReader = null;
+    this.pdfRoot?.remove();
+    this.pdfRoot = null;
+  }
+
   private hideAll(): void {
+    this.closePdf();
     this.clearMedia();
     if (this.img) {
       this.img.removeAttribute("src");
@@ -392,7 +417,7 @@ export class ShelfViewer {
     this.shownFileId = item.file_id;
     this.shownUrl = url;
     this.stage.dataset.kind = kind;
-    this.img.alt = item.caption ?? item.name;
+    this.img.alt = item.name;
     if (url === null) {
       this.hideAll();
       this.note.hidden = false;
@@ -423,6 +448,10 @@ export class ShelfViewer {
       this.frame.src = url;
       this.frame.hidden = false;
       this.note.hidden = true;
+    } else if (kind === "pdf") {
+      this.hideAll();
+      this.note.hidden = true;
+      this.openPdf(item, url);
     } else if (kind === "text") {
       this.hideAll();
       this.text.hidden = false;
@@ -436,10 +465,18 @@ export class ShelfViewer {
     this.renderChrome(item, url);
   }
 
-  /** Caption, counter, download link and buttons follow the list. */
+  /** Name, caption, counter, download link and buttons follow the list. */
   private renderChrome(item: ShelfItem, url: string | null): void {
+    if (this.img) {
+      this.img.alt = item.name;
+    }
+    if (this.title) {
+      this.title.textContent = item.name;
+    }
     if (this.caption) {
-      this.caption.textContent = item.caption ?? item.name;
+      const cap = item.caption?.trim() ? item.caption : "";
+      this.caption.textContent = cap;
+      this.caption.hidden = !cap;
     }
     if (this.meta) {
       this.meta.textContent = metaLine(item);
@@ -467,6 +504,54 @@ export class ShelfViewer {
       this.next.hidden = !many;
     }
     this.applyTransform();
+  }
+
+  /**
+   * A PDF: the reader module loads only now, then draws the pages into a
+   * root of its own. A failure, or a viewer that moved on meanwhile, is
+   * handled here: the download card stays, with the reason on one line.
+   */
+  private openPdf(item: ShelfItem, url: string): void {
+    const stage = this.stage;
+    const blob = this.deps.blob(item.file_id);
+    if (!stage || !blob) {
+      this.showPdfCard(item, url, PDF_LOAD_FAILED);
+      return;
+    }
+    const token = this.pdfToken;
+    const root = document.createElement("div");
+    root.className = "viewer-pdf";
+    stage.append(root);
+    this.pdfRoot = root;
+    const fail = (reason: string): void => {
+      if (token === this.pdfToken) {
+        this.showPdfCard(item, url, reason);
+      }
+    };
+    void import("./shelf-pdf.js").then(
+      (module) => {
+        if (token !== this.pdfToken) {
+          return;
+        }
+        this.pdfReader = new module.PdfReader(root, fail);
+        void this.pdfReader.open(blob);
+      },
+      () => fail(PDF_LOAD_FAILED),
+    );
+  }
+
+  /** The download card, with the one line that says why it is shown. */
+  private showPdfCard(item: ShelfItem, url: string, reason: string): void {
+    this.closePdf();
+    this.kind = "card";
+    if (this.stage) {
+      this.stage.dataset.kind = "card";
+    }
+    if (this.note) {
+      this.note.hidden = false;
+      this.note.textContent = reason;
+    }
+    this.fillCard(item, url);
   }
 
   /** Text and code: one text node, never HTML. */
@@ -559,6 +644,10 @@ export class ShelfViewer {
   };
 
   private onPointerDown = (ev: PointerEvent): void => {
+    if (this.kind === "pdf") {
+      this.onPdfDown(ev);
+      return;
+    }
     if (this.kind !== "image") {
       return;
     }
@@ -607,7 +696,32 @@ export class ShelfViewer {
     }
   };
 
+  /**
+   * A PDF scrolls and zooms itself, vertical movement included; only a
+   * sideways flick while it sits at fit width changes file.
+   */
+  private onPdfDown(ev: PointerEvent): void {
+    this.pdfSwipe = ev.isPrimary ? { x: ev.clientX, y: ev.clientY } : null;
+  }
+
+  private onPdfUp(ev: PointerEvent): void {
+    const start = this.pdfSwipe;
+    this.pdfSwipe = null;
+    if (!start || !ev.isPrimary || ev.type !== "pointerup" || this.pdfRoot?.dataset.zoom !== "1") {
+      return;
+    }
+    const dx = ev.clientX - start.x;
+    const dy = ev.clientY - start.y;
+    if (Math.abs(dx) >= SWIPE_PX && Math.abs(dx) > Math.abs(dy)) {
+      this.go(dx < 0 ? 1 : -1);
+    }
+  }
+
   private onPointerUp = (ev: PointerEvent): void => {
+    if (this.kind === "pdf") {
+      this.onPdfUp(ev);
+      return;
+    }
     if (!this.pointers.delete(ev.pointerId)) {
       return;
     }

@@ -34,6 +34,8 @@ async function bufferState(page: import("@playwright/test").Page): Promise<Buffe
 test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/fake.html");
+  // The swipe tutorial covers the screen until seen: these specs test the keybar and the terminal, not the tutorial.
+  await page.evaluate(() => localStorage.setItem("canopy.swipe.onboarded", "1"));
   await expect(page.locator('[data-session="smoke"]')).toBeVisible();
   await page.locator('[data-session="smoke"]').click();
   await expect.poll(() => terminalText(page)).toContain("hello from the host");
@@ -149,7 +151,7 @@ test("horizontal_drag_moves_no_history_after_resize", async ({ page }) => {
   await pushScrollback(page, 200);
   // Widening the PTY keeps the terminal fitted: the pane gains no
   // scrollbar, and a resize frame goes out for the new width.
-  await page.locator("#term-zoom-in").click();
+  await page.locator("#term-zoom-out").click();
   await expect
     .poll(() =>
       page.evaluate(

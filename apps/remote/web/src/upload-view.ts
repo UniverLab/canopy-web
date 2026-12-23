@@ -173,7 +173,7 @@ export function mountUploads(opts: UploadViewOptions): UploadView {
       button.id = "term-attach-shelf";
       button.setAttribute("aria-label", "Attach from shelf");
       button.title = "Attach from shelf";
-      button.innerHTML = icon("folder");
+      button.innerHTML = icon("box");
       button.addEventListener("click", () => {
         shelf.openPick(root, (item) => opts.typeText(attachmentText(item.path ?? item.name)));
       });

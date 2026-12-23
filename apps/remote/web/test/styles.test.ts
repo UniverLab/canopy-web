@@ -74,7 +74,7 @@ describe("web/src/styles.css", () => {
     const body = styles.slice(styles.indexOf("body {\n  background: var(--home-bg);"));
     expect(body.slice(0, body.indexOf("}"))).toContain("color: var(--home-ink);");
     // Session rows and the status card keep the raised surface.
-    for (const selector of [".session-row {", ".host-status {"]) {
+    for (const selector of [".session-row {", ".settings-section {"]) {
       const rule = styles.slice(styles.indexOf(selector));
       const block = rule.slice(0, rule.indexOf("}"));
       expect(block, selector).toContain("background: var(--surface-bg-raise);");
@@ -107,13 +107,64 @@ describe("web/src/styles.css", () => {
     expect(contrast).toBeGreaterThanOrEqual(7);
   });
 
-  it("gives the swipe onboarding card a defined raised surface", () => {
-    const start = styles.indexOf(".swipe-onboard-card {");
-    expect(start).toBeGreaterThanOrEqual(0);
-    const block = styles.slice(start, styles.indexOf("}", start));
-    expect(block).toContain("background: var(--surface-bg-raise);");
-    expect(block).toContain("border: 1px solid var(--line);");
-    const tokens = readFileSync(resolveFromRoot("packages/look/tokens.css"), "utf8");
-    expect(tokens).toMatch(/--surface-bg-raise\s*:/);
+  it("centers videos on the shelf viewer stage while keeping markdown and HTML scrollable", () => {
+    const stageStart = styles.indexOf(".viewer-stage {");
+    expect(stageStart).toBeGreaterThanOrEqual(0);
+    const stageBlock = styles.slice(stageStart, styles.indexOf("}", stageStart));
+    expect(stageBlock).toContain("display: grid;");
+    expect(stageBlock).toContain("place-items: center;");
+    expect(stageBlock).toContain("overflow: hidden;");
+
+    const videoStart = styles.indexOf(".viewer-video {");
+    expect(videoStart).toBeGreaterThanOrEqual(0);
+    const videoBlock = styles.slice(videoStart, styles.indexOf("}", videoStart));
+    expect(videoBlock).toContain("max-width: 100%;");
+    expect(videoBlock).toContain("max-height: 100%;");
+    expect(videoBlock).toContain("min-width: 0;");
+    expect(videoBlock).toContain("min-height: 0;");
+
+    const videoStageStart = styles.indexOf('.viewer-stage[data-kind="video"]');
+    expect(videoStageStart).toBeGreaterThanOrEqual(0);
+    const videoStageBlock = styles.slice(videoStageStart, styles.indexOf("}", videoStageStart));
+    expect(videoStageBlock).not.toContain("display: block;");
+    expect(videoStageBlock).not.toContain("overflow: auto;");
+    expect(videoStageBlock).toContain("touch-action: auto;");
+    expect(videoStageBlock).toContain("grid-template-columns: minmax(0, 1fr);");
+    expect(videoStageBlock).toContain("grid-template-rows: minmax(0, 1fr);");
+
+    const docStageStart = styles.indexOf('.viewer-stage[data-kind="markdown"]');
+    expect(docStageStart).toBeGreaterThanOrEqual(0);
+    const docStageEnd = styles.indexOf("}", docStageStart);
+    const docStageSelector = styles.slice(docStageStart, styles.indexOf("{", docStageStart));
+    const docStageBlock = styles.slice(styles.indexOf("{", docStageStart), docStageEnd);
+    expect(docStageSelector).toContain('.viewer-stage[data-kind="html"]');
+    expect(docStageSelector).not.toContain('data-kind="video"');
+    expect(docStageBlock).toContain("display: block;");
+    expect(docStageBlock).toContain("overflow: auto;");
+    expect(docStageBlock).toContain("touch-action: pan-y;");
+  });
+
+  it("reveals toolbar tool names on press and keyboard focus, and fits one row on phones", () => {
+    const tooltipStart = styles.indexOf(".term-controls button:active::after");
+    expect(tooltipStart).toBeGreaterThanOrEqual(0);
+    const tooltipSelector = styles.slice(tooltipStart, styles.indexOf("{", tooltipStart));
+    const tooltipBlock = styles.slice(styles.indexOf("{", tooltipStart), styles.indexOf("}", tooltipStart));
+    expect(tooltipSelector).toContain(".term-controls button:focus-visible::after");
+    expect(tooltipBlock).toContain("content: attr(aria-label);");
+
+    const phoneStart = styles.indexOf("  .term-controls {");
+    expect(phoneStart).toBeGreaterThanOrEqual(0);
+    const phoneRow = styles.slice(phoneStart, styles.indexOf("}", phoneStart));
+    expect(phoneRow).toContain("flex-wrap: nowrap;");
+    expect(phoneRow).toContain("overflow-x: visible;");
+    expect(phoneRow).not.toContain("overflow-x: auto;");
+
+    const phoneBtnStart = styles.indexOf("  .term-controls button {", phoneStart);
+    expect(phoneBtnStart).toBeGreaterThanOrEqual(0);
+    const phoneBtn = styles.slice(phoneBtnStart, styles.indexOf("}", phoneBtnStart));
+    expect(phoneBtn).toContain("flex: 1 1 0;");
+    expect(phoneBtn).toContain("min-width: 0;");
+    expect(phoneBtn).toContain("min-height: 44px;");
+    expect(styles).toContain(".term-controls button span {\n    display: none;");
   });
 });

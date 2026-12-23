@@ -3,8 +3,8 @@
 // the phone width (40 columns) with the rows that fill the panel, a
 // rotation re-sends the refitted rows, and leaving releases the size. The
 // host's resized frame is followed in place with no answer back; the next
-// tap, key, button press or slider move takes the phone's size back. A
-// guest never sends a size at all.
+// tap, key or button press takes the phone's size back. A guest never
+// sends a size at all.
 import { expect, test } from "@playwright/test";
 
 interface TermState {
@@ -49,15 +49,20 @@ async function releasesSent(page: import("@playwright/test").Page): Promise<unkn
   );
 }
 
-// How far the last control (the size row) ends above the viewport's
+// How far the last control (the last box shown) ends above the viewport's
 // bottom, and how far the page scrolls past it: both near zero means the
 // terminal pane took all the free height with no empty band below it.
 async function bottomGap(page: import("@playwright/test").Page): Promise<{ gap: number; pageOverflow: number }> {
   return page.evaluate(() => {
-    const size = document.querySelector(".term-size") as HTMLElement;
+    // The last control actually on screen: the key bar is hidden under a
+    // fine pointer, so the quick bar or the terminal controls end the view.
+    const shown = [...document.querySelectorAll(".session-view > *")].filter(
+      (el) => el.getBoundingClientRect().height > 0,
+    );
+    const last = shown[shown.length - 1] as HTMLElement;
     const doc = document.scrollingElement ?? document.documentElement;
     return {
-      gap: window.innerHeight - size.getBoundingClientRect().bottom,
+      gap: window.innerHeight - last.getBoundingClientRect().bottom,
       pageOverflow: doc.scrollHeight - doc.clientHeight,
     };
   });
@@ -72,16 +77,21 @@ test.beforeEach(async ({ page }) => {
 });
 
 test("asserts the phone width with the fitted rows on open", async ({ page }) => {
-  // No switch and no note: the slider row is always there.
+  // No switch, no note, no size row: the width lives in the +/− buttons.
   await expect(page.locator("#term-control-size")).toHaveCount(0);
+  await expect(page.locator(".term-size")).toHaveCount(0);
+  await expect(page.locator("#term-size-scale")).toHaveCount(0);
   await expect(page.locator(".term-size-toggle")).toHaveCount(0);
   await expect(page.locator(".term-size-note")).toHaveCount(0);
-  const slider = page.locator("#term-size-scale");
-  await expect(slider).toBeVisible();
-  await expect(slider).toHaveAttribute("min", "40");
-  await expect(slider).toHaveAttribute("max", "120");
-  await expect(slider).toHaveAttribute("step", "5");
-  await expect(slider).toHaveValue("40");
+  // + narrows for bigger text, − widens for smaller text; at the phone
+  // default + is spent, so it shows as disabled.
+  await expect(page.locator("#term-zoom-in")).toHaveAttribute("aria-label", "Show larger text");
+  await expect(page.locator("#term-zoom-out")).toHaveAttribute(
+    "aria-label",
+    "Show smaller text",
+  );
+  await expect(page.locator("#term-zoom-in")).toBeDisabled();
+  await expect(page.locator("#term-zoom-out")).toBeEnabled();
   // Opening sends the phone width with the rows that fill the panel.
   await expect.poll(() => resizesSent(page).then((sent) => sent.length)).toBe(1);
   const [asserted] = await resizesSent(page);
@@ -100,11 +110,13 @@ test("asserts the phone width with the fitted rows on open", async ({ page }) =>
   });
   expect(fits.paneOverflow).toBeLessThanOrEqual(1);
   expect(fits.pageOverflow).toBeLessThanOrEqual(1);
-  // The terminal fills the phone: the size row ends at the viewport's
+  // The terminal fills the phone: the last control ends at the viewport's
   // bottom, with no empty band below the last control.
   await expect.poll(() => bottomGap(page).then(({ gap }) => gap)).toBeLessThanOrEqual(2);
   // Legible without pinch-zoom: each of the 40 columns is wide enough to
-  // read, and the resize buttons keep 44 px touch targets.
+  // read, and the resize buttons keep 44 px tall touch targets while
+  // sharing their row with every other tool (icon-only, no sideways
+  // scroll), so only the height floor applies.
   const glyphWidth = await page.evaluate(() => {
     const fit = document.querySelector(".term-fit") as HTMLElement;
     const host = document.querySelector(".term-host") as HTMLElement & {
@@ -115,13 +127,14 @@ test("asserts the phone width with the fitted rows on open", async ({ page }) =>
   expect(glyphWidth).toBeGreaterThanOrEqual(8);
   for (const id of ["#term-zoom-in", "#term-zoom-out"]) {
     const box = await page.locator(id).boundingBox();
-    expect(box?.width).toBeGreaterThanOrEqual(44);
+    expect(box?.width).toBeGreaterThan(0);
     expect(box?.height).toBeGreaterThanOrEqual(44);
+    expect(box!.x + box!.width).toBeLessThanOrEqual(390);
   }
-  // The + button widens the PTY instead of scaling: a resize frame goes
+  // The − button widens the PTY instead of scaling: a resize frame goes
   // out, the local terminal takes the new grid, and the page still does
   // not scroll sideways.
-  await page.locator("#term-zoom-in").click();
+  await page.locator("#term-zoom-out").click();
   await expect.poll(() => resizesSent(page).then((sent) => sent.length)).toBe(2);
   const widened = await resizesSent(page).then((sent) => sent.at(-1));
   expect(widened!.cols).toBe(50);
@@ -137,15 +150,16 @@ test("asserts the phone width with the fitted rows on open", async ({ page }) =>
   });
   expect(refit.paneOverflow).toBeLessThanOrEqual(1);
   expect(refit.pageOverflow).toBeLessThanOrEqual(1);
-  // …and the − button narrows it back to the phone default.
-  await page.locator("#term-zoom-out").click();
+  // …and the + button narrows it back to the phone default, where +
+  // shows as disabled again.
+  await page.locator("#term-zoom-in").click();
   await expect.poll(() => resizesSent(page).then((sent) => sent.length)).toBe(3);
+  await expect(page.locator("#term-zoom-in")).toBeDisabled();
   // A reload mounts and asserts again with the remembered width.
   await page.reload();
   await page.locator('[data-session="smoke"]').click();
   await expect.poll(() => resizesSent(page).then((sent) => sent.length)).toBeGreaterThan(0);
   expect(await resizesSent(page).then((sent) => sent.at(-1))).toMatchObject({ cols: 40 });
-  await expect(page.locator("#term-size-scale")).toHaveValue("40");
 });
 
 test("a rotation resends the refitted rows at the phone width", async ({ page }) => {
@@ -165,7 +179,7 @@ test("a rotation resends the refitted rows at the phone width", async ({ page })
     return pane.scrollHeight - (pane.scrollTop + pane.clientHeight);
   });
   expect(tailGap).toBeLessThanOrEqual(2);
-  // The shorter panel still fills: no band below the size row.
+  // The shorter panel still fills: no band below the keybar.
   await expect.poll(() => bottomGap(page).then(({ gap }) => gap)).toBeLessThanOrEqual(2);
   await expect.poll(() => page.evaluate(() => window.__fake.terminalText())).toContain("hello from the host");
 });
@@ -195,18 +209,14 @@ test("follows a foreign resize without answering, then takes it back", async ({ 
   );
   await page.waitForTimeout(400);
   expect(await resizesSent(page)).toHaveLength(2);
-  // And the slider takes it back at the named width instead.
+  // And the − button takes it back at a wider width instead.
   await page.evaluate(() => window.__fake.resizeFromElsewhere?.(100, 30));
   await expect.poll(() => termState(page)).toMatchObject({ cols: 100, rows: 30 });
-  await page.evaluate(() => {
-    const input = document.querySelector("#term-size-scale") as HTMLInputElement;
-    input.value = "75";
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-  });
+  await page.locator("#term-zoom-out").click();
   await expect.poll(() => resizesSent(page).then((sent) => sent.length)).toBe(3);
   // More columns mean smaller glyphs, so the same panel holds more rows.
   const widened = await resizesSent(page).then((sent) => sent.at(-1));
-  expect(widened!.cols).toBe(75);
+  expect(widened!.cols).toBe(50);
   expect(widened!.rows).toBeGreaterThan(asserted!.rows);
 });
 
@@ -229,8 +239,9 @@ test("a guest follows the host without ever sending a size", async ({ page }) =>
   await page.locator('[data-session="smoke"]').click();
   await expect(page.locator("#term-pane .xterm-screen")).toBeVisible();
   await expect.poll(() => page.evaluate(() => window.__fake.terminalText())).toContain("hello from the host");
-  // No slider for a guest: it sees the host's size and nothing else.
-  await expect(page.locator("#term-size-scale")).toHaveCount(0);
+  // No resize controls for a guest: it sees the host's size and nothing else.
+  await expect(page.locator(".term-controls")).toHaveCount(0);
+  await expect(page.locator("#term-zoom-in")).toHaveCount(0);
   await page.evaluate(() => window.__fake.clearSent());
   await page.evaluate(() => window.__fake.resizeFromElsewhere?.(100, 30));
   await expect.poll(() => termState(page)).toMatchObject({ cols: 100, rows: 30 });

@@ -261,7 +261,8 @@ test("sign-in wears the header banner and a one-row colophon at 1280x900", async
   const banner = home.locator("svg.look-banner-header");
   await expect(banner).toHaveAttribute("aria-hidden", "true");
   await expect(home.locator(".look-banner-vh")).toHaveText("Canopy Remote");
-  await expect(home.locator(".brand-remote-tag")).toHaveText("remote");
+  await expect(home.locator(".brand-remote-tag")).toHaveCount(0);
+  await expect(home.locator(".look-banner-remote")).toBeAttached();
   await expect(banner).toHaveAttribute("shape-rendering", "crispEdges");
   await expect(home.locator(".look-banner-line")).toHaveCount(10);
   await expect(page.locator(".topbar a[href*='univerlab.org/canopy']")).toHaveCount(0);
