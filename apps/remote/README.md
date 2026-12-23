@@ -217,7 +217,10 @@ changes the layout and the choice is remembered on the device. An **Upload** but
 files (256 KiB or less) are fetched ahead so their previews are local;
 larger images load as their cells come into view, and other larger files
 download when opened or when Download is tapped. A reconnect re-asks for
-downloads still in flight and continues each from the last part received, so they resume instead of stalling or starting over. A failed upload offers **Retry** beside its
+downloads still in flight and continues each from the first part it is
+missing, keeping the parts already received. A file that changed on the
+shelf (its name, type, size or creation time) downloads from the start,
+and so does a host that answers from the first part again. A failed upload offers **Retry** beside its
 dismiss, re-sending without reselecting the file, and files dropped
 together get unique names (`a.txt`, `a (2).txt`). Each file is titled
 with its own name in every shelf list and the viewer, wrapped in full so
