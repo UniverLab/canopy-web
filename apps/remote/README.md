@@ -14,7 +14,9 @@ moves from an old computer at night to a phone in the street, a bus and a
 kitchen, and back to the desk at dawn, while six short scenes play beside
 it. No sign-in, WebSocket, or host connection is needed to watch it.
 
-A pause/play button and a six-segment scene bar sit under the story. A tap
+The header, the story, the sign-in button, a pause/play button and a
+six-segment scene bar all fit the first screen, so nothing needs
+scrolling on a phone. A tap
 on a segment, a horizontal swipe over the story, or the left and right
 arrow keys changes scene; vertical scrolling still works when the finger
 starts on the story. The story stops while it is out of view or the tab is
@@ -59,8 +61,9 @@ terminal, while mouse drags there stay text selection and swipes
 starting in a text field are ignored. Vertical scrolls, text selection,
 multi-touch gestures, pinch-zoom, and sideways pans of a wide terminal
 win over the swipe. On a touch screen the first visit shows a one-time
-swipe tutorial: a full-screen layer with a hand sweeping right to left
-and the line "Swipe left to open graphs". A tap closes it, a leftward
+swipe tutorial: a hand sweeping right to left and the line "Swipe left to
+open graphs", shown inside the terminal area so it covers neither the
+icon row nor the key bar. A tap closes it, a leftward
 swipe closes it and opens graphs, and Escape closes it. It shows again
 after Settings → "Show the swipe tip again". Escape or the back button
 returns straight to the session.
