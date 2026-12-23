@@ -47,7 +47,7 @@
     "cross-spawn": "7.1.2",
     "esbuild": "0.28.2",
     "eslint": "^9.18.0",
-    "fake-indexeddb": "6.2.5",
+    "fake-indexeddb": "6.2.9",
     "happy-dom": "21.0.4",
     "tinypool": "2.1.2",
     "tsx": "^4.19.2",
