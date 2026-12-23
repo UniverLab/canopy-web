@@ -400,6 +400,24 @@ const EDITOR_MARKER = "spec is not connected";
 const EDITOR_CSS_MARKER = ".remote-editor";
 /** The one string only the guest chunk ships. */
 const GUEST_MARKER = "canopy-remote-guests";
+/**
+ * The lazy PDF reader chunk (pdf.js): measured 133 957 B gzip of JS, plus
+ * the 1 024 B allowance. It rides its own chunk behind the viewer's first
+ * PDF, so the main bundle does not carry it.
+ */
+const PDF_BUDGET = 134_981;
+/** The PDF reader's own stylesheet: measured 421 B gzip of CSS, plus 1 024 B. */
+const PDF_CSS_BUDGET = 1_445;
+/**
+ * Allowance for the viewer's PDF hook and the preview kind on the main
+ * bundle. The pre-change headroom was not measured separately, so this
+ * is the allowance, not a measured delta.
+ */
+const PDF_MAIN_BUDGET = 1_024;
+/** The one string only the PDF reader chunk ships. */
+const PDF_MARKER = "canopy-pdf-reader";
+/** The one class only the PDF reader's stylesheet carries. */
+const PDF_CSS_MARKER = ".pdf-count";
 
 function filesOf(dir: string, extension: string): string[] {
   const names = readdirSync(dir, { recursive: true }) as string[];
@@ -456,6 +474,27 @@ describe("the remote's bundle", () => {
     for (const name of guestFiles) {
       guestJs += gzipSync(readFileSync(path.join(assets, name))).length;
     }
+    // The PDF reader rides its own lazy chunk, and so does its stylesheet.
+    const pdfFiles = filesOf(assets, ".js").filter((name) =>
+      readFileSync(path.join(assets, name), "utf8").includes(PDF_MARKER),
+    );
+    expect(pdfFiles.length, "the PDF reader must ride its own lazy chunk").toBeGreaterThan(0);
+    expect(
+      pdfFiles.filter((name) => editorFiles.includes(name) || guestFiles.includes(name)),
+      "the PDF reader must not share the editor or guest chunk",
+    ).toEqual([]);
+    let pdfJs = 0;
+    for (const name of pdfFiles) {
+      pdfJs += gzipSync(readFileSync(path.join(assets, name))).length;
+    }
+    const pdfCssFiles = filesOf(assets, ".css").filter((name) =>
+      readFileSync(path.join(assets, name), "utf8").includes(PDF_CSS_MARKER),
+    );
+    expect(pdfCssFiles.length, "the PDF reader's stylesheet must be its own asset").toBeGreaterThan(0);
+    let pdfCss = 0;
+    for (const name of pdfCssFiles) {
+      pdfCss += gzipSync(readFileSync(path.join(assets, name))).length;
+    }
     const js = gzipOf(assets, ".js");
     const css = gzipOf(assets, ".css");
     // The editor's stylesheet is its own asset, linked when its chunk loads
@@ -469,15 +508,17 @@ describe("the remote's bundle", () => {
     for (const name of editorCssFiles) {
       editorCss += gzipSync(readFileSync(path.join(assets, name))).length;
     }
-    const main = js - editorJs - guestJs + css - editorCss;
+    const main = js - editorJs - guestJs - pdfJs + css - editorCss - pdfCss;
     rmSync(OUT, { recursive: true, force: true });
     const report = {
       baseline: BASELINE,
       js,
       editorJs,
       guestJs,
+      pdfJs,
       css,
       editorCss,
+      pdfCss,
       main,
       added: main - BASELINE,
     };
@@ -524,13 +565,16 @@ describe("the remote's bundle", () => {
         HOME_STORY_BUDGET +
         DICTATION_BUDGET +
         FILES_TAB_BUDGET +
-        SWIPE_TUTORIAL_BUDGET,
+        SWIPE_TUTORIAL_BUDGET +
+        PDF_MAIN_BUDGET,
     );
     expect(guestJs, JSON.stringify(report)).toBeLessThanOrEqual(
       GUEST_BUDGET + GUEST_INVITE_BUDGET + TAIL_PIN_BUDGET + FILES_TAB_GUEST_BUDGET,
     );
     expect(editorJs, JSON.stringify(report)).toBeLessThanOrEqual(EDITOR_BUDGET);
     expect(editorCss, JSON.stringify(report)).toBeLessThanOrEqual(EDITOR_CSS_BUDGET);
+    expect(pdfJs, JSON.stringify(report)).toBeLessThanOrEqual(PDF_BUDGET);
+    expect(pdfCss, JSON.stringify(report)).toBeLessThanOrEqual(PDF_CSS_BUDGET);
     // The app still ships the icons inline: no sprite chunk, no font request.
     expect(css).toBeGreaterThan(0);
   }, 120_000);

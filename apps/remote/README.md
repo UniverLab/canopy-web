@@ -219,10 +219,12 @@ secondary line (not shown when empty or blank). Thumbnail and viewer
 images use the file name as their alternative text. The viewer plays videos (centered and fitted inside the stage without
 scrolling) and audio with the native controls, animates GIFs, renders
 markdown as formatted text (links open in a new tab), and shows HTML
-pages sandboxed with no scripts; a file the browser cannot play or read
-falls back to a download card. Download and Delete stay available for
-every file, and swiping or using the arrow keys steps through the files
-in list order.
+pages sandboxed with no scripts; PDFs are drawn page by page, fitted to
+the width, with pinch and double-tap zoom (links inside them do nothing);
+a file the browser cannot play or read, or a PDF that is damaged or
+needs a password, falls back to a download card with the reason.
+Download and Delete stay available for every file, and swiping or using
+the arrow keys steps through the files in list order.
 
 ## Watching graphs
 

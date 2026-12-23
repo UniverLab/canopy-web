@@ -41,8 +41,14 @@ describe("preview kind", () => {
     expect(previewKind("text/plain; charset=utf-8", "a.txt")).toBe("text");
   });
 
-  it("falls back to a card for pdf, zip and unknown types", () => {
-    expect(previewKind("application/pdf", "a.pdf")).toBe("card");
+  it("draws PDFs page by page, by mime or by extension", () => {
+    expect(previewKind("application/pdf", "a.pdf")).toBe("pdf");
+    expect(previewKind("APPLICATION/PDF; name=x", "a.bin")).toBe("pdf");
+    expect(previewKind("", "a.pdf")).toBe("pdf");
+    expect(previewKind("application/octet-stream", "Report.PDF")).toBe("pdf");
+  });
+
+  it("falls back to a card for zip and unknown types", () => {
     expect(previewKind("application/zip", "a.zip")).toBe("card");
     expect(previewKind("", "README")).toBe("card");
     expect(previewKind("application/octet-stream", "blob")).toBe("card");
@@ -62,7 +68,7 @@ describe("preview kind", () => {
   it("lets a specific host type win over the extension", () => {
     expect(previewKind("image/png", "photo.mp4")).toBe("image");
     expect(previewKind("text/plain", "notes.md")).toBe("text");
-    expect(previewKind("application/pdf", "page.html")).toBe("card");
+    expect(previewKind("application/pdf", "page.html")).toBe("pdf");
     expect(resolveMime("image/png", "photo.mp4")).toBe("image/png");
     expect(resolveMime("", "clip.mp4")).toBe("video/mp4");
     expect(resolveMime("application/octet-stream", "clip.mp4")).toBe("video/mp4");
