@@ -1,20 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
-// The fixed Install app entry in the header account menu, plus the
-// one-time install banner above the session list. Both share one kept
-// install prompt: the menu entry shows on every signed-in route while the
-// page is not installed and the browser offers installation (or the device
-// is an iPhone or iPad, where installation is done by hand), ignoring the
-// banner's dismiss counter; the banner keeps its own sessions-route, mute
-// and dismiss rules. Guests never reach this: they have no menu entry.
+// The fixed Install app entry in the header account menu, shared with the
+// settings view's install button through one kept install prompt. The menu
+// entry shows on every signed-in route while the page is not installed and
+// the browser offers installation (or the device is an iPhone or iPad,
+// where installation is done by hand). Guests never reach this: they have
+// no menu entry.
 
 import { renderInstallMenuButton } from "./chrome.js";
-import {
-  isInstallMuted,
-  recordDismiss,
-  renderInstallBanner,
-  sharedInstallPromptStore,
-  wireInstallBanner,
-} from "./install-banner.js";
+import { sharedInstallPromptStore } from "./install-banner.js";
 import type { InstallPromptStore } from "./install-banner.js";
 import { isInstalledApp, isIOSBrowser } from "./push-view.js";
 import type { InstallPrompt } from "./push-view.js";
@@ -79,28 +72,9 @@ export class InstallControl {
   }
 
   /** The menu entry shows wherever the menu exists while installing is
-   * possible; unlike the banner it ignores dismisses and routes. */
+   * possible; it ignores dismisses and routes. */
   showMenu(): boolean {
     return this.canInstall();
-  }
-
-  /** The banner keeps its own rules: sessions route, not muted. */
-  bannerHtml(): string {
-    if (this.state.route() !== "sessions" || !this.canInstall() || isInstallMuted()) {
-      return "";
-    }
-    return renderInstallBanner({ installable: this.prompts.installable, ios: isIOSBrowser() });
-  }
-
-  /** Wire the banner's install and dismiss buttons after the home paints. */
-  wireBanner(): void {
-    wireInstallBanner(this.root, {
-      onInstall: () => this.install(),
-      onDismiss: () => {
-        recordDismiss();
-        this.state.render();
-      },
-    });
   }
 
   /** Run the kept browser prompt, or the hand steps on iPhone and iPad. */

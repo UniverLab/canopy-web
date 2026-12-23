@@ -1,0 +1,73 @@
+// SPDX-License-Identifier: Apache-2.0
+// The settings view: the connected computer's notifications, name and
+// state, how long the sign-in lasts, the app version, and the install
+// entry while the app is not installed. Pure markup from the model the
+// settings route passes in: no fetch, so it works offline with what the
+// browser already knows. Sign out and Forget this device stay in the
+// account menu.
+
+import { icon } from "./icons-dom.js";
+import { presenceText, REMOTE_APP_VERSION } from "./host-status.js";
+import type { HostPresence } from "./host-status.js";
+import { renderPushRow } from "./push-view.js";
+import type { PushRowModel } from "./push-view.js";
+import { esc } from "./sheet.js";
+
+/** What the settings view paints, decided by the settings route. */
+export interface SettingsModel {
+  login: string | null;
+  /** The connected computer's label, or its id when unlabelled. */
+  hostName: string;
+  presence: HostPresence;
+  /** The notifications row; null hides it (no host push feature). */
+  push: PushRowModel | null;
+  /** True while the browser can install the app and it is not installed. */
+  canInstall: boolean;
+  /** The app version shown at the foot. */
+  version?: string;
+}
+
+function pushHtml(push: PushRowModel | null): string {
+  return push === null ? "" : renderPushRow(push);
+}
+
+function accountLine(login: string | null): string {
+  return login === null ? "Signed out" : "Signed in · sign-in lasts 30 days";
+}
+
+function installHtml(canInstall: boolean): string {
+  if (!canInstall) {
+    return "";
+  }
+  return (
+    `<section class="settings-section settings-install" aria-label="Install">` +
+    `<h3>Install</h3>` +
+    `<p><button type="button" id="settings-install">Install app</button></p>` +
+    `</section>`
+  );
+}
+
+/** The settings view's markup: the back control, then the four sections. */
+export function renderSettings(model: SettingsModel): string {
+  const name = model.hostName === "" ? "No computer" : model.hostName;
+  return (
+    `<section class="settings" id="settings-view" aria-labelledby="settings-title">` +
+    `<div class="settings-head">` +
+    `<button type="button" id="settings-back" class="settings-back" aria-label="Back to sessions">` +
+    `${icon("chevronLeft")}<span>Back</span></button>` +
+    `<h2 id="settings-title" tabindex="-1">Settings</h2>` +
+    `</div>` +
+    `<section class="settings-section" aria-label="Notifications">${pushHtml(model.push)}</section>` +
+    `<section class="settings-section settings-computer" aria-label="Computer">` +
+    `<h3>Computer</h3>` +
+    `<p class="settings-name">${esc(name)}</p>` +
+    `<p class="settings-state">${esc(presenceText(model.presence))}</p>` +
+    `</section>` +
+    `<section class="settings-section settings-account" aria-label="Account">` +
+    `<p class="settings-signin">${esc(accountLine(model.login))}</p>` +
+    `</section>` +
+    installHtml(model.canInstall) +
+    `<p class="settings-version">Remote app v${esc(model.version ?? REMOTE_APP_VERSION)}</p>` +
+    `</section>`
+  );
+}

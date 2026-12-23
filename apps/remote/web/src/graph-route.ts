@@ -71,18 +71,10 @@ export interface GraphRouteHooks {
   connectionState: () => string;
   /** The shell's current route name ("sessions", "graph", …). */
   route: () => string;
-  /** The push row's markup for the sessions home; "" hides it. */
-  pushHtml?: () => string;
-  /** Wire the push row's buttons after the home paints. */
-  wirePush?: () => void;
-  /** The status card's markup above the session list; "" hides it. */
-  statusHtml?: () => string;
-  /** Wire the status card's buttons after the home paints. */
-  wireStatus?: () => void;
-  /** The install banner's markup for the sessions home; "" hides it. */
-  installHtml?: () => string;
-  /** Wire the install banner's buttons after the home paints. */
-  wireInstall?: () => void;
+  /** The expired-sign-in notice slot above the session list. */
+  expiredHtml?: () => string;
+  /** Wire the expired notice's copy button after the home paints. */
+  wireExpired?: () => void;
 }
 
 export class GraphRoute {
@@ -207,10 +199,8 @@ export class GraphRoute {
     <main class="sessions">
       ${this.hooks.banner()}
       ${this.tabSwitchHtml()}
-      ${this.hooks.pushHtml?.() ?? ""}
       ${flash === null ? "" : `<p class="flash-ok" role="status">${icon("check")}<span>${esc(flash)}</span></p>`}
-      ${this.hooks.installHtml?.() ?? ""}
-      ${this.hooks.statusHtml?.() ?? ""}
+      ${this.hooks.expiredHtml?.() ?? ""}
       <div id="offline-hive"></div>
       <div id="session-list"></div>
     </main>
@@ -218,9 +208,7 @@ export class GraphRoute {
     this.hooks.wireBanner();
     this.wireTabSwitch();
     this.paintHome();
-    this.hooks.wirePush?.();
-    this.hooks.wireInstall?.();
-    this.hooks.wireStatus?.();
+    this.hooks.wireExpired?.();
     // Showing the Graphs tab asks the host for the list — on a tab click,
     // on the way back from a graph, or on landing here with the tab
     // already up; the 10 s poll keeps it while it stays visible.

@@ -56,7 +56,7 @@ async function stubPushBrowser(page: Page): Promise<void> {
 const sentTypes = (page: Page) =>
   page.evaluate(() => window.__fake.sent().map((frame) => (frame as { t?: string }).t));
 
-test("the sessions home toggles notifications and sends the push frames", async ({
+test("the settings view toggles notifications and sends the push frames", async ({
   page,
   context,
 }) => {
@@ -64,6 +64,8 @@ test("the sessions home toggles notifications and sends the push frames", async 
   await stubPushBrowser(page);
   await page.goto("/fake.html");
   await expect(page.locator("main.sessions")).toBeVisible();
+  await page.locator("#settings-open").click();
+  await expect(page.locator("#settings-view")).toBeVisible();
   const toggle = page.locator("#push-toggle");
   await expect(toggle).toBeVisible();
   await expect(toggle).toHaveText("Turn on");
@@ -93,6 +95,8 @@ test("the toggle hides without the push feature", async ({ page, context }) => {
   await stubPushBrowser(page);
   await page.goto("/fake.html?push=off");
   await expect(page.locator("main.sessions")).toBeVisible();
+  await page.locator("#settings-open").click();
+  await expect(page.locator("#settings-view")).toBeVisible();
   await expect(page.locator(".push-row")).toHaveCount(0);
   await expect(page.locator("#push-toggle")).toHaveCount(0);
 });

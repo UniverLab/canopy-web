@@ -214,83 +214,30 @@ describe("sessions home install row", () => {
     vi.restoreAllMocks();
   });
 
-  const banner = (): HTMLElement | null => root.querySelector(".install-banner");
-
-  it("shows the row when installable, without the host's push feature", () => {
-    shell.showSessions();
-    expect(banner()).toBeNull();
+  it("keeps the install banner off the home, even when installable", () => {
     sharedInstallPromptStore.set({ prompt: async () => {} });
     shell.showSessions();
-    expect(banner()).not.toBeNull();
-    expect(root.querySelector("#install-banner-install")).not.toBeNull();
+    expect(root.querySelector(".install-banner")).toBeNull();
+    expect(root.querySelector("#install-banner-install")).toBeNull();
   });
 
-  it("hides the row on the session route and while signed out", () => {
-    sharedInstallPromptStore.set({ prompt: async () => {} });
-    shell.showSessions();
-    expect(banner()).not.toBeNull();
-    shell.showSession("s1", "build");
-    expect(banner()).toBeNull();
-    shell.setLogin(null);
-    shell.showSessions();
-    expect(banner()).toBeNull();
-  });
-
-  it("hides the row once installed", () => {
-    sharedInstallPromptStore.set({ prompt: async () => {} });
-    stubMatchMedia((query) => query === "(display-mode: standalone)");
-    shell.showSessions();
-    expect(banner()).toBeNull();
-  });
-
-  it("runs the kept prompt on install tap and hides the row on accept", async () => {
+  it("runs the kept prompt from the settings install button", () => {
     const prompt = vi.fn(async () => {});
     sharedInstallPromptStore.set({
       prompt,
       userChoice: Promise.resolve({ outcome: "accepted" }),
     });
     shell.showSessions();
-    root.querySelector<HTMLButtonElement>("#install-banner-install")?.click();
+    root.querySelector<HTMLButtonElement>("#settings-open")?.click();
+    root.querySelector<HTMLButtonElement>("#settings-install")?.click();
     expect(prompt).toHaveBeenCalledTimes(1);
-    await vi.waitFor(() => {
-      expect(banner()).toBeNull();
-    });
   });
 
-  it("hides the row when the browser dialog is dismissed", async () => {
-    const prompt = vi.fn(async () => {});
-    sharedInstallPromptStore.set({
-      prompt,
-      userChoice: Promise.resolve({ outcome: "dismissed" }),
-    });
-    shell.showSessions();
-    root.querySelector<HTMLButtonElement>("#install-banner-install")?.click();
-    expect(prompt).toHaveBeenCalledTimes(1);
-    await vi.waitFor(() => {
-      expect(banner()).toBeNull();
-    });
-  });
-
-  it("mutes the row after two dismiss taps", () => {
-    sharedInstallPromptStore.set({ prompt: async () => {} });
-    shell.showSessions();
-    root.querySelector<HTMLButtonElement>("#install-banner-dismiss")?.click();
-    expect(getDismissCount()).toBe(1);
-    shell.showSessions();
-    expect(banner()).not.toBeNull();
-    root.querySelector<HTMLButtonElement>("#install-banner-dismiss")?.click();
-    expect(isInstallMuted()).toBe(true);
-    expect(banner()).toBeNull();
-    shell.showSessions();
-    expect(banner()).toBeNull();
-  });
-
-  it("opens the steps sheet on iOS and closes it", () => {
+  it("opens the steps sheet from settings on iOS and closes it", () => {
     stubUserAgent("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Mobile/15E148");
     shell.showSessions();
-    expect(banner()).not.toBeNull();
-    expect(root.querySelector("#install-banner-install")).not.toBeNull();
-    root.querySelector<HTMLButtonElement>("#install-banner-install")?.click();
+    root.querySelector<HTMLButtonElement>("#settings-open")?.click();
+    root.querySelector<HTMLButtonElement>("#settings-install")?.click();
     const sheet = root.querySelector('[data-sheet="install"]');
     expect(sheet).not.toBeNull();
     expect(sheet?.textContent).toContain("Add to Home Screen");
@@ -398,14 +345,9 @@ describe("account menu install entry", () => {
   it("ignores the banner's dismiss counter", () => {
     openShell();
     fireInstallPrompt();
-    shell?.showSessions();
-    expect(root.querySelector(".install-banner")).not.toBeNull();
-    expect(entry()).not.toBeNull();
-    root.querySelector<HTMLButtonElement>("#install-banner-dismiss")?.click();
-    root.querySelector<HTMLButtonElement>("#install-banner-dismiss")?.click();
+    recordDismiss();
+    recordDismiss();
     expect(isInstallMuted()).toBe(true);
-    expect(root.querySelector(".install-banner")).toBeNull();
-    expect(entry()).not.toBeNull();
     shell?.showSessions();
     expect(entry()).not.toBeNull();
   });

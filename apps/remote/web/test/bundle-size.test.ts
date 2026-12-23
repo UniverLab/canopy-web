@@ -170,6 +170,14 @@ const GUEST_RETURN_BUDGET = 512;
  */
 const FLOW_AXIS_BUDGET = 512;
 /**
+ * Allowance for the settings view (header gear, the `?settings` route with
+ * its back handling, and the settings markup): measured +379 B gzip over the
+ * allowed total (main 212 673 against 212 294 before this budget). Added in
+ * the feature commit like FLOW_AXIS_BUDGET: the gear's icon and the settings
+ * route ride the main bundle.
+ */
+const SETTINGS_BUDGET = 1_024;
+/**
  * Allowance for the unit-glow spec (the lit unit twins behind the
  * catalogue's walk, the static twin under a running unit's ring, and their
  * stylesheet rules): measured +464 B gzip over the pre-change main
@@ -484,6 +492,7 @@ describe("the remote's bundle", () => {
         RESIZED_BUDGET +
         GUEST_RETURN_BUDGET +
         FLOW_AXIS_BUDGET +
+        SETTINGS_BUDGET +
         UNIT_GLOW_BUDGET +
         SWITCH_WIDTH_BUDGET +
         SESSION_CLOSE_BUDGET +

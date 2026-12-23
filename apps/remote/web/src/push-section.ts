@@ -1,17 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
-// The sessions home's notification row: the connected host's push toggle
-// and the install guidance. Guests never reach this shell, so everyone
-// here is an owner; the row still hides without the host's push feature.
+// The settings view's notification row: the connected host's push toggle
+// and the install guidance on iPhone and iPad. Guests never reach this
+// shell, so everyone here is an owner; the row still hides without the
+// host's push feature.
 
 import type { PushController } from "./push.js";
-import { isInstalledApp, isIOSBrowser, renderPushRow, wirePushRow } from "./push-view.js";
+import { isInstalledApp, isIOSBrowser, wirePushRow } from "./push-view.js";
+import type { PushRowModel } from "./push-view.js";
 
 export interface PushSectionState {
   hostId: () => string;
   hostLabel: () => string;
-  homeTab: () => string;
-  route: () => string;
-  render: () => void;
 }
 
 export class PushSection {
@@ -21,22 +20,23 @@ export class PushSection {
     private readonly state: PushSectionState,
   ) {}
 
-  html(): string {
-    if (this.push === null || this.state.hostId() === "" || this.state.homeTab() !== "sessions") {
-      return "";
+  /** The row's model for the host, or null while the row must not show. */
+  model(): PushRowModel | null {
+    if (this.push === null || this.state.hostId() === "") {
+      return null;
     }
     const row = this.push.state(this.state.hostId());
     if (!row.supported) {
-      return "";
+      return null;
     }
     const installed = isInstalledApp();
-    return renderPushRow({
+    return {
       supported: true,
       status: row.status,
       note: row.note,
       iosNeedsInstall: isIOSBrowser() && !installed,
       hostLabel: this.state.hostLabel() === "" ? this.state.hostId() : this.state.hostLabel(),
-    });
+    };
   }
 
   wire(): void {

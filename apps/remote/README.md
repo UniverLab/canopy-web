@@ -261,28 +261,27 @@ view, the running one advancing every 2 seconds.
 
 ## Notifications
 
-The sessions home carries a **Notifications** row for a host that speaks
-`push`. Turning it on asks the browser's permission, fetches the host's
+The signed-in header carries a gear: **Settings** opens the settings view
+at its own address, so the phone's back button closes it. The view holds the
+**Notifications** row for a host that speaks `push`, the connected
+computer's name and state, how long the sign-in lasts, the app version and,
+while the app is not installed, an **Install app** button. Turning
+notifications on asks the browser's permission, fetches the host's
 key, subscribes, and hands the subscription to the host; turning it off
 unsubscribes and tells the host to forget this browser. Each host holds
 its own subscription, so one host never silences another. A tap on a
 graph notification opens the graph after sign-in and the connection; a
 notification the page cannot read appears as a generic Canopy notification.
 On an iPhone or iPad the row instead explains that notifications need
-the app on the home screen, with the steps. Installing the app lives in
-the separate install notice above the session list and in the header
-account menu, and once installed no install hint appears. When the browser blocked the permission
-the row says so and how to allow it. Guests
-see no row. Signing out removes every push subscription of the browser.
+the app on the home screen, with the steps. When the browser blocked the
+permission the row says so and how to allow it. Guests see no gear and no
+row. Signing out removes every push subscription of the browser.
 
-Above the session list, a signed-in owner also sees a
-short install notice with a **Not now** dismiss button,
-whatever version the host has: where the browser offers
-installation it carries an **Install app** button opening the browser's own
-install dialog, while on an iPhone or iPad the button opens a sheet with
-the home-screen steps and a **Close** button. The
-notice never appears once the page runs as the installed app, while a
-session is open, or after it was dismissed twice on that browser.
+Until settings is opened once, and while notifications could still be
+turned on for the host, the gear carries a small mark. The sessions home
+itself starts with New session and the session list: it carries no
+notification row, no install notice and no computer card.
+Settings works offline with what the browser already knows.
 
 The header account menu carries a fixed **Install app** entry (above
 **Sign out**) on every signed-in screen where the menu exists —
@@ -290,18 +289,16 @@ sessions, hosts, pair, graphs, and metrics — for as long as the page is
 not installed and the browser offers installation (or the device is an
 iPhone or iPad, where it opens the same home-screen steps sheet). In
 browsers that offer no way to install, the entry is hidden. It shares
-the notice's install prompt, so there is only one prompt to accept;
-dismissing or muting the notice never hides it, and it disappears
-without a reload once the app is installed or detected as installed. It
+the settings view's install prompt, so there is only one prompt to accept,
+and it disappears without a reload once the app is installed or detected
+as installed. It
 never appears on the sign-in screen, in the guest view, or over an open
 session.
 
-Above the session list, a **Host status** card names the connected host
-and its state (online, offline, or sign-in expired), the sign-in hint,
-and the remote app version. Tapping the host row scrolls to the session
-list below; the card never connects by itself. A host whose sign-in
-expired instead names the fix — run `canopy remote login` on the host —
-with a **Copy** button, and is never offered for connection.
+The connected host's badge in the header names its state. When the host's
+sign-in expired, the sessions home says so above the session list: the fix
+is to run `canopy remote login` on the host, with a **Copy** button. That
+host is never offered for connection.
 
 When an agent needs input or finishes, its row in the session list
 carries a dot badge plus a one-line `title — body` entry ("Needs your

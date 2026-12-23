@@ -489,11 +489,71 @@ label > textarea {
   padding: 0.25rem 0.75rem;
 }
 
-/* The home status card above the session list: the connected host and its
- * state, the sign-in hint and the app version — three rows max on a phone.
- * The host row is a bare button (a scroll to the list, never a connect),
- * the expired line reuses the hosts screen's unstyled paragraph. */
-.host-status {
+/* The sign-in expired notice above the session list: the one line the home
+ * carries about the connected host, because then the user must act. The
+ * command and its copy button read like the hosts screen's paragraph. */
+.host-expired {
+  margin: 0 0 var(--gap);
+  overflow-wrap: anywhere;
+}
+
+.host-expired button {
+  min-height: 2.25rem;
+  padding: 0.25rem 0.75rem;
+}
+
+/* The header gear opens settings; a small mark asks once for notifications. */
+.topbar .gear {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.25rem;
+  min-height: 2.25rem;
+  padding: 0;
+  background: none;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.gear-mark {
+  position: absolute;
+  top: 0.3rem;
+  right: 0.3rem;
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 50%;
+  background: var(--accent, currentColor);
+}
+
+/* The settings view: a column of raised sections, one per concern. */
+.settings-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+}
+
+.settings-head {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.settings-head h2 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.settings-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-height: 2.5rem;
+}
+
+.settings-section {
   background: var(--surface-bg-raise);
   border: 1px solid var(--line);
   border-radius: var(--radius);
@@ -501,54 +561,27 @@ label > textarea {
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
-  margin: 0 0 var(--gap);
 }
 
-.host-status-row {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  width: 100%;
-  text-align: left;
-  background: none;
-  border: none;
-  padding: 0;
-  min-height: 2.75rem;
+.settings-section h3 {
+  margin: 0;
+  font-size: 0.95rem;
 }
 
-.host-status-main {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  flex: 1;
+.settings-section p {
+  margin: 0;
 }
 
-.host-status-name {
+.settings-name {
   font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.host-status-sub {
-  font-size: 0.85rem;
-  color: var(--muted);
-}
-
-.host-status-line {
-  margin: 0;
-  font-size: 0.85rem;
-  color: var(--muted);
-}
-
-.host-status .host-expired {
-  margin: 0;
   overflow-wrap: anywhere;
 }
 
-.host-status .host-expired button {
-  min-height: 2.25rem;
-  padding: 0.25rem 0.75rem;
+.settings-state,
+.settings-signin,
+.settings-version {
+  font-size: 0.85rem;
+  color: var(--muted);
 }
 
 /* The sign-in hero, in the page's display face and one line wide. */

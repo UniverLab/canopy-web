@@ -55,5 +55,8 @@ export function shellTitle(route: string, state: ShellTitleState): string {
   if (route === "metrics") {
     return remoteTitle("SysInfo");
   }
+  if (route === "settings") {
+    return remoteTitle("Settings");
+  }
   return sessionTitle(state.sessionName);
 }

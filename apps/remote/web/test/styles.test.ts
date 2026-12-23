@@ -74,7 +74,7 @@ describe("web/src/styles.css", () => {
     const body = styles.slice(styles.indexOf("body {\n  background: var(--home-bg);"));
     expect(body.slice(0, body.indexOf("}"))).toContain("color: var(--home-ink);");
     // Session rows and the status card keep the raised surface.
-    for (const selector of [".session-row {", ".host-status {"]) {
+    for (const selector of [".session-row {", ".settings-section {"]) {
       const rule = styles.slice(styles.indexOf(selector));
       const block = rule.slice(0, rule.indexOf("}"));
       expect(block, selector).toContain("background: var(--surface-bg-raise);");

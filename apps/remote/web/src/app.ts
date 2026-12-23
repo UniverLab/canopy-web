@@ -19,7 +19,6 @@ import { InstallControl } from "./install-control.js";
 import { MetricsRoute } from "./metrics-route.js";
 import { NewDialog } from "./new-dialog.js";
 import { OfflineHome } from "./offline-home.js";
-import { PushSection } from "./push-section.js";
 import { SessionMenu } from "./session-menu.js";
 import { SessionGraphsPane, type SessionGraphsPaneCallbacks } from "./session-graphs-pane.js";
 import { switchSessionPane } from "./session-pane-switch.js";
@@ -30,6 +29,7 @@ import { newReqId } from "./protocol.js";
 import type { OnlineHost } from "./relay.js";
 import type { SessionStore } from "./sessions.js";
 import { SessionRoute } from "./session-route.js";
+import { SettingsRoute } from "./settings-route.js";
 import { createXtermHandle } from "./terminal.js";
 import { TermCopySheet } from "./term-copy.js";
 import { mountUploads } from "./upload-view.js";
@@ -39,7 +39,7 @@ import type { Shell, ShellCallbacks, ShellDeps } from "./shell-types.js";
 
 export type { Shell, ShellCallbacks, ShellDeps } from "./shell-types.js";
 
-type Route = "signin" | "pair" | "hosts" | "sessions" | "session" | "graph" | "metrics";
+type Route = "signin" | "pair" | "hosts" | "sessions" | "session" | "graph" | "metrics" | "settings";
 
 export function createShell(
   root: HTMLElement,
@@ -196,6 +196,7 @@ export function createShell(
       showDisconnect: route === "sessions",
       showInstall: installControl.showMenu(),
       metricsStrip: metricsRoute.stripHtml(),
+      gearMark: settingsRoute.gearMark(),
     });
   const connBanner = (): string => renderConnBanner(connectionState);
   const wireConnBanner = (): void => wireConnActions(root, callbacks);
@@ -252,28 +253,10 @@ export function createShell(
     graphRoute.open(id, name);
   };
 
-  const push = deps?.push ?? null;
-  // The sessions home's notification row lives in push-section.js now
-  // that this shell hit the size gate; the getters stay lazy because
-  // graphRoute and render() are defined further below.
-  const pushSection = new PushSection(
-    root,
-    push,
-    {
-      hostId: () => hostId,
-      hostLabel: () => hostLabel,
-      homeTab: () => graphRoute.homeTab,
-      route: () => route,
-      render: () => render(),
-    },
-  );
-  const pushSectionHtml = (): string => pushSection.html();
-  const wirePushSection = (): void => pushSection.wire();
-  // The install control owns the one-time banner above the session list
-  // and the fixed entry in the header account menu: both share the one
-  // kept install prompt, and the menu entry ignores the banner's dismiss
-  // counter. It never waits on the host's push feature, so old hosts
-  // show it too.
+  // The install control owns the fixed entry in the header account menu
+  // and the settings view's install button: both share the one kept
+  // install prompt. It never waits on the host's push feature, so old
+  // hosts show it too.
   const installControl = new InstallControl(root, {
     login: () => login,
     route: () => route,
@@ -290,7 +273,7 @@ export function createShell(
   // The header banner goes home through the session-leave path; before
   // pairing there is no home to show, so it stays put.
   const goHome = (): void => {
-    if (route === "session" || route === "graph" || route === "sessions" || route === "metrics") {
+    if (route === "session" || route === "graph" || route === "sessions" || route === "metrics" || route === "settings") {
       callbacks.onLeaveSession();
     }
   };
@@ -318,6 +301,8 @@ export function createShell(
       graphRoute.mountGraph();
     } else if (route === "metrics") {
       metricsRoute.mount();
+    } else if (route === "settings") {
+      settingsRoute.mount();
     } else {
       // Full screen: the session view carries no header, so the hamburger
       // the route rendered wires to the menu here. The view is three swipe
@@ -368,6 +353,7 @@ export function createShell(
     // The header Disconnect, present on the sessions route only; the
     // detach it runs is the same one the old bottom button ran.
     root.querySelector("#conn-disconnect")?.addEventListener("click", () => callbacks.onDisconnect());
+    settingsRoute.wireGear();
     wireAccount(root, {
       onSignOut: () => callbacks.onSignOut(),
       onForget: () => callbacks.onForgetDevice(),
@@ -407,13 +393,22 @@ export function createShell(
       wireBanner: () => wireConnBanner(),
       connectionState: () => connectionState,
       route: () => route,
-      pushHtml: () => pushSectionHtml(),
-      wirePush: () => wirePushSection(),
-      installHtml: () => installControl.bannerHtml(),
-      wireInstall: () => installControl.wireBanner(),
       ...hostStatusHooks(root, () => ({ login, hostId, hostLabel, online })),
     },
   );
+  const settingsRoute = new SettingsRoute(root, deps?.push ?? null, {
+    header: () => header(),
+    banner: () => connBanner(),
+    wireBanner: () => wireConnBanner(),
+    login: () => login,
+    hostId: () => hostId,
+    hostLabel: () => hostLabel,
+    online: () => online,
+    canInstall: () => installControl.canInstall(),
+    install: () => installControl.install(),
+    show: () => { leaveRoute(); route = "settings"; beginRoute(); render(); },
+    closed: () => { route = "sessions"; beginRoute(); render(); },
+  });
   const metricsRoute = new MetricsRoute(
     root,
     deps?.metrics ?? null,
@@ -519,6 +514,7 @@ export function createShell(
     sessionPane.teardown();
     sessionPane.reset();
     graphRoute.leave();
+    settingsRoute.leave();
   };
 
   return {
@@ -637,6 +633,8 @@ export function createShell(
         render();
       } else if (route === "sessions") {
         refreshHostStatus(root, { login, hostId, hostLabel, online });
+      } else if (route === "settings") {
+        render();
       }
     },
     setPairedHosts(hosts: { host_id: string; label: string }[]): void {
@@ -721,13 +719,13 @@ export function createShell(
       newDialog.setHasDirList(features.includes("dir_list"));
     },
     pushHello(features: string[]): void {
-      push?.handleHello(features, login !== null);
+      deps?.push?.handleHello(features, login !== null);
     },
     openGraph(id: string, name?: string): void {
       openGraph(id, name ?? id);
     },
     repaintSessionsHome(): void {
-      if (route === "sessions") {
+      if (route === "sessions" || route === "settings") {
         render();
       }
     },
@@ -775,6 +773,7 @@ export function createShell(
     dispose(): void {
       globalThis.clearInterval(ticker);
       installControl.dispose();
+      settingsRoute.dispose();
       offlineHome.destroy();
       graphRoute.dispose();
       metricsRoute.dispose();
