@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // The session route: the terminal view, the key bar with its one-shot
-// Ctrl/Shift latches, the copy float, the terminal controls, the uploads
-// tray and the Files badge. The shell owns render() and the route; this
-// module owns everything else the open session needs, through hooks the
-// shell provides. Split out of app.ts to keep the shell a readable size.
+// Ctrl/Shift latches, the copy float, the terminal controls and the
+// uploads tray. The shell owns render() and the route; this module owns
+// everything else the open session needs, through hooks the shell
+// provides. Split out of app.ts to keep the shell a readable size.
 
-import { icon, mountMorphSlot, type RemoteIconName, type MorphSlot } from "./icons-dom.js";
+import { icon } from "./icons-dom.js";
 import { renderKeyBar, updateKeyBarLatches } from "./keys.js";
 import {
   confirmPasteLines,
@@ -128,8 +128,6 @@ export class SessionRoute {
   private termControls: TermControls | null = null;
   private paneTapDispose: (() => void) | null = null;
   private uploadView: UploadView | null = null;
-  // The Files button's folder: open while the sheet is up.
-  private shelfIcon: MorphSlot | null = null;
   // The one-shot spawn confirmation: set by sheetSpawned, consumed by the
   // session view's first render, so it shows exactly once.
   private spawnFlash: string | null = null;
@@ -167,7 +165,10 @@ export class SessionRoute {
       onTranscribe: (req, mime, dataB64) => this.callbacks.onTranscribe?.(req, mime, dataB64) ?? false,
     });
     this.closer = new SessionClose({
-      root: () => this.root,
+      // The Close button lives in the shared swipe chrome above the
+      // session host, so the closer reads the chrome root (which falls
+      // back to the session root outside the swipe layout).
+      root: () => this.chromeRoot(),
       onKill: (req) => this.callbacks.onKill(req),
       exitText: (text) => this.exitText(text),
     });
@@ -314,18 +315,7 @@ export class SessionRoute {
     <${frame} class="${frameClass}">
       ${this.hooks.banner()}
       ${flash === null ? "" : `<p class="flash-ok" role="status">${icon("check")}<span>${esc(flash)}</span></p>`}
-      <div class="session-bar">
-        <button type="button" id="session-menu" aria-label="Open session menu" aria-haspopup="dialog">${icon("menu")}</button>
-        <button type="button" id="session-back" aria-label="Back to sessions">${icon("chevronLeft")}</button>
-        <span class="session-title">${esc(this.sessionName)}</span>
-        <span class="session-exit" id="session-exit" hidden></span>
-        <button type="button" id="session-close" aria-label="Close session">${icon("x")}</button>
-        <button type="button" id="session-files" hidden>
-          <span class="icon-slot" id="session-files-icon" data-morph="shelf" aria-hidden="true">${icon("folder")}</span>
-          <span>Files</span><span
-          class="files-badge" id="session-files-badge" hidden
-        ></span></button>
-      </div>
+      <span class="session-exit" id="session-exit" hidden></span>
       <div class="term-stage">
         <div class="term-pane" id="term-pane"></div>${termLatestHtml()}${termCopyFloatHtml()}
       </div>
@@ -354,18 +344,6 @@ export class SessionRoute {
     };
     this.root.addEventListener("click", onControlClick);
     this.dropFocusDispose = () => this.root.removeEventListener("click", onControlClick);
-    const filesIcon = this.root.querySelector<HTMLElement>("#session-files-icon");
-    if (filesIcon) {
-      this.shelfIcon = mountMorphSlot(filesIcon, "folder");
-    }
-    this.root.querySelector("#session-back")?.addEventListener("click", () => this.callbacks.onLeaveSession());
-    this.root.querySelector("#session-close")?.addEventListener("click", () => this.closer.tap());
-    // The Files sheet only exists behind hello.features "shelf"; the
-    // button itself is rendered hidden and syncFilesBadge reveals it.
-    this.root.querySelector("#session-files")?.addEventListener("click", () => {
-      this.shelf?.open(this.root);
-    });
-    this.syncFilesBadge();
     const controls = wireTermControls({
       root: this.root,
       sessionId: () => this.sessionId,
@@ -487,8 +465,6 @@ export class SessionRoute {
     this.terminalView = null;
     this.latestButton = null;
     this.uploadView = null;
-    this.shelfIcon?.destroy();
-    this.shelfIcon = null;
     this.sessionCols = 0;
     this.sessionRows = 0;
   }
@@ -656,16 +632,34 @@ export class SessionRoute {
     this.spawnFlash = text;
   }
 
+  /** The chrome's close button: the two-tap confirm the closer owns. */
+  tapClose(): void {
+    this.closer.tap();
+  }
+
   /** The store changed while the session shows: converge its name. */
   storeUpdated(store: SessionStore): void {
     if (this.sessionId !== null) {
-      this.sessionName = convergeOpenSessionName(this.root, store, this.sessionId, this.sessionName);
+      this.sessionName = convergeOpenSessionName(this.chromeRoot(), store, this.sessionId, this.sessionName);
     }
   }
 
-  /** The shelf changed while the session shows: badge and tray repaint. */
+  /** The title lives in the shared chrome now, outside the session host. */
+  private chromeRoot(): HTMLElement {
+    if (typeof this.root.closest === "function") {
+      const chrome = this.root.closest("#swipe-session-view");
+      if (chrome instanceof HTMLElement) {
+        return chrome;
+      }
+    }
+    return this.root;
+  }
+
+  /** The shelf changed while the session pane shows: the tray repaints. */
   shelfUpdated(): void {
-    this.syncFilesBadge();
+    if (!this.paneVisible) {
+      return;
+    }
     this.uploadView?.render();
   }
 
@@ -691,31 +685,6 @@ export class SessionRoute {
       return;
     }
     insertPaste(text, bracketed(), () => confirmPasteLines(text), write);
-  }
-
-  // The Files badge lives in the session bar; every shelf change either
-  // patches it (session route) or repaints the list (sessions route). The
-  // folder icon opens while the sheet is up and closes when it goes.
-  private syncFilesBadge(): void {
-    const button = this.root.querySelector<HTMLElement>("#session-files");
-    if (!button) {
-      return;
-    }
-    const enabled = this.shelf?.enabled() ?? false;
-    button.hidden = !enabled;
-    // A morph says the meaning changed; a repaint that leaves the sheet as
-    // it was must not restart it.
-    const next: RemoteIconName = (this.shelf?.isOpen() ?? false) ? "folderOpen" : "folder";
-    if (this.shelfIcon !== null && this.shelfIcon.name !== next) {
-      this.shelfIcon.to(next);
-    }
-    const badge = button.querySelector<HTMLElement>("#session-files-badge");
-    if (!badge) {
-      return;
-    }
-    const unseen = !enabled ? 0 : (this.shelf?.unseenTotal() ?? 0);
-    badge.hidden = unseen === 0;
-    badge.textContent = unseen === 0 ? "" : String(unseen);
   }
 
   // The local terminal takes a new grid in place (no remount, the

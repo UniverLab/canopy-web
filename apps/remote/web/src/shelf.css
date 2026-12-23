@@ -73,3 +73,37 @@
   font-family: var(--font-mono);
   font-size: 0.75rem;
 }
+
+/* The Files page: the same grid as the sheet, with the toolbar row above
+ * it carrying the upload entry point and the layout toggle. */
+.shelf-page {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.shelf-page .shelf-toolbar {
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.shelf-upload {
+  min-height: 2.75rem;
+  padding: 0.3rem 0.8rem;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.shelf-upload[hidden] {
+  display: none;
+}
+
+#pane-files-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}

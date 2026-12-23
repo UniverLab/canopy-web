@@ -43,7 +43,7 @@ is open and return on Home. The hamburger at the top-left opens the session
 menu — the host's sessions with the current one marked, a New session entry,
 and Home back to the session list. Choosing a session switches to it without
 reloading; a failed or retrying connection still shows as a one-line strip
-above the session bar. Escape or a tap outside closes the menu.
+above the terminal. Escape or a tap outside closes the menu.
 
 While a session is still attaching, the terminal pane shows a dark
 honeycomb instead of a spinner: tapping or dragging it sends light ripples
@@ -51,20 +51,20 @@ across the cells, and the real connection state sits as a small quiet line
 at the bottom-left.
 
 A sideways swipe (at least 60 px, quick and mostly horizontal) moves
-between the session and its host's graphs list without reloading; the
-pane follows the finger past a short lock and springs back when the
-swipe is abandoned (or returns at once with reduced motion). The edge
-handle and the Session/Graphs tabs offer the same switch, and only the
-visible session stays attached. Returning to the session keeps its
-terminal mounted, showing the last screen at once until the fresh state
-replaces it. Touch swipes may start on the terminal, while mouse drags
-there stay text selection and swipes starting in a text field are
-ignored. Vertical scrolls, text selection, multi-touch gestures,
-pinch-zoom, and sideways pans of a wide terminal win over the swipe.
-The first visit shows a one-time "Swipe to graphs" hint until the first
-swipe or Skip. The hint sits in its own row and never covers the session
-title or its buttons. Escape or the back button returns
-to the previous pane.
+between the session, its host's graphs list and the files page without
+reloading; the pane follows the finger past a short lock and springs
+back when the swipe is abandoned (or returns at once with reduced
+motion). The Session/Graphs/Files tabs in the shared header row offer
+the same switch, and only the visible session stays attached. Returning
+to the session keeps its terminal mounted, showing the last screen at
+once until the fresh state replaces it. Touch swipes may start on the
+terminal, while mouse drags there stay text selection and swipes
+starting in a text field are ignored. Vertical scrolls, text selection,
+multi-touch gestures, pinch-zoom, and sideways pans of a wide terminal
+win over the swipe. The first visit shows a one-time "Swipe to graphs"
+hint until the first swipe or Skip. The hint sits in its own row and
+never covers the session title or its buttons. Escape or the back button
+returns straight to the session.
 
 The key bar under the terminal carries what a phone keyboard lacks in two
 rows of five keys: Esc, Tab, Backspace, up, and Enter on the first row;
@@ -77,7 +77,7 @@ Ctrl, Shift, and a tap on the terminal pane open the keyboard; other bar keys
 keep a dismissed keyboard closed, and you can always reopen it with Ctrl,
 Shift, or a pane tap. While the keyboard is up the session view follows it:
 the terminal and the key bar stay above it and the pane keeps its last rows in
-view, with the session bar, terminal controls, and first-run
+view, with the header row, terminal controls, and first-run
 hint stepping aside.
 
 On phones (up to 639 px wide), the toolbar row above the key bar shows
@@ -202,11 +202,11 @@ and `?resume=error` refuses the request.
 
 ## Files
 
-The **Files** sheet lists the host's and every session's files as one
-union oldest first, like a chat, and opening it jumps to the newest file.
-Terminal sessions contribute none of their files to the union. New
-arrivals badge the union row and the session bar until the sheet is
-opened, which clears the badge. A List/Mosaic switch above the grid
+The **Files** tab lists the host's and every session's files as one
+union oldest first, like a chat — on the home screen beside Sessions
+and Graphs, and inside a session as the third pane. Terminal sessions
+contribute none of their files to the union. New arrivals badge the
+Files tab until it is shown, which clears the badge. A List/Mosaic switch above the grid
 changes the layout and the choice is remembered on the device. Small
 files (256 KiB or less) are fetched ahead so their previews are local;
 larger images load as their cells come into view, and other larger files

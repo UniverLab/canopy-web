@@ -11,7 +11,7 @@ test("offline home renders tactile hive with cached shelf and tears down on onli
   page,
 }) => {
   await page.goto("/fake.html");
-  await expect(page.locator("#host-shelf-row")).toBeVisible();
+  await expect(page.locator('[data-tab="files"]')).toBeVisible();
   await expect
     .poll(() =>
       page.evaluate(() => {
@@ -27,7 +27,7 @@ test("offline home renders tactile hive with cached shelf and tears down on onli
     await navigator.serviceWorker.ready;
   });
   await page.reload();
-  await expect(page.locator("#host-shelf-row")).toBeVisible();
+  await expect(page.locator('[data-tab="files"]')).toBeVisible();
   await expect
     .poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null))
     .toBe(true);
@@ -41,10 +41,9 @@ test("offline home renders tactile hive with cached shelf and tears down on onli
   await expect(page.locator('[role="progressbar"]')).toHaveCount(0);
   await expect(page.locator(".spinner")).toHaveCount(0);
 
-  await expect(page.locator("#host-shelf-row")).toBeVisible();
-  await page.locator("#host-shelf-row").click();
-  await expect(page.locator('[data-sheet="shelf"] .shelf-item').first()).toBeVisible();
-  await page.keyboard.press("Escape");
+  await expect(page.locator('[data-tab="files"]')).toBeVisible();
+  await page.locator('[data-tab="files"]').click();
+  await expect(page.locator(".shelf-page .shelf-item").first()).toBeVisible();
 
   await context.setOffline(false);
   await expect(hive).toHaveCount(0);

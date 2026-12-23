@@ -1943,25 +1943,8 @@ label > textarea {
   visibility: hidden;
 }
 
-/* The Files button in the session bar: hidden until hello.features
- * carries "shelf", its badge counting files nobody has looked at. */
-#session-files {
-  margin-left: 0;
-  flex-shrink: 0;
-  min-height: 2.75rem;
-  padding: 0.25rem 0.7rem;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  font-family: var(--font-mono);
-  font-size: 0.78rem;
-  letter-spacing: 0.06em;
-}
-
-#session-files[hidden] {
-  display: none;
-}
-
+/* The unseen-files badge rides the Files tab now, on the home and in
+ * the session, counting files nobody has looked at. */
 .files-badge {
   min-width: 1.2rem;
   padding: 0 0.3rem;
@@ -3042,44 +3025,112 @@ figure.plate.is-live {
 
 /* --- The session view's swipe panes ---------------------------------- */
 
-/* The edge handle and the tabs: the no-swipe affordance beside the
- * gesture. Both sit in the view's own row, never widening the page,
- * and keep the 44 px touch floor. */
-.swipe-chrome {
-  display: flex;
+/* The header row the three panes share: menu, back, the session's name,
+ * close and the three tabs in one grid row, so nothing jumps when the
+ * pane changes. Every control keeps the 44 px touch floor; a long name
+ * cuts with an ellipsis and no control is ever cut. */
+.session-chrome {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto auto;
   align-items: center;
   gap: 0.5rem;
+  min-height: 2.75rem;
 }
 
-#swipe-edge {
+.session-chrome #session-menu,
+.session-chrome #session-back,
+.session-chrome #session-close {
   min-width: 2.75rem;
   min-height: 2.75rem;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 1.1rem;
-  line-height: 1;
+  flex-shrink: 0;
+}
+
+.session-chrome .session-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-chrome .pane-tabs {
+  margin-left: 0;
 }
 
 .pane-tabs {
   display: flex;
   gap: 0.25rem;
   margin-left: auto;
+  flex-shrink: 0;
 }
 
 .pane-tabs [role="tab"] {
   min-height: 2.75rem;
+  min-width: 2.75rem;
   padding: 0.25rem 0.9rem;
   font-family: var(--font-mono);
   font-size: 0.78rem;
   letter-spacing: 0.08em;
   text-transform: uppercase;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  position: relative;
+}
+
+/* The unseen count rides the tab's corner without widening it: the tab
+ * keeps its 44 px touch floor and the title keeps the room. */
+.pane-tabs .files-badge {
+  position: absolute;
+  top: 0.1rem;
+  right: 0.1rem;
+}
+
+.pane-tabs [role="tab"][hidden] {
+  display: none;
 }
 
 .pane-tabs [role="tab"][aria-selected="true"] {
   border-color: var(--accent);
   color: var(--accent);
   background: var(--tint-info);
+}
+
+.pane-tabs .tab-icon {
+  display: inline-flex;
+  align-items: center;
+}
+
+.pane-tabs .tab-icon svg {
+  width: 1.1rem;
+  height: 1.1rem;
+}
+
+/* A phone shows the tab icons only; the names stay for screen readers. */
+@media (max-width: 639px) {
+  .pane-tabs .tab-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .pane-tabs [role="tab"] {
+    padding: 0.25rem 0.4rem;
+  }
+
+  .pane-tabs {
+    gap: 0.2rem;
+  }
+
+  .session-chrome {
+    gap: 0.2rem;
+  }
 }
 
 /* The two panes sit side by side in a clipped flex row; the hidden one

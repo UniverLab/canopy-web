@@ -13,7 +13,7 @@ import { extensionLabel, previewKind } from "./preview.js";
 import { ShelfDeleteUi, createCellDelete, metaLine } from "./shelf-delete.js";
 import { ShelfViewer } from "./shelf-viewer.js";
 
-interface SheetOwner {
+export interface SheetOwner {
   items: () => ShelfItem[];
   ensure: (item: ShelfItem) => void;
   requestAll: () => void;
@@ -27,6 +27,20 @@ interface SheetOwner {
   isYours: (item: ShelfItem) => boolean;
   onDelete: ((item: ShelfItem) => void) | null;
   onClosed: () => void;
+}
+
+/** The grid's read side: everything a cell paints without owning state. */
+export interface ShelfGridOwner {
+  blobUrl: (fileId: string) => string | null;
+  isYours: (item: ShelfItem) => boolean;
+  onDelete: ((item: ShelfItem) => void) | null;
+  isDeletePending: (fileId: string) => boolean;
+}
+
+/** What a grid cell does: the sheet and the page open their own viewer. */
+export interface ShelfCellHooks {
+  onTap: (item: ShelfItem) => void;
+  onDownload: (item: ShelfItem, ev: Event) => void;
 }
 
 /** The sheet's two layouts: thumbnails, or one row per file. */
@@ -43,12 +57,131 @@ function shouldAutoFetch(item: ShelfItem): boolean {
   return previewKind(item.mime, item.name) === "image" || item.size <= EAGER_PREVIEW_BYTES;
 }
 
-function storedViewMode(): ShelfViewMode {
+export function storedViewMode(): ShelfViewMode {
   try {
     return globalThis.localStorage?.getItem(SHELF_VIEW_KEY) === "list" ? "list" : "mosaic";
   } catch {
     return "mosaic";
   }
+}
+
+/** One direction of the transfer, with its own heading, oldest first. */
+export function buildShelfSection(
+  owner: ShelfGridOwner,
+  title: string | null,
+  items: ShelfItem[],
+  hooks: ShelfCellHooks,
+): HTMLElement {
+  const ordered = [...items].sort((a, b) => a.created_at - b.created_at);
+  const section = document.createElement("section");
+  section.className = title === null ? "shelf-section shelf-pick" : "shelf-section";
+  const heading = document.createElement("h3");
+  heading.className = "shelf-section-title";
+  heading.textContent = title ?? "";
+  const grid = document.createElement("div");
+  grid.className = "shelf-grid";
+  const pick = title === null;
+  for (const item of ordered) {
+    grid.append(buildShelfCell(owner, item, pick, hooks));
+  }
+  section.append(...(title === null ? [] : [heading]), grid);
+  return section;
+}
+
+/** The union as sections: one flat list for a picker, Yours/agent otherwise. */
+export function renderShelfSections(
+  owner: ShelfGridOwner,
+  items: ShelfItem[],
+  pick: boolean,
+  hooks: ShelfCellHooks,
+): HTMLElement[] {
+  if (items.length === 0) {
+    return [];
+  }
+  if (pick) {
+    // A picker shows the union as one list, in union order.
+    return [buildShelfSection(owner, null, items, hooks)];
+  }
+  const yours = items.filter((item) => owner.isYours(item));
+  const agent = items.filter((item) => !owner.isYours(item));
+  return [buildShelfSection(owner, "From agent", agent, hooks), buildShelfSection(owner, "Yours", yours, hooks)];
+}
+
+function buildShelfCell(
+  owner: ShelfGridOwner,
+  item: ShelfItem,
+  pick: boolean,
+  hooks: ShelfCellHooks,
+): HTMLElement {
+  const holder = document.createElement("div");
+  holder.className = "shelf-item";
+  holder.dataset.fileId = item.file_id;
+
+  const cell = document.createElement("button");
+  cell.type = "button";
+  cell.className = "shelf-cell";
+  cell.dataset.fileId = item.file_id;
+  cell.title = item.name;
+
+  const thumb = document.createElement("span");
+  thumb.className = "shelf-thumb";
+  const img = document.createElement("img");
+  img.alt = item.name;
+  const url = owner.blobUrl(item.file_id);
+  if (url === null || previewKind(item.mime, item.name) !== "image") {
+    img.hidden = true;
+  } else {
+    img.src = url;
+    cell.classList.add("loaded");
+  }
+  const mark = document.createElement("span");
+  mark.className = "shelf-mark";
+  mark.textContent = extensionLabel(item.name);
+  thumb.append(img, mark);
+
+  const text = document.createElement("span");
+  text.className = "shelf-text";
+
+  const name = document.createElement("span");
+  name.className = "shelf-name";
+  name.textContent = item.name;
+  text.append(name);
+
+  if (item.caption?.trim()) {
+    const caption = document.createElement("span");
+    caption.className = "shelf-caption";
+    caption.textContent = item.caption;
+    text.append(caption);
+  }
+
+  const meta = document.createElement("span");
+  meta.className = "shelf-meta";
+  meta.textContent = metaLine(item);
+  text.append(meta);
+
+  cell.append(thumb, text);
+  cell.addEventListener("click", () => hooks.onTap(item));
+  holder.append(cell);
+  // A picker needs no download link and no delete: the tap attaches.
+  if (pick) {
+    return holder;
+  }
+
+  const download = document.createElement("a");
+  download.className = "shelf-download";
+  download.dataset.fileId = item.file_id;
+  download.textContent = "Download";
+  download.download = item.name;
+  if (url !== null) {
+    download.href = url;
+  }
+  download.addEventListener("click", (ev) => hooks.onDownload(item, ev));
+  holder.append(download);
+  const onDelete = owner.onDelete;
+  if (onDelete) {
+    holder.append(createCellDelete(item, onDelete, owner.isDeletePending(item.file_id)));
+  }
+  return holder;
 }
 
 /** The Files sheet: a thumbnail grid over the union shelf, viewer behind it. */
@@ -263,16 +396,7 @@ export class ShelfSheet {
     grid.replaceChildren();
     this.observer?.disconnect();
     this.observer = null;
-    if (this.items.length > 0) {
-      if (this.pick) {
-        // A picker shows the union as one list, in union order.
-        grid.append(this.section(null, this.items));
-      } else {
-        const yours = this.items.filter((item) => this.owner.isYours(item));
-        const agent = this.items.filter((item) => !this.owner.isYours(item));
-        grid.append(this.section("From agent", agent), this.section("Yours", yours));
-      }
-    }
+    grid.append(...renderShelfSections(this.gridOwner(), this.items, this.pick !== null, this.cellHooks()));
     this.viewer?.setItems(this.items);
     this.observe();
     // Small files come down before anybody taps them, so the preview is
@@ -287,21 +411,21 @@ export class ShelfSheet {
     }
   }
 
-  /** One direction of the transfer, with its own heading, oldest first. */
-  private section(title: string | null, items: ShelfItem[]): HTMLElement {
-    const ordered = [...items].sort((a, b) => a.created_at - b.created_at);
-    const section = document.createElement("section");
-    section.className = title === null ? "shelf-section shelf-pick" : "shelf-section";
-    const heading = document.createElement("h3");
-    heading.className = "shelf-section-title";
-    heading.textContent = title ?? "";
-    const grid = document.createElement("div");
-    grid.className = "shelf-grid";
-    for (const item of ordered) {
-      grid.append(this.cell(item));
-    }
-    section.append(...(title === null ? [] : [heading]), grid);
-    return section;
+  /** The grid's read side plus this sheet's tap and download behavior. */
+  private gridOwner(): ShelfGridOwner {
+    return {
+      blobUrl: (fileId) => this.owner.blobUrl(fileId),
+      isYours: (item) => this.owner.isYours(item),
+      onDelete: this.owner.onDelete,
+      isDeletePending: (fileId) => this.deleteUi.isPending(fileId),
+    };
+  }
+
+  private cellHooks(): ShelfCellHooks {
+    return {
+      onTap: (item) => (this.pick ? this.pickCell(item) : this.openViewer(item)),
+      onDownload: (item, ev) => this.download(item, ev),
+    };
   }
 
   private download(item: ShelfItem, ev: Event): void {
@@ -311,80 +435,6 @@ export class ShelfSheet {
     ev.preventDefault();
     this.pending.add(item.file_id);
     this.owner.ensure(item);
-  }
-
-  private cell(item: ShelfItem): HTMLElement {
-    const holder = document.createElement("div");
-    holder.className = "shelf-item";
-    holder.dataset.fileId = item.file_id;
-
-    const cell = document.createElement("button");
-    cell.type = "button";
-    cell.className = "shelf-cell";
-    cell.dataset.fileId = item.file_id;
-    cell.title = item.name;
-
-    const thumb = document.createElement("span");
-    thumb.className = "shelf-thumb";
-    const img = document.createElement("img");
-    img.alt = item.name;
-    const url = this.owner.blobUrl(item.file_id);
-    if (url === null || previewKind(item.mime, item.name) !== "image") {
-      img.hidden = true;
-    } else {
-      img.src = url;
-      cell.classList.add("loaded");
-    }
-    const mark = document.createElement("span");
-    mark.className = "shelf-mark";
-    mark.textContent = extensionLabel(item.name);
-    thumb.append(img, mark);
-
-    const text = document.createElement("span");
-    text.className = "shelf-text";
-
-    const name = document.createElement("span");
-    name.className = "shelf-name";
-    name.textContent = item.name;
-    text.append(name);
-
-    if (item.caption?.trim()) {
-      const caption = document.createElement("span");
-      caption.className = "shelf-caption";
-      caption.textContent = item.caption;
-      text.append(caption);
-    }
-
-    const meta = document.createElement("span");
-    meta.className = "shelf-meta";
-    meta.textContent = metaLine(item);
-    text.append(meta);
-
-    cell.append(thumb, text);
-    cell.addEventListener("click", () =>
-      this.pick ? this.pickCell(item) : this.openViewer(item),
-    );
-    holder.append(cell);
-    // A picker needs no download link and no delete: the tap attaches.
-    if (this.pick) {
-      return holder;
-    }
-
-    const download = document.createElement("a");
-    download.className = "shelf-download";
-    download.dataset.fileId = item.file_id;
-    download.textContent = "Download";
-    download.download = item.name;
-    if (url !== null) {
-      download.href = url;
-    }
-    download.addEventListener("click", (ev) => this.download(item, ev));
-    holder.append(download);
-    const onDelete = this.owner.onDelete;
-    if (onDelete) {
-      holder.append(createCellDelete(item, onDelete, this.deleteUi.isPending(item.file_id)));
-    }
-    return holder;
   }
 
   /** Thumbnails and small files arrive when a cell comes near the viewport. */

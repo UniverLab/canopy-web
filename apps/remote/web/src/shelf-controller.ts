@@ -24,6 +24,8 @@ import {
 } from "./shelf-store.js";
 import type { ShelfKey } from "./shelf-store.js";
 import { ShelfSheet } from "./shelf.js";
+import { ShelfPage } from "./shelf-page.js";
+import type { ShelfPageOwner } from "./shelf-page.js";
 import type { SessionStore } from "./sessions.js";
 import { UploadQueue } from "./upload.js";
 import type { ShelfPutAck, ShelfPutReady, UploadAttachment, UploadTaskView } from "./upload.js";
@@ -43,6 +45,12 @@ export interface ShelfHandle {
    */
   openPick: (parent: HTMLElement, onPick: (item: ShelfItem) => void) => void;
   close: () => void;
+  /** Mount the Files page into a home slot or session pane (one at a time). */
+  mountPage: (host: HTMLElement, uploadTarget: () => string | null) => void;
+  /** Drop the Files page; the sheet picker is untouched. */
+  closePage: () => void;
+  /** The Files page shows now: arrivals land on screen, nothing stays unseen. */
+  setPageVisible: (visible: boolean) => void;
   /** hello.features carried shelf_upload: the attach UI may exist. */
   uploadEnabled: () => boolean;
   uploads: () => UploadTaskView[];
@@ -94,6 +102,9 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
   private readonly stopSessions: (() => void) | null;
   private stopStore: (() => void) | null = null;
   private sheet: ShelfSheet | null = null;
+  private page: ShelfPage | null = null;
+  /** True while the mounted Files page is the visible pane. */
+  private pageVisible = false;
   /** The shell's listeners: store changes plus the sheet opening/closing. */
   private readonly uiListeners = new Set<() => void>();
   /** While a hello swaps the shelves, the sheet keeps showing the old list. */
@@ -119,6 +130,7 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
       onBlob: (fileId, url, bytes) => {
         this.captureOfflinePreview(fileId, bytes);
         this.sheet?.applyBlob(fileId, url);
+        this.page?.applyBlob(fileId, url);
       },
     });
     this.stopStore = this.store.subscribe(() => {
@@ -129,11 +141,16 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
       }
       if (!this.store.enabled) {
         this.close();
+        this.closePage();
         return;
       }
       const sheet = this.sheet;
       if (sheet?.isOpen) {
         sheet.refresh(this.store.unionItems(this.sessionKinds()));
+      }
+      const page = this.page;
+      if (page?.isMounted) {
+        page.refresh(this.store.unionItems(this.sessionKinds()));
       }
     });
     this.stopSessions =
@@ -230,8 +247,39 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
     return kinds;
   }
 
-  private createSheet(): ShelfSheet {
-    const sheet = new ShelfSheet({
+  mountPage(host: HTMLElement, uploadTarget: () => string | null): void {
+    if (!this.store.enabled) {
+      return;
+    }
+    this.closePage();
+    const page = new ShelfPage({
+      ...this.pageOwner(),
+      uploadEnabled: () => this.uploadEnabled(),
+      startUploads: (files, target) => this.startUploads(files, target),
+      uploadTarget,
+    });
+    this.page = page;
+    page.mount(host);
+    this.notifyUi();
+  }
+
+  closePage(): void {
+    this.page?.unmount();
+    this.page = null;
+    this.pageVisible = false;
+  }
+
+  setPageVisible(visible: boolean): void {
+    this.pageVisible = visible;
+    if (visible && this.page?.isMounted) {
+      // Showing the page marks everything on it as seen, like the sheet.
+      this.store.markSeen();
+      this.notifyUi();
+    }
+  }
+
+  private pageOwner(): Omit<ShelfPageOwner, "uploadEnabled" | "startUploads" | "uploadTarget"> {
+    return {
       items: () => this.store.unionItems(this.sessionKinds()),
       ensure: (item) => this.fetcher.ensure(item),
       requestAll: () => this.requestShelves(false),
@@ -243,6 +291,12 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
       isYours: (item) =>
         this.uploaded.has(item.file_id) || item.origin === "device" || item.origin === "upload",
       onDelete: (item) => this.deleteFile(item),
+    };
+  }
+
+  private createSheet(): ShelfSheet {
+    const sheet = new ShelfSheet({
+      ...this.pageOwner(),
       onClosed: () => {
         if (this.sheet === sheet) {
           this.sheet = null;
@@ -270,6 +324,7 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
     this.deletes.set(req, { fileId: item.file_id, label: deleteLabel(item) });
     this.pendingDeletes.add(item.file_id);
     this.sheet?.deleteState(item.file_id, true, null);
+    this.page?.deleteState(item.file_id, true, null);
   }
 
   // --- frame handlers -------------------------------------------------
@@ -346,8 +401,8 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
       return;
     }
     // The union sheet shows every shelf, so any arrival while it is up
-    // is already on screen.
-    const viewing = this.sheet?.isOpen === true;
+    // is already on screen — and so is the Files page while it shows.
+    const viewing = this.sheet?.isOpen === true || (this.page?.isMounted === true && this.pageVisible);
     if (this.queue.confirmAdded(item) || item.origin === "device" || item.origin === "upload") {
       this.uploaded.add(item.file_id);
     }
@@ -375,6 +430,7 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
     }
     if (this.pendingDeletes.delete(fileId)) {
       this.sheet?.deleteState(fileId, false, null);
+      this.page?.deleteState(fileId, false, null);
     }
   }
 
@@ -432,6 +488,7 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
   private finishDelete(fileId: string, error: string | null = null): void {
     this.pendingDeletes.delete(fileId);
     this.sheet?.deleteState(fileId, false, error);
+    this.page?.deleteState(fileId, false, error);
   }
 
   handlePutReady(frame: ShelfPutReady): void {
@@ -449,6 +506,7 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
 
   dispose(): void {
     this.close();
+    this.closePage();
     this.fetcher.reset();
     this.queue.reset();
     this.lru.clear();

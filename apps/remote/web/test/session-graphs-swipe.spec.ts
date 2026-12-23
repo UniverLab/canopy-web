@@ -75,8 +75,9 @@ test("onboarding shows once, swipes switch panes and move the attach", async ({ 
   await page.evaluate(() => window.__fake.clearSent());
 
   // A left swipe lands on the graphs pane: the session detaches, the
-  // overlay goes with the gesture, and the graphs list paints.
-  const from = await center(page, "#session-menu");
+  // overlay goes with the gesture, and the graphs list paints. The
+  // gesture starts in the panes themselves, never on the chrome above.
+  const from = await center(page, "#session-pane-h");
   await swipe(page, from, { x: from.x - 150, y: from.y });
   await expect(page.locator("#graphs-pane")).toBeVisible();
   await expect(page.locator("#session-pane")).toBeHidden();
@@ -125,15 +126,41 @@ test("the tabs and Escape switch panes without swiping", async ({ page }) => {
   await page.locator("#swipe-skip").click();
   await expect(page.locator("#swipe-onboard")).toBeHidden();
 
-  // Escape returns to the previous pane with focus on its heading.
-  await page.locator("#swipe-edge").click();
+  // The session tab returns without swiping; Escape skips Files outright.
+  await page.locator("#pane-tab-session").click();
   await expect(page.locator("#session-pane")).toBeVisible();
   await expect(page.locator("#pane-tab-graphs")).toBeVisible();
-  await page.locator("#pane-tab-graphs").click();
-  await expect(page.locator("#graphs-pane")).toBeVisible();
+  await page.locator("#pane-tab-files").click();
+  await expect(page.locator("#files-pane")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.locator("#session-pane")).toBeVisible();
   await expect(page.locator("#session-pane-h")).toBeFocused();
+});
+
+test("the header row fits 360px with every control visible", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 640 });
+  // The host pushes a shelf file two seconds after attach, widening the
+  // Files tab with its badge: measure the settled row, not the narrow one.
+  await expect(page.locator("#pane-files-badge")).toHaveText("1");
+  const chrome = page.locator(".session-chrome");
+  await expect(chrome).toBeVisible();
+  for (const sel of [
+    "#session-menu",
+    "#session-back",
+    "#session-close",
+    "#pane-tab-session",
+    "#pane-tab-graphs",
+    "#pane-tab-files",
+  ]) {
+    await expect(page.locator(sel)).toBeVisible();
+  }
+  // One shared row, nothing cut: the title ellipsizes instead.
+  const overflow = await chrome.evaluate((el) => el.scrollWidth - el.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(1);
+  const titleOverflow = await page
+    .locator(".session-chrome .session-title")
+    .evaluate((el) => el.scrollWidth - el.clientWidth);
+  expect(titleOverflow).toBeLessThanOrEqual(1);
 });
 
 function onboardingOverlaps(page: Page): Promise<string[]> {
@@ -169,7 +196,7 @@ function onboardingOverlaps(page: Page): Promise<string[]> {
     }
     const overlaps = (a: DOMRect, b: DOMRect): boolean =>
       a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-    for (const sel of [".swipe-chrome", ".session-bar", ".term-controls", ".keybar"]) {
+    for (const sel of [".session-chrome", ".term-controls", ".keybar"]) {
       const el = document.querySelector(sel);
       if (!el) {
         issues.push(`missing ${sel}`);

@@ -30,7 +30,7 @@ test("hides the header and footer on a session, shows them again on Home", async
   const box = await menu.boundingBox();
   expect(box?.width).toBeGreaterThanOrEqual(44);
   expect(box?.height).toBeGreaterThanOrEqual(44);
-  const bar = await page.locator(".session-bar").boundingBox();
+  const bar = await page.locator(".session-chrome").boundingBox();
   expect(box && bar ? box.x - bar.x : 99).toBeLessThanOrEqual(16);
   // It opens the side sheet with this session marked current.
   await menu.click();

@@ -11,6 +11,7 @@ import type { SessionItem, ShelfItem } from "../src/protocol.js";
 import { BlobLru, ShelfFetcher } from "../src/shelf-store.js";
 import { ShelfController } from "../src/shelf-controller.js";
 import { SHELF_VIEW_KEY, ShelfSheet } from "../src/shelf.js";
+import { HOME_TAB_KEY } from "../src/graph-route.js";
 import { SessionStore, renderSessions } from "../src/sessions.js";
 
 const CALLBACKS: ShellCallbacks = {
@@ -721,7 +722,8 @@ describe("preview by sniffed mime", () => {
 });
 
 describe("shelf surfaces", () => {
-  it("hides every shelf surface until hello carries the feature", () => {
+  it("hides every Files tab until hello carries the feature", () => {
+    localStorage.removeItem(HOME_TAB_KEY);
     const { root, sessions, shelf, shell, sent } = shellHarness();
     sessions.replace([session("s1", "build")]);
     // No hello yet: the browser sends no shelf frame at all.
@@ -732,45 +734,42 @@ describe("shelf surfaces", () => {
 
     shell.showSessions();
     expect(root.querySelector("#host-shelf-row")).toBeNull();
-    expect(root.querySelector(".session-files")).toBeNull();
+    expect(root.querySelector('[data-tab="files"]')).toBeNull();
 
     shell.showSession("s1", "build");
-    const button = root.querySelector<HTMLButtonElement>("#session-files");
-    expect(button?.hidden).toBe(true);
-    expect(root.querySelector<HTMLElement>("#session-files-badge")?.hidden).toBe(true);
-    // And nothing opens behind a UI that is not there.
-    button?.click();
+    // No Files button and a hidden Files tab: nothing to open.
+    expect(root.querySelector("#session-files")).toBeNull();
+    expect(root.querySelector<HTMLElement>("#pane-tab-files")?.hidden).toBe(true);
     expect(root.querySelector('[data-sheet="shelf"]')).toBeNull();
   });
 
-  it("counts unseen files and clears the badge when the sheet opens", () => {
+  it("counts unseen files on the Files tab and clears it when the page shows", () => {
+    localStorage.removeItem(HOME_TAB_KEY);
     const { root, shelf, shell } = shellHarness();
     shelf.handleHello(["shelf"]);
-    shell.showSession("s1", "build");
-    const button = root.querySelector<HTMLButtonElement>("#session-files");
-    const badge = root.querySelector<HTMLSpanElement>("#session-files-badge");
-    expect(button?.hidden).toBe(false);
-    expect(badge?.hidden).toBe(true);
+    shell.showSessions();
+    const tab = root.querySelector<HTMLButtonElement>('[data-tab="files"]');
+    expect(tab).not.toBeNull();
+    const badge = (): HTMLElement | null => root.querySelector<HTMLElement>("#home-files-badge");
+    expect(badge()?.hidden).toBe(true);
 
     shelf.handleAdded(shelfItem({ file_id: "f1" }));
     shelf.handleAdded(shelfItem({ file_id: "f2" }));
-    expect(badge?.hidden).toBe(false);
-    expect(badge?.textContent).toBe("2");
+    expect(badge()?.hidden).toBe(false);
+    expect(badge()?.textContent).toBe("2");
 
     // Looking at the shelf marks everything on it as seen.
-    button?.click();
-    expect(root.querySelector('[data-sheet="shelf"]')).not.toBeNull();
-    expect(badge?.hidden).toBe(true);
+    tab?.click();
+    expect(root.querySelector(".shelf-page")).not.toBeNull();
+    expect(root.querySelector('[data-sheet="shelf"]')).toBeNull();
+    expect(badge()?.hidden).toBe(true);
     expect(root.querySelectorAll(".shelf-cell")).toHaveLength(2);
 
-    // An arrival while the sheet is open is already on screen.
+    // An arrival while the page shows is already on screen.
     shelf.handleAdded(shelfItem({ file_id: "f3" }));
-    expect(badge?.hidden).toBe(true);
+    expect(badge()?.hidden).toBe(true);
     expect(root.querySelectorAll(".shelf-cell")).toHaveLength(3);
-
-    // The badge belongs to the session view; leaving drops it with the view.
-    shell.showSessions();
-    expect(root.querySelector("#session-files")).toBeNull();
+    root.querySelector<HTMLButtonElement>('[data-tab="sessions"]')?.click();
   });
 
   it("revokes a removed file's bytes and refetches a re-added id", () => {
@@ -835,26 +834,8 @@ describe("shelf surfaces", () => {
     expect(cell?.querySelector(".shelf-caption")?.textContent).toBe(caption);
   });
 
-  it("opens the Files folder while its sheet is up", () => {
-    const { root, sessions, shelf, shell } = shellHarness();
-    sessions.replace([session("s1", "build")]);
-    shelf.handleHello(["shelf"]);
-    shell.showSession("s1", "build");
-    const folder = () => root.querySelector("#session-files-icon")?.getAttribute("data-icon");
-    expect(folder()).toBe("folder");
-    // The shell listens to the controller: opening and closing the sheet
-    // moves the icon, and the sheet's own Esc closes it.
-    const files = root.querySelector<HTMLButtonElement>("#session-files");
-    expect(files?.hidden).toBe(false);
-    files?.click();
-    expect(shelf.isOpen()).toBe(true);
-    expect(folder()).toBe("folderOpen");
-    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
-    expect(shelf.isOpen()).toBe(false);
-    expect(folder()).toBe("folder");
-  });
-
-  it("opens one union sheet from the home row and the session bar", () => {
+  it("opens one union page from the home tab and the session pane", () => {
+    localStorage.removeItem(HOME_TAB_KEY);
     const { root, sessions, shelf, shell, sent } = shellHarness();
     sessions.replace([session("s1", "build")]);
     shelf.handleHello(["shelf"]);
@@ -863,8 +844,9 @@ describe("shelf surfaces", () => {
       "shelf_list",
     ]);
     shell.showSessions();
-    // The row is up before any reply lands.
-    expect(root.querySelector("#host-shelf-row")).not.toBeNull();
+    // The tab is up before any reply lands; the list pane is not a row.
+    expect(root.querySelector("#host-shelf-row")).toBeNull();
+    expect(root.querySelector('[data-tab="files"]')).not.toBeNull();
 
     shelf.handleList({
       req: null,
@@ -880,18 +862,20 @@ describe("shelf surfaces", () => {
     expect(root.querySelector(".session-files")).toBeNull();
     expect(root.querySelector(".session-files-count")).toBeNull();
 
-    // The home row opens the union: the host file beside the session's.
-    root.querySelector<HTMLButtonElement>("#host-shelf-row")?.click();
-    expect(root.querySelector('[data-sheet="shelf"]')).not.toBeNull();
-    expect(root.querySelector('[data-sheet="shelf"] h2')?.textContent).toBe("Shelf");
+    // The home tab opens the union as a page: the host file beside the session's.
+    root.querySelector<HTMLButtonElement>('[data-tab="files"]')?.click();
+    expect(root.querySelector('[data-sheet="shelf"]')).toBeNull();
+    expect(root.querySelector(".shelf-page")).not.toBeNull();
     expect(root.querySelectorAll(".shelf-cell")).toHaveLength(3);
-    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    root.querySelector<HTMLButtonElement>('[data-tab="sessions"]')?.click();
 
-    // The session bar opens the same union sheet.
+    // The session's Files pane opens the same union page, no sheet either.
     shell.showSession("s1", "build");
-    root.querySelector<HTMLButtonElement>("#session-files")?.click();
-    expect(root.querySelector('[data-sheet="shelf"] h2')?.textContent).toBe("Shelf");
-    expect(root.querySelectorAll(".shelf-cell")).toHaveLength(3);
+    expect(root.querySelector<HTMLElement>("#pane-tab-files")?.hidden).toBe(false);
+    root.querySelector<HTMLElement>("#pane-tab-files")?.click();
+    expect(root.querySelector('[data-sheet="shelf"]')).toBeNull();
+    expect(root.querySelector("#files-pane .shelf-page")).not.toBeNull();
+    expect(root.querySelectorAll("#files-pane .shelf-cell")).toHaveLength(3);
   });
 });
 
@@ -1001,7 +985,8 @@ describe("union shelf", () => {
     noDeleteTraffic(sent);
   });
 
-  it("badges the total unseen on the home row and the session bar", () => {
+  it("badges the total unseen on the home tab and the session tab", () => {
+    localStorage.removeItem(HOME_TAB_KEY);
     const { root, sessions, shelf, shell, sent } = shellHarness();
     sessions.replace([session("s1", "build")]);
     shelf.handleHello(["shelf"]);
@@ -1011,58 +996,58 @@ describe("union shelf", () => {
     expect(shelf.unseenTotal()).toBe(3);
 
     shell.showSessions();
-    const homeBadge = root.querySelector<HTMLElement>("#shelf-row-badge");
+    const homeBadge = root.querySelector<HTMLElement>("#home-files-badge");
     expect(homeBadge?.hidden).toBe(false);
     expect(homeBadge?.textContent).toBe("3");
 
     shell.showSession("s1", "build");
-    const barBadge = root.querySelector<HTMLElement>("#session-files-badge");
-    expect(barBadge?.hidden).toBe(false);
-    expect(barBadge?.textContent).toBe("3");
+    const paneBadge = root.querySelector<HTMLElement>("#pane-files-badge");
+    expect(paneBadge?.hidden).toBe(false);
+    expect(paneBadge?.textContent).toBe("3");
     noDeleteTraffic(sent);
   });
 
-  it("marks every shelf seen when the union sheet opens", () => {
+  it("marks every shelf seen when a Files page shows", () => {
+    localStorage.removeItem(HOME_TAB_KEY);
     const { root, sessions, shelf, shell, sent } = shellHarness();
     sessions.replace([session("s1", "build")]);
     shelf.handleHello(["shelf"]);
     shelf.handleAdded(shelfItem({ file_id: "h1", session_id: null }));
     shelf.handleAdded(shelfItem({ file_id: "f1" }));
     shell.showSessions();
-    expect(root.querySelector<HTMLElement>("#shelf-row-badge")?.hidden).toBe(false);
+    expect(root.querySelector<HTMLElement>("#home-files-badge")?.hidden).toBe(false);
 
-    root.querySelector<HTMLButtonElement>("#host-shelf-row")?.click();
-    expect(root.querySelector('[data-sheet="shelf"]')).not.toBeNull();
+    root.querySelector<HTMLButtonElement>('[data-tab="files"]')?.click();
+    expect(root.querySelector(".shelf-page")).not.toBeNull();
     expect(shelf.unseenTotal()).toBe(0);
-    expect(root.querySelector<HTMLElement>("#shelf-row-badge")?.hidden).toBe(true);
+    expect(root.querySelector<HTMLElement>("#home-files-badge")?.hidden).toBe(true);
+    root.querySelector<HTMLButtonElement>('[data-tab="sessions"]')?.click();
 
     shell.showSession("s1", "build");
-    expect(root.querySelector<HTMLElement>("#session-files-badge")?.hidden).toBe(true);
+    expect(root.querySelector<HTMLElement>("#pane-files-badge")?.hidden).toBe(true);
     noDeleteTraffic(sent);
   });
 
-  it("keeps the Shelf row up at zero files, beside the empty note", () => {
+  it("keeps the Files tab up at zero files, beside the empty note", () => {
+    localStorage.removeItem(HOME_TAB_KEY);
     const { root, sessions, shelf, shell, sent } = shellHarness();
     sessions.replace([]);
     shelf.handleHello(["shelf"]);
     shell.showSessions();
-    // Zero sessions and zero files: the entry row and the empty note.
-    const row = root.querySelector("#host-shelf-row");
-    expect(row).not.toBeNull();
-    expect(row?.querySelector(".session-sub")?.textContent).toBe(
-      "Files from the host and its sessions",
-    );
-    expect(root.querySelector<HTMLElement>("#shelf-row-badge")?.hidden).toBe(true);
+    // Zero sessions and zero files: the tab stays and the empty note.
+    expect(root.querySelector('[data-tab="files"]')).not.toBeNull();
+    expect(root.querySelector<HTMLElement>("#home-files-badge")?.hidden).toBe(true);
     expect(root.querySelector("p.empty")?.textContent).toBe("No sessions on this host.");
 
     sessions.replace([session("s1", "build")]);
-    expect(root.querySelector("#host-shelf-row")).not.toBeNull();
+    expect(root.querySelector('[data-tab="files"]')).not.toBeNull();
     expect(root.querySelector("p.empty")).toBeNull();
 
-    root.querySelector<HTMLButtonElement>("#host-shelf-row")?.click();
-    expect(root.querySelector('[data-sheet="shelf"] h2')?.textContent).toBe("Shelf");
+    root.querySelector<HTMLButtonElement>('[data-tab="files"]')?.click();
+    expect(root.querySelector(".shelf-page")).not.toBeNull();
     expect(root.querySelectorAll(".shelf-cell")).toHaveLength(0);
     expect(root.querySelector(".shelf-empty")?.textContent).toBe("No files on this shelf yet.");
+    root.querySelector<HTMLButtonElement>('[data-tab="sessions"]')?.click();
     noDeleteTraffic(sent);
   });
 
@@ -1384,7 +1369,9 @@ describe("shelf delete", () => {
     sessions.replace([session("s1", "build")]);
     shelf.handleHello(["shelf", "shelf_upload"]);
     shell.showSessions();
-    expect(root.querySelector("#host-shelf-row")).not.toBeNull();
+    // The shelf row is gone: the Files tab replaces it beside Sessions.
+    expect(root.querySelector("#host-shelf-row")).toBeNull();
+    expect(root.querySelector('[data-tab="files"]')).not.toBeNull();
     expect(root.querySelector("#term-attach")).toBeNull();
     expect(root.querySelector("#term-attach-shelf")).toBeNull();
     expect(root.querySelector("#upload-tray")).toBeNull();

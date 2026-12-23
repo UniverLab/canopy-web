@@ -336,6 +336,16 @@ const HOME_DEMO_BUDGET = 4_096;
  * true delta.
  */
 const DICTATION_BUDGET = 6_144;
+/**
+ * Allowance for the header files-tab spec (Sessions/Graphs/Files switch on
+ * the home, Session/Graphs/Files panes in-session with the shared one-row
+ * header, the Files page reusing the sheet's grid/viewer/upload tray, and
+ * the unseen badge): measured +256 B gzip over the allowed total
+ * (main 211 782 → 212 038), JS and CSS. Added in the feature commit like
+ * DICTATION_BUDGET: the switch, the page and their styles all ride the
+ * main bundle.
+ */
+const FILES_TAB_BUDGET = 512;
 /** The budget the lazy guest chunk is allowed, gzip bytes of JS. */
 const GUEST_BUDGET = 6_144;
 /**
@@ -354,6 +364,14 @@ const GUEST_INVITE_BUDGET = 1_536;
  * its allowed total and the pin rides that chunk.
  */
 const TAIL_PIN_BUDGET = 512;
+/**
+ * Allowance for the header files-tab spec on the guest chunk (the Files
+ * tab title branch in the shared titles module the guest views import):
+ * measured +2 B gzip over the allowed guest total (8 192 → 8 194).
+ * Added in the feature commit like TAIL_PIN_BUDGET: the guest chunk sat
+ * on its allowed total and the title rides that chunk.
+ */
+const FILES_TAB_GUEST_BUDGET = 64;
 /** The budget the lazy editor chunk is allowed, gzip bytes of JS. */
 const EDITOR_BUDGET = 30_000;
 /** The budget the editor's own stylesheet is allowed, gzip bytes of CSS. */
@@ -485,9 +503,12 @@ describe("the remote's bundle", () => {
         HOST_STATUS_BUDGET +
         SHELF_UNION_BUDGET +
         HOME_DEMO_BUDGET +
-        DICTATION_BUDGET,
+        DICTATION_BUDGET +
+        FILES_TAB_BUDGET,
     );
-    expect(guestJs, JSON.stringify(report)).toBeLessThanOrEqual(GUEST_BUDGET + GUEST_INVITE_BUDGET + TAIL_PIN_BUDGET);
+    expect(guestJs, JSON.stringify(report)).toBeLessThanOrEqual(
+      GUEST_BUDGET + GUEST_INVITE_BUDGET + TAIL_PIN_BUDGET + FILES_TAB_GUEST_BUDGET,
+    );
     expect(editorJs, JSON.stringify(report)).toBeLessThanOrEqual(EDITOR_BUDGET);
     expect(editorCss, JSON.stringify(report)).toBeLessThanOrEqual(EDITOR_CSS_BUDGET);
     // The app still ships the icons inline: no sprite chunk, no font request.

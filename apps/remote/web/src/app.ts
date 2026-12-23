@@ -32,6 +32,8 @@ import type { SessionStore } from "./sessions.js";
 import { SessionRoute } from "./session-route.js";
 import { createXtermHandle } from "./terminal.js";
 import { TermCopySheet } from "./term-copy.js";
+import { mountUploads } from "./upload-view.js";
+import type { UploadView } from "./upload-view.js";
 import { shellTitle } from "./titles.js";
 import type { Shell, ShellCallbacks, ShellDeps } from "./shell-types.js";
 
@@ -64,7 +66,7 @@ export function createShell(
   let pairBusy = false;
   let signOutError: string | null = null;
   let accountOpen = false;
-  // The host chip's link icon slot; the Files button's lives in the session route.
+  // The host chip's link icon slot, remounted after every header render.
   let hostIcon: MorphSlot | null = null;
 
   // The catalog the host sent and the two sheets that consume it. The
@@ -97,16 +99,30 @@ export function createShell(
   const graphsStore = deps?.graphs ?? null;
   const sessionPaneCallbacks: SessionGraphsPaneCallbacks = {
     onGraphsRequest: () => callbacks.onGraphsRequest(),
+    onBack: () => callbacks.onLeaveSession(),
+    onClose: () => sessionRoute.tapClose(),
+    isFilesAvailable: () => shelf?.enabled() === true,
     onPaneChange: (pane) => {
       switchSessionPane(root, pane);
       sessionRoute.setPaneVisible(pane === "session");
       if (pane === "graphs") {
         paintPaneGraphs();
       }
+      if (shelf) {
+        shelf.setPageVisible(pane === "files");
+        if (pane === "files") {
+          pageUploads?.render();
+        } else if (pane === "session") {
+          sessionRoute.shelfUpdated();
+        }
+      }
       sessionPane.focusHeading(root);
     },
   };
   const sessionPane = new SessionGraphsPane(sessionPaneCallbacks);
+  // The Files pane's upload tray: progress rows for uploads started from
+  // the page, targeting the open session like the session pane's own.
+  let pageUploads: UploadView | null = null;
   // The graphs half of the session view's swipe panes, painted in place
   // (a full render would tear the terminal down with it).
   const paintPaneGraphs = (host?: HTMLElement | null): void => {
@@ -141,6 +157,16 @@ export function createShell(
     termCopy.close();
     sessionMenu.close();
     shelf?.close();
+    shelf?.closePage();
+    pageUploads = null;
+  };
+
+  /** The in-session Files tab's badge follows the shelf in place. */
+  const syncSessionFilesTab = (): void => {
+    if (route !== "session" || !shelf) {
+      return;
+    }
+    sessionPane.syncFilesTab(shelf.unseenTotal(), shelf.enabled());
   };
 
   const snapshotDraft = () => {
@@ -294,14 +320,15 @@ export function createShell(
       metricsRoute.mount();
     } else {
       // Full screen: the session view carries no header, so the hamburger
-      // the route rendered wires to the menu here. The view is two swipe
-      // panes (the terminal, the graphs list): mount once so repaints
-      // and pane switches never tear the terminal down.
+      // the route rendered wires to the menu here. The view is three swipe
+      // panes (the terminal, the graphs list, the files page): mount once
+      // so repaints and pane switches never tear the terminal down.
       if (root.querySelector("#swipe-session-view")) {
         paintPaneGraphs();
         sessionMenu.attach(root, sessionRoute.openId);
       } else {
         const hosts = sessionPane.mount(root);
+        sessionPane.setSessionName(sessionRoute.openName);
         sessionRoute.setHost(hosts.sessionHost);
         sessionRoute.setPaneVisible(sessionPane.pane === "session");
         if (sessionPane.pane === "session") {
@@ -316,6 +343,16 @@ export function createShell(
           swipeView.prepend(spawnFlash);
         }
         paintPaneGraphs(hosts.graphsHost);
+        if (shelf) {
+          shelf.mountPage(hosts.filesHost, () => sessionRoute.openId);
+          pageUploads = mountUploads({
+            root: hosts.filesHost,
+            shelf,
+            sessionId: () => sessionRoute.openId,
+            typeText: (text) => callbacks.onKeyPress(new TextEncoder().encode(text)),
+          });
+          syncSessionFilesTab();
+        }
         sessionMenu.attach(root, sessionRoute.openId);
       }
     }
@@ -447,7 +484,14 @@ export function createShell(
     if (route === "sessions") {
       graphRoute.paintHome();
     } else if (route === "session") {
-      sessionRoute.shelfUpdated();
+      // Each pane paints its own tray only while visible: the hidden
+      // pane's tray keeps no stale rows behind it.
+      if (sessionPane.pane === "files") {
+        pageUploads?.render();
+      } else {
+        sessionRoute.shelfUpdated();
+      }
+      syncSessionFilesTab();
     }
   });
 

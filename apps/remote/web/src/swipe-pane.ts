@@ -166,26 +166,39 @@ export function attachSwipe(
 
   const currentPane = (): string | null => el.getAttribute("data-pane");
 
-  /** The resting offset: session shows at 0, graphs (second in the row) at -w. */
-  const baseFor = (width: number): number => (currentPane() === "graphs" ? -width : 0);
+  /** The panes in swipe order: session, graphs, files from left to right. */
+  const paneOrder = ["session", "graphs", "files"];
 
-  const clampDx = (dx: number, width: number): number => {
-    if (currentPane() === "graphs") {
-      return Math.min(width, Math.max(0, dx));
-    }
-    if (currentPane() === "session") {
-      return Math.max(-width, Math.min(0, dx));
-    }
-    return dx;
+  const paneIndex = (): number => paneOrder.indexOf(currentPane() ?? "");
+
+  /** The resting offset: session shows at 0, graphs at -w, files at -2w. */
+  const baseFor = (width: number): number => {
+    const at = paneIndex();
+    return at < 0 ? 0 : -at * width;
   };
 
-  /** Swiping past the outer edge never commits: session goes left, graphs right. */
-  const dirOk = (dx: number): boolean => {
-    if (currentPane() === "graphs") {
-      return dx > 0;
+  /** The drag never travels more than one pane width: swipes move between neighbours. */
+  const clampDx = (dx: number, width: number): number => {
+    const at = paneIndex();
+    if (at < 0) {
+      return dx;
     }
-    if (currentPane() === "session") {
+    const min = at === paneOrder.length - 1 ? 0 : -width;
+    const max = at === 0 ? 0 : width;
+    return Math.min(max, Math.max(min, dx));
+  };
+
+  /** Swiping past the outer edge never commits: first goes left, last right. */
+  const dirOk = (dx: number): boolean => {
+    const at = paneIndex();
+    if (at < 0) {
+      return dx !== 0;
+    }
+    if (at === 0) {
       return dx < 0;
+    }
+    if (at === paneOrder.length - 1) {
+      return dx > 0;
     }
     return dx !== 0;
   };

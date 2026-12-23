@@ -1,19 +1,31 @@
 // SPDX-License-Identifier: Apache-2.0
-// The session view's two panes: the terminal session and the graphs list
-// of the same host, switched by swipe, edge handle or tab — never a page
-// load. Only the visible session pane stays attached; the onboarding
-// overlay teaches the gesture once and never shows again.
+// The session view's three panes: the terminal session and the graphs
+// list and files page of the same host, switched by swipe or tab —
+// never a page load. Only the visible session pane stays attached; the
+// onboarding overlay teaches the gesture once and never shows again.
+// The header row (menu, back, title, close and the three tabs) sits
+// above the panes, so it stays put while the panes change.
 
+import { icon } from "./icons-dom.js";
 import { attachSwipe, isOnboarded, setOnboarded } from "./swipe-pane.js";
 
-/** Which half of the session view shows: the terminal or the graphs. */
-export type SessionPane = "session" | "graphs";
+/** Which half of the session view shows: the terminal, graphs or files. */
+export type SessionPane = "session" | "graphs" | "files";
+
+/** The panes in swipe order: neighbours switch left and right. */
+export const SESSION_PANES: SessionPane[] = ["session", "graphs", "files"];
 
 export interface SessionGraphsPaneCallbacks {
   /** The graphs pane needs its rows: ask the host for the list. */
   onGraphsRequest: () => void;
   /** The pane changed: repaint and move the attach with it. */
   onPaneChange: (pane: SessionPane) => void;
+  /** The chrome's back button: leave the session for the home. */
+  onBack: () => void;
+  /** The chrome's close button: the session route's two-tap confirm. */
+  onClose: () => void;
+  /** False while the host has no shelf: the Files pane stays shut. */
+  isFilesAvailable?: () => boolean;
   /** The terminal's drag selection: a swipe never steals a selection. */
   hasSelection?: () => boolean;
 }
@@ -21,16 +33,17 @@ export interface SessionGraphsPaneCallbacks {
 /**
  * The pane switch of the session view. The shell keeps one instance
  * across renders so the current pane survives repaints; mount() paints
- * the layout into the route root and returns the two hosts the shell
+ * the layout into the route root and returns the three hosts the shell
  * fills (the session route renders into the session host, the graphs
- * list into the graphs host).
+ * list into the graphs host, the files page into the files host).
  */
 export class SessionGraphsPane {
   private current: SessionPane = "session";
-  private previous: SessionPane = "session";
   private disposeSwipe: (() => void) | null = null;
   private onKeyDown: ((event: KeyboardEvent) => void) | null = null;
   private onPopState: (() => void) | null = null;
+  private chrome: HTMLElement | null = null;
+  private sessionName = "";
 
   constructor(private readonly callbacks: SessionGraphsPaneCallbacks) {}
 
@@ -39,57 +52,98 @@ export class SessionGraphsPane {
     return this.current;
   }
 
-  /** Switch panes; a repeat or an unknown name is a no-op. */
+  /** Switch panes; a repeat, an unknown name, or Files with no shelf is a no-op. */
   setPane(pane: SessionPane): void {
-    if (pane !== "session" && pane !== "graphs") {
+    if (pane !== "session" && pane !== "graphs" && pane !== "files") {
+      return;
+    }
+    if (pane === "files" && this.callbacks.isFilesAvailable?.() === false) {
       return;
     }
     if (pane === this.current) {
       return;
     }
-    this.previous = this.current;
     this.current = pane;
     this.callbacks.onPaneChange(pane);
   }
 
   /**
-   * Back to the previous pane for Escape and the back button. True when
-   * a switch happened, false while already home on the session pane.
+   * Back to the session pane for Escape and the back button. True when
+   * a switch happened, false while already home on the session pane —
+   * Files never intercepts the way back, it is skipped outright.
    */
   goBack(): boolean {
     if (this.current === "session") {
       return false;
     }
-    this.setPane(this.previous === this.current ? "session" : this.previous);
+    this.setPane("session");
     return true;
   }
 
   /** Forget the switch state when the session itself closes. */
   reset(): void {
     this.current = "session";
-    this.previous = "session";
+  }
+
+  /** The open session's display name, patched into the chrome in place. */
+  setSessionName(name: string): void {
+    this.sessionName = name;
+    const title = this.chrome?.querySelector<HTMLElement>(".session-title");
+    if (title) {
+      title.textContent = name;
+    }
   }
 
   /**
-   * Paint the pane layout into `root`: a session-view main holding the
-   * edge handle, the two tabs and the session and graphs sections, plus
-   * the onboarding overlay on its first run. The main stays the
-   * fullscreen session view (it keeps the 100dvh the phone suites
-   * assert); the route renders its own view inside the session host.
-   * Returns the hosts the shell fills after mounting.
+   * The Files tab's unseen badge, and the tab itself while the shelf is
+   * up. Hiding the tab off the Files pane falls back to the session.
    */
-  mount(root: HTMLElement): { sessionHost: HTMLElement; graphsHost: HTMLElement } {
+  syncFilesTab(unseen: number, visible: boolean): void {
+    const tab = this.chrome?.querySelector<HTMLElement>("#pane-tab-files");
+    if (tab) {
+      tab.hidden = !visible;
+    }
+    const badge = this.chrome?.querySelector<HTMLElement>("#pane-files-badge");
+    if (badge) {
+      badge.hidden = unseen === 0;
+      badge.textContent = unseen === 0 ? "" : String(unseen);
+    }
+    if (!visible && this.current === "files") {
+      this.setPane("session");
+    }
+  }
+
+  /**
+   * Paint the pane layout into `root`: the session-view main holding
+   * the shared header row (menu, back, title, close and the three
+   * tabs), the session, graphs and files sections, plus the onboarding
+   * overlay on its first run. The main stays the fullscreen session
+   * view (it keeps the 100dvh the phone suites assert); the route
+   * renders its own view inside the session host. Returns the hosts
+   * the shell fills after mounting.
+   */
+  mount(root: HTMLElement): { sessionHost: HTMLElement; graphsHost: HTMLElement; filesHost: HTMLElement } {
     this.teardown();
     const onboarded = isOnboarded();
+    const tab = (pane: SessionPane, label: string, iconName: "squareTerminal" | "blocks" | "folder"): string =>
+      `<button type="button" role="tab" id="pane-tab-${pane}" aria-selected="${this.current === pane}" aria-label="${label}">` +
+      `<span class="tab-icon" aria-hidden="true">${icon(iconName)}</span>` +
+      `<span class="tab-label">${label}</span>` +
+      (pane === "files" ? `<span class="files-badge" id="pane-files-badge" hidden></span>` : "") +
+      `</button>`;
     root.innerHTML =
       `<main class="session-view" id="swipe-session-view">` +
-      `<div class="swipe-chrome">` +
-      `<button type="button" id="swipe-edge" aria-label="${this.current === "session" ? "Show graphs" : "Show session"}">` +
-      `<span aria-hidden="true">‹›</span></button>` +
-      `<div class="pane-tabs" role="tablist" aria-label="Session and graphs">` +
-      `<button type="button" role="tab" id="pane-tab-session" aria-selected="${this.current === "session"}">Session</button>` +
-      `<button type="button" role="tab" id="pane-tab-graphs" aria-selected="${this.current === "graphs"}">Graphs</button>` +
-      `</div></div>` +
+      `<div class="session-chrome">` +
+      `<button type="button" id="session-menu" aria-label="Open session menu" aria-haspopup="dialog">${icon("menu")}</button>` +
+      `<button type="button" id="session-back" aria-label="Back to sessions">${icon("chevronLeft")}</button>` +
+      `<span class="session-title"></span>` +
+      `<div class="pane-tabs" role="tablist" aria-label="Session, graphs and files">` +
+      tab("session", "Session", "squareTerminal") +
+      tab("graphs", "Graphs", "blocks") +
+      tab("files", "Files", "folder") +
+      `</div>` +
+      `<button type="button" id="session-close" aria-label="Close session">${icon("x")}</button>` +
+      `</div>` +
       (onboarded
         ? ""
         : `<div class="swipe-onboard" id="swipe-onboard" role="dialog" aria-label="Swipe to graphs">` +
@@ -105,19 +159,25 @@ export class SessionGraphsPane {
       `<section class="swipe-pane" id="graphs-pane" aria-labelledby="graphs-pane-h"${this.current === "graphs" ? "" : " hidden"}>` +
       `<h2 class="pane-h" id="graphs-pane-h" tabindex="-1">Graphs</h2>` +
       `<div id="pane-graphs-list"></div></section>` +
+      `<section class="swipe-pane" id="files-pane" aria-labelledby="files-pane-h"${this.current === "files" ? "" : " hidden"}>` +
+      `<h2 class="pane-h" id="files-pane-h" tabindex="-1">Files</h2>` +
+      `<div id="pane-files-list"></div></section>` +
       `</div></main>`;
 
+    this.chrome = root.querySelector<HTMLElement>("#swipe-session-view");
+    this.setSessionName(this.sessionName);
     const sessionHost = root.querySelector<HTMLElement>("#session-pane-host");
     const graphsHost = root.querySelector<HTMLElement>("#pane-graphs-list");
-    if (!sessionHost || !graphsHost) {
+    const filesHost = root.querySelector<HTMLElement>("#pane-files-list");
+    if (!sessionHost || !graphsHost || !filesHost) {
       throw new Error("swipe panes failed to mount");
     }
 
     root.querySelector("#pane-tab-session")?.addEventListener("click", () => this.setPane("session"));
     root.querySelector("#pane-tab-graphs")?.addEventListener("click", () => this.setPane("graphs"));
-    root.querySelector("#swipe-edge")?.addEventListener("click", () => {
-      this.setPane(this.current === "session" ? "graphs" : "session");
-    });
+    root.querySelector("#pane-tab-files")?.addEventListener("click", () => this.setPane("files"));
+    root.querySelector("#session-back")?.addEventListener("click", () => this.callbacks.onBack());
+    root.querySelector("#session-close")?.addEventListener("click", () => this.callbacks.onClose());
     root.querySelector("#swipe-skip")?.addEventListener("click", () => this.dismissOnboarding(root));
 
     const panes = root.querySelector<HTMLElement>(".swipe-panes");
@@ -126,7 +186,11 @@ export class SessionGraphsPane {
       this.disposeSwipe = attachSwipe(
         panes,
         (direction) => {
-          this.setPane(direction === "left" ? "graphs" : "session");
+          const at = SESSION_PANES.indexOf(this.current);
+          const next = direction === "left" ? SESSION_PANES[at + 1] : SESSION_PANES[at - 1];
+          if (next !== undefined) {
+            this.setPane(next);
+          }
           this.dismissOnboarding(root);
         },
         hasSelection ? { hasSelection } : undefined,
@@ -137,8 +201,10 @@ export class SessionGraphsPane {
       if (event.key !== "Escape" || this.current === "session") {
         return;
       }
-      // A sheet owns its own Escape: the pane never steals it back.
-      if (document.querySelector(".sheet-overlay")) {
+      // A sheet or the shelf viewer owns its own Escape: the pane never
+      // steals it back (otherwise the pane's preventDefault stops the
+      // viewer's own closer from running).
+      if (document.querySelector(".sheet-overlay") || document.querySelector("#shelf-viewer")) {
         return;
       }
       event.preventDefault();
@@ -154,7 +220,7 @@ export class SessionGraphsPane {
     this.onPopState = popState;
 
     this.callbacks.onGraphsRequest();
-    return { sessionHost, graphsHost };
+    return { sessionHost, graphsHost, filesHost };
   }
 
   /** Drop the swipe and key listeners before the next mount. */
@@ -169,11 +235,13 @@ export class SessionGraphsPane {
       globalThis.removeEventListener("popstate", this.onPopState);
       this.onPopState = null;
     }
+    this.chrome = null;
   }
 
   /** The heading that takes focus after a pane switch. */
   focusHeading(root: ParentNode): void {
-    const id = this.current === "session" ? "#session-pane-h" : "#graphs-pane-h";
+    const id =
+      this.current === "session" ? "#session-pane-h" : this.current === "graphs" ? "#graphs-pane-h" : "#files-pane-h";
     root.querySelector<HTMLElement>(id)?.focus();
   }
 
