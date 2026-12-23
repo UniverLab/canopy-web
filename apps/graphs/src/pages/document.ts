@@ -60,12 +60,35 @@ import {
 } from "./copy.js";
 
 /**
- * One line of twin text: flattened, with markdown punctuation backslashed. The
- * backslash itself is escaped too, so an author's `\` cannot pair with the
- * bracket that follows it and leave that bracket live.
+ * Inline markers a CommonMark reader would act on: backslash, brackets, backtick
+ * (code spans), `<` (autolinks and raw HTML), and emphasis `*` and `_`. Each is
+ * backslashed, so the reader sees the author's character. An `&` is marked only
+ * when it would open an entity, and a `#` only when it would close a heading.
+ */
+const INLINE_MARKER = /[\\[\]`<*_]|&(?=#?[A-Za-z0-9]+;)|(?<=\s)#(?=#*$)/g;
+
+/**
+ * A block marker at the start of the text: a heading, quote, bullet, setext
+ * underline, or an ordered-list number with its `.` or `)`. Only the first
+ * such marker is escaped; the rest of the text is inline.
+ */
+const LEADING_BLOCK_MARKER = /^(\s*)(?:([#>+=-])|(\d+)([.)]))/;
+
+/** Backslash the block marker that opens the text, if there is one. */
+function escapeLeadingBlock(text: string): string {
+  return text.replace(LEADING_BLOCK_MARKER, (_match, space: string, mark?: string, digits?: string, delim?: string) =>
+    mark !== undefined ? `${space}\\${mark}` : `${space}${digits}\\${delim}`,
+  );
+}
+
+/**
+ * One line of twin text: flattened, with the markdown the author wrote
+ * backslashed, so the line makes no link, image, code span or raw HTML from it
+ * and reads back as the author wrote it.
  */
 export function mdText(text: string): string {
-  return text.replace(/\r\n|\r|\n/g, " ").replace(/([\\[\]])/g, "\\$1");
+  const flat = text.replace(/\r\n|\r|\n/g, " ");
+  return escapeLeadingBlock(flat.replace(INLINE_MARKER, (marker) => `\\${marker}`));
 }
 
 /** An external link: its words, then the arrow that says it leaves the site. */

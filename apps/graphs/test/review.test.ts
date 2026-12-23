@@ -603,7 +603,7 @@ describe("the verdict pill and row chips", () => {
     const twin = await (await call("/g/acme/things/wary", kv, "text/markdown")).text();
     const name = twin.indexOf("- Name: wary");
     const review = twin.indexOf(`- Review: Needs a look (Muse, ${PILL_MODEL})`);
-    const reasons = twin.indexOf("  unresolved placeholder <X>");
+    const reasons = twin.indexOf("  unresolved placeholder \\<X>");
     expect(name).toBeGreaterThan(-1);
     expect(review).toBeGreaterThan(name);
     expect(reasons).toBeGreaterThan(review);

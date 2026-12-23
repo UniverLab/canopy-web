@@ -1,186 +1,233 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * `mdText`, the escaper every markdown twin line goes through: author text can
- * never open or close a link, whatever backslashes, brackets and parentheses it
- * carries, and text without special characters reads back as its author wrote it.
+ * `mdText`, the escaper every markdown twin line goes through. Each twin shape is
+ * read by the reference CommonMark parser: author text makes no link, image, code
+ * span or raw HTML; every link the page writes keeps its own destination; and the
+ * parsed text is the author's text, with line breaks flattened to spaces.
  */
+import * as commonmark from "commonmark";
 import { describe, expect, it } from "vitest";
 import { mdText } from "../src/pages/document.js";
 
-/**
- * Count the brackets a markdown reader would treat as live: a `[` or `]` not
- * preceded by an escaping backslash. A backslash escapes the character after it,
- * so `\\]` is a literal backslash followed by a live bracket.
- */
-function liveBrackets(markdown: string): number {
-  let live = 0;
-  for (let i = 0; i < markdown.length; i += 1) {
-    const ch = markdown[i];
-    if (ch === "\\") {
-      i += 1;
-    } else if (ch === "[" || ch === "]") {
-      live += 1;
+const PAGE_LINK = "/patterns/real";
+
+/** One twin line shape: how the page writes the author text, and what it should read back as. */
+interface Shape {
+  readonly name: string;
+  readonly line: (text: string) => string;
+  /** Plain text the page writes before the author text. */
+  readonly prefix: string;
+  /** Destinations of the links the page itself writes on this line. */
+  readonly pageLinks: readonly string[];
+}
+
+const SHAPES: readonly Shape[] = [
+  { name: "list entry", line: (text) => `- N: ${mdText(text)}`, prefix: "N: ", pageLinks: [] },
+  {
+    name: "pattern entry",
+    line: (text) => `- [${mdText(text)}](${PAGE_LINK})`,
+    prefix: "",
+    pageLinks: [PAGE_LINK],
+  },
+  { name: "heading", line: (text) => `### ${mdText(text)}`, prefix: "", pageLinks: [] },
+  { name: "indented line", line: (text) => `- x\n  ${mdText(text)}`, prefix: "x ", pageLinks: [] },
+];
+
+/** Author texts that each name one item of the objective, plus neighbours of it. */
+const FIXED_CASES: readonly string[] = [
+  "<https://e.co>",
+  '<a href="x">',
+  "<!a",
+  "[\\`](/patterns/real) — \\`",
+  "\\](javascript:x)",
+  "![a](b)",
+  "&amp;",
+  "&#35; and &x;",
+  "*a*",
+  "_a_",
+  "`code`",
+  "# h",
+  "1. x",
+  "1) x",
+  "- x",
+  "> q",
+  "=",
+  "title #",
+  "[evil](https://example.com)",
+  "a\\",
+  "C:\\temp\\file",
+];
+
+/** Characters a generated author text is built from. */
+const SPECIAL = ["\\", "[", "]", "`", "<", ">", "!", "&", "*", "_", "#", "(", ")", "1", "."];
+
+const parser = new commonmark.Parser();
+
+/** What the reference parser made of one line: its links, anything foreign, and its text. */
+interface Parsed {
+  readonly links: string[];
+  readonly foreign: string[];
+  readonly text: string;
+}
+
+/** Node types that only author text can produce on a twin line; any of them is foreign. */
+const FOREIGN_TYPES = new Set(["image", "html_inline", "html_block", "code", "code_block", "thematic_break"]);
+
+/** Read a parsed twin line: its links, its foreign nodes, and the text a reader sees. */
+function parse(markdown: string): Parsed {
+  const walker = parser.parse(markdown).walker();
+  const links: string[] = [];
+  const foreign: string[] = [];
+  let text = "";
+  for (let event = walker.next(); event; event = walker.next()) {
+    const { node, entering } = event;
+    if (!entering) {
+      continue;
+    }
+    if (node.type === "link") {
+      links.push(node.destination ?? "");
+    } else if (FOREIGN_TYPES.has(node.type)) {
+      foreign.push(`${node.type}: ${node.literal ?? ""}`);
+    }
+    if (node.type === "text" || node.type === "code") {
+      text += node.literal ?? "";
+    } else if (node.type === "softbreak") {
+      text += " ";
     }
   }
-  return live;
+  return { links, foreign, text };
 }
 
-/** Undo the escapes: every backslash in the output escapes the character after it. */
-function unescape(markdown: string): string {
-  return markdown.replace(/\\(.)/g, "$1");
+/** The author's text as the page reads it back: line breaks become spaces. */
+function flatten(text: string): string {
+  return text.replace(/\r\n|\r|\n/g, " ");
 }
 
-/** The twin line the page writes around an author's text, as the list entries do. */
-function twinLine(name: string, text: string): string {
-  return `- ${name}: ${mdText(text)}`;
+/** Assert one author text, placed on one twin shape, reads back cleanly. */
+function expectClean(shape: Shape, author: string): void {
+  const markdown = shape.line(author);
+  const parsed = parse(markdown);
+  expect(parsed.foreign, `${shape.name}: ${markdown}`).toEqual([]);
+  expect(parsed.links, `${shape.name}: ${markdown}`).toEqual(shape.pageLinks);
+  expect(parsed.text, `${shape.name}: ${markdown}`).toBe(`${shape.prefix}${flatten(author)}`);
 }
 
-const ASCII_PUNCTUATION = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~";
-
-/** Length of the escape starting at `i` (a backslash before ASCII punctuation), or 0. */
-function escapeLength(markdown: string, i: number): number {
-  const escaped = markdown.charAt(i + 1);
-  return markdown.charAt(i) === "\\" && escaped !== "" && ASCII_PUNCTUATION.includes(escaped) ? 2 : 0;
+/** Every string of length 1 to `maxLength` over `alphabet`, in a fixed order. */
+function exhaustive(alphabet: readonly string[], maxLength: number): string[] {
+  let strings: string[] = [""];
+  const out: string[] = [];
+  for (let length = 1; length <= maxLength; length += 1) {
+    strings = strings.flatMap((prefix) => alphabet.map((ch) => prefix + ch));
+    out.push(...strings);
+  }
+  return out;
 }
 
-/** Index of the `)` that closes a link destination starting at `start`, or -1. */
-function destinationEnd(markdown: string, start: number): number {
-  let depth = 0;
-  let i = start;
-  while (i < markdown.length) {
-    const step = escapeLength(markdown, i);
-    const ch = markdown.charAt(i);
-    if (step > 0) {
-      i += step;
-    } else if (ch === ")" && depth === 0) {
-      return i;
-    } else {
-      if (ch === "(") {
-        depth += 1;
-      } else if (ch === ")") {
-        depth -= 1;
-      }
-      i += 1;
+/** A seeded generator in [0, 1): the same sequence every run. */
+function mulberry32(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** `count` seeded strings of length 1 to 8 over the special characters, plus `a` and space. */
+function seededStrings(count: number, seed: number): string[] {
+  const random = mulberry32(seed);
+  const alphabet = [...SPECIAL, "a", " "];
+  const out: string[] = [];
+  while (out.length < count) {
+    const length = 1 + Math.floor(random() * 8);
+    let text = "";
+    for (let i = 0; i < length; i += 1) {
+      text += alphabet[Math.floor(random() * alphabet.length)];
+    }
+    if (text.trim() === text) {
+      out.push(text);
     }
   }
-  return -1;
+  return out;
 }
 
-/**
- * How many inline links a CommonMark reader makes out of `markdown`: a backslash
- * before punctuation is literal, an unescaped `[` opens a label, and an unescaped
- * `](` with a later `)` closes a link. Bare URLs are not links.
- */
-function linkCount(markdown: string): number {
-  let links = 0;
-  let open = 0;
-  let i = 0;
-  while (i < markdown.length) {
-    const step = escapeLength(markdown, i);
-    const ch = markdown.charAt(i);
-    if (step > 0) {
-      i += step;
-    } else if (ch === "[") {
-      open += 1;
-      i += 1;
-    } else if (ch === "]") {
-      const end = open > 0 && markdown.charAt(i + 1) === "(" ? destinationEnd(markdown, i + 2) : -1;
-      if (open > 0) {
-        open -= 1;
+describe("mdText, read by the CommonMark parser", () => {
+  it("positive control: the parser sees a real link, and none once escaped", () => {
+    expect(parse("- [a](/b)").links).toEqual(["/b"]);
+    expect(parse("- \\[a\\](/b)").links).toEqual([]);
+  });
+
+  it("makes no link, image, code or raw HTML from the fixed cases, and reads them back", () => {
+    for (const author of FIXED_CASES) {
+      for (const shape of SHAPES) {
+        expectClean(shape, author);
       }
-      if (end >= 0) {
-        links += 1;
-        i = end + 1;
-      } else {
-        i += 1;
-      }
-    } else {
-      i += 1;
     }
-  }
-  return links;
-}
+  });
 
-describe("mdText", () => {
-  it("positive control: the link counter sees a real link and not an escaped one", () => {
-    expect(linkCount("[a](/b)")).toBe(1);
-    expect(linkCount("\\[a\\](/b)")).toBe(0);
+  it("holds for every text of up to three special characters", () => {
+    for (const author of exhaustive(SPECIAL, 3)) {
+      for (const shape of SHAPES) {
+        expectClean(shape, author);
+      }
+    }
+  });
+
+  it("holds for 200 seeded texts of up to eight characters", () => {
+    for (const author of seededStrings(200, 0x5eed)) {
+      for (const shape of SHAPES) {
+        expectClean(shape, author);
+      }
+    }
   });
 
   it("escapes a closing bracket that follows an author backslash", () => {
-    const out = mdText("a\\]b");
-    expect(out).toBe("a\\\\\\]b");
-    expect(liveBrackets(out)).toBe(0);
-  });
-
-  it("escapes a double backslash before a bracket", () => {
-    const out = mdText("a\\\\]b");
-    expect(liveBrackets(out)).toBe(0);
-    expect(unescape(out)).toBe("a\\\\]b");
+    expect(mdText("a\\]b")).toBe("a\\\\\\]b");
   });
 
   it("escapes an opening bracket", () => {
-    const out = mdText("\\[x");
-    expect(out).toBe("\\\\\\[x");
-    expect(liveBrackets(out)).toBe(0);
+    expect(mdText("\\[x")).toBe("\\\\\\[x");
   });
 
-  it("keeps long runs of backslashes before a bracket from pairing with it", () => {
-    for (let n = 1; n <= 9; n += 1) {
-      const author = `${"\\".repeat(n)}]`;
-      const out = mdText(author);
-      expect(liveBrackets(out)).toBe(0);
-      expect(unescape(out)).toBe(author);
-    }
+  it("escapes the emphasis and code markers an author writes", () => {
+    expect(mdText("*a* _b_ `c`")).toBe("\\*a\\* \\_b\\_ \\`c\\`");
   });
 
-  it("makes no link from a run of backslashes before a planted link", () => {
-    for (let n = 1; n <= 9; n += 1) {
-      const slashes = "\\".repeat(n);
-      for (const author of [`${slashes}](https://example.com)`, `${slashes}[evil](https://example.com)`]) {
-        const line = twinLine("Name", author);
-        expect(liveBrackets(line)).toBe(0);
-        expect(linkCount(line)).toBe(0);
-      }
-    }
+  it("escapes an ampersand only where it would open an entity", () => {
+    expect(mdText("&amp; & a&b")).toBe("\\&amp; & a&b");
   });
 
-  it("neutralizes an author's planted link in a document twin", () => {
-    const planted = "x\\](javascript:alert(1)) [evil](https://example.com)";
-    const line = twinLine("Name", planted);
-    expect(liveBrackets(line)).toBe(0);
-    expect(unescape(line)).toBe(`- Name: ${planted}`);
-    expect(linkCount(line)).toBe(0);
+  it("escapes a leading block marker and an ordered-list number", () => {
+    expect(mdText("# h")).toBe("\\# h");
+    expect(mdText("1. x")).toBe("1\\. x");
+    expect(mdText("1) x")).toBe("1\\) x");
+    expect(mdText("- x")).toBe("\\- x");
   });
 
-  it("neutralizes an author's planted link in a pattern twin", () => {
-    const planted = "Pattern\\]\\(/evil\\) [steal](/x)";
-    const line = `[${mdText(planted)}](/patterns/real-slug)`;
-    expect(line.endsWith("](/patterns/real-slug)")).toBe(true);
-    expect(linkCount(line)).toBe(1);
+  it("escapes a closing heading hash but not a hash inside a word", () => {
+    expect(mdText("title #")).toBe("title \\#");
+    expect(mdText("C#")).toBe("C#");
   });
 
-  it("neutralizes an author's planted link in a row twin", () => {
-    const planted = "row\\\\] [owned](https://example.com)";
-    const line = twinLine("Reason", planted);
-    expect(liveBrackets(line)).toBe(0);
-    expect(unescape(line)).toBe(`- Reason: ${planted}`);
-    expect(linkCount(line)).toBe(0);
-  });
-
-  it("does not autolink a bare URL in author text", () => {
-    const line = twinLine("Note", "see https://example.com for details");
-    expect(linkCount(line)).toBe(0);
+  it("leaves a bare URL in plain text as it is", () => {
+    expect(mdText("see https://example.com for details")).toBe("see https://example.com for details");
   });
 
   it("leaves text without special characters as its author wrote it", () => {
-    const plain = "plain words, numbers 42 and (parentheses) with * stars";
+    const plain = "plain words, numbers 42 and (parentheses) with dashes-here";
     expect(mdText(plain)).toBe(plain);
   });
 
+  it("escapes stars in plain text so the reader sees them", () => {
+    expect(mdText("plain words, numbers 42 and (parentheses) with * stars")).toBe(
+      "plain words, numbers 42 and (parentheses) with \\* stars",
+    );
+  });
+
   it("reads a literal backslash as the author wrote it", () => {
-    const author = "C:\\temp\\file";
-    expect(unescape(mdText(author))).toBe(author);
+    expect(parse(`- N: ${mdText("C:\\temp\\file")}`).text).toBe("N: C:\\temp\\file");
   });
 
   it("flattens line breaks to spaces before escaping", () => {
