@@ -6,6 +6,7 @@
 // browser already knows. Sign out and Forget this device stay in the
 // account menu.
 
+import "./settings-layout.css";
 import { icon } from "./icons-dom.js";
 import { presenceText, REMOTE_APP_VERSION } from "./host-status.js";
 import type { HostPresence } from "./host-status.js";

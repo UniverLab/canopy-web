@@ -11,6 +11,14 @@
   line-height: 1.4;
 }
 
+/* The page is the first screen: styles.css's .signin card adds a padding
+ * and a max-width that push the sign-in button below the fold. */
+.home-story-page.signin {
+  padding: 0;
+  margin: 0;
+  max-width: none;
+}
+
 .home-story h1,
 .home-story h2 {
   font-family: "Old Standard TT", Georgia, serif;
@@ -26,8 +34,9 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  height: 100vh;
-  height: 100svh;
+  /* What the header above leaves of the first screen. */
+  height: calc(100vh - var(--home-header-h, 0px));
+  height: calc(100svh - var(--home-header-h, 0px));
 }
 
 .home-story-stage {
@@ -68,8 +77,8 @@
   left: 0;
   right: 0;
   top: 0;
-  height: 330px;
-  background: linear-gradient(#011d1c 42%, rgba(1, 29, 28, 0.8) 62%, rgba(1, 29, 28, 0));
+  height: 240px;
+  background: linear-gradient(#011d1c 138px, rgba(1, 29, 28, 0.8) 185px, rgba(1, 29, 28, 0));
   pointer-events: none;
 }
 
@@ -77,7 +86,7 @@
   position: absolute;
   left: 0;
   right: 0;
-  top: 148px;
+  top: 40px;
   padding-inline: max(22px, env(safe-area-inset-left, 0px));
   text-align: center;
 }
@@ -512,7 +521,7 @@
 
 /* A short screen: the banner and the texts take less room. */
 .home-story-stage.low .home-story-beats {
-  top: 104px;
+  top: 24px;
 }
 
 .home-story-stage.low .home-story-beat h1,

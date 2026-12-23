@@ -10,7 +10,11 @@
   display: flex;
   flex-direction: column;
   align-items: center;
+  /* The band is the terminal stage (set by fitGuideToTerminal); with no
+   * stage the guide centres on the whole screen. */
   justify-content: center;
+  padding-top: var(--guide-top, 0px);
+  padding-bottom: var(--guide-bottom, 0px);
   gap: 1.5rem;
   background: rgba(0, 0, 0, 0.6);
   color: var(--accent);
@@ -26,6 +30,8 @@
 .swipe-tutorial-stage {
   position: relative;
   width: min(80vw, 22rem);
+  flex: 0 1 auto;
+  min-height: 0;
   height: 40vh;
   max-height: 22rem;
   overflow: hidden;

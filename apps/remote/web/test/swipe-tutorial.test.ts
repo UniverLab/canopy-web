@@ -57,6 +57,31 @@ describe("swipe tutorial markup", () => {
     expect(markup).not.toMatch(/<img|url\(/);
   });
 
+  it("holds its band on the terminal stage, and follows it until disposed", () => {
+    vi.stubGlobal("requestAnimationFrame", (run: FrameRequestCallback) => {
+      run(0);
+      return 1;
+    });
+    vi.stubGlobal("cancelAnimationFrame", () => {});
+    vi.stubGlobal("innerHeight", 640);
+    root.innerHTML = `<div class="term-stage"></div>`;
+    const stage = root.querySelector<HTMLElement>(".term-stage") as HTMLElement;
+    let box = { top: 100, bottom: 400 };
+    stage.getBoundingClientRect = () => box as DOMRect;
+    const dispose = mountTutorial(root, { onSwipe: () => {}, onDismiss: () => {} });
+    const layer = root.querySelector<HTMLElement>("#swipe-tutorial") as HTMLElement;
+    const band = (): string[] =>
+      ["--guide-top", "--guide-bottom"].map((name) => layer.style.getPropertyValue(name));
+    expect(band()).toEqual(["100px", "240px"]);
+    box = { top: 60, bottom: 500 };
+    window.dispatchEvent(new Event("resize"));
+    expect(band()).toEqual(["60px", "140px"]);
+    dispose();
+    box = { top: 0, bottom: 640 };
+    window.dispatchEvent(new Event("resize"));
+    expect(band()).toEqual(["60px", "140px"]);
+  });
+
   it("gives the focus to the layer so the keyboard stays with it", () => {
     const dispose = mountTutorial(root, { onSwipe: () => {}, onDismiss: () => {} });
     try {

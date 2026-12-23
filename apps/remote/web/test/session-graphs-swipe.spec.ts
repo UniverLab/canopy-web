@@ -195,6 +195,41 @@ test("the tutorial covers the screen at 360px portrait and landscape; a tap clos
   await expect(page.locator("#swipe-tutorial")).toBeHidden();
 });
 
+for (const viewport of [
+  { width: 360, height: 640 },
+  { width: 390, height: 844 },
+]) {
+  test(`the tutorial text sits above the icon row at ${viewport.width}x${viewport.height}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    await page.evaluate(() => localStorage.removeItem("canopy.swipe.onboarded"));
+    await page.reload();
+    await expect(page.locator('[data-session="smoke"]')).toBeVisible();
+    await page.locator('[data-session="smoke"]').click();
+    await expect(page.locator("#swipe-tutorial")).toBeVisible();
+    // The guide's text lies inside the terminal stage and clears the icon row.
+    await expect
+      .poll(async () => {
+        const stage = await page.locator(".term-stage").boundingBox();
+        const text = await page.locator("#swipe-tutorial .swipe-tutorial-text").boundingBox();
+        return stage !== null && text !== null && text.y >= stage.y;
+      })
+      .toBe(true);
+    const stage = await page.locator(".term-stage").boundingBox();
+    const text = await page.locator("#swipe-tutorial .swipe-tutorial-text").boundingBox();
+    const controls = await page.locator(".term-controls").boundingBox();
+    const keybar = await page.locator("#keybar").boundingBox();
+    expect(stage).not.toBeNull();
+    expect(text).not.toBeNull();
+    expect(keybar).not.toBeNull();
+    const textBottom = (text?.y ?? 0) + (text?.height ?? 0);
+    expect(textBottom).toBeLessThanOrEqual((stage?.y ?? 0) + (stage?.height ?? 0));
+    expect(textBottom).toBeLessThanOrEqual(controls?.y ?? keybar?.y ?? 0);
+    expect(textBottom).toBeLessThanOrEqual(keybar?.y ?? 0);
+  });
+}
+
 test("returning from graphs keeps the terminal mounted and shows old text before the snapshot", async ({
   page,
 }) => {

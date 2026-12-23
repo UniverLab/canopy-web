@@ -1,0 +1,9 @@
+/* SPDX-License-Identifier: Apache-2.0
+ * The settings view's column: the sections sit apart by the same gap the
+ * rest of the app uses between blocks, so no two cards touch. */
+
+.settings {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+}

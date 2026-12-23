@@ -167,11 +167,27 @@ function queryParts(root: HTMLElement): StoryParts | null {
   };
 }
 
+/**
+ * The first screen is the header plus the story: hand the story the header's
+ * height to leave free. Measured, because the banner and the safe area set it.
+ * The header stays outside `main`, so it is still the page's banner.
+ */
+function fitStoryUnderHeader(root: HTMLElement): void {
+  const header = root.querySelector<HTMLElement>(".topbar");
+  const page = root.querySelector<HTMLElement>(".home-story-page");
+  if (header === null || page === null) return;
+  const fit = (): void => page.style.setProperty("--home-header-h", `${header.offsetHeight}px`);
+  fit();
+  if (typeof ResizeObserver !== "undefined") new ResizeObserver(fit).observe(header);
+}
+
 /** Attach the story's clock and controls, and both sign-in buttons. */
 export function wireHomeStory(root: HTMLElement, onSignIn: () => void): void {
   for (const btn of root.querySelectorAll<HTMLButtonElement>("[data-signin-go]")) {
     btn.addEventListener("click", onSignIn);
   }
+  // Before the player: it sizes the scenes from the stage's height.
+  fitStoryUnderHeader(root);
   const parts = queryParts(root);
   if (parts === null) return;
   createPlayer(parts).start();

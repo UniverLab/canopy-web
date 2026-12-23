@@ -170,4 +170,13 @@ describe("the signed-out home story", () => {
   function beatOpacity(index: number): string | undefined {
     return root.querySelectorAll<HTMLElement>("[data-story-beat]")[index]?.style.opacity;
   }
+
+  it("leaves the header's height free in the first screen", () => {
+    root.innerHTML = `<header class="topbar"></header>${renderHomeStoryHtml(false)}`;
+    const header = root.querySelector<HTMLElement>(".topbar");
+    Object.defineProperty(header, "offsetHeight", { value: 64 });
+    wireHomeStory(root, () => {});
+    const page = root.querySelector<HTMLElement>(".home-story-page");
+    expect(page?.style.getPropertyValue("--home-header-h")).toBe("64px");
+  });
 });

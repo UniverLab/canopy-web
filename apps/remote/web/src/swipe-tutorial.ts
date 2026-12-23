@@ -64,6 +64,50 @@ interface Gesture {
 }
 
 /**
+ * Holds the guide's band inside the terminal area: from the top of the
+ * session's terminal stage to its bottom, so the text and the sweep sit
+ * above the icon row and the key bar. The layer itself still covers the
+ * screen. With no terminal stage the guide keeps the whole screen.
+ */
+function fitGuideToTerminal(stage: HTMLElement, layer: HTMLElement): void {
+  const box = stage.getBoundingClientRect();
+  layer.style.setProperty("--guide-top", `${Math.max(0, box.top)}px`);
+  layer.style.setProperty("--guide-bottom", `${Math.max(0, window.innerHeight - box.bottom)}px`);
+}
+
+/**
+ * Keeps the guide on the terminal stage while it is up: a rotation, the
+ * keyboard or a banner above the session all move or resize the stage.
+ * The session body is mounted after the guide, so the stage is looked up on
+ * the next frame. Returns the disposer.
+ */
+function trackTerminal(root: HTMLElement, layer: HTMLElement): () => void {
+  if (typeof requestAnimationFrame !== "function") {
+    return () => {};
+  }
+  let stage: HTMLElement | null = null;
+  const fit = (): void => {
+    if (stage) {
+      fitGuideToTerminal(stage, layer);
+    }
+  };
+  const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(fit);
+  const frame = requestAnimationFrame(() => {
+    stage = root.querySelector<HTMLElement>(".term-stage");
+    if (stage) {
+      observer?.observe(stage);
+      fit();
+    }
+  });
+  window.addEventListener("resize", fit);
+  return () => {
+    cancelAnimationFrame(frame);
+    observer?.disconnect();
+    window.removeEventListener("resize", fit);
+  };
+}
+
+/**
  * Paint the layer into `root`, focus it and wire the gesture and Escape.
  * Returns the disposer that removes the listeners and the layer. The
  * layer never blocks the keyboard: Escape closes it, and it takes focus
@@ -76,6 +120,7 @@ export function mountTutorial(root: HTMLElement, handlers: TutorialHandlers): ()
     throw new Error("swipe tutorial failed to mount");
   }
   layer.focus();
+  const untrack = trackTerminal(root, layer);
 
   let gesture: Gesture | null = null;
 
@@ -109,6 +154,7 @@ export function mountTutorial(root: HTMLElement, handlers: TutorialHandlers): ()
     layer.removeEventListener("pointerdown", onPointerDown);
     layer.removeEventListener("pointerup", onPointerUp);
     document.removeEventListener("keydown", onKeyDown);
+    untrack();
     layer.remove();
   };
 }

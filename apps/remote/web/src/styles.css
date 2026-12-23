@@ -508,8 +508,8 @@ label > textarea {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 2.25rem;
-  min-height: 2.25rem;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
   padding: 0;
   background: none;
   border: 1px solid var(--line);
