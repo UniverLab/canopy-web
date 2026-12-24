@@ -987,26 +987,21 @@ describe("createShell", () => {
     expect(latest.querySelector("svg")).not.toBeNull();
   });
 
-  it("in fullscreen shows latest only while the pane is scrolled off the frame top", () => {
+  it("in fullscreen shows latest by the steps up pending, not the pane's scroll", () => {
     shell.showSession("s1", "build");
     shell.ensureTerminal("s1", 80, 24);
     const latest = query<HTMLButtonElement>("#term-latest");
     const pane = query<HTMLElement>("#term-pane");
     expect(latest.hidden).toBe(true);
-    // A fullscreen app paints from the frame's top: nothing to jump to,
-    // and the floating button would sit over the app's input line.
+    // A fullscreen app paints from the frame's top, and the pane's own scroll
+    // no longer shows the button: only the count of steps up does (see
+    // terminal-alt-steps.test.ts for the count).
     handles[0]?.emitBufferChange(true);
     expect(latest.hidden).toBe(true);
     pane.scrollTop = 120;
     pane.dispatchEvent(new Event("scroll"));
-    expect(latest.hidden).toBe(false);
-    // The tap brings the frame's top back and the button goes.
-    latest.click();
     expect(latest.hidden).toBe(true);
-    pane.scrollTop = 120;
-    pane.dispatchEvent(new Event("scroll"));
-    expect(latest.hidden).toBe(false);
-    // Back to the shell: follow resumes and the button hides again.
+    // Back to the shell: follow resumes and the button stays hidden at the end.
     handles[0]?.emitBufferChange(false);
     expect(latest.hidden).toBe(true);
   });

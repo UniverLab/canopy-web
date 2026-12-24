@@ -165,7 +165,10 @@ for (const viewport of [
       const pane = document.querySelector("#term-pane")?.getBoundingClientRect();
       const rowBox = controls.getBoundingClientRect();
       const rowStyle = getComputedStyle(controls);
+      const fit = document.querySelector<HTMLElement>(".term-fit");
+      const rowPx = Number(fit?.dataset.rowHeight) * Number(fit?.dataset.scale);
       return {
+        rowPx,
         pageOverflow: doc.scrollWidth - doc.clientWidth,
         rowLeft: rowBox.left,
         rowRight: rowBox.right,
@@ -208,7 +211,11 @@ for (const viewport of [
       expect(latest.right).toBeLessThanOrEqual(pane.right);
       expect(latest.bottom).toBeLessThanOrEqual(pane.bottom);
       expect(pane.right - latest.right).toBeLessThanOrEqual(16);
-      expect(pane.bottom - latest.bottom).toBeLessThanOrEqual(16);
+      // The button clears the pane's last row, where the person types: it
+      // sits at least one on-screen row above the pane's bottom edge.
+      expect(report.rowPx).toBeGreaterThan(0);
+      expect(latest.bottom).toBeLessThanOrEqual(pane.bottom - report.rowPx);
+      expect(pane.bottom - latest.bottom).toBeLessThanOrEqual(16 + report.rowPx);
       expect(latest.left).toBeGreaterThanOrEqual(pane.left);
       expect(latest.top).toBeGreaterThanOrEqual(pane.top);
     }

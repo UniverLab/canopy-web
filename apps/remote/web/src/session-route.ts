@@ -726,11 +726,10 @@ export class SessionRoute {
     if (!this.latestButton) {
       return;
     }
-    const pane = this.root.querySelector<HTMLElement>("#term-pane");
     this.latestButton.hidden = latestHidden(
       this.terminalView?.isFollowing ?? true,
       this.terminalView?.isAlternate ?? false,
-      pane?.scrollTop ?? 0,
+      this.terminalView?.pendingUpSteps ?? 0,
     );
   }
 

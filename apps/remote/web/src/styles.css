@@ -1079,7 +1079,9 @@ label > textarea {
 #term-latest {
   position: absolute;
   right: 0.5rem;
-  bottom: 0.5rem;
+  /* Lifted by one terminal row (set on the stage by the view) so it never
+   * covers the last row, where the person types. */
+  bottom: calc(0.5rem + var(--term-row-px, 0px));
   z-index: 1;
   display: inline-flex;
   align-items: center;

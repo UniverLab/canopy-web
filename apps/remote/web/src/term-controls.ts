@@ -97,11 +97,11 @@ export function termLatestHtml(): string {
  * Whether the latest button stays hidden. On the shell's buffer it shows
  * while the view no longer follows the bottom. A fullscreen app has no
  * tail to follow (follow stays off) and the button floats over the frame,
- * often over the app's own input line, so there it shows only while the
- * pane is scrolled away from the frame's top, which a tap brings back.
+ * so there it shows only while the person has scrolled up more steps than
+ * down since the last end (pendingUp), which a tap brings back.
  */
-export function latestHidden(following: boolean, alternate: boolean, paneScrollTop: number): boolean {
-  return alternate ? paneScrollTop <= 0 : following;
+export function latestHidden(following: boolean, alternate: boolean, pendingUp: number): boolean {
+  return alternate ? pendingUp <= 0 : following;
 }
 
 /**

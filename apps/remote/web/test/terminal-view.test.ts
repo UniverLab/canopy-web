@@ -4,7 +4,6 @@ import {
   classifyTouchGesture,
   computeFitScale,
   computeOwnedSize,
-  decayFlingVelocity,
   fitFloor,
   flingVelocity,
   OWNED_HARD_MAX_COLS,
@@ -314,7 +313,7 @@ describe("one-finger touch scroll", () => {
     expect(touchWheelDelta(-100, 0)).toBe(-100);
   });
 
-  it("flings only fast vertical tails and decays them per frame", () => {
+  it("flings only fast vertical tails; the momentum decays in time (terminal-fling.test.ts)", () => {
     // Velocity over the last 100 ms, in px/ms, finger space.
     expect(flingVelocity([])).toBe(0);
     expect(flingVelocity([{ y: 0, t: 0 }])).toBe(0);
@@ -334,14 +333,23 @@ describe("one-finger touch scroll", () => {
     expect(shouldStartFling(-0.31)).toBe(true);
     expect(shouldStartFling(0.3)).toBe(false);
     expect(shouldStartFling(0)).toBe(false);
-    // A 0.95 decay per frame until under 0.05 px/ms.
-    expect(decayFlingVelocity(2)).toBeCloseTo(1.9, 10);
-    expect(decayFlingVelocity(-2)).toBeCloseTo(-1.9, 10);
+    // Momentum continues down to 0.05 px/ms, then stops.
     expect(shouldContinueFling(0.05)).toBe(true);
     expect(shouldContinueFling(0.049)).toBe(false);
     expect(shouldContinueFling(-0.05)).toBe(true);
   });
 });
+
+// One finger at clientY on target: a touch event whose touches list holds the
+// finger while it is down (touchend lists none).
+function touchMove(target: Element, type: string, clientY: number): void {
+  const ev = new Event(type, { bubbles: true, cancelable: true });
+  const finger = { clientX: 50, clientY };
+  const down = type !== "touchend";
+  Object.defineProperty(ev, "touches", { value: down ? [finger] : [] });
+  Object.defineProperty(ev, "changedTouches", { value: [finger] });
+  target.dispatchEvent(ev);
+}
 
 describe("TerminalView", () => {
   afterEach(() => {
@@ -637,13 +645,53 @@ describe("TerminalView", () => {
     handles[0]?.emitBufferChange(true);
     expect(view.isAlternate).toBe(true);
     expect(view.isFollowing).toBe(false);
-    // A pan away from the frame top: latest re-shows the frame…
+    // A pan away from the frame top: latest sends the pending steps back
+    // down (the count, not the pane), so the pane is left where it is…
     parent.scrollTop = 60;
     view.scrollToLatest();
-    expect(parent.scrollTop).toBe(0);
-    // …without re-enabling follow: no new callback, still off.
+    expect(parent.scrollTop).toBe(60);
+    // …and follow stays off: no new callback.
     expect(view.isFollowing).toBe(false);
     expect(follows).toEqual([false]);
+    view.dispose();
+  });
+
+  it("in the alternate buffer a touch drag counts the steps up and latest sends them back", () => {
+    const { parent, view, handles, follows } = setup();
+    view.mount(parent, 80, 24);
+    const fit = parent.querySelector<HTMLElement>(".term-fit");
+    const host = parent.querySelector<HTMLElement>(".term-host");
+    if (!fit || !host) {
+      throw new Error("missing scaffold");
+    }
+    // The .xterm element the touch steps are dispatched on, and its wheels.
+    const xterm = document.createElement("div");
+    xterm.className = "xterm";
+    host.appendChild(xterm);
+    const wheels: number[] = [];
+    xterm.addEventListener("wheel", (ev) => wheels.push((ev as WheelEvent).deltaY));
+    fit.dataset.rowHeight = "16";
+    fit.dataset.scale = "1";
+    handles[0]?.emitBufferChange(true);
+    expect(view.pendingUpSteps).toBe(0);
+
+    // A 200 px drag down the screen scrolls up: one step per two rows (32 px).
+    touchMove(fit, "touchstart", 300);
+    for (let y = 310; y <= 500; y += 10) {
+      touchMove(fit, "touchmove", y);
+    }
+    touchMove(fit, "touchend", 500);
+    expect(wheels).toHaveLength(6);
+    expect(wheels.every((deltaY) => deltaY === -1)).toBe(true);
+    expect(view.pendingUpSteps).toBe(6);
+    expect(follows.at(-1)).toBe(false);
+
+    // Latest sends the six steps back down at once and the count clears.
+    wheels.length = 0;
+    view.scrollToLatest();
+    expect(wheels).toEqual([1, 1, 1, 1, 1, 1]);
+    expect(view.pendingUpSteps).toBe(0);
+    expect(follows.at(-1)).toBe(true);
     view.dispose();
   });
 

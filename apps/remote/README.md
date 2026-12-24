@@ -134,6 +134,28 @@ Guests never send a size: they follow the host's with no resize buttons.
 While following output, resizing, reconnecting, or opening and closing
 the phone keyboard keeps the terminal's last row in view.
 
+**Scrolling** a session with one finger: in the shell's history a drag moves
+one row for each row the finger travels, and a quick flick keeps moving with
+momentum that slows smoothly to a stop; the momentum depends on the finger's
+speed, not on the screen's refresh rate, and a touch stops it at once. In a
+fullscreen app (the alternate buffer) a drag sends one wheel step for about
+every two rows of travel, so a program that moves about three lines per step
+keeps up with the finger without flying past it. A new flick in the same
+direction while the view is still moving adds a little speed to the new one.
+Steps are sent once per drawn frame, so a long flick never floods the
+connection, and keys you type are never held behind them. Horizontal swipes
+between panes, text selection, two-finger gestures and the mouse wheel on a
+computer work as before.
+
+**Latest** (the round button at the bottom-right of the terminal) returns to
+the newest output. On the shell it shows whenever the view is not at the end.
+In a fullscreen app it shows once you have scrolled up more steps than down
+since the last time you were at the end; a tap sends the steps back down and
+hides it. Typing text into the session, leaving the fullscreen app or switching
+session also clears the count, so the button hides.
+The button sits above the last row, where you type, and is at least 44 px
+across.
+
 The **Prompt Builder** is one composer: a multiline text field, a Raw
 toggle and a single Send button. Send opens a small choice of Send now or
 Schedule; scheduling shows the date field above the buttons with no
