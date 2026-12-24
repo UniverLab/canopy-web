@@ -4,6 +4,7 @@
 // shell hit the size gate; app.js re-exports these so existing imports from
 // "./app.js" keep working.
 
+import type { NotificationCentre } from "./notification-centre.js";
 import type { CatalogStore } from "./catalog.js";
 import type { QuickPrompt } from "./protocol-quick.js";
 import type { DirList } from "./dir-protocol.js";
@@ -104,6 +105,10 @@ export interface Shell {
   showSession: (id: string, name: string) => void;
   /** A notification tap's deep link: open the graph after auth/connection. */
   openGraph: (id: string, name?: string) => void;
+  /** The session view's Files pane comes up (a file_received tap). */
+  showFilesPane: () => void;
+  /** The home's Files tab comes up (a file_received tap with no session). */
+  showHomeFiles: () => void;
   /** Repaint the sessions home when already there; anywhere else, nothing. */
   repaintSessionsHome: () => void;
   showNew: () => void;
@@ -166,4 +171,6 @@ export interface ShellDeps {
   metrics?: MetricsStore | null;
   /** The push control; without it (or the feature) no notification row. */
   push?: PushController | null;
+  /** The owner's notification centre; without it no bell. */
+  notifications?: NotificationCentre | null;
 }

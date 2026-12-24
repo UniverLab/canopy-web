@@ -24,6 +24,8 @@ function stubShelf(overrides: Partial<ShelfHandle> = {}): ShelfHandle & { starte
     cancelUpload: () => {},
     retryUpload: () => {},
     takeAttachment: () => null,
+    hasFile: () => false,
+    openPageFile: () => false,
     ...overrides,
     started,
   };

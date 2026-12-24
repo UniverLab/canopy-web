@@ -23,7 +23,8 @@ import { QuickPromptsSheet } from "./quick-prompts.js";
 import { SessionMenu } from "./session-menu.js";
 import { SessionGraphsPane, type SessionGraphsPaneCallbacks } from "./session-graphs-pane.js";
 import { switchSessionPane } from "./session-pane-switch.js";
-import { renderGraphsList } from "./graphs-list.js";
+import { paintSessionGraphs } from "./session-graphs-paint.js";
+import { filesNavigation } from "./files-nav.js";
 import { defaultDeviceLabel } from "./pairing.js";
 import type { ResumableSession, ScheduledItem } from "./protocol.js";
 import type { QuickPrompt } from "./protocol-quick.js";
@@ -131,21 +132,11 @@ export function createShell(
   let pageUploads: UploadView | null = null;
   // The graphs half of the session view's swipe panes, painted in place
   // (a full render would tear the terminal down with it).
-  const paintPaneGraphs = (host?: HTMLElement | null): void => {
-    const slot = host ?? root.querySelector<HTMLElement>("#pane-graphs-list");
-    if (!slot) {
-      return;
-    }
-    renderGraphsList(
-      slot,
-      graphsStore?.list() ?? [],
-      {
-        onOpen: (id, name) => openGraph(id, name),
-        onReload: () => callbacks.onGraphsRequest(),
-      },
-      graphsStore?.hasListed() ?? false,
-    );
-  };
+  const paintPaneGraphs = (host?: HTMLElement | null): void =>
+    paintSessionGraphs(host ?? root.querySelector<HTMLElement>("#pane-graphs-list"), graphsStore, {
+      onOpen: (id, name) => openGraph(id, name),
+      onReload: () => callbacks.onGraphsRequest(),
+    });
   // The New dialog opens from the sessions home and from the session
   // menu alike: no route guard, so it works while a session is open.
   const openNew = () => {
@@ -204,6 +195,7 @@ export function createShell(
       showInstall: installControl.showMenu(),
       metricsStrip: metricsRoute.stripHtml(),
       gearMark: settingsRoute.gearMark(),
+      bell: deps?.notifications?.bell() ?? null,
     });
   const connBanner = (): string => renderConnBanner(connectionState);
   const wireConnBanner = (): void => wireConnActions(root, callbacks);
@@ -354,6 +346,7 @@ export function createShell(
     );
     metricsRoute.afterRender();
     root.querySelector("#brand-home")?.addEventListener("click", () => goHome());
+    deps?.notifications?.wire(root);
     // The header Disconnect, present on the sessions route only; the
     // detach it runs is the same one the old bottom button ran.
     root.querySelector("#conn-disconnect")?.addEventListener("click", () => callbacks.onDisconnect());
@@ -726,6 +719,7 @@ export function createShell(
     pushHello(features: string[]): void {
       deps?.push?.handleHello(features, login !== null);
     },
+    ...filesNavigation({ sessionPane, goHome, graphRoute }),
     openGraph(id: string, name?: string): void {
       openGraph(id, name ?? id);
     },

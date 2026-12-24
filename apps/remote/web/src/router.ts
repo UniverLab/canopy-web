@@ -14,6 +14,16 @@ import type { GraphStore } from "./graph-store.js";
 import { parseHostMetrics } from "./metrics.js";
 import type { MetricsStore } from "./metrics-store.js";
 import {
+  parseNotificationPage,
+  parseNotificationPush,
+  parseNotificationsState,
+} from "./notification-protocol.js";
+import type {
+  NotificationPage,
+  NotificationPush,
+  NotificationsState,
+} from "./notification-protocol.js";
+import {
   parseCatalog,
   parseComposed,
   parseError,
@@ -93,6 +103,21 @@ export interface RouterShell {
   graphControlError?: (req: string | null, message: string) => boolean;
 }
 
+/**
+ * The notification centre's slice of the frame flow. Created only for the
+ * owner (the host refuses guests on its own); absent elsewhere.
+ */
+export interface NotificationFrames {
+  /** The greeting: a host without "notifications" keeps the centre cold. */
+  handleHello: (features: string[]) => void;
+  /** A notifications page answering a list request. */
+  handlePage: (page: NotificationPage) => void;
+  /** A notification raised or read on the host. */
+  handlePush: (push: NotificationPush) => void;
+  /** Rows read on the host, one or all. */
+  handleState: (state: NotificationsState) => void;
+}
+
 /** The push controller's slice of the frame flow; absent without a host. */
 export interface PushFrames {
   /** A push_key reply; true when it answered a pending key request. */
@@ -116,12 +141,14 @@ export interface FrameRouterDeps {
   metrics?: MetricsStore;
   /** The push control; absent in tests that do not exercise it. */
   push?: PushFrames;
+  /** The notification centre; absent on the guest view and in most tests. */
+  notifications?: NotificationFrames;
   /** A denied guest attach; absent outside the guest view. */
   onForbidden?: (id: string | null) => void;
 }
 
 export function createFrameRouter(deps: FrameRouterDeps): FrameRouter {
-  const { store, controller, shell, catalog, shelf, graphs, metrics, push, onForbidden } = deps;
+  const { store, controller, shell, catalog, shelf, graphs, metrics, push, notifications, onForbidden } = deps;
 
   function handleSnapshot(snapshot: JoinedSnapshot): void {
     shell.ensureTerminal(snapshot.id, snapshot.cols, snapshot.rows);
@@ -169,6 +196,23 @@ export function createFrameRouter(deps: FrameRouterDeps): FrameRouter {
           at: notify.at,
         });
       }
+      return;
+    }
+    // The notification centre: a page, a live notification and a read
+    // change. Each is additive; a host without the feature sends none.
+    const notePage = parseNotificationPage(frame);
+    if (notePage !== null) {
+      notifications?.handlePage(notePage);
+      return;
+    }
+    const notePush = parseNotificationPush(frame);
+    if (notePush !== null) {
+      notifications?.handlePush(notePush);
+      return;
+    }
+    const noteState = parseNotificationsState(frame);
+    if (noteState !== null) {
+      notifications?.handleState(noteState);
       return;
     }
     const out = parseOut(frame);
@@ -260,6 +304,7 @@ export function createFrameRouter(deps: FrameRouterDeps): FrameRouter {
       shell.resumeHello?.(hello.features);
       shell.dirHello?.(hello.features);
       shell.pushHello?.(hello.features);
+      notifications?.handleHello(hello.features);
       return;
     }
     // The New dialog's Resume pane: the host's recorded conversations.

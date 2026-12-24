@@ -13,6 +13,7 @@ import { b64encode } from "./crypto.js";
 import { ALT_EXIT, buildAltScreen } from "./fake-alt-screen.js";
 import { createFakeControl, fakeHelloFeatures } from "./fake-control.js";
 import { createFakeDirs } from "./fake-dirs.js";
+import { createFakeNotifications } from "./fake-host-notifications.js";
 import { createFakeShelfDeleter } from "./fake-delete.js";
 import { createFakeGraphs } from "./fake-graphs.js";
 import { mountFakeGuest } from "./fake-guest.js";
@@ -267,6 +268,7 @@ function main(): void {
   }
   const guestGrant: string[] | null =
     fakeParams.get("screen") === "guest" ? (fakeParams.get("grant")?.split(",") ?? ["smoke"]) : null;
+  const fakeNotifications = createFakeNotifications(deliver, guestGrant !== null);
 
   const send = (data: string): boolean => {
     const frame = JSON.parse(data) as {
@@ -418,6 +420,7 @@ function main(): void {
       typeof frame.req === "string"
     ) {
       deliver({ t: "ok", req: frame.req });
+    } else if (fakeNotifications.handle(frame)) { // notifications_list and notifications_read
     } else if (typeof frame.req !== "string" || frame.req === "") {
       // Every request frame from here on carries a req: without one the
       // real host refuses it, so the fake answers bad_request too.
@@ -742,6 +745,7 @@ function main(): void {
     pushMetrics: (patch?: Record<string, unknown>) => {
       fakeMetrics.pushMetrics(patch ?? {});
     },
+    raiseNotification: (patch: Record<string, unknown>) => fakeNotifications.raise(patch),
     resizeFromElsewhere: (cols: number, rows: number, id = "smoke") => {
       setPtySize(id, cols, rows);
     },
@@ -780,6 +784,7 @@ declare global {
       graphControl?: (action: GraphControlAction) => void;
       /** Push one metrics frame, with the patch merged over the fixture. */
       pushMetrics: (patch?: Record<string, unknown>) => void;
+      raiseNotification?: (patch: Record<string, unknown>) => void;
       /** Guest mode only: open one session by id, listed or not. */
       guestOpen?: (id: string) => void;
       /** Guest mode only: the canonical codes the invite form submitted. */

@@ -35,6 +35,29 @@ export interface TopbarState {
   metricsStrip?: string;
   /** The gear carries a small mark until settings is opened once. */
   gearMark?: boolean;
+  /** The notification bell and its unread count; null hides it (no feature, or a guest). */
+  bell?: { count: number } | null;
+}
+
+/** The unread count as the bell shows it: "9+" from ten on, nothing at zero. */
+export function bellCountLabel(count: number): string {
+  if (count <= 0) {
+    return "";
+  }
+  return count > 9 ? "9+" : String(count);
+}
+
+/** The bell button: a 44 px target with the unread count as a badge. */
+export function renderNotifBell(count: number): string {
+  const badge = bellCountLabel(count);
+  const label = count === 1 ? "Notifications, 1 unread" : `Notifications, ${count} unread`;
+  const shown = count === 0 ? "Notifications" : label;
+  return (
+    `<button type="button" id="notif-bell" class="notif-bell" aria-label="${esc(shown)}">` +
+    `${icon("bell")}` +
+    (badge === "" ? "" : `<span class="notif-count" aria-hidden="true">${badge}</span>`) +
+    `</button>`
+  );
 }
 
 /** The Forget confirmation: keys go, pairing goes, the sign-out follows. */
@@ -99,6 +122,7 @@ export function renderTopbar(state: TopbarState): string {
       ? ""
       : gearHtml(state.gearMark === true) +
         accountHtml(state.login, state.signOutError, state.accountOpen, state.showInstall === true)) +
+    (state.bell === undefined || state.bell === null ? "" : renderNotifBell(state.bell.count)) +
     host +
     disconnect +
     (state.metricsStrip ?? "") +

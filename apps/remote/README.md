@@ -426,6 +426,36 @@ carries a dot badge plus a one-line `title — body` entry ("Needs your
 approval", "Board ready", "Render finished"). Opening the session
 clears its badge. Guests never see these notifications.
 
+### The notification centre
+
+A host that speaks `notifications` in its hello gives the owner a bell in
+the header, on the home and inside a session, with the unread count (`9+`
+from ten). Guests see no bell: the host refuses them by its own check. The
+bell opens the **Notifications** sheet: the kept notifications, newest first,
+under *Today*, *Yesterday* or the date. Each row shows its kind's icon, title,
+body and time; an unread row is marked by a dot and the word "unread", not
+colour alone. The list loads 50 rows at a time as its end comes into view.
+**Mark all as read** marks every row; an empty list says "No notifications
+yet".
+
+A tap marks its row read and opens what it is about: a graph opens its
+graphs view; a file opens in Files of its session with the viewer on that
+file. A target that no longer exists leaves the row saying "No longer
+available" and opens nothing. New and read notifications arrive live and
+change the count and list in place; a reconnection reads the list again.
+
+A file_received push tapped on the phone opens the Remote on that file, also
+when the Remote was closed, and marks its row read.
+
+The frames, all additive to v1: the browser sends `notifications_list{req,
+before?}` (page one has no `before`; `before` is the id of the last item
+received) and `notifications_read{req, id}` or `{req, all: true}`. The host
+answers `notifications{req, items, unread, more}` and `ok{req}`, and sends
+`notification{item, unread}` and `notifications_state{ids, all, unread}` when
+one is raised or read. An item is `{id, kind, title, body, graph_id,
+session_id, file_id, created_at, read_at}`. The simulated host (`?notifications=off`
+hides the feature) answers the same frames.
+
 ## Offline home
 
 When the browser is offline or the relay cannot be reached, the home

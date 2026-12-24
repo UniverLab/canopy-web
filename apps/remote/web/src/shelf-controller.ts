@@ -63,6 +63,9 @@ export interface ShelfHandle {
   /** Re-send a dropped upload's begin with its own sha and parts. */
   retryUpload: (id: string) => void;
   takeAttachment: (id: string) => UploadAttachment | null;
+  /** A known file's id; openPageFile opens its viewer on the mounted page. */
+  hasFile: (fileId: string) => boolean;
+  openPageFile: (fileId: string) => boolean;
 }
 
 /** What the frame router pushes into the shelf. */
@@ -242,6 +245,10 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
   cancelUpload(id: string): void {
     this.queue.cancel(id);
   }
+  hasFile(fileId: string): boolean {
+    return this.store.unionItems(this.sessionKinds()).some((row) => row.file_id === fileId);
+  }
+  openPageFile(fileId: string): boolean { return this.page?.openById(fileId) ?? false; }
 
   retryUpload(id: string): void {
     if (this.uploadEnabled()) {

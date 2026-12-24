@@ -414,6 +414,14 @@ const PDF_CSS_BUDGET = 1_445;
  */
 const PDF_MAIN_BUDGET = 1_024;
 /**
+ * Allowance for the notification centre (the header bell and its count, the
+ * sheet with its day groups and rows, the live store and the tap-to-open
+ * routing): measured +624 B gzip over the allowed total (main 219 830 vs
+ * 219 206), JS only. Added in the feature commit like PDF_MAIN_BUDGET: the
+ * centre rides the main bundle because the header bell is always on.
+ */
+const NOTIFICATION_BUDGET = 1_024;
+/**
  * Allowance for the shelf file cache (the IndexedDB stored copies, the
  * fetcher's restore-before-fetch path, the controller scope with its
  * remember/last-owner and sign-out purge, and the offline boot scope):
@@ -604,6 +612,7 @@ describe("the remote's bundle", () => {
         FILES_TAB_BUDGET +
         SWIPE_TUTORIAL_BUDGET +
         PDF_MAIN_BUDGET +
+        NOTIFICATION_BUDGET +
         SHELF_CACHE_BUDGET,
     );
     expect(guestJs, JSON.stringify(report)).toBeLessThanOrEqual(

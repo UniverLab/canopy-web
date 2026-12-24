@@ -238,6 +238,16 @@ export class ShelfPage {
     this.deleteUi.showError(error);
   }
 
+  /** Opens the viewer on a file this page lists; false when it does not. */
+  openById(fileId: string): boolean {
+    const item = this.items.find((row) => row.file_id === fileId);
+    if (item === undefined) {
+      return false;
+    }
+    this.openViewer(item);
+    return true;
+  }
+
   /** What the viewer shows right now, for the delete controller's words. */
   viewerCurrent(): ViewerCurrent | null {
     return this.viewer?.current() ?? null;

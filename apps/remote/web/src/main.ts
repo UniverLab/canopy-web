@@ -35,6 +35,8 @@ import {
 } from "./protocol.js";
 import { runPairing } from "./pairing.js";
 import { PushController } from "./push.js";
+import { NotificationCentre } from "./notification-centre.js";
+import { FileOpen, openNotificationItem } from "./notification-open.js";
 import { ConnectionManager } from "./reconnect.js";
 import { RelayKeepalive } from "./keepalive.js";
 import { RelaySocket, SESSION_EXPIRED_CLOSE_CODE, defaultRelayUrl, parseHostsList } from "./relay.js";
@@ -100,13 +102,23 @@ async function main(): Promise<void> {
   // A notification tap lands on /?graph=<id>: keep the id until the
   // first host connection, then open it there and forget it — a refresh
   // must not reopen it, and a later host switch is the user's own move.
+  // A file_received tap lands on /?file=<id>&session=<id> the same way.
   let pendingGraph: string | null = null;
+  let pendingFile: { file: string; session: string | null } | null = null;
   try {
     const params = new URLSearchParams(globalThis.location?.search ?? "");
     const graph = params.get("graph");
+    const file = params.get("file");
+    if (file !== null && file !== "") {
+      pendingFile = { file, session: params.get("session") || null };
+      params.delete("file");
+      params.delete("session");
+    }
     if (graph !== null && graph !== "") {
       pendingGraph = graph;
       params.delete("graph");
+    }
+    if (pendingGraph !== null || pendingFile !== null) {
       const query = params.toString();
       globalThis.history?.replaceState(null, "", `${globalThis.location.pathname}${query === "" ? "" : `?${query}`}`);
     }
@@ -139,6 +151,36 @@ async function main(): Promise<void> {
   const graphs = new GraphStore({ send: (data) => manager?.send(data) ?? false });
   // The host's system metrics behind the strip and the SysInfo view.
   const metrics = new MetricsStore({ send: (data) => manager?.send(data) ?? false });
+
+  // The owner's notification centre: the bell, the sheet and the frames.
+  // A tap opens the graph; a file_received tap opens its session for now.
+  // The Files viewer opens once the session's Files page mounts (FileOpen).
+  const fileOpen = new FileOpen({
+    hasFile: (fileId) => shelf.hasFile(fileId),
+    sessionKnown: (sessionId) => !store.loaded() || store.get(sessionId) !== null,
+    openPageFile: (fileId) => shelf.openPageFile(fileId),
+    subscribe: (listener) => shelf.subscribe(listener),
+    showFilesPane: () => shellRef?.showFilesPane(),
+  });
+  // A null session is the home's Files; otherwise the session's Files.
+  const showSession = (id: string | null): void => {
+    if (id === null) {
+      shellRef?.showHomeFiles();
+    } else {
+      shellRef?.showSession(id, id);
+    }
+  };
+  // A row opens what it is about; false when the graph or file is gone.
+  const notifications: NotificationCentre = new NotificationCentre({
+    send: (data) => manager?.send(data) ?? false,
+    reqId: () => newReqId(),
+    openItem: (item) =>
+      openNotificationItem(item, {
+        graphKnown: (graphId) => !graphs.hasListed() || graphs.list().some((graph) => graph.id === graphId),
+        openGraph: (graphId) => shellRef?.openGraph(graphId, graphId),
+        openFile: (sessionId, fileId) => fileOpen.open(sessionId, fileId, showSession),
+      }),
+  });
 
   const shell: Shell = createShell(
     root,
@@ -224,7 +266,7 @@ async function main(): Promise<void> {
         metrics.unwatch();
       },
     },
-    { catalog, shelf, graphs, metrics, push },
+    { catalog, shelf, graphs, metrics, push, notifications },
   );
   shellRef = shell;
 
@@ -241,7 +283,7 @@ async function main(): Promise<void> {
     shell.setPairedHosts(await listHosts());
   };
 
-  const router = createFrameRouter({ store, controller, shell, catalog, shelf, graphs, metrics, push });
+  const router = createFrameRouter({ store, controller, shell, catalog, shelf, graphs, metrics, push, notifications });
 
   function startSession(host: HostRecord): void {
     // Detach while the old connection is still open so the host sees it.
@@ -284,6 +326,13 @@ async function main(): Promise<void> {
           const graph = pendingGraph;
           pendingGraph = null;
           shell.openGraph(graph, graph);
+        }
+        // A file_received tap: the row is read and the file opens in its session.
+        if (pendingFile !== null) {
+          const tap = pendingFile;
+          pendingFile = null;
+          notifications.markFileRead(tap.file);
+          fileOpen.arm(tap.session, tap.file, showSession);
         }
       }
     });
