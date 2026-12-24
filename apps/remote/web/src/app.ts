@@ -442,6 +442,8 @@ export function createShell(
       onControlSize: (cols, rows) => callbacks.onControlSize(cols, rows),
       onReleaseSize: () => callbacks.onReleaseSize(),
       onKill: (req) => callbacks.onKill(req),
+      onTranscribe: (req, mime, dataB64) => callbacks.onTranscribe?.(req, mime, dataB64) ?? false,
+      onTranscribeCancel: (req) => callbacks.onTranscribeCancel?.(req) ?? false,
       onLeaveSession: () => callbacks.onLeaveSession(),
       onAttach: (id) => callbacks.onAttachSession?.(id),
       onDetach: (id) => callbacks.onDetachSession?.(id),
@@ -756,6 +758,7 @@ export function createShell(
     // matches fills its textarea for review.
     sheetTranscribed(req: string, text: string): void {
       builder.handleTranscribed(req, text);
+      sessionRoute.handleTranscribed(req, text);
     },
     sheetScheduled(req: string, item: ScheduledItem): void {
       builder.handleScheduled(req, item);
@@ -772,7 +775,7 @@ export function createShell(
       }
     },
     sheetError(message: string, req: string | null, code: string): void {
-      if (!quickPrompts.handleError(message, req, code) && !builder.handleError(message, req)) {
+      if (!quickPrompts.handleError(message, req, code) && !sessionRoute.handleDictationError(message, req) && !builder.handleError(message, req)) {
         newDialog.handleError(message, req, code);
       }
     },

@@ -366,13 +366,9 @@ export function parseComposed(frame: unknown): { req: string; text: string } | n
   return { req: frame.req, text: frame.text };
 }
 
-// Browser dictation over the E2E DataChannel: the device sends its captured
-// audio and the host answers `transcribed{req,text}` from its own BYO STT.
-// No Worker audio traffic — the bytes never leave the peer-to-peer channel.
-export function encodeTranscribe(req: string, mime: string, dataB64: string): string {
-  return JSON.stringify({ t: "transcribe", req, mime, data_b64: dataB64 });
-}
-
+// Browser dictation over the E2E DataChannel: the host answers
+// `transcribed{req,text}` from its own BYO STT. The frames are built in
+// transcribe-frames.ts. No Worker audio traffic.
 export function parseTranscribed(frame: unknown): { req: string; text: string } | null {
   if (frameType(frame) !== "transcribed" || !isRecord(frame)) {
     return null;

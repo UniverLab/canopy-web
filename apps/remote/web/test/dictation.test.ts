@@ -15,10 +15,10 @@ import {
   pickMime,
 } from "../src/dictation.js";
 import {
-  encodeTranscribe,
   parseCatalog,
   parseTranscribed,
 } from "../src/protocol.js";
+import { encodeTranscribeParts } from "../src/transcribe-frames.js";
 import { FakeStorage } from "./fakes.js";
 
 /** A MediaRecorder stand-in: capture starts, stop fires onstop, chunks flow. */
@@ -104,11 +104,13 @@ describe("catalog stt", () => {
 
 describe("transcribe frames", () => {
   it("round-trips the transcribe frame and its transcribed reply", () => {
-    const raw = encodeTranscribe("r1", "audio/webm;codecs=opus", "QUJD");
-    expect(JSON.parse(raw)).toEqual({
+    const [raw] = encodeTranscribeParts("r1", "audio/webm;codecs=opus", "QUJD");
+    expect(JSON.parse(raw as string)).toEqual({
       t: "transcribe",
       req: "r1",
       mime: "audio/webm;codecs=opus",
+      part: 0,
+      parts: 1,
       data_b64: "QUJD",
     });
     expect(parseTranscribed({ t: "transcribed", req: "r1", text: "hello" })).toEqual({

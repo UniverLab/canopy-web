@@ -20,6 +20,8 @@ import {
   textBytesWithModifiers,
 } from "./modifiers.js";
 import type { CatalogStore } from "./catalog.js";
+import { micVisible } from "./dictation.js";
+import { SessionDictation, termDictateHtml } from "./session-dictate.js";
 import { SessionClose } from "./session-close.js";
 import { SessionLoadingHive } from "./session-loading.js";
 import { convergeOpenSessionName, pageVisible, type SessionStore } from "./sessions.js";
@@ -45,6 +47,9 @@ export interface SessionRouteCallbacks {
   onKeyPress: (bytes: Uint8Array) => void;
   /** Phone-keyboard bytes with the latches applied. */
   onTerminalInput: (bytes: Uint8Array) => void;
+  /** Dictation: send a recording (transcribe parts) / drop an in-flight one. */
+  onTranscribe?: (req: string, mime: string, dataB64: string) => boolean;
+  onTranscribeCancel?: (req: string) => boolean;
   /**
    * The device asserts its PTY size for the open session (send
    * resize{id,cols,rows}): the cols × rows that fit this device's panel.
@@ -125,6 +130,9 @@ export class SessionRoute {
   private dropFocusDispose: (() => void) | null = null;
   private keyboardDispose: (() => void) | null = null;
   private termControls: TermControls | null = null;
+  private readonly dictate: SessionDictation;
+  // The open session has exited: its text is held in the bar, not typed in.
+  private exited = false;
   private paneTapDispose: (() => void) | null = null;
   private uploadView: UploadView | null = null;
   // The one-shot spawn confirmation: set by sheetSpawned, consumed by the
@@ -167,6 +175,14 @@ export class SessionRoute {
     });
     this.callbacks = callbacks;
     this.hooks = hooks;
+    this.dictate = new SessionDictation({
+      send: (req, mime, dataB64) => this.callbacks.onTranscribe?.(req, mime, dataB64) ?? false,
+      cancel: (req) => this.callbacks.onTranscribeCancel?.(req) ?? false,
+      insert: (text) => this.insertDictated(text),
+      openId: () => this.sessionId,
+      allowed: () => this.dictateAllowed(),
+      isLive: (id) => id === this.sessionId && !this.exited,
+    });
   }
 
   /** The open session's id, if the route holds one. */
@@ -193,6 +209,7 @@ export class SessionRoute {
     // waits for render(): the snapshot must not arrive before the
     // terminal exists. Hidden pages wait for the show instead.
     this.detachNow();
+    this.exited = false;
     this.sessionId = id;
     this.sessionName = name;
     globalThis.document.addEventListener("visibilitychange", this.onVisibility);
@@ -203,6 +220,7 @@ export class SessionRoute {
     this.teardown();
     // Teardown first: its release goes out while still attached.
     this.detachNow();
+    this.dictate.onLeave();
     globalThis.document.removeEventListener("visibilitychange", this.onVisibility);
     this.sessionId = null;
     this.paneVisible = true;
@@ -276,6 +294,8 @@ export class SessionRoute {
   }
 
   private detachNow(): void {
+    // Any detach (switch, hide, leave) stops the microphone and drops the recording.
+    this.dictate.discardRecording();
     this.cancelAttach();
     const id = this.sessionId;
     if (id === null || !this.attached) {
@@ -315,9 +335,9 @@ export class SessionRoute {
       ${flash === null ? "" : `<p class="flash-ok" role="status">${icon("check")}<span>${esc(flash)}</span></p>`}
       <span class="session-exit" id="session-exit" hidden></span>
       <div class="term-stage">
-        <div class="term-pane" id="term-pane"></div>${termLatestHtml()}${termCopyFloatHtml()}
+        <div class="term-pane" id="term-pane"></div>${termDictateHtml()}${termLatestHtml()}${termCopyFloatHtml()}
       </div>
-      ${termControlsHtml(this.quickAllowed())}
+      ${termControlsHtml(this.quickAllowed(), this.dictateAllowed())}
       <div class="upload-tray" id="upload-tray" hidden></div>
       <div class="keybar" id="keybar"></div>
     </${frame}>`;
@@ -354,8 +374,10 @@ export class SessionRoute {
       onPaste: () => {
         void this.pasteFromClipboard();
       },
+      onDictate: () => this.dictate.tap(),
     });
     this.termControls = controls;
+    this.dictate.bind(this.root);
     // A tap on the terminal takes the size back after a foreign one (and
     // is a no-op otherwise): the pane outlives terminal remounts, so one
     // delegated listener covers the whole session view.
@@ -438,6 +460,9 @@ export class SessionRoute {
 
   /** The shell's connection state while no terminal paints: quiet text only. */
   setLoadingStatus(detail: string): void {
+    if (detail !== "connected") {
+      this.dictate.discardRecording();
+    }
     this.loading.setStatus(detail, this.root);
   }
 
@@ -448,6 +473,7 @@ export class SessionRoute {
     // and nothing is sent.
     this.keyboardDispose?.();
     this.keyboardDispose = null;
+    this.dictate.unbind();
     this.termControls?.dispose();
     this.termControls = null;
     this.paneTapDispose?.();
@@ -469,6 +495,7 @@ export class SessionRoute {
     this.unsubscribeCatalog = null;
     this.teardown();
     this.detachNow();
+    this.dictate.onLeave();
     globalThis.document.removeEventListener("visibilitychange", this.onVisibility);
   }
 
@@ -489,6 +516,22 @@ export class SessionRoute {
     if (button) {
       button.hidden = !this.quickAllowed();
     }
+    const dictateButton = this.root.querySelector<HTMLButtonElement>("#term-dictate");
+    if (dictateButton) {
+      dictateButton.hidden = !this.dictateAllowed();
+    }
+  }
+
+  private dictateAllowed(): boolean {
+    return micVisible(this.catalog?.stt === true, this.guest);
+  }
+
+  handleTranscribed(req: string, text: string): boolean {
+    return this.dictate.handleTranscribed(req, text);
+  }
+
+  handleDictationError(message: string, req: string | null): boolean {
+    return this.dictate.handleError(req, message);
   }
 
   openQuickPrompts(): void {
@@ -605,6 +648,7 @@ export class SessionRoute {
   }
 
   showSessionExited(code: number): void {
+    this.exited = true;
     this.exitText(`exited (${code})`);
   }
 
@@ -670,6 +714,12 @@ export class SessionRoute {
       return;
     }
     this.hooks.openCopy((maxLines) => this.terminalView?.bufferText(maxLines) ?? "");
+  }
+
+  // Dictated text goes in exactly as a paste does, with no carriage return.
+  private insertDictated(text: string): void {
+    const bracketed = this.terminalView?.bracketedPasteOn() ?? false;
+    insertPaste(text, bracketed, () => confirmPasteLines(text), (chunk) => this.callbacks.onKeyPress(new TextEncoder().encode(chunk)));
   }
 
   // The toolbar's Paste button: the clipboard through the input frame with no

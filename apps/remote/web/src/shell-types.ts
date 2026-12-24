@@ -70,6 +70,8 @@ export interface ShellCallbacks {
   onSendTyped: (text: string, req: string) => boolean;
   /** Browser dictation audio for the host's BYO STT; false when unsent. */
   onTranscribe?: (req: string, mime: string, dataB64: string) => boolean;
+  /** Drop an in-flight dictation on the host; false when nothing went out. */
+  onTranscribeCancel?: (req: string) => boolean;
   onSchedule: (draft: PromptDraft, fireAt: string, req: string) => boolean;
   onScheduledList: (req: string) => boolean;
   onScheduledCancel: (scheduleId: string, req: string) => boolean;

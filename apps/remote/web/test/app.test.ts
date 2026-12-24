@@ -553,7 +553,8 @@ describe("createShell", () => {
       writable: true,
     });
     try {
-      expect(query("#term-copy").nextElementSibling).toBe(query("#term-paste"));
+      expect(query("#term-copy").nextElementSibling).toBe(query("#term-dictate"));
+      expect(query("#term-dictate").nextElementSibling).toBe(query("#term-paste"));
       query<HTMLButtonElement>("#term-paste").click();
       for (let i = 0; i < 10; i += 1) {
         await Promise.resolve();

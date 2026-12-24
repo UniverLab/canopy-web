@@ -52,8 +52,12 @@ function fullscreenAvailable(): boolean {
   }
 }
 
-/** The controls row; the Quick tool renders only when quick (the host offers prompts, the person may write). */
-export function termControlsHtml(quick = false): string {
+/**
+ * The controls row. The Quick tool renders only when quick (the host offers
+ * prompts, the person may write); the Dictate button only when dictate (the
+ * host transcribes and this browser can record).
+ */
+export function termControlsHtml(quick = false, dictate = false): string {
   const fullscreen = fullscreenAvailable()
     ? `
         <button type="button" id="term-fullscreen" aria-pressed="false" aria-label="Enter fullscreen" title="Enter fullscreen">${icon("maximize")}</button>`
@@ -72,6 +76,7 @@ export function termControlsHtml(quick = false): string {
         <button type="button" id="term-quickinput" aria-label="Quick prompts" title="Quick prompts"${quick ? "" : " hidden"}>${icon("pencilRuler")}<span>Quick</span></button>
         <button type="button" id="term-builder" aria-label="Builder" title="Builder">${icon("blocks")}<span>Builder</span></button>
         <button type="button" id="term-copy" aria-label="Copy text" title="Copy text from the terminal">${icon("copy")}</button>
+        <button type="button" id="term-dictate" aria-label="Dictate" title="Dictate" aria-pressed="false"${dictate ? "" : " hidden"}>${icon("mic")}</button>
         <button type="button" id="term-paste" aria-label="Paste text" title="Paste text">${icon("clipboardPaste")}</button>${fullscreen}
       </div>`;
 }
@@ -178,6 +183,8 @@ export interface TermControlsDeps {
   onCopy: () => void;
   /** Paste from the clipboard (or open the hand-paste box); the controls row owns its button. */
   onPaste: () => void;
+  /** Start or stop dictation; the controls row owns its button. */
+  onDictate?: () => void;
 }
 
 export interface TermControls {
@@ -236,6 +243,7 @@ export function wireTermControls(deps: TermControlsDeps): TermControls {
   root.querySelector("#term-quickinput")?.addEventListener("click", () => deps.onQuick?.());
   root.querySelector("#term-copy")?.addEventListener("click", () => deps.onCopy());
   root.querySelector("#term-paste")?.addEventListener("click", () => deps.onPaste());
+  root.querySelector("#term-dictate")?.addEventListener("click", () => deps.onDictate?.());
   // The Keys switch hides the ten-key bar and nothing else: the resize
   // buttons and the builder stay put. The choice is remembered per device.
   const keysButton = root.querySelector<HTMLButtonElement>("#term-keys");

@@ -1133,6 +1133,43 @@ label > textarea {
   opacity: 1;
 }
 
+/* The dictation bar over the terminal pane's bottom edge: the timer or the
+ * transcribing line, then its Cancel, Copy, Discard or Close. Its buttons
+ * keep the 44 px touch floor. */
+.term-dictate {
+  position: absolute;
+  left: 0.5rem;
+  right: 0.5rem;
+  bottom: 0.5rem;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0.4rem 0.6rem;
+  border-radius: 0.6rem;
+  background: rgb(0 0 0 / 0.78);
+  color: #fff;
+}
+
+.term-dictate[hidden] {
+  display: none;
+}
+
+.term-dictate-status {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.term-dictate button {
+  min-height: 2.75rem;
+  padding-inline: 0.75rem;
+}
+
+.term-dictate button[hidden] {
+  display: none;
+}
+
 #term-copy-float[hidden] {
   display: none;
 }

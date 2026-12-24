@@ -104,6 +104,20 @@ peer over the session channel to the host's own transcription, and the
 returned text lands in the text area for review — never straight into the
 session. Guests never see the Mic.
 
+**Dictate** (the microphone icon in the toolbar, beside Paste text) speaks
+into the open session. The button shows when the host transcribes browser
+audio, you are not a guest and the browser can record. One tap starts a
+recording and a bar over the terminal's bottom edge shows the elapsed time
+and Cancel; a second tap stops and sends the audio, peer to peer, to the
+host's own transcription. While it transcribes the bar says so, and Cancel
+still works. The text is typed into the session where the recording
+started, with nothing submitted. If you have moved to another session, or
+that one has ended, the text stays in the bar with Copy and Discard and is
+never written to a different session. An error shows its message in the bar
+until you close it, and nothing is inserted. Leaving the session, losing the
+connection or hiding the app stops the microphone and discards the recording.
+Recordings are capped at two minutes.
+
 **Paste text** (the icon beside Copy) reads the clipboard and types it into
 the session with nothing submitted, so you can review it before pressing
 Enter. Pasted text with line breaks goes out wrapped while the session has

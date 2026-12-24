@@ -5,6 +5,7 @@
 
 import type { Terminal } from "@xterm/xterm";
 import { createShell } from "./app.js";
+import { createFakeTranscribe } from "./fake-transcribe.js";
 import { signOut } from "./auth.js";
 import { CatalogStore } from "./catalog.js";
 import { createChannelHandler } from "./channel.js";
@@ -251,6 +252,7 @@ function main(): void {
 
   const fakeScheduler = createFakeScheduler({ deliver, compose: composeText });
   const fakeQuick = createFakeQuickPrompts({ deliver });
+  const fakeTranscribe = createFakeTranscribe({ deliver });
 
   // Guest mode (?screen=guest): the hub's grant over the sessions the
   // owner holds, enforced the way the hub enforces it — the list carries
@@ -279,6 +281,7 @@ function main(): void {
       sha256?: string;
       mime?: string;
       part?: number;
+      parts?: number;
       data?: string;
       data_b64?: string;
       cols?: number;
@@ -438,10 +441,8 @@ function main(): void {
     } else if (frame.t === "compose") {
       const draft = frame.draft ?? { sections: [], skills: [] };
       deliver({ t: "composed", req: frame.req, text: composeText(draft) });
-    } else if (frame.t === "transcribe" && typeof frame.req === "string") {
-      // The fake host's BYO STT: a fixed reply for the browser's audio,
-      // answered on the same E2E channel like the real host.
-      deliver({ t: "transcribed", req: frame.req, text: "smoke dictation" });
+    } else if (fakeTranscribe.handle(frame)) {
+      // transcribe parts and transcribe_cancel: the fake BYO STT answers once all arrived.
     } else if (frame.t === "prompt" && typeof frame.req === "string") {
       if (promptError) {
         deliver({ t: "error", req: frame.req, code: promptError.code, message: promptError.message });
@@ -553,6 +554,7 @@ function main(): void {
       onSendDraft: (draft, req) => controller.sendPromptDraft(draft, req),
       onSendTyped: (text) => controller.sendInputText(text),
       onTranscribe: (req, mime, dataB64) => controller.sendTranscribe(req, mime, dataB64),
+      onTranscribeCancel: (req) => controller.sendTranscribeCancel(req),
       onSchedule: (draft, fireAt, req) => controller.sendPromptSchedule(draft, fireAt, req),
       onScheduledList: (req) => controller.sendScheduledList(req),
       onScheduledCancel: (scheduleId, req) => controller.sendScheduledCancel(scheduleId, req),
