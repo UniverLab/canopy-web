@@ -21,6 +21,7 @@ import { createViewerDelete, deleteLabel, metaLine } from "./shelf-delete.js";
 import type { DeleteSource } from "./shelf-delete.js";
 import { renderMarkdown } from "./shelf-markdown.js";
 import type { PdfReader } from "./shelf-pdf.js";
+import { createViewerAttach, type ShelfAttach } from "./shelf-viewer-attach.js";
 import { ViewerDeleteLines, paintViewerDelete } from "./shelf-viewer-delete.js";
 
 const MIN_ZOOM = 1;
@@ -37,6 +38,8 @@ interface ViewerDeps {
   onClose: () => void;
   onDelete: ((item: ShelfItem, source: DeleteSource) => void) | null;
   isDeletePending: (fileId: string) => boolean;
+  /** The session side of "Attach to session"; absent outside a session. */
+  attach?: ShelfAttach;
 }
 
 /**
@@ -66,6 +69,7 @@ export class ShelfViewer {
   private link: HTMLAnchorElement | null = null;
   private deleteBtn: HTMLButtonElement | null = null;
   private lines: ViewerDeleteLines | null = null;
+  private attachSync: { sync: () => void } | null = null;
   /** Files Delete was tapped on since this viewer opened. */
   private tapped = new Set<string>();
   private prev: HTMLButtonElement | null = null;
@@ -196,6 +200,9 @@ export class ShelfViewer {
     bar.append(prev, captionBlock, counter, next, link, close);
     const onTap = this.deps.onDelete ? (item: ShelfItem) => this.tapDelete(item) : null;
     this.deleteBtn = createViewerDelete(bar, close, () => this.items[this.index], onTap);
+    this.attachSync = this.deps.attach
+      ? createViewerAttach(link, () => this.items[this.index] ?? null, this.deps.attach, () => this.close())
+      : null;
 
     overlay.append(stage, bar);
     this.lines = new ViewerDeleteLines(overlay, bar);
@@ -262,6 +269,7 @@ export class ShelfViewer {
     this.link = null;
     this.deleteBtn = null;
     this.lines = null;
+    this.attachSync = null;
     this.tapped.clear();
     this.prev = null;
     this.next = null;
@@ -346,17 +354,7 @@ export class ShelfViewer {
     if (!item || url === null || !this.card) {
       return;
     }
-    this.clearMedia();
-    if (this.img) {
-      this.img.removeAttribute("src");
-      this.img.hidden = true;
-    }
-    if (this.text) {
-      this.text.hidden = true;
-    }
-    if (this.md) {
-      this.md.hidden = true;
-    }
+    this.hideAll();
     if (this.note) {
       this.note.hidden = true;
     }
@@ -531,6 +529,7 @@ export class ShelfViewer {
       }
     }
     paintViewerDelete(this.deleteBtn, this.deps.isDeletePending(item.file_id));
+    this.attachSync?.sync();
     const many = this.items.length > 1;
     if (this.prev) {
       this.prev.hidden = !many;

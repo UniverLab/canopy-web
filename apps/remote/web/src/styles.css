@@ -2187,10 +2187,6 @@ label > textarea {
   padding: 0.25rem 0 0.75rem;
 }
 
-.shelf-pick .shelf-grid {
-  padding-top: 0.25rem;
-}
-
 .shelf-section-title {
   margin: 0.5rem 0 0;
   font-family: var(--font-mono);

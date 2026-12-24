@@ -109,10 +109,10 @@ test("touch_targets_meet_44px", async ({ page }) => {
         }),
     );
   process.stdout.write(`session bar boxes at 390x844: ${JSON.stringify(barBoxes, null, 2)}\n`);
-  // Resize out, resize in, Keys, Quick, Builder, Attach, Attach from
-  // shelf, Copy, Paste, fullscreen, and the ten keys; latest stays hidden
-  // until the user scrolls up.
-  expect(barBoxes).toHaveLength(20);
+  // Resize out, resize in, Keys, Quick, Builder, Attach, Copy, Paste,
+  // fullscreen, and the ten keys; latest stays hidden until the user
+  // scrolls up.
+  expect(barBoxes).toHaveLength(19);
   for (const control of barBoxes) {
     if (!control.inToolbar) {
       expect(control.width, `${control.label} width`).toBeGreaterThanOrEqual(44);

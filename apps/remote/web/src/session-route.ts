@@ -179,6 +179,11 @@ export class SessionRoute {
     return this.sessionName;
   }
 
+  /** True for a guest's route: a guest may watch, never type an attachment. */
+  get isGuest(): boolean {
+    return this.guest;
+  }
+
   /** Enter the route for one session; the shell paints after. */
   open(id: string, name: string): void {
     // Opening clears the owner's badge: the user has seen it. The shell

@@ -33,6 +33,7 @@ import { SessionRoute } from "./session-route.js";
 import { SettingsRoute } from "./settings-route.js";
 import { createXtermHandle } from "./terminal.js";
 import { TermCopySheet } from "./term-copy.js";
+import { sessionAttach } from "./session-attach.js";
 import { mountUploads } from "./upload-view.js";
 import type { UploadView } from "./upload-view.js";
 import { shellTitle } from "./titles.js";
@@ -335,13 +336,10 @@ export function createShell(
         }
         paintPaneGraphs(hosts.graphsHost);
         if (shelf) {
-          shelf.mountPage(hosts.filesHost, () => sessionRoute.openId);
-          pageUploads = mountUploads({
-            root: hosts.filesHost,
-            shelf,
-            sessionId: () => sessionRoute.openId,
-            typeText: (text) => callbacks.onKeyPress(new TextEncoder().encode(text)),
-          });
+          const typeText = (text: string): void => callbacks.onKeyPress(new TextEncoder().encode(text));
+          const attach = sessionAttach({ route: sessionRoute, store, typeText, showSession: () => sessionPane.setPane("session") });
+          shelf.mountPage(hosts.filesHost, () => sessionRoute.openId, attach);
+          pageUploads = mountUploads({ root: hosts.filesHost, shelf, sessionId: () => sessionRoute.openId, typeText });
           syncSessionFilesTab();
         }
         sessionMenu.attach(root, sessionRoute.openId);

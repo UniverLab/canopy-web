@@ -28,6 +28,7 @@ import {
 } from "./shelf-order.js";
 import type { ShelfOrder } from "./shelf-order.js";
 import { ShelfViewer } from "./shelf-viewer.js";
+import type { ShelfAttach } from "./shelf-viewer-attach.js";
 
 /** What the page needs: the sheet owner's read side, without the sheet. */
 export interface ShelfPageOwner {
@@ -48,6 +49,8 @@ export interface ShelfPageOwner {
   startUploads: (files: File[], target: string | null) => void;
   /** The shelf an upload from this page targets: a session, or the host. */
   uploadTarget: () => string | null;
+  /** Offers "Attach to session" in the viewer; absent on the home page. */
+  attach?: ShelfAttach;
 }
 
 /** The Files page: the union shelf as a page, with the sheet's viewer. */
@@ -333,7 +336,7 @@ export class ShelfPage {
     this.observer?.disconnect();
     this.observer = null;
     grid.append(
-      ...renderShelfSections(this.gridOwner(), this.items, false, {
+      ...renderShelfSections(this.gridOwner(), this.items, {
         onTap: (item) => this.openViewer(item),
         onDownload: (item, ev) => this.download(item, ev),
       }),
@@ -426,6 +429,7 @@ export class ShelfPage {
       unpin: (fileId) => this.owner.unpin?.(fileId),
       onDelete: this.owner.onDelete,
       isDeletePending: (fileId) => this.deleteUi.isPending(fileId),
+      attach: this.owner.attach,
       onClose: () => {
         if (this.viewer === viewer) {
           this.viewer = null;

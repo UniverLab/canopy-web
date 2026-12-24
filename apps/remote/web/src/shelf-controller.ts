@@ -29,6 +29,7 @@ import type { CachedFileScope } from "./shelf-file-cache.js";
 import { ShelfSheet } from "./shelf.js";
 import { ShelfPage } from "./shelf-page.js";
 import type { ShelfPageOwner } from "./shelf-page.js";
+import type { ShelfAttach } from "./shelf-viewer-attach.js";
 import type { SessionStore } from "./sessions.js";
 import { UploadQueue } from "./upload.js";
 import type { ShelfPutAck, ShelfPutReady, UploadAttachment, UploadTaskView } from "./upload.js";
@@ -44,14 +45,12 @@ export interface ShelfHandle {
   open: (parent: HTMLElement) => void;
   /** The relay link went down: a viewer delete still in flight fails at once. */
   connectionDropped: () => void;
-  /**
-   * The same grid as an attachment picker: a tap hands the file back and
-   * closes. Only while hello.features carries shelf_upload.
-   */
-  openPick: (parent: HTMLElement, onPick: (item: ShelfItem) => void) => void;
   close: () => void;
-  /** Mount the Files page into a home slot or session pane (one at a time). */
-  mountPage: (host: HTMLElement, uploadTarget: () => string | null) => void;
+  /**
+   * Mount the Files page into a home slot or session pane (one at a time).
+   * `attach` adds "Attach to session" to its viewer; the home omits it.
+   */
+  mountPage: (host: HTMLElement, uploadTarget: () => string | null, attach?: ShelfAttach) => void;
   /** Drop the Files page; the sheet picker is untouched. */
   closePage: () => void;
   /** The Files page shows now: arrivals land on screen, nothing stays unseen. */
@@ -260,17 +259,6 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
     this.notifyUi();
   }
 
-  openPick(parent: HTMLElement, onPick: (item: ShelfItem) => void): void {
-    if (!this.uploadEnabled()) {
-      return;
-    }
-    this.close();
-    const sheet = this.createSheet();
-    this.sheet = sheet;
-    sheet.open(parent, onPick);
-    this.notifyUi();
-  }
-
   /** The session kinds the union reads, so terminal shelves stay out. */
   private sessionKinds(): Map<string, string> {
     const kinds = new Map<string, string>();
@@ -280,7 +268,7 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
     return kinds;
   }
 
-  mountPage(host: HTMLElement, uploadTarget: () => string | null): void {
+  mountPage(host: HTMLElement, uploadTarget: () => string | null, attach?: ShelfAttach): void {
     if (!this.store.enabled) {
       return;
     }
@@ -290,6 +278,7 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
       uploadEnabled: () => this.uploadEnabled(),
       startUploads: (files, target) => this.startUploads(files, target),
       uploadTarget,
+      attach,
     });
     this.page = page;
     page.mount(host);
