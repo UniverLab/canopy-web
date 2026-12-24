@@ -518,3 +518,71 @@ describe("onboarded flag", () => {
     expect(() => resetOnboarding(broken)).not.toThrow();
   });
 });
+
+describe("swipe over a custom pane order", () => {
+  const HOME_WITH_FILES = ["sessions", "graphs", "files"];
+  let root: HTMLElement;
+  let seen: SwipeDirection[];
+
+  /** Attach over a row showing `pane` with the given order; returns the disposer. */
+  function attach(pane: string, panes: string[]): () => void {
+    root.setAttribute("data-pane", pane);
+    return attachSwipe(root, (direction) => seen.push(direction), { panes: () => panes });
+  }
+
+  beforeEach(() => {
+    root = document.createElement("div");
+    document.body.appendChild(root);
+    seen = [];
+  });
+
+  afterEach(() => {
+    document.body.innerHTML = "";
+  });
+
+  it("reports a left swipe from the first pane and a right swipe from the middle one", () => {
+    const dispose = attach("sessions", HOME_WITH_FILES);
+    pointerDown(root, 300, 100);
+    pointerUp(root, 100, 100);
+    expect(seen).toEqual(["left"]);
+    dispose();
+
+    const middle = attach("graphs", HOME_WITH_FILES);
+    pointerDown(root, 100, 100);
+    pointerUp(root, 300, 100);
+    expect(seen).toEqual(["left", "right"]);
+    middle();
+  });
+
+  it("never moves past the first pane to the right", () => {
+    const dispose = attach("sessions", HOME_WITH_FILES);
+    pointerDown(root, 100, 100);
+    pointerUp(root, 300, 100);
+    expect(seen).toEqual([]);
+    dispose();
+  });
+
+  it("never moves past the last pane to the left", () => {
+    const dispose = attach("files", HOME_WITH_FILES);
+    pointerDown(root, 300, 100);
+    pointerUp(root, 100, 100);
+    expect(seen).toEqual([]);
+    dispose();
+  });
+
+  it("stops at Graphs when Files is not in the order", () => {
+    const dispose = attach("graphs", ["sessions", "graphs"]);
+    pointerDown(root, 300, 100);
+    pointerUp(root, 100, 100);
+    expect(seen).toEqual([]);
+    dispose();
+  });
+
+  it("never commits a vertical drag", () => {
+    const dispose = attach("graphs", HOME_WITH_FILES);
+    pointerDown(root, 100, 100);
+    pointerUp(root, 100, 300);
+    expect(seen).toEqual([]);
+    dispose();
+  });
+});

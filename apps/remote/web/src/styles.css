@@ -3298,6 +3298,16 @@ figure.plate.is-live {
   will-change: transform;
 }
 
+/* The home's Sessions, Graphs and Files sections: the page itself scrolls,
+ * so each section is a plain block and a hidden one leaves the row. */
+main.sessions .swipe-pane {
+  display: block;
+}
+
+main.sessions .swipe-pane[hidden] {
+  display: none;
+}
+
 /* The pane headings take focus after a switch, never the eye: the
  * session bar and the graphs list already name their panes. */
 .pane-h {

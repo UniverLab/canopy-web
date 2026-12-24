@@ -15,7 +15,8 @@ import type { HiveLoadingHandle } from "./hive-loading.js";
 import { REMOTE_FOOTER } from "./footer.js";
 import { icon } from "./icons-dom.js";
 import { esc } from "./sheet.js";
-import { graphTitle } from "./titles.js";
+import { graphTitle, shellTitle } from "./titles.js";
+import { attachHomeSwipe } from "./home-swipe.js";
 import { disposeGraphView, renderGraphView, updateGraphView } from "./graph-view.js";
 import type { GraphViewArgs } from "./graph-view.js";
 import { renderGraphsList } from "./graphs-list.js";
@@ -33,6 +34,32 @@ export type HomeTab = "sessions" | "graphs" | "files";
 
 /** The localStorage key the home tab persists under across reloads. */
 export const HOME_TAB_KEY = "canopy.home-tab";
+
+/** Each home pane's section, and the host its list paints into. */
+const HOME_PANE_IDS: Record<HomeTab, string> = {
+  sessions: "home-pane-sessions",
+  graphs: "home-pane-graphs",
+  files: "home-pane-files",
+};
+const HOME_HOST_IDS: Record<HomeTab, string> = {
+  sessions: "session-list",
+  graphs: "home-graphs-host",
+  files: "home-files-host",
+};
+const HOME_PANE_LABELS: Record<HomeTab, string> = {
+  sessions: "Sessions",
+  graphs: "Graphs",
+  files: "Files",
+};
+
+/** The page's own scroll: the home scrolls the document, not a box. */
+function pageScrollTop(): number {
+  return document.documentElement.scrollTop;
+}
+
+function setPageScrollTop(top: number): void {
+  document.documentElement.scrollTop = top;
+}
 
 export interface GraphRouteCallbacks {
   /** Ask the host for the graphs list (the Graphs tab shows and polls it). */
@@ -104,6 +131,10 @@ export class GraphRoute {
   // The tactile loading hive on the graph stage, while the watch reply's
   // drawing is still on its way. Its quiet line carries the watch state.
   private hive: HiveLoadingHandle | null = null;
+  /** The home's swipe between its panes, re-attached on every paint of the route. */
+  private disposeHomeSwipe: (() => void) | null = null;
+  /** The page scroll each home tab left at, restored when the tab returns. */
+  private readonly tabScroll = new Map<HomeTab, number>();
 
   constructor(
     root: HTMLElement,
@@ -165,20 +196,55 @@ export class GraphRoute {
     for (const button of this.root.querySelectorAll<HTMLButtonElement>("[data-tab]")) {
       button.addEventListener("click", () => {
         const tab = button.getAttribute("data-tab");
-        if ((tab !== "sessions" && tab !== "graphs" && tab !== "files") || tab === this.homeTab) {
-          return;
+        if (tab === "sessions" || tab === "graphs" || tab === "files") {
+          this.selectHomeTab(tab);
         }
-        if (tab === "files" && !this.filesTabVisible()) {
-          return;
-        }
-        this.homeTab = tab;
-        try {
-          globalThis.localStorage?.setItem(HOME_TAB_KEY, tab);
-        } catch {
-          // A full or blocked store keeps the session's tab only.
-        }
-        this.hooks.render();
       });
+    }
+  }
+
+  /**
+   * Show another home tab in place: the tap and the swipe both land here.
+   * No full render: the section flips, its list paints, the choice persists
+   * and the page scroll the tab left comes back.
+   */
+  selectHomeTab(tab: HomeTab): void {
+    if (tab === this.homeTab || (tab === "files" && !this.filesTabVisible())) {
+      return;
+    }
+    const leaving = this.homeTab;
+    this.tabScroll.set(leaving, pageScrollTop());
+    this.homeTab = tab;
+    try {
+      globalThis.localStorage?.setItem(HOME_TAB_KEY, tab);
+    } catch {
+      // A full or blocked store keeps the session's tab only.
+    }
+    if (leaving === "files") {
+      this.shelf?.closePage();
+      this.filesUploads = null;
+    }
+    this.showHomePane(tab);
+    // The title names the home tab, so it follows the switch as render() would.
+    document.title = shellTitle("sessions", { homeTab: tab, graphName: "", sessionName: "" });
+    this.paintHome();
+    setPageScrollTop(this.tabScroll.get(tab) ?? 0);
+    if (tab === "graphs") {
+      this.callbacks.onGraphsRequest();
+    }
+  }
+
+  /** Flip the visible section, the row's pane name and the tab selection. */
+  private showHomePane(tab: HomeTab): void {
+    this.root.querySelector(".swipe-panes")?.setAttribute("data-pane", tab);
+    for (const pane of ["sessions", "graphs", "files"] as const) {
+      const section = this.root.querySelector<HTMLElement>(`#${HOME_PANE_IDS[pane]}`);
+      if (section) {
+        section.hidden = pane !== tab;
+      }
+    }
+    for (const button of this.root.querySelectorAll<HTMLElement>("[data-tab]")) {
+      button.setAttribute("aria-selected", String(button.getAttribute("data-tab") === tab));
     }
   }
 
@@ -194,6 +260,8 @@ export class GraphRoute {
       this.shelf?.closePage();
       this.filesUploads = null;
     }
+    this.disposeHomeSwipe?.();
+    this.disposeHomeSwipe = null;
     this.root.innerHTML = `
     ${this.hooks.header()}
     <main class="sessions">
@@ -202,11 +270,12 @@ export class GraphRoute {
       ${flash === null ? "" : `<p class="flash-ok" role="status">${icon("check")}<span>${esc(flash)}</span></p>`}
       ${this.hooks.expiredHtml?.() ?? ""}
       <div id="offline-hive"></div>
-      <div id="session-list"></div>
+      ${this.homePanesHtml()}
     </main>
     ${REMOTE_FOOTER}`;
     this.hooks.wireBanner();
     this.wireTabSwitch();
+    this.attachHomeSwipeRow();
     this.paintHome();
     this.hooks.wireExpired?.();
     // Showing the Graphs tab asks the host for the list — on a tab click,
@@ -217,13 +286,39 @@ export class GraphRoute {
     }
   }
 
-  /** Whichever home tab is up gets its list painted into the slot. */
+  /**
+   * The home's three panes in one swipe row: each section holds its
+   * tab's list host, and only the shown tab's section is visible.
+   */
+  private homePanesHtml(): string {
+    const tab = this.effectiveTab();
+    const section = (pane: HomeTab): string =>
+      `<section class="swipe-pane" id="${HOME_PANE_IDS[pane]}" aria-label="${HOME_PANE_LABELS[pane]}"${tab === pane ? "" : " hidden"}>` +
+      `<div id="${HOME_HOST_IDS[pane]}"></div></section>`;
+    return (
+      `<div class="swipe-panes" data-pane="${tab}">` +
+      section("sessions") +
+      section("graphs") +
+      (this.filesTabVisible() ? section("files") : "") +
+      `</div>`
+    );
+  }
+
+  /** The home's swipe rides the panes row; the disposer is kept for the next paint. */
+  private attachHomeSwipeRow(): void {
+    const row = this.root.querySelector<HTMLElement>(".swipe-panes");
+    this.disposeHomeSwipe = row
+      ? attachHomeSwipe(row, (tab) => this.selectHomeTab(tab), () => this.filesTabVisible())
+      : null;
+  }
+
+  /** Whichever home tab is up gets its list painted into its host. */
   paintHome(): void {
-    const slot = this.root.querySelector<HTMLElement>("#session-list");
+    const tab = this.effectiveTab();
+    const slot = this.root.querySelector<HTMLElement>(`#${HOME_HOST_IDS[tab]}`);
     if (!slot) {
       return;
     }
-    const tab = this.effectiveTab();
     if (tab === "sessions") {
       this.renderSessionsList(slot);
       this.syncHomeFilesBadge();

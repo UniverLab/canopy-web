@@ -51,6 +51,12 @@ at the bottom-left only after five seconds of waiting, and at once while a
 retry is under way. With reduced motion the honeycomb stays still and the
 change is a plain fade.
 
+On the home screen the same swipe moves between Sessions, Graphs and Files
+(Files only when the shelf is on), stopping at either end rather than
+wrapping. The choice is remembered like a tap, and each tab keeps the page
+scroll it left. A swipe that starts on a session, graph or file row never
+opens it.
+
 A sideways swipe (at least 60 px, quick and mostly horizontal) moves
 between the session, its host's graphs list and the files page without
 reloading; the pane follows the finger past a short lock and springs
