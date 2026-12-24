@@ -424,7 +424,8 @@ describe("viewer pinned playback", () => {
           ),
         ],
       });
-      for (const n of [1, 2, 3, 4]) {
+      // The shelf asks newest first, so the arrivals finish in that order.
+      for (const n of [4, 3, 2, 1]) {
         feedBytes(harness, `f${n}`, fillerBytes(n));
       }
       // The playing file's url is never the price of room.
@@ -454,7 +455,7 @@ describe("viewer pinned playback", () => {
           ),
         ],
       });
-      for (const n of [5, 6, 7]) {
+      for (const n of [7, 6, 5]) {
         feedBytes(harness, `f${n}`, fillerBytes(n));
       }
       // Unpinned, the old file goes like any other once the cap fills.
@@ -498,7 +499,8 @@ describe("viewer pinned playback", () => {
       const video = document.querySelector<HTMLVideoElement>("#shelf-viewer-video");
       expect(video?.hidden).toBe(false);
       expect(video?.getAttribute("src")).toBe(src);
-      expect(document.querySelector<HTMLElement>("#shelf-count")?.textContent).toBe("1 / 2");
+      // Newest first: the late file leads, so the clip is second.
+      expect(document.querySelector<HTMLElement>("#shelf-count")?.textContent).toBe("2 / 2");
       expect(pauseSpy).not.toHaveBeenCalled();
       expect(loadSpy).not.toHaveBeenCalled();
 
@@ -887,7 +889,7 @@ describe("union shelf", () => {
     }
   };
 
-  it("merges host and session shelves oldest first, deduped by file_id", () => {
+  it("merges host and session shelves newest first, deduped by file_id", () => {
     const { root, sessions, shelf, sent } = shellHarness();
     sessions.replace([session("s1", "build"), session("s2", "docs")]);
     shelf.handleHello(["shelf"]);
@@ -916,12 +918,12 @@ describe("union shelf", () => {
     const titles = [...root.querySelectorAll(".shelf-cell")].map((cell) =>
       cell.getAttribute("title"),
     );
-    // One row per file_id — the first shelf's copy wins — oldest first.
-    expect(titles).toEqual(["s1-old.png", "host.png", "dup-s1.png", "s2-new.png"]);
+    // One row per file_id — the first shelf's copy wins — newest first.
+    expect(titles).toEqual(["s2-new.png", "dup-s1.png", "host.png", "s1-old.png"]);
     noDeleteTraffic(sent);
   });
 
-  it("opens the sheet on the newest file and steps arrows in list order", () => {
+  it("opens the sheet at the newest file and steps arrows in list order", () => {
     const { root, sessions, shelf, sent } = shellHarness();
     sessions.replace([session("s1", "build")]);
     shelf.handleHello(["shelf"]);
@@ -933,24 +935,14 @@ describe("union shelf", () => {
         shelfItem({ file_id: "new", name: "new.png", created_at: 1793100180_000 }),
       ],
     });
-    // happy-dom does no layout, so every scrollHeight reads 0 and a
-    // scroll assertion would pass with the scroll lines deleted: stand
-    // in a 480 px overflow so opening has a newest file to show.
-    const scrollHeight = vi
-      .spyOn(Element.prototype, "scrollHeight", "get")
-      .mockReturnValue(480);
-    try {
-      shelf.open(root);
-    } finally {
-      scrollHeight.mockRestore();
-    }
+    shelf.open(root);
     const grid = root.querySelector<HTMLElement>(".shelf-sections");
     expect(grid).not.toBeNull();
-    // Opening always shows the newest file.
-    expect(grid?.scrollTop).toBe(480);
+    // Opening shows the top of the newest-first list.
+    expect(grid?.scrollTop).toBe(0);
     const cells = [...root.querySelectorAll<HTMLButtonElement>(".shelf-cell")];
-    expect(cells.map((cell) => cell.getAttribute("title"))).toEqual(["old.png", "new.png"]);
-    // Arrow keys step through the same oldest-first order.
+    expect(cells.map((cell) => cell.getAttribute("title"))).toEqual(["new.png", "old.png"]);
+    // Arrow keys step through the same newest-first order.
     cells[0]?.click();
     expect(document.querySelector<HTMLElement>("#shelf-count")?.textContent).toBe("1 / 2");
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));

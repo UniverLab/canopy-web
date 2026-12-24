@@ -126,8 +126,8 @@ describe("shelf automatic downloads", () => {
       // Even if every cell intersects, only images and small files are fetched.
       const allItems = [...root.querySelectorAll(".shelf-item")];
       expect(observed.map((el) => (el as HTMLElement).dataset.fileId)).toEqual([
-        "small-doc",
         "big-img",
+        "small-doc",
       ]);
       fire(allItems.map((target) => ({ isIntersecting: true, target })));
       expect(gets()).toEqual(["small-doc", "big-img"]);
@@ -194,7 +194,8 @@ describe("shelf automatic downloads", () => {
         sent
           .filter((line) => (JSON.parse(line) as { t: string }).t === "shelf_get")
           .map((line) => (JSON.parse(line) as { file_id: string }).file_id);
-      expect(gets()).toEqual(["small-doc", "big-img"]);
+      // Equal times keep a stable order by file_id: big-img before small-doc.
+      expect(gets()).toEqual(["big-img", "small-doc"]);
     } finally {
       vi.stubGlobal("IntersectionObserver", prev);
     }

@@ -108,7 +108,7 @@ test("picks a shelved file and types its Attachment chip with no upload", async 
   const sheet = page.locator('[data-sheet="shelf"]');
   await expect(sheet).toBeVisible();
 
-  // The union is one flat list, oldest first. The host's push lands two
+  // The union is one flat list, newest first. The host's push lands two
   // seconds after attach; once it is here, the whole order is stable.
   // The picker sheet carries its own grid over the hidden Files page.
   await expect(page.locator('[data-sheet="shelf"] .shelf-cell[title="pushed.png"]')).toHaveCount(1);
@@ -116,11 +116,11 @@ test("picks a shelved file and types its Attachment chip with no upload", async 
     .locator('[data-sheet="shelf"] .shelf-cell')
     .evaluateAll((cells) => cells.map((cell) => cell.getAttribute("title")));
   expect(titles).toEqual([
-    "host-mark.png",
-    "capture.jpg",
-    "layout.svg",
-    "gradient.png",
     "pushed.png",
+    "gradient.png",
+    "layout.svg",
+    "capture.jpg",
+    "host-mark.png",
   ]);
   // The picker attaches on metadata and starts no upload: the Files
   // page behind it may still fetch previews, so only put frames matter.

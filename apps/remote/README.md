@@ -214,11 +214,11 @@ and `?resume=error` refuses the request.
 ## Files
 
 The **Files** tab lists the host's and every session's files as one
-union oldest first, like a chat — on the home screen beside Sessions
+union, newest first by default — on the home screen beside Sessions
 and Graphs, and inside a session as the third pane. Terminal sessions
 contribute none of their files to the union. New arrivals badge the
 Files tab until it is shown, which clears the badge. A List/Mosaic switch above the grid
-changes the layout and the choice is remembered on the device. An **Upload** button above the grid sends files to the host — or to the open session from its Files pane — on hosts that speak `shelf_upload`. Small
+changes the layout and the choice is remembered on the device. A **Newest first** / **Oldest first** button beside it changes the order (it names the order it is in and what a press does); the choice is remembered too, and a file that arrives keeps the place you are reading. An **Upload** button above the grid sends files to the host — or to the open session from its Files pane — on hosts that speak `shelf_upload`. Small
 files (256 KiB or less) are fetched ahead so their previews are local;
 larger images load as their cells come into view, and other larger files
 download when opened or when Download is tapped. A reconnect re-asks for

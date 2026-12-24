@@ -183,9 +183,8 @@ export class ShelfStore {
 
   /**
    * Every shelf's items as one list, deduped by file_id (the host's copy
-   * wins, then the earliest session's) and oldest first, so the sheet
-   * reads like a chat and swipe/arrows step in list order — the same
-   * merge rule parseShelf applies within one reply. A session the kinds
+   * wins, then the earliest session's), in arrival order: the views
+   * sort it (shelf-order.ts) so the sheet, page and viewer agree. A session the kinds
    * map calls `terminal` contributes nothing: the union rule excludes
    * terminal-kind files, so a stale terminal row never reaches the sheet.
    */
@@ -206,7 +205,7 @@ export class ShelfStore {
         }
       }
     }
-    return [...seen.values()].sort((a, b) => a.created_at - b.created_at);
+    return [...seen.values()];
   }
 
   unseen(sessionId: string): number {

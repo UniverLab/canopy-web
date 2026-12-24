@@ -17,6 +17,15 @@ import {
   storedViewMode,
 } from "./shelf.js";
 import type { ShelfGridOwner, ShelfViewMode } from "./shelf.js";
+import { captureAnchor, restoreAnchor, scrollerOf } from "./shelf-anchor.js";
+import {
+  buildOrderButton,
+  orderShelfItems,
+  saveShelfOrder,
+  storedShelfOrder,
+  syncOrderButton,
+} from "./shelf-order.js";
+import type { ShelfOrder } from "./shelf-order.js";
 import { ShelfViewer } from "./shelf-viewer.js";
 
 /** What the page needs: the sheet owner's read side, without the sheet. */
@@ -58,6 +67,10 @@ export class ShelfPage {
   private viewMode: ShelfViewMode = "mosaic";
   private viewToggle: HTMLButtonElement | null = null;
   private uploadInput: HTMLInputElement | null = null;
+  private order: ShelfOrder = "newest";
+  private orderButton: HTMLButtonElement | null = null;
+  /** The shelf as the store lists it; `items` is this in display order. */
+  private source: ShelfItem[] = [];
 
   constructor(owner: ShelfPageOwner) {
     this.owner = owner;
@@ -75,7 +88,9 @@ export class ShelfPage {
   mount(host: HTMLElement): void {
     this.unmount();
     this.viewMode = storedViewMode();
-    this.items = this.owner.items();
+    this.order = storedShelfOrder();
+    this.source = this.owner.items();
+    this.items = orderShelfItems(this.source, this.order);
     const page = document.createElement("div");
     page.className = "shelf-page";
     const toolbar = document.createElement("div");
@@ -87,11 +102,16 @@ export class ShelfPage {
     upload.setAttribute("aria-label", "Upload files");
     upload.hidden = !this.owner.uploadEnabled();
     upload.addEventListener("click", () => this.uploadInput?.click());
+    const controls = document.createElement("div");
+    controls.className = "shelf-controls";
+    const order = buildOrderButton();
+    order.addEventListener("click", () => this.toggleOrder());
     const toggle = document.createElement("button");
     toggle.type = "button";
     toggle.className = "shelf-view-toggle";
     toggle.addEventListener("click", () => this.toggleView());
-    toolbar.append(upload, toggle);
+    controls.append(order, toggle);
+    toolbar.append(upload, controls);
     const tray = document.createElement("div");
     tray.className = "upload-tray";
     tray.id = "upload-tray";
@@ -123,7 +143,9 @@ export class ShelfPage {
     this.empty = empty;
     this.grid = grid;
     this.viewToggle = toggle;
+    this.orderButton = order;
     this.uploadInput = input;
+    this.syncOrder();
     this.render();
     document.addEventListener("keydown", this.onKeydown);
     this.ticker = globalThis.setInterval(() => this.render(), 15000);
@@ -151,13 +173,15 @@ export class ShelfPage {
     this.toolbar = null;
     this.tray = null;
     this.viewToggle = null;
+    this.orderButton = null;
     this.uploadInput = null;
     this.pending.clear();
   }
 
   /** A store change: the grid follows the list while mounted. */
   refresh(items: ShelfItem[]): void {
-    this.items = items;
+    this.source = items;
+    this.items = orderShelfItems(items, this.order);
     if (this.isMounted) {
       this.render();
       this.syncUploadButton();
@@ -213,6 +237,24 @@ export class ShelfPage {
     this.render();
   }
 
+  /** Flip the order, remember it, and go back to the top of the new list. */
+  private toggleOrder(): void {
+    this.order = this.order === "newest" ? "oldest" : "newest";
+    saveShelfOrder(this.order);
+    this.items = orderShelfItems(this.source, this.order);
+    if (this.grid) {
+      scrollerOf(this.grid).scrollTop = 0;
+    }
+    this.syncOrder();
+    this.render();
+  }
+
+  private syncOrder(): void {
+    if (this.orderButton) {
+      syncOrderButton(this.orderButton, this.order);
+    }
+  }
+
   private syncToggle(): void {
     const toggle = this.viewToggle;
     if (!toggle) {
@@ -262,6 +304,9 @@ export class ShelfPage {
     if (this.empty) {
       this.empty.hidden = this.items.length > 0;
     }
+    // A rebuild keeps the cell in view where it was, unless at the top.
+    const scroller = scrollerOf(grid);
+    const anchor = captureAnchor(scroller, grid);
     grid.replaceChildren();
     this.observer?.disconnect();
     this.observer = null;
@@ -271,6 +316,7 @@ export class ShelfPage {
         onDownload: (item, ev) => this.download(item, ev),
       }),
     );
+    restoreAnchor(scroller, grid, anchor);
     this.syncToggle();
     this.viewer?.setItems(this.items);
     this.observe();

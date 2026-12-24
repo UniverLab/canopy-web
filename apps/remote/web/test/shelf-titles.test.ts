@@ -143,12 +143,14 @@ describe("shelf file titles and captions", () => {
     const cells = [...root.querySelectorAll<HTMLButtonElement>(".shelf-cell")];
     expect(cells).toHaveLength(3);
 
+    // The shelf opens newest first, so the rows run from the last item back.
+    const shown = [...items].reverse();
     const names = cells.map((cell) => cell.querySelector(".shelf-name")?.textContent);
-    expect(names).toEqual(items.map((i) => i.name));
+    expect(names).toEqual(shown.map((i) => i.name));
     expect(new Set(names).size).toBe(3);
 
-    for (let idx = 0; idx < items.length; idx++) {
-      const item = items[idx]!;
+    for (let idx = 0; idx < shown.length; idx++) {
+      const item = shown[idx]!;
       const cell = cells[idx]!;
       expect(cell.title).toBe(item.name);
       expect(cell.dataset.fileId).toBe(item.file_id);
