@@ -218,7 +218,7 @@ union, newest first by default — on the home screen beside Sessions
 and Graphs, and inside a session as the third pane. Terminal sessions
 contribute none of their files to the union. New arrivals badge the
 Files tab until it is shown, which clears the badge. A List/Mosaic switch above the grid
-changes the layout and the choice is remembered on the device. A **Newest first** / **Oldest first** button beside it changes the order (it names the order it is in and what a press does); the choice is remembered too, and a file that arrives keeps the place you are reading. An **Upload** button above the grid sends files to the host — or to the open session from its Files pane — on hosts that speak `shelf_upload`. Small
+changes the layout and the choice is remembered on the device. A **Newest first** / **Oldest first** button beside it shows the order in use and switches it; switching goes back to the top of the list without downloading anything again. The order is remembered on the device, and a file that arrives keeps the place you are reading. An **Upload** button above the grid sends files to the host — or to the open session from its Files pane — on hosts that speak `shelf_upload`. Small
 files (256 KiB or less) are fetched ahead so their previews are local;
 larger images load as their cells come into view, and other larger files
 download when opened or when Download is tapped. A reconnect re-asks for
@@ -242,7 +242,7 @@ pinch and double-tap zoom, and scrolling to move around a zoomed page
 or a PDF that is damaged or needs a password, falls back to a download
 card with the reason.
 Download and Delete stay available for every file, and swiping or using
-the arrow keys steps through the files in list order.
+the arrow keys steps through the files in the order shown.
 
 ## Watching graphs
 
