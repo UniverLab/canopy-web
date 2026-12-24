@@ -19,6 +19,8 @@ import { createFakeKiller } from "./fake-kill.js";
 import { createFakeMetrics } from "./fake-metrics.js";
 import { createFakeResume } from "./fake-resume.js";
 import { createFakeScheduler } from "./fake-schedule.js";
+import { FAKE_CATALOG } from "./fake-catalog.js";
+import { createFakeQuickPrompts } from "./fake-quick-prompts.js";
 import { createFakeUploads } from "./fake-upload.js";
 import { GraphStore } from "./graph-store.js";
 import { MetricsStore } from "./metrics-store.js";
@@ -65,23 +67,6 @@ const joinBytes = (chunks: Uint8Array[]): Uint8Array => {
 };
 
 const textOf = (chunks: Uint8Array[]): string => new TextDecoder().decode(joinBytes(chunks));
-
-const CATALOG = {
-  stt: true,
-  clis: [
-    { cli: "muse", label: "Muse", models: ["spark", "core"], yolo: true },
-    { cli: "claude", label: "Claude", models: [] },
-  ],
-  projects: [
-    { name: "demo", path: "/home/u/demo" },
-    { name: "other", path: "/home/u/other" },
-  ],
-  presets: [{ name: "review", preview: "Review the current diff, then fix what you find." }],
-  skills: [
-    { name: "tdd", label: "TDD" },
-    { name: "docs", label: "Docs" },
-  ],
-};
 
 function composeText(draft: PromptDraft): string {
   const parts: string[] = [];
@@ -265,6 +250,7 @@ function main(): void {
   const fakeDirs = createFakeDirs({ deliver });
 
   const fakeScheduler = createFakeScheduler({ deliver, compose: composeText });
+  const fakeQuick = createFakeQuickPrompts({ deliver });
 
   // Guest mode (?screen=guest): the hub's grant over the sessions the
   // owner holds, enforced the way the hub enforces it — the list carries
@@ -323,7 +309,7 @@ function main(): void {
         deliver({ t: "sessions", req: frame.req, items: held.filter((item) => guestGrant.includes(item.id)) });
       }
     } else if (frame.t === "catalog") {
-      deliver({ t: "catalog", req: frame.req, ...CATALOG });
+      deliver({ t: "catalog", req: frame.req, ...FAKE_CATALOG });
     } else if (fakeGraphs.handle(frame)) {
       // graphs, graph_watch and graph_unwatch: answered by the fixtures.
     } else if (fakeMetrics.handle(frame)) {
@@ -463,8 +449,8 @@ function main(): void {
       } else {
         deliver({ t: "ok", req: frame.req });
       }
-    } else if (fakeScheduler.handle(frame)) {
-      // prompt_schedule, scheduled_list and scheduled_cancel.
+    } else if (fakeScheduler.handle(frame) || fakeQuick.handle(frame)) {
+      // prompt_schedule, scheduled_list and scheduled_cancel; quick_prompts and quick_prompt.
     }
     return true;
   };
@@ -570,6 +556,8 @@ function main(): void {
       onSchedule: (draft, fireAt, req) => controller.sendPromptSchedule(draft, fireAt, req),
       onScheduledList: (req) => controller.sendScheduledList(req),
       onScheduledCancel: (scheduleId, req) => controller.sendScheduledCancel(scheduleId, req),
+      onQuickList: (req) => controller.sendQuickPromptsList(req),
+      onQuickPrompt: (name, req) => controller.sendQuickPrompt(name, req),
       onGraphsRequest: () => {
         graphs.requestList();
       },

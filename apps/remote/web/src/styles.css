@@ -1017,52 +1017,56 @@ label > textarea {
   cursor: default;
 }
 
-/* The mobile quick input directly above the keybar: a native textarea for
- * typed or keyboard-dictated prompts, Send through the onSendTyped path,
- * and the optional mic slot (Mic/Stop plus Cancel) with its timer line.
- * Hidden until the phone layout or the Quick toggle opens it. */
-.quick-input {
+/* The Quick tool is absent (not just empty) when the host offers no quick
+ * prompts or the person may not write: the hidden attribute must beat the
+ * button's inline-flex display. */
+.term-controls button[hidden] {
+  display: none;
+}
+
+/* The Quick prompts sheet: one tappable row per host prompt, name over its
+ * one-line description, every row at least 44 px high. */
+.quick-prompts-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.quick-prompt-item {
+  margin-bottom: var(--gap);
+}
+
+.quick-prompt {
+  width: 100%;
+  min-height: 44px;
   display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 0.4rem;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.2rem;
+  text-align: start;
+  padding: 0.6rem 0.85rem;
+  background: var(--surface-bg-raise);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
 }
 
-.quick-input[hidden] {
-  display: none;
+.quick-prompt:disabled {
+  opacity: 0.6;
+  cursor: default;
 }
 
-.quick-input-field {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
+.quick-prompt-name {
+  font-weight: 600;
 }
 
-.quick-input-label {
-  font-size: 0.85rem;
+.quick-prompt-desc {
   color: var(--muted);
+  overflow-wrap: anywhere;
 }
 
-.quick-input textarea {
-  min-height: 2.75rem;
-  resize: none;
-}
-
-.quick-input button {
-  flex: none;
-  min-width: 2.75rem;
-  min-height: 2.75rem;
-}
-
-.quick-input-status {
-  flex-basis: 100%;
+.quick-prompts-status {
   margin: 0;
-  font-size: 0.85rem;
   color: var(--muted);
-}
-
-.quick-input-status[hidden] {
-  display: none;
 }
 
 /* The terminal card plus the latest button floating over its
@@ -1296,13 +1300,6 @@ label > textarea {
    * the title tooltip) names them, so no word overflows its button. */
   .term-controls button span {
     display: none;
-  }
-
-  /* The quick input keeps the phone's tight rhythm: the textarea fills
-   * the row with Send beside it, the mic pair under them, and the timer
-   * line full-width below. */
-  .quick-input {
-    gap: 0.4rem;
   }
 
   .keybar {

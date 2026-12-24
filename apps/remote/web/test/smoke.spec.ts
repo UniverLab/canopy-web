@@ -735,9 +735,9 @@ test("gives the terminal pane the freed height at 360x640", async ({ page }) => 
     expect(bottom).toBeLessThanOrEqual(640);
   }
   expect(layout.keybarBottom).toBeLessThanOrEqual(640);
-  // Two text inputs share the view: xterm's hidden helper textarea and
-  // the quick input's native textarea above the keybar.
-  expect(layout.textareas).toBe(2);
+  // The one text input in the view is xterm's hidden helper textarea: the
+  // quick input above the keybar is gone.
+  expect(layout.textareas).toBe(1);
   expect(layout.helperTextareas).toBe(1);
 });
 

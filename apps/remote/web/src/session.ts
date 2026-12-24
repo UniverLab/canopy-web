@@ -21,6 +21,7 @@ import {
   encodeTranscribe,
 } from "./protocol.js";
 import type { OutFrame, PromptDraft } from "./protocol.js";
+import { buildQuickPrompt, buildQuickPrompts } from "./protocol-quick.js";
 
 export interface SessionTerminal {
   write: (data: Uint8Array) => void;
@@ -130,6 +131,19 @@ export class SessionController {
       return false;
     }
     return this.callbacks.send(buildScheduledCancel(req, this.openId, scheduleId));
+  }
+
+  // The host's quick prompts are not tied to a session: the list needs no
+  // open session, a send names the open one.
+  sendQuickPromptsList(req: string): boolean {
+    return this.callbacks.send(buildQuickPrompts(req));
+  }
+
+  sendQuickPrompt(name: string, req: string): boolean {
+    if (this.openId === null) {
+      return false;
+    }
+    return this.callbacks.send(buildQuickPrompt(req, this.openId, name));
   }
 
   // The size path: the device asserts its PTY size for the open

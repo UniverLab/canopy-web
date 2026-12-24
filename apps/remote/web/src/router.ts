@@ -42,6 +42,8 @@ import {
   parseTranscribed,
 } from "./protocol.js";
 import type { ResumableSession, ScheduledItem } from "./protocol.js";
+import { parseQuickPrompts } from "./protocol-quick.js";
+import type { QuickPrompt } from "./protocol-quick.js";
 import type { SessionController } from "./session.js";
 import type { ShelfFrames } from "./shelf-controller.js";
 import type { SessionStore } from "./sessions.js";
@@ -66,6 +68,7 @@ export interface RouterShell {
   sheetTranscribed?: (req: string, text: string) => void;
   sheetScheduled: (req: string, item: ScheduledItem) => void;
   sheetScheduledList: (req: string, items: ScheduledItem[]) => void;
+  sheetQuickPrompts?: (req: string, items: QuickPrompt[]) => void;
   sheetOk: (req: string) => void;
   sheetError: (message: string, req: string | null, code: string) => void;
   /** The open session was removed on the host; absent on the guest view. */
@@ -237,6 +240,11 @@ export function createFrameRouter(deps: FrameRouterDeps): FrameRouter {
     const scheduledList = parseScheduledList(frame);
     if (scheduledList) {
       shell.sheetScheduledList(scheduledList.req, scheduledList.items);
+      return;
+    }
+    const quickPrompts = parseQuickPrompts(frame);
+    if (quickPrompts) {
+      shell.sheetQuickPrompts?.(quickPrompts.req, quickPrompts.items);
       return;
     }
     // The shelf half of v1: hello gates the whole feature, the rest is

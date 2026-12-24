@@ -87,12 +87,19 @@ On phones (up to 639 px wide), the toolbar row above the key bar shows
 every tool as an icon-only 44 px-tall button that fits across 360 px
 without sliding the row; pressing or focusing a tool reveals its name.
 
-**Quick input** is a one-line native text area above the key bar, open on
-phones and behind the Quick toggle on wide screens: type (or dictate with
-the phone keyboard's own key) and Send submits the line exactly as typed,
-then clears. When the host transcribes browser audio, a Mic button sits
-beside Send here and in the Prompt Builder: one tap records with a live
-timer (two minutes at most, Cancel discards), the audio travels peer to
+**Quick prompts** (the Quick tool in the toolbar) opens a sheet with the
+host's quick prompts: each one's name and a one-line description, in the
+order the host gives. One tap sends that prompt to the open session and
+closes the sheet once the host accepts it. The list is asked each time the
+sheet opens, so a prompt added on the computer appears without a reload.
+If the person is mid-line in the session, the sheet says to finish or clear
+that text first, and nothing is retried by itself. The Quick tool shows only
+when the host offers quick prompts and you may write to the session; guests
+and older hosts see no Quick tool.
+
+The Prompt Builder keeps the phone's dictation: when the host transcribes
+browser audio, a Mic button sits beside Send there. One tap records with a
+live timer (two minutes at most, Cancel discards), the audio travels peer to
 peer over the session channel to the host's own transcription, and the
 returned text lands in the text area for review — never straight into the
 session. Guests never see the Mic.

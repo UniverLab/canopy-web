@@ -5,6 +5,7 @@
 // "./app.js" keep working.
 
 import type { CatalogStore } from "./catalog.js";
+import type { QuickPrompt } from "./protocol-quick.js";
 import type { DirList } from "./dir-protocol.js";
 import type { GraphStore } from "./graph-store.js";
 import type { MetricsStore } from "./metrics-store.js";
@@ -72,6 +73,10 @@ export interface ShellCallbacks {
   onSchedule: (draft: PromptDraft, fireAt: string, req: string) => boolean;
   onScheduledList: (req: string) => boolean;
   onScheduledCancel: (scheduleId: string, req: string) => boolean;
+  /** Ask the host for its quick prompts; false when nothing went out. */
+  onQuickList?: (req: string) => boolean;
+  /** Send one quick prompt by name to the open session. */
+  onQuickPrompt?: (name: string, req: string) => boolean;
   /** Ask the host for the graphs list (the Graphs tab shows and polls it). */
   onGraphsRequest: () => void;
   /** Start watching a graph: the host pushes graph_state until unwatched. */
@@ -142,6 +147,7 @@ export interface Shell {
   sheetTranscribed: (req: string, text: string) => void;
   sheetScheduled: (req: string, item: ScheduledItem) => void;
   sheetScheduledList: (req: string, items: ScheduledItem[]) => void;
+  sheetQuickPrompts: (req: string, items: QuickPrompt[]) => void;
   sheetOk: (req: string) => void;
   sheetError: (message: string, req: string | null, code: string) => void;
   dispose: () => void;

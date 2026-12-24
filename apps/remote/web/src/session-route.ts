@@ -28,7 +28,6 @@ import { esc } from "./sheet.js";
 import { dropIdleFocus, followKeyboard, openPhoneKeyboard } from "./phone-keyboard.js";
 import { TerminalView } from "./terminal.js";
 import type { TerminalFactory } from "./terminal.js";
-import { QuickInputBar } from "./quick-input.js";
 import {
   latestHidden,
   termControlsHtml,
@@ -62,10 +61,6 @@ export interface SessionRouteCallbacks {
    * connected" and re-arms the confirm.
    */
   onKill: (req: string) => boolean;
-  /** The quick bar's Send: one line exactly as typed; absent without a channel. */
-  onSendTyped?: (text: string) => boolean;
-  /** The quick bar's mic: a transcribe frame for the host's BYO STT. */
-  onTranscribe?: (req: string, mime: string, dataB64: string) => boolean;
   onLeaveSession: () => void;
   /** The route mounted on a visible page: send attach for the open session. */
   onAttach: (id: string) => void;
@@ -81,6 +76,8 @@ export interface SessionRouteHooks {
   route: () => string;
   /** Open the prompt builder sheet (shell-owned dialogs). */
   openBuilder: () => void;
+  /** Open the quick prompts sheet (shell-owned); the Quick tool taps it. */
+  openQuickPrompts?: () => void;
   /** Open the copy sheet over the terminal's buffer text. */
   openCopy: (bufferText: (maxLines: number) => string) => void;
 }
@@ -91,7 +88,7 @@ export interface SessionRouteDeps {
   shelf: ShelfHandle | null;
   /** The session list: opening a session clears its owner notification. */
   store?: SessionStore;
-  /** The host catalog: its stt flag gates the quick bar's mic. */
+  /** The host catalog: its quick_prompts flag gates the Quick tool. */
   catalog?: CatalogStore | null;
   /** Guests never see the mic; the owner shell leaves this unset. */
   guest?: boolean;
@@ -110,7 +107,9 @@ export class SessionRoute {
   private readonly terminalFactory: TerminalFactory;
   private readonly shelf: ShelfHandle | null;
   private readonly store: SessionStore | undefined;
-  private readonly quickBar: QuickInputBar;
+  private readonly catalog: CatalogStore | null;
+  private readonly guest: boolean;
+  private unsubscribeCatalog: (() => void) | null = null;
   private readonly callbacks: SessionRouteCallbacks;
   private readonly hooks: SessionRouteHooks;
   // The one-shot Ctrl/Shift latches for the open session, released on
@@ -153,17 +152,11 @@ export class SessionRoute {
     this.terminalFactory = deps.terminalFactory;
     this.shelf = deps.shelf;
     this.store = deps.store;
-    // The quick input above the keybar: its bar owns the pinned-open
-    // state, so a tap pins it open or shut across renders.
-    this.quickBar = new QuickInputBar({
-      catalog: deps.catalog ?? null,
-      guest: deps.guest ?? false,
-      onSend: (text) => {
-        this.termControls?.assertNow();
-        return this.callbacks.onSendTyped?.(text) ?? false;
-      },
-      onTranscribe: (req, mime, dataB64) => this.callbacks.onTranscribe?.(req, mime, dataB64) ?? false,
-    });
+    // The Quick tool shows only when the host offers quick prompts and this
+    // person may write; a catalog that lands later re-syncs the button.
+    this.catalog = deps.catalog ?? null;
+    this.guest = deps.guest ?? false;
+    this.unsubscribeCatalog = this.catalog?.subscribe(() => this.syncQuickTool()) ?? null;
     this.closer = new SessionClose({
       // The Close button lives in the shared swipe chrome above the
       // session host, so the closer reads the chrome root (which falls
@@ -319,9 +312,8 @@ export class SessionRoute {
       <div class="term-stage">
         <div class="term-pane" id="term-pane"></div>${termLatestHtml()}${termCopyFloatHtml()}
       </div>
-      ${termControlsHtml()}
+      ${termControlsHtml(this.quickAllowed())}
       <div class="upload-tray" id="upload-tray" hidden></div>
-      ${this.quickBar.html()}
       <div class="keybar" id="keybar"></div>
     </${frame}>`;
     this.hooks.wireBanner();
@@ -352,14 +344,13 @@ export class SessionRoute {
       onReleaseSize: () => this.callbacks.onReleaseSize(),
       onLocalSize: (cols, rows) => this.resizeLocalTerminal(cols, rows),
       onBuilder: () => this.openBuilder(),
+      onQuick: () => this.openQuickPrompts(),
       onCopy: () => this.openCopy(),
       onPaste: () => {
         void this.pasteFromClipboard();
       },
     });
     this.termControls = controls;
-    // The quick input wires its toggle and bar after every render.
-    this.quickBar.wire(this.root);
     // A tap on the terminal takes the size back after a foreign one (and
     // is a no-op otherwise): the pane outlives terminal remounts, so one
     // delegated listener covers the whole session view.
@@ -450,7 +441,6 @@ export class SessionRoute {
     this.closer.reset();
     // Leaving the view stops any dictation in flight: the mic releases
     // and nothing is sent.
-    this.quickBar.dispose();
     this.keyboardDispose?.();
     this.keyboardDispose = null;
     this.termControls?.dispose();
@@ -470,6 +460,8 @@ export class SessionRoute {
   }
 
   dispose(): void {
+    this.unsubscribeCatalog?.();
+    this.unsubscribeCatalog = null;
     this.teardown();
     this.detachNow();
     globalThis.document.removeEventListener("visibilitychange", this.onVisibility);
@@ -482,18 +474,23 @@ export class SessionRoute {
     this.hooks.openBuilder();
   }
 
-  /**
-   * A `transcribed` reply for the quick bar: true when it answers the
-   * bar's pending request — the text lands in its textarea for review,
-   * never in the terminal.
-   */
-  handleTranscribed(req: string, text: string): boolean {
-    return this.quickBar.handleTranscribed(req, text);
+  /** The Quick tool: the host offers quick prompts and this person may write. */
+  private quickAllowed(): boolean {
+    return this.catalog?.quickPrompts === true && !this.guest;
   }
 
-  /** An `error` reply matching the quick bar's pending transcribe request. */
-  handleTranscribeError(req: string | null, message: string): boolean {
-    return this.quickBar.handleError(req, message);
+  private syncQuickTool(): void {
+    const button = this.root.querySelector<HTMLButtonElement>("#term-quickinput");
+    if (button) {
+      button.hidden = !this.quickAllowed();
+    }
+  }
+
+  openQuickPrompts(): void {
+    if (this.hooks.route() !== "session" || !this.quickAllowed()) {
+      return;
+    }
+    this.hooks.openQuickPrompts?.();
   }
 
   ensureTerminal(id: string, cols: number, rows: number): void {

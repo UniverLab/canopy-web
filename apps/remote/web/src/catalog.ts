@@ -86,6 +86,11 @@ export class CatalogStore {
     return this.catalog.stt === true;
   }
 
+  /** The quick prompts flag: the session view offers the Quick tool only when true. */
+  get quickPrompts(): boolean {
+    return this.catalog.quick_prompts === true;
+  }
+
   snapshot(): Catalog {
     return this.catalog;
   }

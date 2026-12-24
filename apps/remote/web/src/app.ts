@@ -19,13 +19,14 @@ import { InstallControl } from "./install-control.js";
 import { MetricsRoute } from "./metrics-route.js";
 import { NewDialog } from "./new-dialog.js";
 import { OfflineHome } from "./offline-home.js";
+import { QuickPromptsSheet } from "./quick-prompts.js";
 import { SessionMenu } from "./session-menu.js";
 import { SessionGraphsPane, type SessionGraphsPaneCallbacks } from "./session-graphs-pane.js";
 import { switchSessionPane } from "./session-pane-switch.js";
 import { renderGraphsList } from "./graphs-list.js";
 import { defaultDeviceLabel } from "./pairing.js";
 import type { ResumableSession, ScheduledItem } from "./protocol.js";
-import { newReqId } from "./protocol.js";
+import type { QuickPrompt } from "./protocol-quick.js";
 import type { OnlineHost } from "./relay.js";
 import type { SessionStore } from "./sessions.js";
 import { SessionRoute } from "./session-route.js";
@@ -91,6 +92,10 @@ export function createShell(
     onScheduledList: (req) => callbacks.onScheduledList(req),
     onScheduledCancel: (scheduleId, req) => callbacks.onScheduledCancel(scheduleId, req),
   });
+  const quickPrompts = new QuickPromptsSheet({
+    onList: (req) => callbacks.onQuickList?.(req) ?? false,
+    onPrompt: (name, req) => callbacks.onQuickPrompt?.(name, req) ?? false,
+  });
   const termCopy = new TermCopySheet();
   // The session view's swipe panes: the terminal and the graphs list of
   // the same host behind one swipe. One instance across renders so the
@@ -154,6 +159,7 @@ export function createShell(
   const closeSheets = () => {
     newDialog.close();
     builder.close();
+    quickPrompts.close();
     termCopy.close();
     sessionMenu.close();
     shelf?.close();
@@ -438,8 +444,6 @@ export function createShell(
       onControlSize: (cols, rows) => callbacks.onControlSize(cols, rows),
       onReleaseSize: () => callbacks.onReleaseSize(),
       onKill: (req) => callbacks.onKill(req),
-      onSendTyped: (text) => callbacks.onSendTyped(text, newReqId()),
-      onTranscribe: (req, mime, dataB64) => callbacks.onTranscribe?.(req, mime, dataB64) ?? false,
       onLeaveSession: () => callbacks.onLeaveSession(),
       onAttach: (id) => callbacks.onAttachSession?.(id),
       onDetach: (id) => callbacks.onDetachSession?.(id),
@@ -454,6 +458,7 @@ export function createShell(
         termCopy.close();
         builder.open(root);
       },
+      openQuickPrompts: () => { newDialog.close(); termCopy.close(); builder.close(); quickPrompts.open(root); },
       openCopy: (bufferText) => {
         newDialog.close();
         builder.close();
@@ -749,12 +754,10 @@ export function createShell(
     },
     // The composer has no preview surface: composed text has nowhere to land.
     sheetComposed(): void {},
-    // Dictation answers its own pending request: the quick bar or the
-    // composer whose req matches fills its textarea for review.
+    // Dictation answers its own pending request: the composer whose req
+    // matches fills its textarea for review.
     sheetTranscribed(req: string, text: string): void {
-      if (!builder.handleTranscribed(req, text)) {
-        sessionRoute.handleTranscribed(req, text);
-      }
+      builder.handleTranscribed(req, text);
     },
     sheetScheduled(req: string, item: ScheduledItem): void {
       builder.handleScheduled(req, item);
@@ -762,11 +765,16 @@ export function createShell(
     sheetScheduledList(req: string, items: ScheduledItem[]): void {
       builder.handleScheduledList(req, items);
     },
+    sheetQuickPrompts(req: string, items: QuickPrompt[]): void {
+      quickPrompts.handleList(req, items);
+    },
     sheetOk(req: string): void {
-      builder.handleOk(req);
+      if (!quickPrompts.handleOk(req)) {
+        builder.handleOk(req);
+      }
     },
     sheetError(message: string, req: string | null, code: string): void {
-      if (!builder.handleError(message, req) && !sessionRoute.handleTranscribeError(req, message)) {
+      if (!quickPrompts.handleError(message, req, code) && !builder.handleError(message, req)) {
         newDialog.handleError(message, req, code);
       }
     },

@@ -55,7 +55,7 @@ async function releasesSent(page: import("@playwright/test").Page): Promise<unkn
 async function bottomGap(page: import("@playwright/test").Page): Promise<{ gap: number; pageOverflow: number }> {
   return page.evaluate(() => {
     // The last control actually on screen: the key bar is hidden under a
-    // fine pointer, so the quick bar or the terminal controls end the view.
+    // fine pointer, so the terminal controls end the view.
     const shown = [...document.querySelectorAll(".session-view > *")].filter(
       (el) => el.getBoundingClientRect().height > 0,
     );

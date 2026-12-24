@@ -337,10 +337,9 @@ const SHELF_UNION_BUDGET = 3_072;
  */
 const HOME_STORY_BUDGET = 6_912;
 /**
- * Allowance for the mobile quick-input and dictation spec (the transcribe
- * and transcribed frames, the MediaRecorder capture with its 120 s cap
- * and 2 MiB guard, the quick-input bar with its Send path, and the mic
- * beside Send here and in the Prompt Builder): added in the feature
+ * Allowance for the mobile dictation spec (the transcribe and transcribed
+ * frames, the MediaRecorder capture with its 120 s cap and 2 MiB guard,
+ * and the mic beside Send in the Prompt Builder): added in the feature
  * commit like HOME_DEMO_BUDGET — the controller, the bar and their
  * styles all ride the main bundle. The deterministic gate measures the
  * true delta.

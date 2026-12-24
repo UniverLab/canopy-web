@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Browser dictation for the mobile quick input and the Prompt Builder:
+// Browser dictation for the Prompt Builder on a phone:
 // tap-to-start / tap-to-stop audio capture through MediaRecorder, sent as
 // a `transcribe` frame over the existing E2E WebRTC DataChannel. The host
 // answers `transcribed{req,text}` from its own BYO STT; the text always
@@ -55,9 +55,8 @@ export function pickMime(): string | null {
 }
 
 /**
- * The single mic-visibility gate both the quick input and the Prompt
- * Builder share: an explicit host opt-in, never a guest, and a browser
- * that can actually capture.
+ * The single mic-visibility gate the Prompt Builder uses: an explicit host
+ * opt-in, never a guest, and a browser that can actually capture.
  */
 export function micVisible(stt: boolean, guest: boolean): boolean {
   return stt === true && !guest && mediaRecorderAvailable();

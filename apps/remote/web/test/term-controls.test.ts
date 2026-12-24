@@ -126,7 +126,7 @@ describe("term fullscreen button", () => {
     expect(onPaste).toHaveBeenCalledTimes(1);
   });
 
-  it("gives Quick input a distinct writing icon and names every tool", () => {
+  it("gives Quick prompts a distinct writing icon and names every tool", () => {
     cleanups.push(stubFullscreenEnabled(true), stubMatchMedia(false));
     const { root } = mount();
 

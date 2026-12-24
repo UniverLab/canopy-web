@@ -202,6 +202,8 @@ async function main(): Promise<void> {
       onSchedule: (draft, fireAt, req) => controller.sendPromptSchedule(draft, fireAt, req),
       onScheduledList: (req) => controller.sendScheduledList(req),
       onScheduledCancel: (scheduleId, req) => controller.sendScheduledCancel(scheduleId, req),
+      onQuickList: (req) => controller.sendQuickPromptsList(req),
+      onQuickPrompt: (name, req) => controller.sendQuickPrompt(name, req),
       onGraphsRequest: () => {
         graphs.requestList();
       },
