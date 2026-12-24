@@ -273,6 +273,17 @@ card with the reason.
 Download and Delete stay available for every file, and swiping or using
 the arrow keys steps through the files in the order shown.
 
+Deleting from the viewer's Delete button shows "Deleting…" until the
+computer answers. If the answer is an error, or nothing comes back within
+10 seconds, or the connection drops, the viewer stays on the same file, the
+button works again, and one line under the bar says why ("Couldn't delete
+NAME", "No answer from your computer. Try again.", or "Connection lost. Try
+again when it is back."). When the file is gone (the computer confirms the
+delete, or the file was removed elsewhere), the viewer closes and the list
+says so for four seconds: "Deleted NAME" if you tapped Delete on it, or
+"NAME is no longer available" otherwise. The viewer never moves to another
+file by itself. Names longer than the line are cut with an ellipsis.
+
 ## Watching graphs
 
 The home screen switches between three tabs — **Sessions**, **Graphs** and **Files** — and remembers the open one on the device across reloads. The Files tab shows the files page described below and carries the unseen-files count; when the host offers no files (guests never get any) the tab is hidden. Graphs lists

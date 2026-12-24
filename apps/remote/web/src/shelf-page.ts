@@ -10,6 +10,7 @@
 import type { ShelfItem } from "./protocol.js";
 import { previewKind } from "./preview.js";
 import { ShelfDeleteUi } from "./shelf-delete.js";
+import type { DeleteSource, ViewerCurrent } from "./shelf-delete.js";
 import {
   EAGER_PREVIEW_BYTES,
   SHELF_VIEW_KEY,
@@ -41,7 +42,7 @@ export interface ShelfPageOwner {
   unpin?: (fileId: string) => void;
   /** True for a file this device uploaded on this connection. */
   isYours: (item: ShelfItem) => boolean;
-  onDelete: ((item: ShelfItem) => void) | null;
+  onDelete: ((item: ShelfItem, source: DeleteSource) => void) | null;
   /** The upload button shows only while the host takes uploads. */
   uploadEnabled: () => boolean;
   startUploads: (files: File[], target: string | null) => void;
@@ -223,6 +224,27 @@ export class ShelfPage {
   deleteState(fileId: string, pending: boolean, error: string | null): void {
     this.deleteUi.setPending(fileId, pending, this.grid, this.viewer);
     this.deleteUi.showError(error);
+  }
+
+  /** What the viewer shows right now, for the delete controller's words. */
+  viewerCurrent(): ViewerCurrent | null {
+    return this.viewer?.current() ?? null;
+  }
+
+  /** A failed delete's error goes into the viewer, if it still shows that file. */
+  viewerError(fileId: string, text: string | null): void {
+    if (this.viewer?.current()?.fileId === fileId) {
+      this.viewer.setError(text);
+    }
+  }
+
+  closeViewer(): void {
+    this.viewer?.close();
+  }
+
+  /** A settled delete leaves its word in the list, for a few seconds. */
+  showNotice(text: string): void {
+    this.deleteUi.showNotice(text);
   }
 
   /** Flip the layout and remember it for the next mount. */
@@ -416,6 +438,7 @@ export class ShelfPage {
       },
     });
     this.viewer = viewer;
+    this.deleteUi.clearNotice();
     viewer.open(this.items, index, document.body);
   }
 }

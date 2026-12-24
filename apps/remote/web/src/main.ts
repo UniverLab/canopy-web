@@ -263,6 +263,10 @@ async function main(): Promise<void> {
     manager = next;
     next.onState((state) => {
       shell.setConnectionState(state);
+      if (state !== "connected") {
+        // A viewer delete still waiting for its answer fails at once.
+        shelf.connectionDropped();
+      }
       if (state === "connected") {
         // A fresh connect and a reconnect both land here: refresh the
         // catalog and the list, and the open session re-attaches for a

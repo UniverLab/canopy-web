@@ -504,12 +504,15 @@ describe("viewer pinned playback", () => {
       expect(pauseSpy).not.toHaveBeenCalled();
       expect(loadSpy).not.toHaveBeenCalled();
 
-      // A delete still moves the viewer, as today: the next file, then out.
-      shelf.handleRemoved("v");
-      expect(document.querySelector("#shelf-viewer")).not.toBeNull();
-      expect(document.querySelector<HTMLElement>("#shelf-count")?.textContent).toBe("1 / 1");
+      // A removal elsewhere leaves the viewer on the file it shows; the
+      // removal of the file on screen closes it, with a word in the list.
       shelf.handleRemoved("f2");
+      expect(document.querySelector("#shelf-viewer")).toBe(overlay);
+      expect(document.querySelector<HTMLElement>("#shelf-count")?.textContent).toBe("1 / 1");
+      expect(loadSpy).not.toHaveBeenCalled();
+      shelf.handleRemoved("v");
       expect(document.querySelector("#shelf-viewer")).toBeNull();
+      expect(document.querySelector("#shelf-delete-notice")?.textContent).toBe("clip.mp4 is no longer available");
 
       // A session gone after reconnect drops its stale shelf.
       shelf.handleList({ req: null, id: "s1", items: [clip()] });
@@ -1072,7 +1075,7 @@ describe("shelf delete", () => {
   const cellCross = (root: HTMLElement, fileId: string): HTMLButtonElement | null =>
     root.querySelector<HTMLButtonElement>(`.shelf-delete[data-file-id="${fileId}"]`);
 
-  it("deletes from the viewer button, removed on the push and not the ok", () => {
+  it("deletes from the viewer button, closing on the ok and removed on the push", () => {
     const { root, shelf, sent } = shellHarness();
     shelf.handleHello(["shelf"]);
     shelf.open(root);
@@ -1087,16 +1090,16 @@ describe("shelf delete", () => {
     expect(deleteReqs(sent)[0]?.file_id).toBe("f1");
     expect(button?.disabled).toBe(true);
 
-    // The ok re-enables the control but removes nothing: the host's push
-    // is the source of truth, and somebody else's ok is not this delete.
+    // The ok settles the file: the viewer closes and the list says so.
+    // The push still does the removing, and somebody else's ok is not this delete.
     expect(shelf.handleOk("r-unknown")).toBe(false);
     expect(shelf.handleOk(deleteReqs(sent)[0]?.req ?? "")).toBe(true);
-    expect(button?.disabled).toBe(false);
+    expect(document.querySelector("#shelf-viewer")).toBeNull();
+    expect(document.querySelector("#shelf-delete-notice")?.textContent).toBe("Deleted gradient.png");
     expect(root.querySelectorAll(".shelf-cell")).toHaveLength(1);
 
     shelf.handleRemoved("f1");
     expect(root.querySelectorAll(".shelf-cell")).toHaveLength(0);
-    // Its last file gone, the viewer closes with the sheet behind it.
     expect(document.querySelector("#shelf-viewer")).toBeNull();
   });
 

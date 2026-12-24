@@ -17,9 +17,11 @@ import type { ShelfItem } from "./protocol.js";
 import { icon } from "./icons-dom.js";
 import { formatBytes, previewKind } from "./preview.js";
 import type { PreviewKind } from "./preview.js";
-import { createViewerDelete, metaLine } from "./shelf-delete.js";
+import { createViewerDelete, deleteLabel, metaLine } from "./shelf-delete.js";
+import type { DeleteSource } from "./shelf-delete.js";
 import { renderMarkdown } from "./shelf-markdown.js";
 import type { PdfReader } from "./shelf-pdf.js";
+import { ViewerDeleteLines, paintViewerDelete } from "./shelf-viewer-delete.js";
 
 const MIN_ZOOM = 1;
 const MAX_ZOOM = 6;
@@ -33,7 +35,7 @@ interface ViewerDeps {
   pin: (fileId: string) => void;
   unpin: (fileId: string) => void;
   onClose: () => void;
-  onDelete: ((item: ShelfItem) => void) | null;
+  onDelete: ((item: ShelfItem, source: DeleteSource) => void) | null;
   isDeletePending: (fileId: string) => boolean;
 }
 
@@ -63,6 +65,9 @@ export class ShelfViewer {
   private counter: HTMLElement | null = null;
   private link: HTMLAnchorElement | null = null;
   private deleteBtn: HTMLButtonElement | null = null;
+  private lines: ViewerDeleteLines | null = null;
+  /** Files Delete was tapped on since this viewer opened. */
+  private tapped = new Set<string>();
   private prev: HTMLButtonElement | null = null;
   private next: HTMLButtonElement | null = null;
   private items: ShelfItem[] = [];
@@ -91,6 +96,7 @@ export class ShelfViewer {
   open(items: ShelfItem[], index: number, parent: HTMLElement): void {
     this.items = items;
     this.index = index;
+    this.tapped.clear();
     this.lastFocus = document.activeElement;
 
     const overlay = document.createElement("div");
@@ -188,9 +194,11 @@ export class ShelfViewer {
     close.setAttribute("aria-label", "Close");
     close.innerHTML = icon("x");
     bar.append(prev, captionBlock, counter, next, link, close);
-    this.deleteBtn = createViewerDelete(bar, close, () => this.items[this.index], this.deps.onDelete);
+    const onTap = this.deps.onDelete ? (item: ShelfItem) => this.tapDelete(item) : null;
+    this.deleteBtn = createViewerDelete(bar, close, () => this.items[this.index], onTap);
 
     overlay.append(stage, bar);
+    this.lines = new ViewerDeleteLines(overlay, bar);
     parent.append(overlay);
 
     this.overlay = overlay;
@@ -253,6 +261,8 @@ export class ShelfViewer {
     this.counter = null;
     this.link = null;
     this.deleteBtn = null;
+    this.lines = null;
+    this.tapped.clear();
     this.prev = null;
     this.next = null;
     this.pointers.clear();
@@ -270,23 +280,50 @@ export class ShelfViewer {
       return;
     }
     this.index = (this.index + delta + this.items.length) % this.items.length;
+    this.lines?.setError(null);
     this.scale = 1;
     this.tx = 0;
     this.ty = 0;
     this.render();
   }
 
-  /** The shelf changed under the viewer: keep the same file when it can. */
+  /** The shelf changed: the same file stays (no render), or the viewer closes. */
   setItems(items: ShelfItem[]): void {
     if (items.length === 0) {
       this.close();
       return;
     }
     const current = this.items[this.index]?.file_id ?? "";
-    this.items = items;
     const found = items.findIndex((item) => item.file_id === current);
-    this.index = found >= 0 ? found : Math.min(this.index, items.length - 1);
-    this.render();
+    if (found < 0) {
+      // The file is gone: never the neighbour. Removals settle first, so
+      // this silent close is for a list that dropped the file some other way.
+      this.close();
+      return;
+    }
+    this.items = items;
+    this.index = found;
+    // No render for the same file, so a playing video keeps playing.
+    const item = items[found];
+    if (item) this.renderChrome(item, this.deps.blobUrl(item.file_id));
+  }
+
+  current(): { fileId: string; tapped: boolean; label: string } | null {
+    const item = this.items[this.index];
+    if (!this.overlay || !item) {
+      return null;
+    }
+    return { fileId: item.file_id, tapped: this.tapped.has(item.file_id), label: deleteLabel(item) };
+  }
+
+  setError(text: string | null): void {
+    this.lines?.setError(text);
+  }
+
+  private tapDelete(item: ShelfItem): void {
+    this.tapped.add(item.file_id);
+    this.lines?.setError(null);
+    this.deps.onDelete?.(item, "viewer");
   }
 
   /** A blob arrived: show it if the viewer is on that file. */
@@ -297,8 +334,8 @@ export class ShelfViewer {
   }
 
   setDeletePending(fileId: string, pending: boolean): void {
-    if (this.deleteBtn && this.items[this.index]?.file_id === fileId) {
-      this.deleteBtn.disabled = pending;
+    if (this.items[this.index]?.file_id === fileId) {
+      paintViewerDelete(this.deleteBtn, pending);
     }
   }
 
@@ -493,9 +530,7 @@ export class ShelfViewer {
         this.link.download = item.name;
       }
     }
-    if (this.deleteBtn) {
-      this.deleteBtn.disabled = this.deps.isDeletePending(item.file_id);
-    }
+    paintViewerDelete(this.deleteBtn, this.deps.isDeletePending(item.file_id));
     const many = this.items.length > 1;
     if (this.prev) {
       this.prev.hidden = !many;

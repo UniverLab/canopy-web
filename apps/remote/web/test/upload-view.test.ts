@@ -12,6 +12,7 @@ function stubShelf(overrides: Partial<ShelfHandle> = {}): ShelfHandle & { starte
     isOpen: () => false,
     open: () => {},
     openPick: () => {},
+    connectionDropped: () => {},
     close: () => {},
     mountPage: () => {},
     closePage: () => {},
