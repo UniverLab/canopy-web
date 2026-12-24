@@ -152,12 +152,23 @@ export function touchWheelDelta(terminalPx: number, scale: number): number {
   return terminalPx / scale;
 }
 
-// Fling: lifting a vertical drag faster than 0.3 px/ms (over its last 100 ms)
-// keeps scrolling with a 0.95 decay per frame until under 0.05 px/ms.
+// Fling: lifting a vertical drag faster than FLING_START_PX_PER_MS (over its
+// last FLING_WINDOW_MS) keeps scrolling. The momentum is a decay in time, not
+// per frame: its distance is speed × FLING_TIME_CONSTANT_MS, the same at any
+// refresh rate. It stops for good under FLING_STOP_PX_PER_MS.
 export const FLING_WINDOW_MS = 100;
 export const FLING_START_PX_PER_MS = 0.3;
-export const FLING_DECAY = 0.95;
 export const FLING_STOP_PX_PER_MS = 0.05;
+export const FLING_TIME_CONSTANT_MS = 360;
+// A new flick in the same direction keeps at most this share of the speed
+// still moving, so a second flick adds up to 1.5 times its own speed.
+export const FLING_CARRY_MAX = 0.5;
+// The fastest momentum a flick may start with, in px/ms.
+export const FLING_MAX_PX_PER_MS = 6;
+
+// The alternate buffer's touch steps: one wheel step per this many rows of
+// finger travel (programs usually move about three lines per step).
+export const TOUCH_ALT_ROWS_PER_STEP = 2;
 
 export interface FlingSample {
   y: number; // Finger clientY in CSS px.
@@ -178,10 +189,6 @@ export function flingVelocity(samples: readonly FlingSample[]): number {
     return 0;
   }
   return (end.y - start.y) / dt;
-}
-
-export function decayFlingVelocity(velocity: number): number {
-  return velocity * FLING_DECAY;
 }
 
 export function shouldStartFling(velocity: number): boolean {

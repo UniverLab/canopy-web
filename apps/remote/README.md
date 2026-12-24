@@ -134,6 +134,28 @@ Guests never send a size: they follow the host's with no resize buttons.
 While following output, resizing, reconnecting, or opening and closing
 the phone keyboard keeps the terminal's last row in view.
 
+**Scrolling** a session with one finger: in the shell's history a drag moves
+one row for each row the finger travels, and a quick flick keeps moving with
+momentum that slows smoothly to a stop; the momentum depends on the finger's
+speed, not on the screen's refresh rate, and a touch stops it at once. In a
+fullscreen app (the alternate buffer) a drag sends one wheel step for about
+every two rows of travel, so a program that moves about three lines per step
+keeps up with the finger without flying past it. A new flick in the same
+direction while the view is still moving adds a little speed to the new one.
+Steps are sent once per drawn frame, so a long flick never floods the
+connection, and keys you type are never held behind them. Horizontal swipes
+between panes, text selection, two-finger gestures and the mouse wheel on a
+computer work as before.
+
+**Latest** (the round button at the bottom-right of the terminal) returns to
+the newest output. On the shell it shows whenever the view is not at the end.
+In a fullscreen app it shows once you have scrolled up more steps than down
+since the last time you were at the end; a tap sends the steps back down and
+hides it. Typing text into the session, leaving the fullscreen app or switching
+session also clears the count, so the button hides.
+The button sits above the last row, where you type, and is at least 44 px
+across.
+
 The **Prompt Builder** is one composer: a multiline text field, a Raw
 toggle and a single Send button. Send opens a small choice of Send now or
 Schedule; scheduling shows the date field above the buttons with no
@@ -214,11 +236,11 @@ and `?resume=error` refuses the request.
 ## Files
 
 The **Files** tab lists the host's and every session's files as one
-union oldest first, like a chat — on the home screen beside Sessions
+union, newest first by default — on the home screen beside Sessions
 and Graphs, and inside a session as the third pane. Terminal sessions
 contribute none of their files to the union. New arrivals badge the
 Files tab until it is shown, which clears the badge. A List/Mosaic switch above the grid
-changes the layout and the choice is remembered on the device. An **Upload** button above the grid sends files to the host — or to the open session from its Files pane — on hosts that speak `shelf_upload`. Small
+changes the layout and the choice is remembered on the device. A **Newest first** / **Oldest first** button beside it shows the order in use and switches it; switching goes back to the top of the list without downloading anything again. The order is remembered on the device, and a file that arrives keeps the place you are reading. An **Upload** button above the grid sends files to the host — or to the open session from its Files pane — on hosts that speak `shelf_upload`. Small
 files (256 KiB or less) are fetched ahead so their previews are local;
 larger images load as their cells come into view, and other larger files
 download when opened or when Download is tapped. A reconnect re-asks for
@@ -242,7 +264,7 @@ pinch and double-tap zoom, and scrolling to move around a zoomed page
 or a PDF that is damaged or needs a password, falls back to a download
 card with the reason.
 Download and Delete stay available for every file, and swiping or using
-the arrow keys steps through the files in list order.
+the arrow keys steps through the files in the order shown.
 
 ## Watching graphs
 

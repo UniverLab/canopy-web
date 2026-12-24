@@ -682,7 +682,9 @@ describe("the latest button", () => {
     expect(latestHidden(true, false, 0)).toBe(true);
     expect(latestHidden(false, false, 0)).toBe(false);
     expect(latestHidden(false, false, 300)).toBe(false);
+    // Alternate: shown only while steps up are pending (the count, not the pane).
     expect(latestHidden(false, true, 0)).toBe(true);
     expect(latestHidden(false, true, 1)).toBe(false);
+    expect(latestHidden(true, true, 3)).toBe(false);
   });
 });

@@ -86,6 +86,7 @@
 .shelf-page .shelf-toolbar {
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 0.5rem;
 }
 
@@ -106,4 +107,22 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
+}
+
+/* The order button and the layout switch share one row at the right. */
+.shelf-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  justify-content: flex-end;
+}
+
+.shelf-order-toggle {
+  min-height: 2.75rem;
+  padding: 0.3rem 0.8rem;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
 }

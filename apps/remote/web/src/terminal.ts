@@ -26,6 +26,7 @@
 // resized to it and always width-fitted, so the columns fill the panel at
 // every size.
 
+import { AltScroll } from "./terminal-alt-scroll.js";
 import { openPhoneKeyboard } from "./phone-keyboard.js";
 import { BracketedPasteTracker } from "./terminal-bracketed.js";
 import { terminalFontGate } from "./terminal-font.js";
@@ -34,20 +35,20 @@ import {
   classifyTouchGesture,
   computeFitScale,
   computeOwnedSize,
-  decayFlingVelocity,
   flingVelocity,
-  shouldContinueFling,
   shouldStartFling,
   splitTouchScroll,
-  touchWheelDelta,
 } from "./terminal-geometry.js";
+import { Fling } from "./terminal-fling.js";
 import type { FlingSample, TermSize, TouchGestureKind } from "./terminal-geometry.js";
 
 // Re-exported from the split modules so the terminal keeps one import.
 export {
-  FLING_DECAY,
+  FLING_CARRY_MAX,
+  FLING_MAX_PX_PER_MS,
   FLING_START_PX_PER_MS,
   FLING_STOP_PX_PER_MS,
+  FLING_TIME_CONSTANT_MS,
   FLING_WINDOW_MS,
   MIN_GLYPH_PX,
   OWNED_HARD_MAX_COLS,
@@ -56,12 +57,12 @@ export {
   OWNED_MIN_COLS,
   OWNED_MIN_ROWS,
   RESIZE_STEP_COLS,
+  TOUCH_ALT_ROWS_PER_STEP,
   TOUCH_GESTURE_PX,
   classifyTouchGesture,
   computeFitScale,
   computeMinScale,
   computeOwnedSize,
-  decayFlingVelocity,
   fitFloor,
   flingVelocity,
   setOwnedWidth,
@@ -107,6 +108,8 @@ export class TerminalView {
   private alternate = false;
   /** Fractional history rows carried between touch steps. */
   private touchLineRemainder = 0;
+  private readonly fling = new Fling();
+  private readonly altScroll: AltScroll;
   private readonly pasteMode = new BracketedPasteTracker();
   private stopObserving: (() => void) | null = null;
   private paneClick: { parent: HTMLElement; handler: () => void } | null = null;
@@ -125,6 +128,10 @@ export class TerminalView {
   constructor(factory: TerminalFactory, callbacks: TerminalViewCallbacks) {
     this.factory = factory;
     this.callbacks = callbacks;
+    this.altScroll = new AltScroll(
+      () => this.host?.querySelector(".xterm") ?? null,
+      (pending) => this.callbacks.onFollowChange?.({ following: !pending }),
+    );
   }
 
   // The scaffold: .term-pane (sizes and scrolls) > .term-fit (width
@@ -372,13 +379,16 @@ export class TerminalView {
     return { cols: this.cols, rows: this.rows };
   }
 
+  /** Steps up still pending in the alternate buffer (the latest button's count). */
+  get pendingUpSteps(): number {
+    return this.altScroll.pendingUp;
+  }
+
   scrollToLatest(): void {
-    // Fullscreen has no tail to follow: latest re-shows the frame top and
-    // follow stays off until the app exits back to the shell.
+    // Fullscreen has no tail to follow: latest sends the pending steps back
+    // down, and follow stays off until the app exits back to the shell.
     if (this.alternate) {
-      if (this.pane) {
-        this.pane.scrollTop = 0;
-      }
+      this.altScroll.latest();
       this.setFollowing(false);
       return;
     }
@@ -422,6 +432,9 @@ export class TerminalView {
     fit.dataset.buffer = this.alternate ? "alternate" : "normal";
     fit.dataset.rowHeight = `${rowHeight}`;
     this.pane?.style.setProperty("--term-visual-h", `${naturalHeight * scale}px`);
+    // The latest button sits beside the pane in the stage: it lifts above the
+    // last row (where the person types) by one row's scaled height.
+    this.pane?.parentElement?.style.setProperty("--term-row-px", `${rowHeight * scale}px`);
     // A stale horizontal scroll would clip the line start after the scale
     // shrinks (open, resize): anchor the pane at the left edge so
     // the line start is always visible. Panning right stays the user's own
@@ -454,6 +467,7 @@ export class TerminalView {
     this.generation += 1;
     this.settleReady();
     this.stopFling();
+    this.altScroll.reset();
     this.stopObserving?.();
     this.stopObserving = null;
     if (this.paneClick) {
@@ -488,7 +502,10 @@ export class TerminalView {
     // The grid as it stands now: a resize behind the font gate counts.
     const handle = this.factory(host, this.cols, this.rows);
     this.handle = handle;
-    handle.onUserInput((text) => this.callbacks.onUserInput(text));
+    handle.onUserInput((text) => {
+      this.altScroll.handleInput(text);
+      this.callbacks.onUserInput(text);
+    });
     handle.onScroll(() => this.refreshFollow());
     handle.onSelectionChange(() => this.emitSelectionChange());
     // Wheel and touch scrolling never fire onScroll (xterm suppresses it on
@@ -534,6 +551,7 @@ export class TerminalView {
     if (alternate) {
       this.setFollowing(false);
     } else {
+      this.altScroll.clear();
       this.refreshFollow();
     }
     this.refit();
@@ -633,6 +651,7 @@ export class TerminalView {
     }
     this.touchGesture = null;
     if (ev.touches.length !== 0 || !gesture || gesture.kind !== "vertical") {
+      this.fling.clear();
       return;
     }
     // A tap and a horizontal drag never fling; a fast vertical tail does.
@@ -640,12 +659,15 @@ export class TerminalView {
     const samples = lifted ? [...gesture.samples, { y: lifted.clientY, t: ev.timeStamp }] : gesture.samples;
     const velocity = flingVelocity(samples);
     if (shouldStartFling(velocity)) {
-      this.startFling(velocity, gesture.clientX, gesture.clientY);
+      this.startFling(velocity, gesture.clientX, gesture.clientY, ev.timeStamp);
+    } else {
+      this.fling.clear();
     }
   }
 
   private onTouchCancel(): void {
     this.touchGesture = null;
+    this.fling.clear();
   }
 
   private beginGesture(touch: Touch, timeStamp: number): void {
@@ -685,28 +707,13 @@ export class TerminalView {
       this.scrollHistoryBy(terminalPx);
       return;
     }
-    const target = this.host?.querySelector(".xterm");
-    if (!target) {
-      return;
-    }
-    target.dispatchEvent(
-      new WheelEvent("wheel", {
-        deltaMode: WheelEvent.DOM_DELTA_PIXEL,
-        deltaX: 0,
-        deltaY: touchWheelDelta(terminalPx, this.currentScale()),
-        clientX,
-        clientY,
-        bubbles: true,
-        cancelable: true,
-      }),
-    );
+    this.altScroll.scrollBy(terminalPx, this.touchRowPx(), clientX, clientY);
   }
 
   // Finger-space px to whole rows: the remainder carries over so slow drags
   // still move the history. Negative px (finger down) scrolls up.
   private scrollHistoryBy(px: number): void {
-    const rowHeight = Number(this.fit?.dataset.rowHeight);
-    const rowPx = rowHeight > 0 ? rowHeight * this.currentScale() : 0;
+    const rowPx = this.touchRowPx();
     if (!(rowPx > 0)) {
       return;
     }
@@ -719,42 +726,38 @@ export class TerminalView {
     this.handle?.scrollLines?.(lines);
   }
 
+  // One row on screen: the unscaled row height times the fitted scale.
+  private touchRowPx(): number {
+    const rowHeight = Number(this.fit?.dataset.rowHeight);
+    return rowHeight > 0 ? rowHeight * this.currentScale() : 0;
+  }
+
   private currentScale(): number {
     const scale = Number(this.fit?.dataset.scale);
     return scale > 0 ? scale : 1;
   }
 
-  private startFling(velocity: number, clientX: number, clientY: number): void {
+  // The momentum after a lifted flick: the fling model integrates its decay
+  // over the frame times, and each frame's distance moves the view.
+  private startFling(velocity: number, clientX: number, clientY: number, now: number): void {
     this.stopFling();
     if (typeof globalThis.requestAnimationFrame !== "function") {
       return;
     }
-    let speed = velocity;
-    let previous = -1;
-    const step = (now: number): void => {
-      if (this.flingFrame === null) {
-        return;
+    this.fling.start(velocity, now);
+    const step = (time: number): void => {
+      const distance = this.fling.tick(time);
+      if (distance !== 0) {
+        this.applyTouchScroll(distance, clientX, clientY);
       }
-      if (previous < 0) {
-        previous = now;
-      } else {
-        const dt = now - previous;
-        previous = now;
-        if (dt > 0) {
-          this.applyTouchScroll(speed * dt, clientX, clientY);
-        }
-      }
-      speed = decayFlingVelocity(speed);
-      if (!shouldContinueFling(speed)) {
-        this.flingFrame = null;
-        return;
-      }
-      this.flingFrame = globalThis.requestAnimationFrame(step);
+      this.flingFrame = this.fling.active ? globalThis.requestAnimationFrame(step) : null;
     };
     this.flingFrame = globalThis.requestAnimationFrame(step);
   }
 
+  // A touch stops the momentum at once; its speed stays for a carry.
   private stopFling(): void {
+    this.fling.halt();
     if (this.flingFrame !== null) {
       globalThis.cancelAnimationFrame(this.flingFrame);
       this.flingFrame = null;

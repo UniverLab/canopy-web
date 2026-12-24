@@ -11,6 +11,15 @@ import type { ShelfItem } from "./protocol.js";
 import { Sheet } from "./sheet.js";
 import { extensionLabel, previewKind } from "./preview.js";
 import { ShelfDeleteUi, createCellDelete, metaLine } from "./shelf-delete.js";
+import { captureAnchor, restoreAnchor, scrollerOf } from "./shelf-anchor.js";
+import {
+  buildOrderButton,
+  orderShelfItems,
+  saveShelfOrder,
+  storedShelfOrder,
+  syncOrderButton,
+} from "./shelf-order.js";
+import type { ShelfOrder } from "./shelf-order.js";
 import { ShelfViewer } from "./shelf-viewer.js";
 
 export interface SheetOwner {
@@ -65,14 +74,13 @@ export function storedViewMode(): ShelfViewMode {
   }
 }
 
-/** One direction of the transfer, with its own heading, oldest first. */
+/** One direction of the transfer, with its own heading, in the order given. */
 export function buildShelfSection(
   owner: ShelfGridOwner,
   title: string | null,
   items: ShelfItem[],
   hooks: ShelfCellHooks,
 ): HTMLElement {
-  const ordered = [...items].sort((a, b) => a.created_at - b.created_at);
   const section = document.createElement("section");
   section.className = title === null ? "shelf-section shelf-pick" : "shelf-section";
   const heading = document.createElement("h3");
@@ -81,7 +89,7 @@ export function buildShelfSection(
   const grid = document.createElement("div");
   grid.className = "shelf-grid";
   const pick = title === null;
-  for (const item of ordered) {
+  for (const item of items) {
     grid.append(buildShelfCell(owner, item, pick, hooks));
   }
   section.append(...(title === null ? [] : [heading]), grid);
@@ -202,6 +210,10 @@ export class ShelfSheet {
   private pick: ((item: ShelfItem) => void) | null = null;
   private viewMode: ShelfViewMode = "mosaic";
   private viewToggle: HTMLButtonElement | null = null;
+  private order: ShelfOrder = "newest";
+  private orderButton: HTMLButtonElement | null = null;
+  /** The shelf as the store lists it; `items` is this in display order. */
+  private source: ShelfItem[] = [];
 
   constructor(owner: SheetOwner) {
     this.owner = owner;
@@ -215,16 +227,23 @@ export class ShelfSheet {
     this.closeSheet();
     this.pick = pick;
     this.viewMode = storedViewMode();
+    this.order = storedShelfOrder();
     this.sheetFocus = document.activeElement;
     const sheet = new Sheet({ kind: "shelf", title: "Shelf" }, () => this.onSheetClose());
     const body = sheet.mount(parent);
     const toolbar = document.createElement("div");
     toolbar.className = "shelf-toolbar";
+    const controls = document.createElement("div");
+    controls.className = "shelf-controls";
+    const order = buildOrderButton();
+    order.addEventListener("click", () => this.toggleOrder());
     const toggle = document.createElement("button");
     toggle.type = "button";
     toggle.className = "shelf-view-toggle";
     toggle.addEventListener("click", () => this.toggleView());
-    toolbar.append(toggle);
+    controls.append(order, toggle);
+    toolbar.append(controls);
+    this.orderButton = order;
     this.viewToggle = toggle;
     const empty = document.createElement("p");
     empty.className = "empty shelf-empty";
@@ -233,15 +252,17 @@ export class ShelfSheet {
     grid.className = "shelf-sections";
     body.append(toolbar, empty, grid);
     this.syncToggle();
+    this.syncOrder();
     this.deleteUi.mount(body, grid);
     this.sheet = sheet;
     this.empty = empty;
     this.grid = grid;
-    this.items = this.owner.items();
+    this.source = this.owner.items();
+    this.items = orderShelfItems(this.source, this.order);
     this.render();
-    // The list reads oldest first: opening always shows the newest file.
+    // Opening always shows the top of the chosen order: the newest file by default.
     if (this.grid) {
-      this.grid.scrollTop = this.grid.scrollHeight;
+      scrollerOf(this.grid).scrollTop = 0;
     }
     document.addEventListener("keydown", this.onKeydown);
     this.ticker = globalThis.setInterval(() => this.render(), 15000);
@@ -259,7 +280,8 @@ export class ShelfSheet {
 
   /** A store change: the grid follows the list, badge or not. */
   refresh(items: ShelfItem[]): void {
-    this.items = items;
+    this.source = items;
+    this.items = orderShelfItems(items, this.order);
     if (this.isOpen) {
       this.render();
     }
@@ -314,6 +336,24 @@ export class ShelfSheet {
     this.render();
   }
 
+  /** Flip the order, remember it, and go back to the top of the new list. */
+  private toggleOrder(): void {
+    this.order = this.order === "newest" ? "oldest" : "newest";
+    saveShelfOrder(this.order);
+    this.items = orderShelfItems(this.source, this.order);
+    if (this.grid) {
+      scrollerOf(this.grid).scrollTop = 0;
+    }
+    this.syncOrder();
+    this.render();
+  }
+
+  private syncOrder(): void {
+    if (this.orderButton) {
+      syncOrderButton(this.orderButton, this.order);
+    }
+  }
+
   private syncToggle(): void {
     const toggle = this.viewToggle;
     if (!toggle) {
@@ -328,6 +368,7 @@ export class ShelfSheet {
   private closeSheet(): void {
     const wasOpen = this.sheet !== null;
     this.viewToggle = null;
+    this.orderButton = null;
     document.removeEventListener("keydown", this.onKeydown);
     if (this.ticker !== null) {
       globalThis.clearInterval(this.ticker);
@@ -393,10 +434,14 @@ export class ShelfSheet {
     if (this.empty) {
       this.empty.hidden = this.items.length > 0;
     }
+    // A rebuild keeps the cell in view where it was, unless at the top.
+    const scroller = scrollerOf(grid);
+    const anchor = captureAnchor(scroller, grid);
     grid.replaceChildren();
     this.observer?.disconnect();
     this.observer = null;
     grid.append(...renderShelfSections(this.gridOwner(), this.items, this.pick !== null, this.cellHooks()));
+    restoreAnchor(scroller, grid, anchor);
     this.viewer?.setItems(this.items);
     this.observe();
     // Small files come down before anybody taps them, so the preview is
