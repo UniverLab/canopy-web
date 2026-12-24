@@ -14,6 +14,16 @@ import type { GraphStore } from "./graph-store.js";
 import { parseHostMetrics } from "./metrics.js";
 import type { MetricsStore } from "./metrics-store.js";
 import {
+  parseNotificationPage,
+  parseNotificationPush,
+  parseNotificationsState,
+} from "./notification-protocol.js";
+import type {
+  NotificationPage,
+  NotificationPush,
+  NotificationsState,
+} from "./notification-protocol.js";
+import {
   parseCatalog,
   parseComposed,
   parseError,
@@ -42,6 +52,8 @@ import {
   parseTranscribed,
 } from "./protocol.js";
 import type { ResumableSession, ScheduledItem } from "./protocol.js";
+import { parseQuickPrompts } from "./protocol-quick.js";
+import type { QuickPrompt } from "./protocol-quick.js";
 import type { SessionController } from "./session.js";
 import type { ShelfFrames } from "./shelf-controller.js";
 import type { SessionStore } from "./sessions.js";
@@ -66,6 +78,7 @@ export interface RouterShell {
   sheetTranscribed?: (req: string, text: string) => void;
   sheetScheduled: (req: string, item: ScheduledItem) => void;
   sheetScheduledList: (req: string, items: ScheduledItem[]) => void;
+  sheetQuickPrompts?: (req: string, items: QuickPrompt[]) => void;
   sheetOk: (req: string) => void;
   sheetError: (message: string, req: string | null, code: string) => void;
   /** The open session was removed on the host; absent on the guest view. */
@@ -88,6 +101,21 @@ export interface RouterShell {
   graphControlOk?: (req: string) => boolean;
   /** A graph_control error; true when the graph route consumed it. */
   graphControlError?: (req: string | null, message: string) => boolean;
+}
+
+/**
+ * The notification centre's slice of the frame flow. Created only for the
+ * owner (the host refuses guests on its own); absent elsewhere.
+ */
+export interface NotificationFrames {
+  /** The greeting: a host without "notifications" keeps the centre cold. */
+  handleHello: (features: string[]) => void;
+  /** A notifications page answering a list request. */
+  handlePage: (page: NotificationPage) => void;
+  /** A notification raised or read on the host. */
+  handlePush: (push: NotificationPush) => void;
+  /** Rows read on the host, one or all. */
+  handleState: (state: NotificationsState) => void;
 }
 
 /** The push controller's slice of the frame flow; absent without a host. */
@@ -113,12 +141,14 @@ export interface FrameRouterDeps {
   metrics?: MetricsStore;
   /** The push control; absent in tests that do not exercise it. */
   push?: PushFrames;
+  /** The notification centre; absent on the guest view and in most tests. */
+  notifications?: NotificationFrames;
   /** A denied guest attach; absent outside the guest view. */
   onForbidden?: (id: string | null) => void;
 }
 
 export function createFrameRouter(deps: FrameRouterDeps): FrameRouter {
-  const { store, controller, shell, catalog, shelf, graphs, metrics, push, onForbidden } = deps;
+  const { store, controller, shell, catalog, shelf, graphs, metrics, push, notifications, onForbidden } = deps;
 
   function handleSnapshot(snapshot: JoinedSnapshot): void {
     shell.ensureTerminal(snapshot.id, snapshot.cols, snapshot.rows);
@@ -166,6 +196,23 @@ export function createFrameRouter(deps: FrameRouterDeps): FrameRouter {
           at: notify.at,
         });
       }
+      return;
+    }
+    // The notification centre: a page, a live notification and a read
+    // change. Each is additive; a host without the feature sends none.
+    const notePage = parseNotificationPage(frame);
+    if (notePage !== null) {
+      notifications?.handlePage(notePage);
+      return;
+    }
+    const notePush = parseNotificationPush(frame);
+    if (notePush !== null) {
+      notifications?.handlePush(notePush);
+      return;
+    }
+    const noteState = parseNotificationsState(frame);
+    if (noteState !== null) {
+      notifications?.handleState(noteState);
       return;
     }
     const out = parseOut(frame);
@@ -239,6 +286,11 @@ export function createFrameRouter(deps: FrameRouterDeps): FrameRouter {
       shell.sheetScheduledList(scheduledList.req, scheduledList.items);
       return;
     }
+    const quickPrompts = parseQuickPrompts(frame);
+    if (quickPrompts) {
+      shell.sheetQuickPrompts?.(quickPrompts.req, quickPrompts.items);
+      return;
+    }
     // The shelf half of v1: hello gates the whole feature, the rest is
     // list/push/removal/file-part. Every parser here is additive, so a
     // host that sends none of them changes nothing.
@@ -252,6 +304,7 @@ export function createFrameRouter(deps: FrameRouterDeps): FrameRouter {
       shell.resumeHello?.(hello.features);
       shell.dirHello?.(hello.features);
       shell.pushHello?.(hello.features);
+      notifications?.handleHello(hello.features);
       return;
     }
     // The New dialog's Resume pane: the host's recorded conversations.

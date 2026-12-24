@@ -13,11 +13,14 @@ async function frameTypes(page: Page): Promise<string[]> {
   return page.evaluate(() => (window.__fake.sent() as { t?: string }[]).map((frame) => frame.t ?? ""));
 }
 
-async function lastInput(page: Page): Promise<string> {
+/** Every non-empty input frame the page sent, decoded, in order. */
+async function typedInputs(page: Page): Promise<string[]> {
   return page.evaluate(() => {
     const frames = window.__fake.sent() as { t?: string; data?: string }[];
-    const input = [...frames].reverse().find((frame) => frame.t === "input");
-    return input?.data === undefined ? "" : atob(input.data);
+    return frames
+      .filter((frame) => frame.t === "input" && frame.data !== undefined)
+      .map((frame) => atob(frame.data ?? ""))
+      .filter((text) => text !== "");
   });
 }
 
@@ -99,37 +102,44 @@ test("refuses a 25 MiB upload before any data flows", async ({ page }) => {
   expect(parts).toBe(0);
 });
 
-test("picks a shelved file and types its Attachment chip with no upload", async ({ page }) => {
+test("attaches a shelved file from its Files viewer and types its Attachment chip with no upload", async ({
+  page,
+}) => {
   await openSession(page);
-  await expect(page.locator("#term-attach-shelf")).toBeVisible();
+  await expect(page.locator("#term-attach-shelf")).toHaveCount(0);
 
   await page.evaluate(() => window.__fake.clearSent());
-  await page.locator("#term-attach-shelf").click();
-  const sheet = page.locator('[data-sheet="shelf"]');
-  await expect(sheet).toBeVisible();
+  await page.locator("#pane-tab-files").click();
+  await page.locator('#files-pane .shelf-cell[title="host-mark.png"]').click();
+  const attach = page.locator("#shelf-viewer #shelf-attach");
+  await expect(attach).toHaveText("Attach to session");
+  await attach.click();
 
-  // The union is one flat list, newest first. The host's push lands two
-  // seconds after attach; once it is here, the whole order is stable.
-  // The picker sheet carries its own grid over the hidden Files page.
-  await expect(page.locator('[data-sheet="shelf"] .shelf-cell[title="pushed.png"]')).toHaveCount(1);
-  const titles = await page
-    .locator('[data-sheet="shelf"] .shelf-cell')
-    .evaluateAll((cells) => cells.map((cell) => cell.getAttribute("title")));
-  expect(titles).toEqual([
-    "pushed.png",
-    "gradient.png",
-    "layout.svg",
-    "capture.jpg",
-    "host-mark.png",
-  ]);
-  // The picker attaches on metadata and starts no upload: the Files
-  // page behind it may still fetch previews, so only put frames matter.
+  // The viewer closes, the session pane shows, and the reference is typed
+  // with no newline: nothing is submitted and no upload starts.
+  await expect(page.locator("#shelf-viewer")).toHaveCount(0);
+  await expect(page.locator("#session-pane")).toBeVisible();
+  await expect.poll(() => typedInputs(page)).toContain("Attachment: /home/u/shelf/host-mark.png");
+  // Typed once, with no newline: nothing is submitted.
+  expect(await typedInputs(page)).toEqual(["Attachment: /home/u/shelf/host-mark.png"]);
   expect((await frameTypes(page)).filter((type) => type.startsWith("shelf_put"))).toEqual([]);
+});
 
-  await page.locator('[data-sheet="shelf"] .shelf-cell[title="host-mark.png"]').click();
-  await expect(sheet).toHaveCount(0);
-  await expect.poll(() => lastInput(page)).toBe("Attachment: /home/u/shelf/host-mark.png");
-  expect((await frameTypes(page)).filter((type) => type.startsWith("shelf_put"))).toEqual([]);
+test("at 360 px the toolbar keeps only the paperclip and the viewer offers Attach to session", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await openSession(page);
+  await expect(page.locator("#term-attach")).toBeVisible();
+  await expect(page.locator("#term-attach-shelf")).toHaveCount(0);
+
+  await page.locator("#pane-tab-files").click();
+  await page.locator('#files-pane .shelf-cell[title="host-mark.png"]').click();
+  const download = page.locator("#shelf-viewer #shelf-download");
+  const attach = page.locator("#shelf-viewer #shelf-attach");
+  await expect(attach).toBeVisible();
+  // At 360 px the bar may wrap, so the check is the order in the bar:
+  // Attach is the element right after Download.
+  const nextId = await download.evaluate((el) => el.nextElementSibling?.id ?? "");
+  expect(nextId).toBe("shelf-attach");
 });
 
 test("a guest without upload sees the forbidden message", async ({ page }) => {

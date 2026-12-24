@@ -105,6 +105,8 @@ dist
 *.html
 !apps/remote/web/index.html
 !apps/remote/web/fake.html
+# The running-page loader served at /run/ (shelf-viewer-run.ts).
+!apps/remote/web/public/run/index.html
 test-results/
 playwright-report/
 *.js

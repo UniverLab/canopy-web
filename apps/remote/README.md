@@ -51,6 +51,12 @@ at the bottom-left only after five seconds of waiting, and at once while a
 retry is under way. With reduced motion the honeycomb stays still and the
 change is a plain fade.
 
+On the home screen the same swipe moves between Sessions, Graphs and Files
+(Files only when the shelf is on), stopping at either end rather than
+wrapping. The choice is remembered like a tap, and each tab keeps the page
+scroll it left. A swipe that starts on a session, graph or file row never
+opens it.
+
 A sideways swipe (at least 60 px, quick and mostly horizontal) moves
 between the session, its host's graphs list and the files page without
 reloading; the pane follows the finger past a short lock and springs
@@ -87,15 +93,36 @@ On phones (up to 639 px wide), the toolbar row above the key bar shows
 every tool as an icon-only 44 px-tall button that fits across 360 px
 without sliding the row; pressing or focusing a tool reveals its name.
 
-**Quick input** is a one-line native text area above the key bar, open on
-phones and behind the Quick toggle on wide screens: type (or dictate with
-the phone keyboard's own key) and Send submits the line exactly as typed,
-then clears. When the host transcribes browser audio, a Mic button sits
-beside Send here and in the Prompt Builder: one tap records with a live
-timer (two minutes at most, Cancel discards), the audio travels peer to
+**Quick prompts** (the Quick tool in the toolbar) opens a sheet with the
+host's quick prompts: each one's name and a one-line description, in the
+order the host gives. One tap sends that prompt to the open session and
+closes the sheet once the host accepts it. The list is asked each time the
+sheet opens, so a prompt added on the computer appears without a reload.
+If the person is mid-line in the session, the sheet says to finish or clear
+that text first, and nothing is retried by itself. The Quick tool shows only
+when the host offers quick prompts and you may write to the session; guests
+and older hosts see no Quick tool.
+
+The Prompt Builder keeps the phone's dictation: when the host transcribes
+browser audio, a Mic button sits beside Send there. One tap records with a
+live timer (two minutes at most, Cancel discards), the audio travels peer to
 peer over the session channel to the host's own transcription, and the
 returned text lands in the text area for review — never straight into the
 session. Guests never see the Mic.
+
+**Dictate** (the microphone icon in the toolbar, beside Paste text) speaks
+into the open session. The button shows when the host transcribes browser
+audio, you are not a guest and the browser can record. One tap starts a
+recording and a bar over the terminal's bottom edge shows the elapsed time
+and Cancel; a second tap stops and sends the audio, peer to peer, to the
+host's own transcription. While it transcribes the bar says so, and Cancel
+still works. The text is typed into the session where the recording
+started, with nothing submitted. If you have moved to another session, or
+that one has ended, the text stays in the bar with Copy and Discard and is
+never written to a different session. An error shows its message in the bar
+until you close it, and nothing is inserted. Leaving the session, losing the
+connection or hiding the app stops the microphone and discards the recording.
+Recordings are capped at two minutes.
 
 **Paste text** (the icon beside Copy) reads the clipboard and types it into
 the session with nothing submitted, so you can review it before pressing
@@ -240,7 +267,7 @@ union, newest first by default — on the home screen beside Sessions
 and Graphs, and inside a session as the third pane. Terminal sessions
 contribute none of their files to the union. New arrivals badge the
 Files tab until it is shown, which clears the badge. A List/Mosaic switch above the grid
-changes the layout and the choice is remembered on the device. A **Newest first** / **Oldest first** button beside it shows the order in use and switches it; switching goes back to the top of the list without downloading anything again. The order is remembered on the device, and a file that arrives keeps the place you are reading. An **Upload** button above the grid sends files to the host — or to the open session from its Files pane — on hosts that speak `shelf_upload`. Small
+changes the layout and the choice is remembered on the device. A **Newest first** / **Oldest first** button beside it shows the order in use and switches it; switching goes back to the top of the list without downloading anything again. The order is remembered on the device, and a file that arrives keeps the place you are reading. An **Upload** button above the grid sends files (on a phone it shares a row with the order and view buttons, with the same gap the home's tabs use) to the host — or to the open session from its Files pane — on hosts that speak `shelf_upload`. To give the open session a file that is already on the shelf, open it from the session's Files pane and tap **Attach to session** beside Download: the viewer closes, the session shows, and the file's reference is typed into the input without being submitted. Small
 files (256 KiB or less) are fetched ahead so their previews are local;
 larger images load as their cells come into view, and other larger files
 download when opened or when Download is tapped. A reconnect re-asks for
@@ -250,14 +277,16 @@ shelf (its name, type, size or creation time) downloads from the start,
 and so does a host that answers from the first part again. A failed upload offers **Retry** beside its
 dismiss, re-sending without reselecting the file, and files dropped
 together get unique names (`a.txt`, `a (2).txt`). Each file is titled
-with its own name in every shelf list and the viewer, wrapped in full so
+with its own name in every shelf list, wrapped in full so
 files sharing a caption or differing only at the end stay distinguishable.
 When a file has a caption, it appears below the name as a quieter
 secondary line (not shown when empty or blank). Thumbnail and viewer
 images use the file name as their alternative text. The viewer plays videos (centered and fitted inside the stage without
 scrolling) and audio with the native controls, animates GIFs, renders
 markdown as formatted text (links open in a new tab), and shows HTML
-pages sandboxed with no scripts; PDFs show their pages one below the
+pages sandboxed with no scripts; an HTML page with a script or an `on*`
+attribute gets a Run button, and Run plays it in a second frame (see
+"Running an HTML page" below); PDFs show their pages one below the
 other, fitted to the width, with the current page and the total shown,
 pinch and double-tap zoom, and scrolling to move around a zoomed page
 (links inside a PDF do nothing); a file the browser cannot play or read,
@@ -265,6 +294,65 @@ or a PDF that is damaged or needs a password, falls back to a download
 card with the reason.
 Download and Delete stay available for every file, and swiping or using
 the arrow keys steps through the files in the order shown.
+Up to 640 px wide the viewer's bar has two rows. The first holds the name,
+cut with an ellipsis when it does not fit (its full text is the title), the
+caption on one line under it when there is one, the counter and the close
+button. The second holds previous, next, Download, Attach to session (when
+offered) and Delete; there Download, Attach and Delete show only their icons,
+and their names stay for screen readers. Above 640 px the bar keeps one row
+with the labels beside the icons.
+
+A file that is still downloading when it opens shows the living honeycomb
+where the file will appear, the same one as the session's loading screen.
+The cells light from the centre outwards with the real share of bytes, and
+a small line under them gives the percentage and the size ("40% · 2.0 kB of
+5.0 kB"), also read by assistive technology as a progress bar. A resumed
+download starts from the part already received. When the file is ready the
+honeycomb dissolves into it in about a third of a second. A file that is
+already on the phone, or ready within 150 ms, opens with no honeycomb. Touching
+or dragging the honeycomb sends light ripples without moving the viewer.
+If the download fails ("Couldn't load NAME.") or the connection drops
+("Connection lost. Try again when it is back."), the honeycomb stops and dims
+under that line and a **Retry** button asks for the file again. With reduced
+motion preferred the cells light with the progress without any movement or
+ripples. Closing the viewer stops the animation at once.
+
+Deleting from the viewer's Delete button shows "Deleting…" until the
+computer answers. If the answer is an error, or nothing comes back within
+10 seconds, or the connection drops, the viewer stays on the same file, the
+button works again, and one line under the bar says why ("Couldn't delete
+NAME", "No answer from your computer. Try again.", or "Connection lost. Try
+again when it is back."). When the file is gone (the computer confirms the
+delete, or the file was removed elsewhere), the viewer closes and the list
+says so for four seconds: "Deleted NAME" if you tapped Delete on it, or
+"NAME is no longer available" otherwise. The viewer never moves to another
+file by itself. Names longer than the line are cut with an ellipsis.
+
+### Running an HTML page
+
+An HTML file with a `<script>` element or an `on*` attribute shows a **Run**
+button over its still view; any other HTML opens as before, with no button.
+**Run** replaces the still view with the running page, which fills the viewer;
+the button then reads **Stop** and goes back to the still view. Closing the
+viewer or moving to another file removes the running page.
+
+The isolation comes from two frames. The still view keeps its empty sandbox
+and no scripts. The running page lives in an iframe with
+`sandbox="allow-scripts"` and nothing else, loading `/run/`, a document of
+ours with its own Content-Security-Policy (`public/_headers`: no network,
+no frames, no forms, no base URL). The viewer hands it the HTML by
+`postMessage` once the frame says it is listening, and the frame takes
+one message, and only from its parent. Because the sandbox gives the page
+an opaque origin, it cannot read the Remote's origin, cookies, storage or
+IndexedDB, call the Remote's functions, open windows, navigate the Remote
+or reach the network; the viewer ignores every message it sends.
+Scrolling and touches inside the page stay with the page; the previous,
+next, download, delete and close controls keep working.
+
+A page that needs the network shows what it could load and the viewer says
+"This page runs without internet access" under **Stop**. If the running frame
+does not answer within five seconds, the viewer returns to the still view
+and says "This page could not be run.".
 
 ## Watching graphs
 
@@ -303,8 +391,9 @@ view, the running one advancing every 2 seconds.
 
 The signed-in header carries a gear: **Settings** opens the settings view
 at its own address, so the phone's back button closes it. The view holds the
-**Notifications** row for a host that speaks `push`, the connected
-computer's name and state, how long the sign-in lasts, the app version and,
+**Notifications** row for a host that speaks `push`, which says that it
+covers graphs and files sent by agents, the connected computer's name and
+state, how long the sign-in lasts, the app version and,
 while the app is not installed, an **Install app** button. Turning
 notifications on asks the browser's permission, fetches the host's
 key, subscribes, and hands the subscription to the host; turning it off
@@ -335,7 +424,11 @@ as installed. It
 never appears on the sign-in screen, in the guest view, or over an open
 session.
 
-The connected host's badge in the header names its state. When the host's
+The connected host's badge in the header names its state. From 360 px the
+header's controls (settings, account, bell, host and Disconnect) share one
+row under the logo, with the metrics below; a long account or host name is
+cut with an ellipsis. Below 640 px Disconnect shows only its icon, and
+screen readers still hear its name. When the host's
 sign-in expired, the sessions home says so above the session list: the fix
 is to run `canopy remote login` on the host, with a **Copy** button. That
 host is never offered for connection.
@@ -344,6 +437,38 @@ When an agent needs input or finishes, its row in the session list
 carries a dot badge plus a one-line `title — body` entry ("Needs your
 approval", "Board ready", "Render finished"). Opening the session
 clears its badge. Guests never see these notifications.
+
+### The notification centre
+
+A host that speaks `notifications` in its hello gives the owner a bell in
+the header, on the home and inside a session, with the unread count (`9+`
+from ten). Guests see no bell: the host refuses them by its own check. The
+bell opens the **Notifications** sheet: the kept notifications, newest first,
+under *Today*, *Yesterday* or the date. Each row shows its kind's icon, title,
+body and time; an unread row is marked by a dot, and screen readers announce the word
+"unread" (it is not drawn), so the mark is not colour alone. The list loads 50 rows at a time as its end comes into view.
+**Mark all as read** marks every row; an empty list says "No notifications
+yet".
+
+A tap marks its row read and opens what it is about: a graph opens its
+graphs view; a file opens in Files of its session with the viewer on that
+file. A target that no longer exists leaves the row saying "No longer
+available" and opens nothing. New and read notifications arrive live and
+change the count and list in place; a reconnection reads the list again.
+
+A file_received push (an agent sent a file) tapped on the phone opens the
+Remote on that file, also when the Remote was closed, and marks its row read.
+Each file keeps its own phone notification: notifications of different
+sessions, and of different files, do not replace each other.
+
+The frames, all additive to v1: the browser sends `notifications_list{req,
+before?}` (page one has no `before`; `before` is the id of the last item
+received) and `notifications_read{req, id}` or `{req, all: true}`. The host
+answers `notifications{req, items, unread, more}` and `ok{req}`, and sends
+`notification{item, unread}` and `notifications_state{ids, all, unread}` when
+one is raised or read. An item is `{id, kind, title, body, graph_id,
+session_id, file_id, created_at, read_at}`. The simulated host (`?notifications=off`
+hides the feature) answers the same frames.
 
 ## Offline home
 

@@ -24,13 +24,18 @@ import { decodeImage, loop } from "../../../../packages/look/fondo/runtime.js";
 import { createSpriteStore, drawCells, writeCellPixels } from "../../../../packages/look/fondo/sprites.js";
 import type { SpriteStore } from "../../../../packages/look/fondo/sprites.js";
 import { FONDO_ASSETS } from "./fondo.js";
+import { fillOrder, litCount } from "./hive-progress.js";
 
 /** Which wait the hive covers: the live states and the offline shelf. */
-export type HiveLoadingMode = "connecting" | "retrying" | "graphs" | "offline";
+export type HiveLoadingMode = "connecting" | "retrying" | "graphs" | "offline" | "download";
 
 export interface HiveLoadingHandle {
   /** Replace the quiet secondary status line (never a headline). */
   setStatus(detail: string): void;
+  /** Light cells in proportion to a download's share (0 to 1); it only grows. */
+  setFill(fraction: number): void;
+  /** The download failed: stop the comb and leave it still and dim. */
+  stall(): void;
   /** Stop the comb and fade it out in place, then destroy. */
   dissolve(): void;
   /** Cancel timers/frames, remove listeners, release canvas references. */
@@ -240,10 +245,68 @@ export function mountHiveLoading(host: HTMLElement, opts: HiveLoadingOptions): H
 
   // No 2d canvas, no honeycomb: the container and the truthful status
   // line still mount, and every handler below guards the missing state.
+  // Download share: the lit cells grow from the centre as the fraction does.
+  // The fraction only rises, so a restarted count never darkens the comb.
+  let fraction = 0;
+  let stalled = false;
+  let order: number[] = [];
+  let filledCount = 0;
+  let filled = new Uint8Array(0);
+  const quietDownload = reduced && opts.mode === "download";
+  // Set once the comb's canvases exist; without a 2d canvas the fill is inert.
+  let filling = false;
+
+  const setFill = (f: number): void => {
+    if (!Number.isFinite(f)) {
+      return;
+    }
+    fraction = Math.max(fraction, Math.min(1, f));
+    if (filling) {
+      applyFill();
+    }
+  };
+
+  const stall = (): void => {
+    if (destroyed || stalled) {
+      return;
+    }
+    stalled = true;
+    stopLoop?.();
+    stopLoop = null;
+    clearRippleTimers();
+    stage.dataset["state"] = "stalled";
+  };
+
+  // Cells join the lit set in centre-out order until the share is reached;
+  // reduced motion paints the new share at once, with no loop to do it.
+  const applyFill = (): void => {
+    if (!ready || cells.length === 0) {
+      return;
+    }
+    if (order.length === 0) {
+      order = fillOrder(cells);
+    }
+    if (filled.length !== cells.length) {
+      filled = new Uint8Array(cells.length);
+    }
+    const target = litCount(fraction, order.length);
+    while (filledCount < target) {
+      const k = order[filledCount];
+      filledCount += 1;
+      if (k !== undefined) {
+        filled[k] = 1;
+        vis[k] = 0.55;
+      }
+    }
+    if (reduced) {
+      paintLit();
+    }
+  };
+
   const probe = document.createElement("canvas");
   const hasCanvas = makeCtx(probe) !== null;
   if (!hasCanvas) {
-    return { setStatus, dissolve, destroy };
+    return { setStatus, setFill, stall, dissolve, destroy };
   }
 
   // Geometry: injected in tests, fetched from the kit's assets otherwise.
@@ -282,9 +345,10 @@ export function mountHiveLoading(host: HTMLElement, opts: HiveLoadingOptions): H
   const tc = makeCtx(tiny);
   const cgc = makeCtx(combGlow);
   if (!bc || !lc || !gc || !tc || !cgc) {
-    return { setStatus, dissolve, destroy };
+    return { setStatus, setFill, stall, dissolve, destroy };
   }
 
+  filling = true;
   let w = 0;
   let h = 0;
   let s = 1;
@@ -429,6 +493,25 @@ export function mountHiveLoading(host: HTMLElement, opts: HiveLoadingOptions): H
   let lastMove = 0;
   let blank = true;
 
+  const paintLit = (): void => {
+    lc.setTransform(1, 0, 0, 1, 0, 0);
+    lc.clearRect(0, 0, lit.width, lit.height);
+    if (store) {
+      drawCells(lc, store, cells, vis, HALO);
+    }
+    if (pulseStore) {
+      lc.globalCompositeOperation = "lighter";
+      drawCells(lc, pulseStore, cells, pulse, HALO);
+      lc.globalCompositeOperation = "source-over";
+    }
+    tc.globalCompositeOperation = "copy";
+    tc.drawImage(lit, 0, 0, tiny.width, tiny.height);
+    gc.globalCompositeOperation = "copy";
+    gc.drawImage(tiny, 0, 0, glow.width, glow.height);
+    gc.globalCompositeOperation = "source-in";
+    gc.drawImage(combGlow, 0, 0, glow.width, glow.height);
+  };
+
   const frame = (now: number): void => {
     if (destroyed || !ready) {
       return;
@@ -456,7 +539,8 @@ export function mountHiveLoading(host: HTMLElement, opts: HiveLoadingOptions): H
       if (!cells[k]) {
         continue;
       }
-      const target = state[k] === ON ? 0.55 : 0;
+      const isLit = opts.mode === "download" ? filled[k] === 1 : state[k] === ON;
+      const target = isLit ? 0.55 : 0;
       const rate = target > vis[k] ? 0.5 : 0.08;
       vis[k] += (target - vis[k]) * (1 - Math.pow(1 - rate, steps));
       pulse[k] *= Math.pow(0.86, steps);
@@ -468,26 +552,11 @@ export function mountHiveLoading(host: HTMLElement, opts: HiveLoadingOptions): H
       return;
     }
     blank = !litAny;
-    lc.setTransform(1, 0, 0, 1, 0, 0);
-    lc.clearRect(0, 0, lit.width, lit.height);
-    if (store) {
-      drawCells(lc, store, cells, vis, HALO);
-    }
-    if (pulseStore) {
-      lc.globalCompositeOperation = "lighter";
-      drawCells(lc, pulseStore, cells, pulse, HALO);
-      lc.globalCompositeOperation = "source-over";
-    }
-    tc.globalCompositeOperation = "copy";
-    tc.drawImage(lit, 0, 0, tiny.width, tiny.height);
-    gc.globalCompositeOperation = "copy";
-    gc.drawImage(tiny, 0, 0, glow.width, glow.height);
-    gc.globalCompositeOperation = "source-in";
-    gc.drawImage(combGlow, 0, 0, glow.width, glow.height);
+    paintLit();
   };
 
   const tap = (clientX: number, clientY: number): void => {
-    if (destroyed) {
+    if (destroyed || stalled || quietDownload) {
       return;
     }
     lastTouch = { x: clientX, y: clientY };
@@ -639,6 +708,7 @@ export function mountHiveLoading(host: HTMLElement, opts: HiveLoadingOptions): H
         comb = img;
         ready = true;
         layout();
+        applyFill();
         if (!reduced) {
           // A few idle cells so the hive breathes before the first tap.
           for (let i = 0; i < 4; i++) {
@@ -659,5 +729,5 @@ export function mountHiveLoading(host: HTMLElement, opts: HiveLoadingOptions): H
     layout();
   }
 
-  return { setStatus, dissolve, destroy };
+  return { setStatus, setFill, stall, dissolve, destroy };
 }

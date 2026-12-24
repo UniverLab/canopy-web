@@ -19,19 +19,22 @@ import { InstallControl } from "./install-control.js";
 import { MetricsRoute } from "./metrics-route.js";
 import { NewDialog } from "./new-dialog.js";
 import { OfflineHome } from "./offline-home.js";
+import { QuickPromptsSheet } from "./quick-prompts.js";
 import { SessionMenu } from "./session-menu.js";
 import { SessionGraphsPane, type SessionGraphsPaneCallbacks } from "./session-graphs-pane.js";
 import { switchSessionPane } from "./session-pane-switch.js";
-import { renderGraphsList } from "./graphs-list.js";
+import { paintSessionGraphs } from "./session-graphs-paint.js";
+import { filesNavigation } from "./files-nav.js";
 import { defaultDeviceLabel } from "./pairing.js";
 import type { ResumableSession, ScheduledItem } from "./protocol.js";
-import { newReqId } from "./protocol.js";
+import type { QuickPrompt } from "./protocol-quick.js";
 import type { OnlineHost } from "./relay.js";
 import type { SessionStore } from "./sessions.js";
 import { SessionRoute } from "./session-route.js";
 import { SettingsRoute } from "./settings-route.js";
 import { createXtermHandle } from "./terminal.js";
 import { TermCopySheet } from "./term-copy.js";
+import { sessionAttach } from "./session-attach.js";
 import { mountUploads } from "./upload-view.js";
 import type { UploadView } from "./upload-view.js";
 import { shellTitle } from "./titles.js";
@@ -91,6 +94,10 @@ export function createShell(
     onScheduledList: (req) => callbacks.onScheduledList(req),
     onScheduledCancel: (scheduleId, req) => callbacks.onScheduledCancel(scheduleId, req),
   });
+  const quickPrompts = new QuickPromptsSheet({
+    onList: (req) => callbacks.onQuickList?.(req) ?? false,
+    onPrompt: (name, req) => callbacks.onQuickPrompt?.(name, req) ?? false,
+  });
   const termCopy = new TermCopySheet();
   // The session view's swipe panes: the terminal and the graphs list of
   // the same host behind one swipe. One instance across renders so the
@@ -125,21 +132,11 @@ export function createShell(
   let pageUploads: UploadView | null = null;
   // The graphs half of the session view's swipe panes, painted in place
   // (a full render would tear the terminal down with it).
-  const paintPaneGraphs = (host?: HTMLElement | null): void => {
-    const slot = host ?? root.querySelector<HTMLElement>("#pane-graphs-list");
-    if (!slot) {
-      return;
-    }
-    renderGraphsList(
-      slot,
-      graphsStore?.list() ?? [],
-      {
-        onOpen: (id, name) => openGraph(id, name),
-        onReload: () => callbacks.onGraphsRequest(),
-      },
-      graphsStore?.hasListed() ?? false,
-    );
-  };
+  const paintPaneGraphs = (host?: HTMLElement | null): void =>
+    paintSessionGraphs(host ?? root.querySelector<HTMLElement>("#pane-graphs-list"), graphsStore, {
+      onOpen: (id, name) => openGraph(id, name),
+      onReload: () => callbacks.onGraphsRequest(),
+    });
   // The New dialog opens from the sessions home and from the session
   // menu alike: no route guard, so it works while a session is open.
   const openNew = () => {
@@ -154,6 +151,7 @@ export function createShell(
   const closeSheets = () => {
     newDialog.close();
     builder.close();
+    quickPrompts.close();
     termCopy.close();
     sessionMenu.close();
     shelf?.close();
@@ -197,6 +195,7 @@ export function createShell(
       showInstall: installControl.showMenu(),
       metricsStrip: metricsRoute.stripHtml(),
       gearMark: settingsRoute.gearMark(),
+      bell: deps?.notifications?.bell() ?? null,
     });
   const connBanner = (): string => renderConnBanner(connectionState);
   const wireConnBanner = (): void => wireConnActions(root, callbacks);
@@ -329,13 +328,10 @@ export function createShell(
         }
         paintPaneGraphs(hosts.graphsHost);
         if (shelf) {
-          shelf.mountPage(hosts.filesHost, () => sessionRoute.openId);
-          pageUploads = mountUploads({
-            root: hosts.filesHost,
-            shelf,
-            sessionId: () => sessionRoute.openId,
-            typeText: (text) => callbacks.onKeyPress(new TextEncoder().encode(text)),
-          });
+          const typeText = (text: string): void => callbacks.onKeyPress(new TextEncoder().encode(text));
+          const attach = sessionAttach({ route: sessionRoute, store, typeText, showSession: () => sessionPane.setPane("session") });
+          shelf.mountPage(hosts.filesHost, () => sessionRoute.openId, attach);
+          pageUploads = mountUploads({ root: hosts.filesHost, shelf, sessionId: () => sessionRoute.openId, typeText });
           syncSessionFilesTab();
         }
         sessionMenu.attach(root, sessionRoute.openId);
@@ -350,6 +346,7 @@ export function createShell(
     );
     metricsRoute.afterRender();
     root.querySelector("#brand-home")?.addEventListener("click", () => goHome());
+    deps?.notifications?.wire(root);
     // The header Disconnect, present on the sessions route only; the
     // detach it runs is the same one the old bottom button ran.
     root.querySelector("#conn-disconnect")?.addEventListener("click", () => callbacks.onDisconnect());
@@ -438,8 +435,8 @@ export function createShell(
       onControlSize: (cols, rows) => callbacks.onControlSize(cols, rows),
       onReleaseSize: () => callbacks.onReleaseSize(),
       onKill: (req) => callbacks.onKill(req),
-      onSendTyped: (text) => callbacks.onSendTyped(text, newReqId()),
       onTranscribe: (req, mime, dataB64) => callbacks.onTranscribe?.(req, mime, dataB64) ?? false,
+      onTranscribeCancel: (req) => callbacks.onTranscribeCancel?.(req) ?? false,
       onLeaveSession: () => callbacks.onLeaveSession(),
       onAttach: (id) => callbacks.onAttachSession?.(id),
       onDetach: (id) => callbacks.onDetachSession?.(id),
@@ -454,6 +451,7 @@ export function createShell(
         termCopy.close();
         builder.open(root);
       },
+      openQuickPrompts: () => { newDialog.close(); termCopy.close(); builder.close(); quickPrompts.open(root); },
       openCopy: (bufferText) => {
         newDialog.close();
         builder.close();
@@ -721,6 +719,7 @@ export function createShell(
     pushHello(features: string[]): void {
       deps?.push?.handleHello(features, login !== null);
     },
+    ...filesNavigation({ sessionPane, goHome, graphRoute }),
     openGraph(id: string, name?: string): void {
       openGraph(id, name ?? id);
     },
@@ -749,12 +748,11 @@ export function createShell(
     },
     // The composer has no preview surface: composed text has nowhere to land.
     sheetComposed(): void {},
-    // Dictation answers its own pending request: the quick bar or the
-    // composer whose req matches fills its textarea for review.
+    // Dictation answers its own pending request: the composer whose req
+    // matches fills its textarea for review.
     sheetTranscribed(req: string, text: string): void {
-      if (!builder.handleTranscribed(req, text)) {
-        sessionRoute.handleTranscribed(req, text);
-      }
+      builder.handleTranscribed(req, text);
+      sessionRoute.handleTranscribed(req, text);
     },
     sheetScheduled(req: string, item: ScheduledItem): void {
       builder.handleScheduled(req, item);
@@ -762,11 +760,16 @@ export function createShell(
     sheetScheduledList(req: string, items: ScheduledItem[]): void {
       builder.handleScheduledList(req, items);
     },
+    sheetQuickPrompts(req: string, items: QuickPrompt[]): void {
+      quickPrompts.handleList(req, items);
+    },
     sheetOk(req: string): void {
-      builder.handleOk(req);
+      if (!quickPrompts.handleOk(req)) {
+        builder.handleOk(req);
+      }
     },
     sheetError(message: string, req: string | null, code: string): void {
-      if (!builder.handleError(message, req) && !sessionRoute.handleTranscribeError(req, message)) {
+      if (!quickPrompts.handleError(message, req, code) && !sessionRoute.handleDictationError(message, req) && !builder.handleError(message, req)) {
         newDialog.handleError(message, req, code);
       }
     },

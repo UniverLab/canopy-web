@@ -100,3 +100,38 @@ test("the toggle hides without the push feature", async ({ page, context }) => {
   await expect(page.locator(".push-row")).toHaveCount(0);
   await expect(page.locator("#push-toggle")).toHaveCount(0);
 });
+
+// The header bell (FR1, FR8): an owner sees it on the home at a 360 px
+// phone, sharing one header row with the host chip, and at least 44 px
+// square; a guest gets no bell at all.
+test("the notification bell shares the header row at 360 px", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 640 });
+  await page.goto("/fake.html");
+  await expect(page.locator("main.sessions")).toBeVisible();
+  const bell = page.locator(".topbar #notif-bell");
+  await expect(bell).toBeVisible();
+  await expect(bell).toHaveAttribute("aria-label", /^Notifications/);
+  const boxes = await page.evaluate(() => {
+    const read = (sel: string) => {
+      const el = document.querySelector(sel);
+      return el === null ? null : el.getBoundingClientRect();
+    };
+    const bellBox = read(".topbar #notif-bell");
+    const hostBox = read(".topbar .host");
+    return {
+      bell: bellBox === null ? null : { top: bellBox.top, width: bellBox.width, height: bellBox.height },
+      host: hostBox === null ? null : { top: hostBox.top },
+    };
+  });
+  expect(boxes.bell).not.toBeNull();
+  expect(boxes.bell!.width).toBeGreaterThanOrEqual(44);
+  expect(boxes.bell!.height).toBeGreaterThanOrEqual(44);
+  // One row: the bell and the host chip share the header's line.
+  expect(boxes.host).not.toBeNull();
+  expect(Math.abs(boxes.bell!.top - boxes.host!.top)).toBeLessThanOrEqual(8);
+});
+
+test("a guest gets no notification bell", async ({ page }) => {
+  await page.goto("/fake.html?screen=guest");
+  await expect(page.locator("#notif-bell")).toHaveCount(0);
+});

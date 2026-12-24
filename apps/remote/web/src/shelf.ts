@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // The session shelf's Files sheet: a thumbnail grid over the union shelf in
 // the shared modal sheet, two columns on a phone and four from 900 px. A
-// cell opens the full-screen viewer (shelf-viewer.ts); a picker open shows
-// the same grid as one flat union list and a tap attaches the file instead.
+// cell opens the full-screen viewer (shelf-viewer.ts).
 // Names and captions go in as text nodes, so no caption can become markup.
 // The data half lives in shelf-store.ts, the controller in
 // shelf-controller.ts and the delete controls in shelf-delete.ts.
@@ -11,6 +10,7 @@ import type { ShelfItem } from "./protocol.js";
 import { Sheet } from "./sheet.js";
 import { extensionLabel, previewKind } from "./preview.js";
 import { ShelfDeleteUi, createCellDelete, metaLine } from "./shelf-delete.js";
+import type { DeleteSource, ViewerCurrent } from "./shelf-delete.js";
 import { captureAnchor, restoreAnchor, scrollerOf } from "./shelf-anchor.js";
 import {
   buildOrderButton,
@@ -34,7 +34,7 @@ export interface SheetOwner {
   unpin?: (fileId: string) => void;
   /** True for a file this device uploaded on this connection. */
   isYours: (item: ShelfItem) => boolean;
-  onDelete: ((item: ShelfItem) => void) | null;
+  onDelete: ((item: ShelfItem, source: DeleteSource) => void) | null;
   onClosed: () => void;
 }
 
@@ -42,7 +42,7 @@ export interface SheetOwner {
 export interface ShelfGridOwner {
   blobUrl: (fileId: string) => string | null;
   isYours: (item: ShelfItem) => boolean;
-  onDelete: ((item: ShelfItem) => void) | null;
+  onDelete: ((item: ShelfItem, source: DeleteSource) => void) | null;
   isDeletePending: (fileId: string) => boolean;
 }
 
@@ -77,50 +77,35 @@ export function storedViewMode(): ShelfViewMode {
 /** One direction of the transfer, with its own heading, in the order given. */
 export function buildShelfSection(
   owner: ShelfGridOwner,
-  title: string | null,
+  title: string,
   items: ShelfItem[],
   hooks: ShelfCellHooks,
 ): HTMLElement {
   const section = document.createElement("section");
-  section.className = title === null ? "shelf-section shelf-pick" : "shelf-section";
+  section.className = "shelf-section";
   const heading = document.createElement("h3");
   heading.className = "shelf-section-title";
-  heading.textContent = title ?? "";
+  heading.textContent = title;
   const grid = document.createElement("div");
   grid.className = "shelf-grid";
-  const pick = title === null;
   for (const item of items) {
-    grid.append(buildShelfCell(owner, item, pick, hooks));
+    grid.append(buildShelfCell(owner, item, hooks));
   }
-  section.append(...(title === null ? [] : [heading]), grid);
+  section.append(heading, grid);
   return section;
 }
 
-/** The union as sections: one flat list for a picker, Yours/agent otherwise. */
-export function renderShelfSections(
-  owner: ShelfGridOwner,
-  items: ShelfItem[],
-  pick: boolean,
-  hooks: ShelfCellHooks,
-): HTMLElement[] {
+/** The union as sections: Yours and From agent. */
+export function renderShelfSections(owner: ShelfGridOwner, items: ShelfItem[], hooks: ShelfCellHooks): HTMLElement[] {
   if (items.length === 0) {
     return [];
-  }
-  if (pick) {
-    // A picker shows the union as one list, in union order.
-    return [buildShelfSection(owner, null, items, hooks)];
   }
   const yours = items.filter((item) => owner.isYours(item));
   const agent = items.filter((item) => !owner.isYours(item));
   return [buildShelfSection(owner, "From agent", agent, hooks), buildShelfSection(owner, "Yours", yours, hooks)];
 }
 
-function buildShelfCell(
-  owner: ShelfGridOwner,
-  item: ShelfItem,
-  pick: boolean,
-  hooks: ShelfCellHooks,
-): HTMLElement {
+function buildShelfCell(owner: ShelfGridOwner, item: ShelfItem, hooks: ShelfCellHooks): HTMLElement {
   const holder = document.createElement("div");
   holder.className = "shelf-item";
   holder.dataset.fileId = item.file_id;
@@ -170,10 +155,6 @@ function buildShelfCell(
   cell.append(thumb, text);
   cell.addEventListener("click", () => hooks.onTap(item));
   holder.append(cell);
-  // A picker needs no download link and no delete: the tap attaches.
-  if (pick) {
-    return holder;
-  }
 
   const download = document.createElement("a");
   download.className = "shelf-download";
@@ -187,7 +168,9 @@ function buildShelfCell(
   holder.append(download);
   const onDelete = owner.onDelete;
   if (onDelete) {
-    holder.append(createCellDelete(item, onDelete, owner.isDeletePending(item.file_id)));
+    holder.append(
+      createCellDelete(item, (cellItem) => onDelete(cellItem, "cell"), owner.isDeletePending(item.file_id)),
+    );
   }
   return holder;
 }
@@ -206,8 +189,6 @@ export class ShelfSheet {
   private sheetFocus: Element | null = null;
   private cellFocus: Element | null = null;
   private readonly pending = new Set<string>();
-  /** Set by a picker open: a cell taps to attach instead of viewing. */
-  private pick: ((item: ShelfItem) => void) | null = null;
   private viewMode: ShelfViewMode = "mosaic";
   private viewToggle: HTMLButtonElement | null = null;
   private order: ShelfOrder = "newest";
@@ -223,9 +204,8 @@ export class ShelfSheet {
     return this.sheet?.isOpen ?? false;
   }
 
-  open(parent: HTMLElement, pick: ((item: ShelfItem) => void) | null = null): void {
+  open(parent: HTMLElement): void {
     this.closeSheet();
-    this.pick = pick;
     this.viewMode = storedViewMode();
     this.order = storedShelfOrder();
     this.sheetFocus = document.activeElement;
@@ -287,6 +267,15 @@ export class ShelfSheet {
     }
   }
 
+  /** Bytes of a file still downloading: the viewer's honeycomb follows. */
+  applyDownloadProgress(fileId: string, got: number): void {
+    this.viewer?.applyDownloadProgress(fileId, got);
+  }
+
+  applyDownloadFailed(fileId: string, text: string): void {
+    this.viewer?.applyDownloadFailed(fileId, text);
+  }
+
   applyBlob(fileId: string, url: string): void {
     const item = this.items.find((row) => row.file_id === fileId);
     for (const el of this.grid?.querySelectorAll<HTMLElement>(".shelf-item") ?? []) {
@@ -322,6 +311,27 @@ export class ShelfSheet {
   deleteState(fileId: string, pending: boolean, error: string | null): void {
     this.deleteUi.setPending(fileId, pending, this.grid, this.viewer);
     this.deleteUi.showError(error);
+  }
+
+  /** What the viewer shows right now, for the delete controller's words. */
+  viewerCurrent(): ViewerCurrent | null {
+    return this.viewer?.current() ?? null;
+  }
+
+  /** A failed delete's error goes into the viewer, if it still shows that file. */
+  viewerError(fileId: string, text: string | null): void {
+    if (this.viewer?.current()?.fileId === fileId) {
+      this.viewer.setError(text);
+    }
+  }
+
+  closeViewer(): void {
+    this.viewer?.close();
+  }
+
+  /** A settled delete leaves its word in the list, for a few seconds. */
+  showNotice(text: string): void {
+    this.deleteUi.showNotice(text);
   }
 
   /** Flip the layout and remember it for the next open. */
@@ -380,7 +390,6 @@ export class ShelfSheet {
     this.sheet = null;
     this.grid = null;
     this.empty = null;
-    this.pick = null;
     const focus = this.sheetFocus as HTMLElement | null;
     this.sheetFocus = null;
     if (focus && focus.isConnected) {
@@ -440,18 +449,15 @@ export class ShelfSheet {
     grid.replaceChildren();
     this.observer?.disconnect();
     this.observer = null;
-    grid.append(...renderShelfSections(this.gridOwner(), this.items, this.pick !== null, this.cellHooks()));
+    grid.append(...renderShelfSections(this.gridOwner(), this.items, this.cellHooks()));
     restoreAnchor(scroller, grid, anchor);
     this.viewer?.setItems(this.items);
     this.observe();
     // Small files come down before anybody taps them, so the preview is
-    // local the moment its cell is. A picker attaches by metadata and
-    // never fetches a file to show it.
-    if (!this.pick) {
-      for (const item of this.items) {
-        if (item.size <= EAGER_PREVIEW_BYTES) {
-          this.owner.ensure(item);
-        }
+    // local the moment its cell is.
+    for (const item of this.items) {
+      if (item.size <= EAGER_PREVIEW_BYTES) {
+        this.owner.ensure(item);
       }
     }
   }
@@ -468,7 +474,7 @@ export class ShelfSheet {
 
   private cellHooks(): ShelfCellHooks {
     return {
-      onTap: (item) => (this.pick ? this.pickCell(item) : this.openViewer(item)),
+      onTap: (item) => this.openViewer(item),
       onDownload: (item, ev) => this.download(item, ev),
     };
   }
@@ -485,8 +491,7 @@ export class ShelfSheet {
   /** Thumbnails and small files arrive when a cell comes near the viewport. */
   private observe(): void {
     const grid = this.grid;
-    // A picker attaches by metadata: it never fetches a file to show it.
-    if (!grid || this.pick) {
+    if (!grid) {
       return;
     }
     if (typeof IntersectionObserver === "undefined") {
@@ -522,16 +527,6 @@ export class ShelfSheet {
     }
   }
 
-  /** A picker tap: hand the file over, then leave the picker. */
-  private pickCell(item: ShelfItem): void {
-    const pick = this.pick;
-    if (!pick) {
-      return;
-    }
-    pick(item);
-    this.close();
-  }
-
   private openViewer(item: ShelfItem): void {
     const index = this.items.findIndex((row) => row.file_id === item.file_id);
     if (index < 0) {
@@ -561,6 +556,7 @@ export class ShelfSheet {
       },
     });
     this.viewer = viewer;
+    this.deleteUi.clearNotice();
     viewer.open(this.items, index, document.body);
   }
 }

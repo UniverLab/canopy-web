@@ -4,7 +4,9 @@
 // shell hit the size gate; app.js re-exports these so existing imports from
 // "./app.js" keep working.
 
+import type { NotificationCentre } from "./notification-centre.js";
 import type { CatalogStore } from "./catalog.js";
+import type { QuickPrompt } from "./protocol-quick.js";
 import type { DirList } from "./dir-protocol.js";
 import type { GraphStore } from "./graph-store.js";
 import type { MetricsStore } from "./metrics-store.js";
@@ -69,9 +71,15 @@ export interface ShellCallbacks {
   onSendTyped: (text: string, req: string) => boolean;
   /** Browser dictation audio for the host's BYO STT; false when unsent. */
   onTranscribe?: (req: string, mime: string, dataB64: string) => boolean;
+  /** Drop an in-flight dictation on the host; false when nothing went out. */
+  onTranscribeCancel?: (req: string) => boolean;
   onSchedule: (draft: PromptDraft, fireAt: string, req: string) => boolean;
   onScheduledList: (req: string) => boolean;
   onScheduledCancel: (scheduleId: string, req: string) => boolean;
+  /** Ask the host for its quick prompts; false when nothing went out. */
+  onQuickList?: (req: string) => boolean;
+  /** Send one quick prompt by name to the open session. */
+  onQuickPrompt?: (name: string, req: string) => boolean;
   /** Ask the host for the graphs list (the Graphs tab shows and polls it). */
   onGraphsRequest: () => void;
   /** Start watching a graph: the host pushes graph_state until unwatched. */
@@ -97,6 +105,10 @@ export interface Shell {
   showSession: (id: string, name: string) => void;
   /** A notification tap's deep link: open the graph after auth/connection. */
   openGraph: (id: string, name?: string) => void;
+  /** The session view's Files pane comes up (a file_received tap). */
+  showFilesPane: () => void;
+  /** The home's Files tab comes up (a file_received tap with no session). */
+  showHomeFiles: () => void;
   /** Repaint the sessions home when already there; anywhere else, nothing. */
   repaintSessionsHome: () => void;
   showNew: () => void;
@@ -142,6 +154,7 @@ export interface Shell {
   sheetTranscribed: (req: string, text: string) => void;
   sheetScheduled: (req: string, item: ScheduledItem) => void;
   sheetScheduledList: (req: string, items: ScheduledItem[]) => void;
+  sheetQuickPrompts: (req: string, items: QuickPrompt[]) => void;
   sheetOk: (req: string) => void;
   sheetError: (message: string, req: string | null, code: string) => void;
   dispose: () => void;
@@ -158,4 +171,6 @@ export interface ShellDeps {
   metrics?: MetricsStore | null;
   /** The push control; without it (or the feature) no notification row. */
   push?: PushController | null;
+  /** The owner's notification centre; without it no bell. */
+  notifications?: NotificationCentre | null;
 }

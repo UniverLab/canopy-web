@@ -126,3 +126,36 @@
   text-transform: uppercase;
   color: var(--muted);
 }
+
+/* The delete notice in the list and the viewer's error line: one line
+ * each, cut with an ellipsis when the file name does not fit. */
+.shelf-delete-notice,
+.viewer-delete-error {
+  margin: 0.5rem 0 0;
+  padding: 0.35rem 0.5rem;
+  border-radius: var(--radius);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.shelf-delete-notice {
+  border: 1px solid var(--tint-line);
+  background: var(--tint-warn);
+  color: var(--muted);
+}
+
+.viewer-delete-error {
+  flex: 0 0 auto;
+  margin: 0 0.75rem 0.5rem;
+  border: 1px solid var(--tint-line);
+  background: var(--tint-danger, var(--tint-warn));
+  color: var(--danger);
+}
+
+.shelf-delete-notice[hidden],
+.viewer-delete-error[hidden] {
+  display: none;
+}

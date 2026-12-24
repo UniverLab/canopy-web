@@ -145,7 +145,6 @@ export function mountUploads(opts: UploadViewOptions): UploadView {
     const enabled = shelf.uploadEnabled();
     if (!enabled) {
       controls.querySelector("#term-attach")?.remove();
-      controls.querySelector("#term-attach-shelf")?.remove();
       input?.remove();
       input = null;
       return;
@@ -161,25 +160,6 @@ export function mountUploads(opts: UploadViewOptions): UploadView {
       const builder = controls.querySelector("#term-builder");
       if (builder) {
         builder.insertAdjacentElement("afterend", button);
-      } else {
-        controls.append(button);
-      }
-    }
-    // The second source: a file the host already holds, so no upload runs
-    // and the chip it types is the paperclip's own.
-    if (!controls.querySelector("#term-attach-shelf")) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.id = "term-attach-shelf";
-      button.setAttribute("aria-label", "Attach from shelf");
-      button.title = "Attach from shelf";
-      button.innerHTML = icon("box");
-      button.addEventListener("click", () => {
-        shelf.openPick(root, (item) => opts.typeText(attachmentText(item.path ?? item.name)));
-      });
-      const paperclip = controls.querySelector("#term-attach");
-      if (paperclip) {
-        paperclip.insertAdjacentElement("afterend", button);
       } else {
         controls.append(button);
       }

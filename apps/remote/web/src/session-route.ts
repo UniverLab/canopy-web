@@ -20,6 +20,8 @@ import {
   textBytesWithModifiers,
 } from "./modifiers.js";
 import type { CatalogStore } from "./catalog.js";
+import { micVisible } from "./dictation.js";
+import { SessionDictation, termDictateHtml } from "./session-dictate.js";
 import { SessionClose } from "./session-close.js";
 import { SessionLoadingHive } from "./session-loading.js";
 import { convergeOpenSessionName, pageVisible, type SessionStore } from "./sessions.js";
@@ -28,7 +30,6 @@ import { esc } from "./sheet.js";
 import { dropIdleFocus, followKeyboard, openPhoneKeyboard } from "./phone-keyboard.js";
 import { TerminalView } from "./terminal.js";
 import type { TerminalFactory } from "./terminal.js";
-import { QuickInputBar } from "./quick-input.js";
 import {
   latestHidden,
   termControlsHtml,
@@ -46,6 +47,9 @@ export interface SessionRouteCallbacks {
   onKeyPress: (bytes: Uint8Array) => void;
   /** Phone-keyboard bytes with the latches applied. */
   onTerminalInput: (bytes: Uint8Array) => void;
+  /** Dictation: send a recording (transcribe parts) / drop an in-flight one. */
+  onTranscribe?: (req: string, mime: string, dataB64: string) => boolean;
+  onTranscribeCancel?: (req: string) => boolean;
   /**
    * The device asserts its PTY size for the open session (send
    * resize{id,cols,rows}): the cols × rows that fit this device's panel.
@@ -62,10 +66,6 @@ export interface SessionRouteCallbacks {
    * connected" and re-arms the confirm.
    */
   onKill: (req: string) => boolean;
-  /** The quick bar's Send: one line exactly as typed; absent without a channel. */
-  onSendTyped?: (text: string) => boolean;
-  /** The quick bar's mic: a transcribe frame for the host's BYO STT. */
-  onTranscribe?: (req: string, mime: string, dataB64: string) => boolean;
   onLeaveSession: () => void;
   /** The route mounted on a visible page: send attach for the open session. */
   onAttach: (id: string) => void;
@@ -81,6 +81,8 @@ export interface SessionRouteHooks {
   route: () => string;
   /** Open the prompt builder sheet (shell-owned dialogs). */
   openBuilder: () => void;
+  /** Open the quick prompts sheet (shell-owned); the Quick tool taps it. */
+  openQuickPrompts?: () => void;
   /** Open the copy sheet over the terminal's buffer text. */
   openCopy: (bufferText: (maxLines: number) => string) => void;
 }
@@ -91,7 +93,7 @@ export interface SessionRouteDeps {
   shelf: ShelfHandle | null;
   /** The session list: opening a session clears its owner notification. */
   store?: SessionStore;
-  /** The host catalog: its stt flag gates the quick bar's mic. */
+  /** The host catalog: its quick_prompts flag gates the Quick tool. */
   catalog?: CatalogStore | null;
   /** Guests never see the mic; the owner shell leaves this unset. */
   guest?: boolean;
@@ -110,7 +112,9 @@ export class SessionRoute {
   private readonly terminalFactory: TerminalFactory;
   private readonly shelf: ShelfHandle | null;
   private readonly store: SessionStore | undefined;
-  private readonly quickBar: QuickInputBar;
+  private readonly catalog: CatalogStore | null;
+  private readonly guest: boolean;
+  private unsubscribeCatalog: (() => void) | null = null;
   private readonly callbacks: SessionRouteCallbacks;
   private readonly hooks: SessionRouteHooks;
   // The one-shot Ctrl/Shift latches for the open session, released on
@@ -126,6 +130,9 @@ export class SessionRoute {
   private dropFocusDispose: (() => void) | null = null;
   private keyboardDispose: (() => void) | null = null;
   private termControls: TermControls | null = null;
+  private readonly dictate: SessionDictation;
+  // The open session has exited: its text is held in the bar, not typed in.
+  private exited = false;
   private paneTapDispose: (() => void) | null = null;
   private uploadView: UploadView | null = null;
   // The one-shot spawn confirmation: set by sheetSpawned, consumed by the
@@ -153,17 +160,11 @@ export class SessionRoute {
     this.terminalFactory = deps.terminalFactory;
     this.shelf = deps.shelf;
     this.store = deps.store;
-    // The quick input above the keybar: its bar owns the pinned-open
-    // state, so a tap pins it open or shut across renders.
-    this.quickBar = new QuickInputBar({
-      catalog: deps.catalog ?? null,
-      guest: deps.guest ?? false,
-      onSend: (text) => {
-        this.termControls?.assertNow();
-        return this.callbacks.onSendTyped?.(text) ?? false;
-      },
-      onTranscribe: (req, mime, dataB64) => this.callbacks.onTranscribe?.(req, mime, dataB64) ?? false,
-    });
+    // The Quick tool shows only when the host offers quick prompts and this
+    // person may write; a catalog that lands later re-syncs the button.
+    this.catalog = deps.catalog ?? null;
+    this.guest = deps.guest ?? false;
+    this.unsubscribeCatalog = this.catalog?.subscribe(() => this.syncQuickTool()) ?? null;
     this.closer = new SessionClose({
       // The Close button lives in the shared swipe chrome above the
       // session host, so the closer reads the chrome root (which falls
@@ -174,6 +175,14 @@ export class SessionRoute {
     });
     this.callbacks = callbacks;
     this.hooks = hooks;
+    this.dictate = new SessionDictation({
+      send: (req, mime, dataB64) => this.callbacks.onTranscribe?.(req, mime, dataB64) ?? false,
+      cancel: (req) => this.callbacks.onTranscribeCancel?.(req) ?? false,
+      insert: (text) => this.insertDictated(text),
+      openId: () => this.sessionId,
+      allowed: () => this.dictateAllowed(),
+      isLive: (id) => id === this.sessionId && !this.exited,
+    });
   }
 
   /** The open session's id, if the route holds one. */
@@ -186,6 +195,11 @@ export class SessionRoute {
     return this.sessionName;
   }
 
+  /** True for a guest's route: a guest may watch, never type an attachment. */
+  get isGuest(): boolean {
+    return this.guest;
+  }
+
   /** Enter the route for one session; the shell paints after. */
   open(id: string, name: string): void {
     // Opening clears the owner's badge: the user has seen it. The shell
@@ -195,6 +209,7 @@ export class SessionRoute {
     // waits for render(): the snapshot must not arrive before the
     // terminal exists. Hidden pages wait for the show instead.
     this.detachNow();
+    this.exited = false;
     this.sessionId = id;
     this.sessionName = name;
     globalThis.document.addEventListener("visibilitychange", this.onVisibility);
@@ -205,6 +220,7 @@ export class SessionRoute {
     this.teardown();
     // Teardown first: its release goes out while still attached.
     this.detachNow();
+    this.dictate.onLeave();
     globalThis.document.removeEventListener("visibilitychange", this.onVisibility);
     this.sessionId = null;
     this.paneVisible = true;
@@ -278,6 +294,8 @@ export class SessionRoute {
   }
 
   private detachNow(): void {
+    // Any detach (switch, hide, leave) stops the microphone and drops the recording.
+    this.dictate.discardRecording();
     this.cancelAttach();
     const id = this.sessionId;
     if (id === null || !this.attached) {
@@ -317,11 +335,10 @@ export class SessionRoute {
       ${flash === null ? "" : `<p class="flash-ok" role="status">${icon("check")}<span>${esc(flash)}</span></p>`}
       <span class="session-exit" id="session-exit" hidden></span>
       <div class="term-stage">
-        <div class="term-pane" id="term-pane"></div>${termLatestHtml()}${termCopyFloatHtml()}
+        <div class="term-pane" id="term-pane"></div>${termDictateHtml()}${termLatestHtml()}${termCopyFloatHtml()}
       </div>
-      ${termControlsHtml()}
+      ${termControlsHtml(this.quickAllowed(), this.dictateAllowed())}
       <div class="upload-tray" id="upload-tray" hidden></div>
-      ${this.quickBar.html()}
       <div class="keybar" id="keybar"></div>
     </${frame}>`;
     this.hooks.wireBanner();
@@ -352,14 +369,15 @@ export class SessionRoute {
       onReleaseSize: () => this.callbacks.onReleaseSize(),
       onLocalSize: (cols, rows) => this.resizeLocalTerminal(cols, rows),
       onBuilder: () => this.openBuilder(),
+      onQuick: () => this.openQuickPrompts(),
       onCopy: () => this.openCopy(),
       onPaste: () => {
         void this.pasteFromClipboard();
       },
+      onDictate: () => this.dictate.tap(),
     });
     this.termControls = controls;
-    // The quick input wires its toggle and bar after every render.
-    this.quickBar.wire(this.root);
+    this.dictate.bind(this.root);
     // A tap on the terminal takes the size back after a foreign one (and
     // is a no-op otherwise): the pane outlives terminal remounts, so one
     // delegated listener covers the whole session view.
@@ -442,6 +460,9 @@ export class SessionRoute {
 
   /** The shell's connection state while no terminal paints: quiet text only. */
   setLoadingStatus(detail: string): void {
+    if (detail !== "connected") {
+      this.dictate.discardRecording();
+    }
     this.loading.setStatus(detail, this.root);
   }
 
@@ -450,9 +471,9 @@ export class SessionRoute {
     this.closer.reset();
     // Leaving the view stops any dictation in flight: the mic releases
     // and nothing is sent.
-    this.quickBar.dispose();
     this.keyboardDispose?.();
     this.keyboardDispose = null;
+    this.dictate.unbind();
     this.termControls?.dispose();
     this.termControls = null;
     this.paneTapDispose?.();
@@ -470,8 +491,11 @@ export class SessionRoute {
   }
 
   dispose(): void {
+    this.unsubscribeCatalog?.();
+    this.unsubscribeCatalog = null;
     this.teardown();
     this.detachNow();
+    this.dictate.onLeave();
     globalThis.document.removeEventListener("visibilitychange", this.onVisibility);
   }
 
@@ -482,18 +506,39 @@ export class SessionRoute {
     this.hooks.openBuilder();
   }
 
-  /**
-   * A `transcribed` reply for the quick bar: true when it answers the
-   * bar's pending request — the text lands in its textarea for review,
-   * never in the terminal.
-   */
-  handleTranscribed(req: string, text: string): boolean {
-    return this.quickBar.handleTranscribed(req, text);
+  /** The Quick tool: the host offers quick prompts and this person may write. */
+  private quickAllowed(): boolean {
+    return this.catalog?.quickPrompts === true && !this.guest;
   }
 
-  /** An `error` reply matching the quick bar's pending transcribe request. */
-  handleTranscribeError(req: string | null, message: string): boolean {
-    return this.quickBar.handleError(req, message);
+  private syncQuickTool(): void {
+    const button = this.root.querySelector<HTMLButtonElement>("#term-quickinput");
+    if (button) {
+      button.hidden = !this.quickAllowed();
+    }
+    const dictateButton = this.root.querySelector<HTMLButtonElement>("#term-dictate");
+    if (dictateButton) {
+      dictateButton.hidden = !this.dictateAllowed();
+    }
+  }
+
+  private dictateAllowed(): boolean {
+    return micVisible(this.catalog?.stt === true, this.guest);
+  }
+
+  handleTranscribed(req: string, text: string): boolean {
+    return this.dictate.handleTranscribed(req, text);
+  }
+
+  handleDictationError(message: string, req: string | null): boolean {
+    return this.dictate.handleError(req, message);
+  }
+
+  openQuickPrompts(): void {
+    if (this.hooks.route() !== "session" || !this.quickAllowed()) {
+      return;
+    }
+    this.hooks.openQuickPrompts?.();
   }
 
   ensureTerminal(id: string, cols: number, rows: number): void {
@@ -603,6 +648,7 @@ export class SessionRoute {
   }
 
   showSessionExited(code: number): void {
+    this.exited = true;
     this.exitText(`exited (${code})`);
   }
 
@@ -668,6 +714,12 @@ export class SessionRoute {
       return;
     }
     this.hooks.openCopy((maxLines) => this.terminalView?.bufferText(maxLines) ?? "");
+  }
+
+  // Dictated text goes in exactly as a paste does, with no carriage return.
+  private insertDictated(text: string): void {
+    const bracketed = this.terminalView?.bracketedPasteOn() ?? false;
+    insertPaste(text, bracketed, () => confirmPasteLines(text), (chunk) => this.callbacks.onKeyPress(new TextEncoder().encode(chunk)));
   }
 
   // The toolbar's Paste button: the clipboard through the input frame with no

@@ -1017,52 +1017,56 @@ label > textarea {
   cursor: default;
 }
 
-/* The mobile quick input directly above the keybar: a native textarea for
- * typed or keyboard-dictated prompts, Send through the onSendTyped path,
- * and the optional mic slot (Mic/Stop plus Cancel) with its timer line.
- * Hidden until the phone layout or the Quick toggle opens it. */
-.quick-input {
+/* The Quick tool is absent (not just empty) when the host offers no quick
+ * prompts or the person may not write: the hidden attribute must beat the
+ * button's inline-flex display. */
+.term-controls button[hidden] {
+  display: none;
+}
+
+/* The Quick prompts sheet: one tappable row per host prompt, name over its
+ * one-line description, every row at least 44 px high. */
+.quick-prompts-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.quick-prompt-item {
+  margin-bottom: var(--gap);
+}
+
+.quick-prompt {
+  width: 100%;
+  min-height: 44px;
   display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 0.4rem;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.2rem;
+  text-align: start;
+  padding: 0.6rem 0.85rem;
+  background: var(--surface-bg-raise);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
 }
 
-.quick-input[hidden] {
-  display: none;
+.quick-prompt:disabled {
+  opacity: 0.6;
+  cursor: default;
 }
 
-.quick-input-field {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
+.quick-prompt-name {
+  font-weight: 600;
 }
 
-.quick-input-label {
-  font-size: 0.85rem;
+.quick-prompt-desc {
   color: var(--muted);
+  overflow-wrap: anywhere;
 }
 
-.quick-input textarea {
-  min-height: 2.75rem;
-  resize: none;
-}
-
-.quick-input button {
-  flex: none;
-  min-width: 2.75rem;
-  min-height: 2.75rem;
-}
-
-.quick-input-status {
-  flex-basis: 100%;
+.quick-prompts-status {
   margin: 0;
-  font-size: 0.85rem;
   color: var(--muted);
-}
-
-.quick-input-status[hidden] {
-  display: none;
 }
 
 /* The terminal card plus the latest button floating over its
@@ -1127,6 +1131,43 @@ label > textarea {
 #term-copy-float:hover,
 #term-copy-float:focus-visible {
   opacity: 1;
+}
+
+/* The dictation bar over the terminal pane's bottom edge: the timer or the
+ * transcribing line, then its Cancel, Copy, Discard or Close. Its buttons
+ * keep the 44 px touch floor. */
+.term-dictate {
+  position: absolute;
+  left: 0.5rem;
+  right: 0.5rem;
+  bottom: 0.5rem;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0.4rem 0.6rem;
+  border-radius: 0.6rem;
+  background: rgb(0 0 0 / 0.78);
+  color: #fff;
+}
+
+.term-dictate[hidden] {
+  display: none;
+}
+
+.term-dictate-status {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.term-dictate button {
+  min-height: 2.75rem;
+  padding-inline: 0.75rem;
+}
+
+.term-dictate button[hidden] {
+  display: none;
 }
 
 #term-copy-float[hidden] {
@@ -1296,13 +1337,6 @@ label > textarea {
    * the title tooltip) names them, so no word overflows its button. */
   .term-controls button span {
     display: none;
-  }
-
-  /* The quick input keeps the phone's tight rhythm: the textarea fills
-   * the row with Send beside it, the mic pair under them, and the timer
-   * line full-width below. */
-  .quick-input {
-    gap: 0.4rem;
   }
 
   .keybar {
@@ -2190,10 +2224,6 @@ label > textarea {
   padding: 0.25rem 0 0.75rem;
 }
 
-.shelf-pick .shelf-grid {
-  padding-top: 0.25rem;
-}
-
 .shelf-section-title {
   margin: 0.5rem 0 0;
   font-family: var(--font-mono);
@@ -2324,6 +2354,7 @@ label > textarea {
 }
 
 .viewer-stage {
+  position: relative;
   flex: 1;
   min-height: 0;
   display: grid;
@@ -2354,6 +2385,53 @@ label > textarea {
 
 .viewer-note[hidden] {
   display: none;
+}
+
+/* A file still downloading: the honeycomb fills the stage, the progress
+   line sits at its foot, and a failure stalls it dim under the reason. */
+.viewer-stage .hive-loading {
+  position: absolute;
+  inset: 0;
+  min-height: 0;
+  border-radius: 0;
+}
+
+.viewer-stage .hive-loading[data-state="stalled"] {
+  opacity: 0.35;
+}
+
+.viewer-download-layer {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.6rem;
+  padding: 1rem;
+  text-align: center;
+  pointer-events: none;
+}
+
+.viewer-progress {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.viewer-download-fail {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.viewer-retry {
+  pointer-events: auto;
+  min-height: 2.75rem;
+  padding: 0 1rem;
+  font: inherit;
 }
 
 .viewer-bar {
@@ -3218,6 +3296,16 @@ figure.plate.is-live {
 
 .swipe-panes[data-swiping] .swipe-pane {
   will-change: transform;
+}
+
+/* The home's Sessions, Graphs and Files sections: the page itself scrolls,
+ * so each section is a plain block and a hidden one leaves the row. */
+main.sessions .swipe-pane {
+  display: block;
+}
+
+main.sessions .swipe-pane[hidden] {
+  display: none;
 }
 
 /* The pane headings take focus after a switch, never the eye: the

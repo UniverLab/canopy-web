@@ -952,7 +952,24 @@ describe("push frames", () => {
   it("parses a versioned payload of a known kind", () => {
     expect(
       parsePushPayload({ v: 1, kind: "graph_failed", title: "Build broke", body: "fix it", graph_id: "g1" }),
-    ).toEqual({ kind: "graph_failed", title: "Build broke", body: "fix it", graph_id: "g1" });
+    ).toEqual({
+      kind: "graph_failed",
+      title: "Build broke",
+      body: "fix it",
+      graph_id: "g1",
+      session_id: null,
+      file_id: null,
+    });
+    expect(
+      parsePushPayload({ v: 1, kind: "file_received", title: "File", body: "a.png", session_id: "s1", file_id: "f1" }),
+    ).toEqual({
+      kind: "file_received",
+      title: "File",
+      body: "a.png",
+      graph_id: null,
+      session_id: "s1",
+      file_id: "f1",
+    });
     for (const kind of ["graph_completed", "graph_blocked", "graph_approval", "push_enabled"]) {
       expect(parsePushPayload({ v: 1, kind, title: "t", body: "b" })?.kind).toBe(kind);
     }

@@ -264,7 +264,7 @@ describe("shelf file titles and captions", () => {
     viewer.close();
   });
 
-  it("uses file name and optional caption in the union shelf, openPick, and offline hydration", () => {
+  it("uses file name and optional caption in the union shelf and offline hydration", () => {
     const { root, sessions, shelf } = shellHarness();
     sessions.replace([session("s1", "one"), session("s2", "two")]);
     shelf.handleHello(["shelf", "shelf_upload"]);
@@ -288,17 +288,6 @@ describe("shelf file titles and captions", () => {
     ]);
     expect(unionCells[0]?.querySelector(".shelf-caption")?.textContent).toBe("shared");
     expect(unionCells[1]?.querySelector(".shelf-caption")).toBeNull();
-    shelf.close();
-
-    // Attach-from-shelf picker
-    shelf.openPick(root, () => {});
-    const pickCells = [...root.querySelectorAll<HTMLButtonElement>(".shelf-cell")];
-    expect(pickCells.map((c) => c.querySelector(".shelf-name")?.textContent)).toEqual([
-      "first.mp4",
-      "second.mp4",
-    ]);
-    expect(pickCells[0]?.querySelector(".shelf-caption")?.textContent).toBe("shared");
-    expect(pickCells[1]?.querySelector(".shelf-caption")).toBeNull();
     shelf.close();
 
     // Offline hydrated shelf

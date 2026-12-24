@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// The swipe gesture between the session pane and the graphs pane: a
+// The swipe gesture between the panes of a session and of the home: a
 // clearly horizontal swipe (min 60 px, max 500 ms, wider than 1.5x the
 // vertical drift) reports its direction, and the once-only onboarding
 // flag remembers that the user has seen the gesture. The pane follows
@@ -57,9 +57,17 @@ export function resetOnboarding(storage?: Storage): void {
 
 export type SwipeDirection = "left" | "right";
 
+/** The session's panes in swipe order, left to right. */
+const SESSION_PANE_ORDER = ["session", "graphs", "files"];
+
 export interface AttachSwipeOptions {
   /** The terminal's drag selection: a swipe never steals a selection. */
   hasSelection?: () => boolean;
+  /**
+   * The panes in swipe order, left to right, as their `data-pane` names.
+   * Defaults to the session's Session, Graphs, Files.
+   */
+  panes?: () => string[];
 }
 
 interface TouchPoint {
@@ -176,12 +184,12 @@ export function attachSwipe(
 
   const currentPane = (): string | null => el.getAttribute("data-pane");
 
-  /** The panes in swipe order: session, graphs, files from left to right. */
-  const paneOrder = ["session", "graphs", "files"];
+  /** The panes in swipe order, left to right. */
+  const paneOrder = (): string[] => options?.panes?.() ?? SESSION_PANE_ORDER;
 
-  const paneIndex = (): number => paneOrder.indexOf(currentPane() ?? "");
+  const paneIndex = (): number => paneOrder().indexOf(currentPane() ?? "");
 
-  /** The resting offset: session shows at 0, graphs at -w, files at -2w. */
+  /** The resting offset: the first pane at 0, the next at -w, then -2w. */
   const baseFor = (width: number): number => {
     const at = paneIndex();
     return at < 0 ? 0 : -at * width;
@@ -193,7 +201,7 @@ export function attachSwipe(
     if (at < 0) {
       return dx;
     }
-    const min = at === paneOrder.length - 1 ? 0 : -width;
+    const min = at === paneOrder().length - 1 ? 0 : -width;
     const max = at === 0 ? 0 : width;
     return Math.min(max, Math.max(min, dx));
   };
@@ -207,7 +215,7 @@ export function attachSwipe(
     if (at === 0) {
       return dx < 0;
     }
-    if (at === paneOrder.length - 1) {
+    if (at === paneOrder().length - 1) {
       return dx > 0;
     }
     return dx !== 0;

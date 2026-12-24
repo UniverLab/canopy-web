@@ -5,7 +5,8 @@
 // (preview.ts: the host's sniffed type, or the extension when the host
 // says nothing): images in <img src="blob:…">, video in <video controls
 // playsinline>, audio in <audio controls>, markdown as formatted text,
-// HTML inside a sandboxed <iframe> with an opaque origin and no scripts,
+// HTML inside a sandboxed <iframe> with an opaque origin and no scripts
+// (a Run button plays its scripts in a second frame: shelf-viewer-run.ts),
 // other text as text nodes, PDFs page by page through the lazy reader
 // (shelf-pdf.ts), and everything else as a download card —
 // and every download carries a blob URL with download=, never a tab.
@@ -14,12 +15,17 @@
 // cannot play or read falls back to the card through the error path.
 
 import type { ShelfItem } from "./protocol.js";
-import { icon } from "./icons-dom.js";
-import { formatBytes, previewKind } from "./preview.js";
+import { previewKind } from "./preview.js";
 import type { PreviewKind } from "./preview.js";
-import { createViewerDelete, metaLine } from "./shelf-delete.js";
-import { renderMarkdown } from "./shelf-markdown.js";
+import { createViewerDelete, deleteLabel, metaLine } from "./shelf-delete.js";
+import { buildViewerBar } from "./shelf-viewer-bar.js";
+import type { DeleteSource } from "./shelf-delete.js";
+import { paintCard, paintMarkdown, paintText } from "./shelf-viewer-fill.js";
+import { ViewerRun } from "./shelf-viewer-run.js";
 import type { PdfReader } from "./shelf-pdf.js";
+import { createViewerAttach, type ShelfAttach } from "./shelf-viewer-attach.js";
+import { ViewerDeleteLines, paintViewerDelete } from "./shelf-viewer-delete.js";
+import { ViewerDownload } from "./shelf-viewer-download.js";
 
 const MIN_ZOOM = 1;
 const MAX_ZOOM = 6;
@@ -33,8 +39,10 @@ interface ViewerDeps {
   pin: (fileId: string) => void;
   unpin: (fileId: string) => void;
   onClose: () => void;
-  onDelete: ((item: ShelfItem) => void) | null;
+  onDelete: ((item: ShelfItem, source: DeleteSource) => void) | null;
   isDeletePending: (fileId: string) => boolean;
+  /** The session side of "Attach to session"; absent outside a session. */
+  attach?: ShelfAttach;
 }
 
 /**
@@ -63,6 +71,10 @@ export class ShelfViewer {
   private counter: HTMLElement | null = null;
   private link: HTMLAnchorElement | null = null;
   private deleteBtn: HTMLButtonElement | null = null;
+  private lines: ViewerDeleteLines | null = null;
+  private attachSync: { sync: () => void } | null = null;
+  /** Files Delete was tapped on since this viewer opened. */
+  private tapped = new Set<string>();
   private prev: HTMLButtonElement | null = null;
   private next: HTMLButtonElement | null = null;
   private items: ShelfItem[] = [];
@@ -79,6 +91,10 @@ export class ShelfViewer {
   private pdfReader: PdfReader | null = null;
   private pdfToken = 0;
   private pdfSwipe: { x: number; y: number } | null = null;
+  /** The wait for a file still downloading: the honeycomb and its progress. */
+  private readonly download = new ViewerDownload();
+  /** A runnable HTML file's Run button and its running frame. */
+  private readonly run = new ViewerRun();
 
   constructor(deps: ViewerDeps) {
     this.deps = deps;
@@ -91,6 +107,7 @@ export class ShelfViewer {
   open(items: ShelfItem[], index: number, parent: HTMLElement): void {
     this.items = items;
     this.index = index;
+    this.tapped.clear();
     this.lastFocus = document.activeElement;
 
     const overlay = document.createElement("div");
@@ -148,49 +165,17 @@ export class ShelfViewer {
     note.className = "viewer-note";
     note.id = "shelf-viewer-note";
     stage.append(img, video, audio, md, frame, text, card, note);
+    this.run.attach(stage, frame);
 
-    const bar = document.createElement("div");
-    bar.className = "viewer-bar";
-    const prev = document.createElement("button");
-    prev.type = "button";
-    prev.id = "shelf-prev";
-    prev.setAttribute("aria-label", "Previous file");
-    prev.innerHTML = icon("chevronLeft");
-    const captionBlock = document.createElement("div");
-    captionBlock.className = "viewer-caption-block";
-    const title = document.createElement("span");
-    title.className = "viewer-name";
-    title.id = "shelf-name";
-    const caption = document.createElement("span");
-    caption.className = "viewer-caption";
-    caption.id = "shelf-caption";
-    caption.hidden = true;
-    const meta = document.createElement("span");
-    meta.className = "viewer-meta";
-    meta.id = "shelf-meta";
-    captionBlock.append(title, caption, meta);
-    const counter = document.createElement("span");
-    counter.className = "viewer-count";
-    counter.id = "shelf-count";
-    const next = document.createElement("button");
-    next.type = "button";
-    next.id = "shelf-next";
-    next.setAttribute("aria-label", "Next file");
-    next.innerHTML = icon("chevronRight");
-    const link = document.createElement("a");
-    link.className = "viewer-download";
-    link.id = "shelf-download";
-    link.textContent = "Download";
-    const close = document.createElement("button");
-    close.type = "button";
-    close.className = "viewer-close";
-    close.id = "shelf-viewer-close";
-    close.setAttribute("aria-label", "Close");
-    close.innerHTML = icon("x");
-    bar.append(prev, captionBlock, counter, next, link, close);
-    this.deleteBtn = createViewerDelete(bar, close, () => this.items[this.index], this.deps.onDelete);
+    const { bar, actions, prev, next, link, close, title, caption, meta, counter } = buildViewerBar();
+    const onTap = this.deps.onDelete ? (item: ShelfItem) => this.tapDelete(item) : null;
+    this.deleteBtn = createViewerDelete(actions, () => this.items[this.index], onTap);
+    this.attachSync = this.deps.attach
+      ? createViewerAttach(link, () => this.items[this.index] ?? null, this.deps.attach, () => this.close())
+      : null;
 
     overlay.append(stage, bar);
+    this.lines = new ViewerDeleteLines(overlay, bar);
     parent.append(overlay);
 
     this.overlay = overlay;
@@ -233,7 +218,9 @@ export class ShelfViewer {
     if (this.shownFileId !== "") {
       this.deps.unpin(this.shownFileId);
     }
+    this.run.stop();
     this.closePdf();
+    this.download.cancel();
     this.clearMedia();
     this.overlay = null;
     this.stage = null;
@@ -253,6 +240,9 @@ export class ShelfViewer {
     this.counter = null;
     this.link = null;
     this.deleteBtn = null;
+    this.lines = null;
+    this.attachSync = null;
+    this.tapped.clear();
     this.prev = null;
     this.next = null;
     this.pointers.clear();
@@ -270,35 +260,77 @@ export class ShelfViewer {
       return;
     }
     this.index = (this.index + delta + this.items.length) % this.items.length;
+    this.lines?.setError(null);
     this.scale = 1;
     this.tx = 0;
     this.ty = 0;
     this.render();
   }
 
-  /** The shelf changed under the viewer: keep the same file when it can. */
+  /** The shelf changed: the same file stays (no render), or the viewer closes. */
   setItems(items: ShelfItem[]): void {
     if (items.length === 0) {
       this.close();
       return;
     }
     const current = this.items[this.index]?.file_id ?? "";
-    this.items = items;
     const found = items.findIndex((item) => item.file_id === current);
-    this.index = found >= 0 ? found : Math.min(this.index, items.length - 1);
-    this.render();
+    if (found < 0) {
+      // The file is gone: never the neighbour. Removals settle first, so
+      // this silent close is for a list that dropped the file some other way.
+      this.close();
+      return;
+    }
+    this.items = items;
+    this.index = found;
+    // No render for the same file, so a playing video keeps playing.
+    const item = items[found];
+    if (item) this.renderChrome(item, this.deps.blobUrl(item.file_id));
+  }
+
+  current(): { fileId: string; tapped: boolean; label: string } | null {
+    const item = this.items[this.index];
+    if (!this.overlay || !item) {
+      return null;
+    }
+    return { fileId: item.file_id, tapped: this.tapped.has(item.file_id), label: deleteLabel(item) };
+  }
+
+  setError(text: string | null): void {
+    this.lines?.setError(text);
+  }
+
+  private tapDelete(item: ShelfItem): void {
+    this.tapped.add(item.file_id);
+    this.lines?.setError(null);
+    this.deps.onDelete?.(item, "viewer");
   }
 
   /** A blob arrived: show it if the viewer is on that file. */
   applyBlob(fileId: string): void {
     if (this.items[this.index]?.file_id === fileId) {
+      this.download.done();
       this.render();
     }
   }
 
+  /** Bytes of the file on screen so far: the honeycomb fills to the share. */
+  applyDownloadProgress(fileId: string, got: number): void {
+    if (this.items[this.index]?.file_id === fileId) {
+      this.download.progress(got);
+    }
+  }
+
+  /** The file on screen will not arrive: the honeycomb stalls under the reason. */
+  applyDownloadFailed(fileId: string, text: string): void {
+    if (this.items[this.index]?.file_id === fileId) {
+      this.download.fail(text);
+    }
+  }
+
   setDeletePending(fileId: string, pending: boolean): void {
-    if (this.deleteBtn && this.items[this.index]?.file_id === fileId) {
-      this.deleteBtn.disabled = pending;
+    if (this.items[this.index]?.file_id === fileId) {
+      paintViewerDelete(this.deleteBtn, pending);
     }
   }
 
@@ -309,17 +341,7 @@ export class ShelfViewer {
     if (!item || url === null || !this.card) {
       return;
     }
-    this.clearMedia();
-    if (this.img) {
-      this.img.removeAttribute("src");
-      this.img.hidden = true;
-    }
-    if (this.text) {
-      this.text.hidden = true;
-    }
-    if (this.md) {
-      this.md.hidden = true;
-    }
+    this.hideAll();
     if (this.note) {
       this.note.hidden = true;
     }
@@ -416,12 +438,17 @@ export class ShelfViewer {
     this.kind = kind;
     this.shownFileId = item.file_id;
     this.shownUrl = url;
+    const html = kind === "html" && url !== null ? this.deps.blob(item.file_id) : null;
+    this.run.offer(html, () => this.shownFileId === item.file_id);
     this.stage.dataset.kind = kind;
     this.img.alt = item.name;
+    if (url !== null) {
+      this.download.cancel();
+    }
     if (url === null) {
       this.hideAll();
-      this.note.hidden = false;
-      this.note.textContent = "Loading…";
+      this.note.hidden = true;
+      this.download.start(item, this.stage, this.deps.ensure);
       this.deps.ensure(item);
     } else if (kind === "image") {
       this.hideAll();
@@ -472,6 +499,7 @@ export class ShelfViewer {
     }
     if (this.title) {
       this.title.textContent = item.name;
+      this.title.title = item.name;
     }
     if (this.caption) {
       const cap = item.caption?.trim() ? item.caption : "";
@@ -493,9 +521,8 @@ export class ShelfViewer {
         this.link.download = item.name;
       }
     }
-    if (this.deleteBtn) {
-      this.deleteBtn.disabled = this.deps.isDeletePending(item.file_id);
-    }
+    paintViewerDelete(this.deleteBtn, this.deps.isDeletePending(item.file_id));
+    this.attachSync?.sync();
     const many = this.items.length > 1;
     if (this.prev) {
       this.prev.hidden = !many;
@@ -554,63 +581,24 @@ export class ShelfViewer {
     this.fillCard(item, url);
   }
 
-  /** Text and code: one text node, never HTML. */
   private fillText(item: ShelfItem): void {
     const text = this.text;
-    if (!text) {
-      return;
+    if (text) {
+      paintText(text, this.deps.blob(item.file_id), () => this.text === text && this.shownFileId === item.file_id);
     }
-    text.textContent = "";
-    const blob = this.deps.blob(item.file_id);
-    if (!blob) {
-      return;
-    }
-    const fileId = item.file_id;
-    void blob.text().then((value) => {
-      if (this.text === text && this.shownFileId === fileId) {
-        text.textContent = value;
-      }
-    });
   }
 
-  /** Markdown as formatted text: safe nodes only, never raw HTML. */
   private fillMarkdown(item: ShelfItem): void {
     const md = this.md;
-    if (!md) {
-      return;
+    if (md) {
+      paintMarkdown(md, this.deps.blob(item.file_id), () => this.md === md && this.shownFileId === item.file_id);
     }
-    md.replaceChildren();
-    const blob = this.deps.blob(item.file_id);
-    if (!blob) {
-      return;
-    }
-    const fileId = item.file_id;
-    void blob.text().then((value) => {
-      if (this.md === md && this.shownFileId === fileId) {
-        md.replaceChildren(renderMarkdown(value));
-      }
-    });
   }
 
-  /** Everything else: name, size, type and a blob download. */
   private fillCard(item: ShelfItem, url: string): void {
-    const card = this.card;
-    if (!card) {
-      return;
+    if (this.card) {
+      paintCard(this.card, item, url);
     }
-    const name = document.createElement("p");
-    name.className = "viewer-card-name";
-    name.textContent = item.name;
-    const meta = document.createElement("p");
-    meta.className = "viewer-card-meta";
-    meta.textContent = `${formatBytes(item.size)} · ${item.mime === "" ? "unknown type" : item.mime}`;
-    const link = document.createElement("a");
-    link.className = "viewer-download";
-    link.textContent = "Download";
-    link.download = item.name;
-    link.href = url;
-    card.replaceChildren(name, meta, link);
-    card.hidden = false;
   }
 
   private applyTransform(): void {
@@ -644,6 +632,9 @@ export class ShelfViewer {
   };
 
   private onPointerDown = (ev: PointerEvent): void => {
+    if (this.download.owns(ev.target)) {
+      return;
+    }
     if (this.kind === "pdf") {
       this.onPdfDown(ev);
       return;

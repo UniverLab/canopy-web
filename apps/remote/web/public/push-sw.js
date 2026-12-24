@@ -13,6 +13,7 @@ const KINDS = new Set([
   "graph_failed",
   "graph_blocked",
   "graph_approval",
+  "file_received",
   "push_enabled",
 ]);
 
@@ -32,14 +33,20 @@ function readPayload(data) {
     return null;
   }
   const graph = data.graph_id;
-  if (graph !== undefined && graph !== null && typeof graph !== "string") {
-    return null;
+  const session = data.session_id;
+  const file = data.file_id;
+  for (const id of [graph, session, file]) {
+    if (id !== undefined && id !== null && typeof id !== "string") {
+      return null;
+    }
   }
   return {
     kind: data.kind,
     title: data.title,
     body: data.body,
     graph_id: typeof graph === "string" && graph !== "" ? graph : null,
+    session_id: typeof session === "string" && session !== "" ? session : null,
+    file_id: typeof file === "string" && file !== "" ? file : null,
   };
 }
 
@@ -53,11 +60,17 @@ self.addEventListener("push", (event) => {
   const title = payload ? payload.title || "Canopy" : "Canopy";
   const body = payload ? payload.body : "Something happened on your host.";
   const graphId = payload ? payload.graph_id : null;
+  const sessionId = payload ? payload.session_id : null;
+  const fileId = payload ? payload.file_id : null;
+  // Notifications of different subjects never replace each other: a file
+  // is its session and id, so two files of one session stay apart too.
+  const fileSubject = [sessionId, fileId].filter((v) => typeof v === "string").join(":");
+  const subject = graphId ?? (fileSubject === "" ? "host" : fileSubject);
   event.waitUntil(
     self.registration.showNotification(title, {
       body,
-      tag: payload ? `${payload.kind}:${graphId ?? "host"}` : "canopy",
-      data: { graph_id: graphId },
+      tag: payload ? `${payload.kind}:${subject}` : "canopy",
+      data: { graph_id: graphId, session_id: sessionId, file_id: fileId },
     }),
   );
 });
@@ -68,7 +81,15 @@ self.addEventListener("notificationclick", (event) => {
     event.notification.data && typeof event.notification.data.graph_id === "string"
       ? event.notification.data.graph_id
       : null;
-  const target = graphId ? `/?graph=${encodeURIComponent(graphId)}` : "/";
+  const data = event.notification.data ?? {};
+  const sessionId = typeof data.session_id === "string" ? data.session_id : null;
+  const fileId = typeof data.file_id === "string" ? data.file_id : null;
+  // A file_received tap lands on that file in its session's Files.
+  let target = graphId ? `/?graph=${encodeURIComponent(graphId)}` : "/";
+  if (fileId !== null) {
+    const session = sessionId === null ? "" : `&session=${encodeURIComponent(sessionId)}`;
+    target = `/?file=${encodeURIComponent(fileId)}${session}`;
+  }
   event.waitUntil(
     (async () => {
       const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });

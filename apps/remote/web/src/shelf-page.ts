@@ -7,9 +7,11 @@
 // builders. The upload tray below the toolbar is the session view's own
 // (mountUploads owns its element); this page only carries the grid.
 
+import "./files-toolbar.css";
 import type { ShelfItem } from "./protocol.js";
 import { previewKind } from "./preview.js";
 import { ShelfDeleteUi } from "./shelf-delete.js";
+import type { DeleteSource, ViewerCurrent } from "./shelf-delete.js";
 import {
   EAGER_PREVIEW_BYTES,
   SHELF_VIEW_KEY,
@@ -27,6 +29,7 @@ import {
 } from "./shelf-order.js";
 import type { ShelfOrder } from "./shelf-order.js";
 import { ShelfViewer } from "./shelf-viewer.js";
+import type { ShelfAttach } from "./shelf-viewer-attach.js";
 
 /** What the page needs: the sheet owner's read side, without the sheet. */
 export interface ShelfPageOwner {
@@ -41,12 +44,14 @@ export interface ShelfPageOwner {
   unpin?: (fileId: string) => void;
   /** True for a file this device uploaded on this connection. */
   isYours: (item: ShelfItem) => boolean;
-  onDelete: ((item: ShelfItem) => void) | null;
+  onDelete: ((item: ShelfItem, source: DeleteSource) => void) | null;
   /** The upload button shows only while the host takes uploads. */
   uploadEnabled: () => boolean;
   startUploads: (files: File[], target: string | null) => void;
   /** The shelf an upload from this page targets: a session, or the host. */
   uploadTarget: () => string | null;
+  /** Offers "Attach to session" in the viewer; absent on the home page. */
+  attach?: ShelfAttach;
 }
 
 /** The Files page: the union shelf as a page, with the sheet's viewer. */
@@ -188,6 +193,15 @@ export class ShelfPage {
     }
   }
 
+  /** Bytes of a file still downloading: the viewer's honeycomb follows. */
+  applyDownloadProgress(fileId: string, got: number): void {
+    this.viewer?.applyDownloadProgress(fileId, got);
+  }
+
+  applyDownloadFailed(fileId: string, text: string): void {
+    this.viewer?.applyDownloadFailed(fileId, text);
+  }
+
   applyBlob(fileId: string, url: string): void {
     const item = this.items.find((row) => row.file_id === fileId);
     for (const el of this.grid?.querySelectorAll<HTMLElement>(".shelf-item") ?? []) {
@@ -223,6 +237,37 @@ export class ShelfPage {
   deleteState(fileId: string, pending: boolean, error: string | null): void {
     this.deleteUi.setPending(fileId, pending, this.grid, this.viewer);
     this.deleteUi.showError(error);
+  }
+
+  /** Opens the viewer on a file this page lists; false when it does not. */
+  openById(fileId: string): boolean {
+    const item = this.items.find((row) => row.file_id === fileId);
+    if (item === undefined) {
+      return false;
+    }
+    this.openViewer(item);
+    return true;
+  }
+
+  /** What the viewer shows right now, for the delete controller's words. */
+  viewerCurrent(): ViewerCurrent | null {
+    return this.viewer?.current() ?? null;
+  }
+
+  /** A failed delete's error goes into the viewer, if it still shows that file. */
+  viewerError(fileId: string, text: string | null): void {
+    if (this.viewer?.current()?.fileId === fileId) {
+      this.viewer.setError(text);
+    }
+  }
+
+  closeViewer(): void {
+    this.viewer?.close();
+  }
+
+  /** A settled delete leaves its word in the list, for a few seconds. */
+  showNotice(text: string): void {
+    this.deleteUi.showNotice(text);
   }
 
   /** Flip the layout and remember it for the next mount. */
@@ -311,7 +356,7 @@ export class ShelfPage {
     this.observer?.disconnect();
     this.observer = null;
     grid.append(
-      ...renderShelfSections(this.gridOwner(), this.items, false, {
+      ...renderShelfSections(this.gridOwner(), this.items, {
         onTap: (item) => this.openViewer(item),
         onDownload: (item, ev) => this.download(item, ev),
       }),
@@ -404,6 +449,7 @@ export class ShelfPage {
       unpin: (fileId) => this.owner.unpin?.(fileId),
       onDelete: this.owner.onDelete,
       isDeletePending: (fileId) => this.deleteUi.isPending(fileId),
+      attach: this.owner.attach,
       onClose: () => {
         if (this.viewer === viewer) {
           this.viewer = null;
@@ -416,6 +462,7 @@ export class ShelfPage {
       },
     });
     this.viewer = viewer;
+    this.deleteUi.clearNotice();
     viewer.open(this.items, index, document.body);
   }
 }

@@ -117,7 +117,9 @@ describe("term fullscreen button", () => {
     const paste = root.querySelector<HTMLButtonElement>("#term-paste");
     expect(copy).not.toBeNull();
     expect(paste).not.toBeNull();
-    expect(copy?.nextElementSibling).toBe(paste);
+    // Dictate sits between Copy and Paste (hidden here: no dictation allowed).
+    expect(copy?.nextElementSibling?.id).toBe("term-dictate");
+    expect(copy?.nextElementSibling?.nextElementSibling).toBe(paste);
     expect(paste?.getAttribute("aria-label")).toBe("Paste text");
     expect(paste?.getAttribute("title")).toBe("Paste text");
     expect(paste?.querySelector("svg")?.outerHTML).toBe(rendered("clipboardPaste"));
@@ -126,7 +128,7 @@ describe("term fullscreen button", () => {
     expect(onPaste).toHaveBeenCalledTimes(1);
   });
 
-  it("gives Quick input a distinct writing icon and names every tool", () => {
+  it("gives Quick prompts a distinct writing icon and names every tool", () => {
     cleanups.push(stubFullscreenEnabled(true), stubMatchMedia(false));
     const { root } = mount();
 

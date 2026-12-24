@@ -280,26 +280,6 @@ describe("session files pane", () => {
       shell.dispose();
     }
   });
-
-  it("keeps the prompt box attach picker while the page is up", () => {
-    const { root, sessions, shelf, shell } = filesHarness();
-    sessions.replace([session("s1", "build")]);
-    shelf.handleHello(["shelf", "shelf_upload"]);
-    shell.showSession("s1", "build");
-    try {
-      root.querySelector<HTMLElement>("#pane-tab-files")?.click();
-      expect(root.querySelector("#files-pane .shelf-page")).not.toBeNull();
-      shelf.handleList({ req: null, id: "s1", items: [shelfItem()] });
-      const picked: string[] = [];
-      shelf.openPick(root, (item) => picked.push(item.file_id));
-      // The picker is still the sheet, flat and separate from the page.
-      expect(root.querySelector(".shelf-pick")).not.toBeNull();
-      root.querySelector<HTMLButtonElement>(".shelf-pick .shelf-cell")?.click();
-      expect(picked).toEqual(["f1"]);
-    } finally {
-      shell.dispose();
-    }
-  });
 });
 
 describe("guests see no files", () => {

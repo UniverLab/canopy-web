@@ -6,12 +6,13 @@
 // sends `push_unsubscribe`. The host answers each with `ok{req}` or an
 // error. Without "push" in hello.features the browser sends nothing.
 
-/** The five notification kinds a push payload may carry. */
+/** The six notification kinds a push payload may carry. */
 export type PushKind =
   | "graph_completed"
   | "graph_failed"
   | "graph_blocked"
   | "graph_approval"
+  | "file_received"
   | "push_enabled";
 
 const PUSH_KINDS: ReadonlySet<string> = new Set([
@@ -19,6 +20,7 @@ const PUSH_KINDS: ReadonlySet<string> = new Set([
   "graph_failed",
   "graph_blocked",
   "graph_approval",
+  "file_received",
   "push_enabled",
 ]);
 
@@ -28,6 +30,10 @@ export interface PushPayload {
   title: string;
   body: string;
   graph_id: string | null;
+  /** A file_received push: the session the file came from. */
+  session_id: string | null;
+  /** A file_received push: the file to open in that session's Files. */
+  file_id: string | null;
 }
 
 function isRecord(frame: unknown): frame is Record<string, unknown> {
@@ -93,13 +99,19 @@ export function parsePushPayload(value: unknown): PushPayload | null {
     return null;
   }
   const graph = value.graph_id;
-  if (graph !== undefined && graph !== null && typeof graph !== "string") {
-    return null;
+  const session = value.session_id;
+  const file = value.file_id;
+  for (const id of [graph, session, file]) {
+    if (id !== undefined && id !== null && typeof id !== "string") {
+      return null;
+    }
   }
   return {
     kind: value.kind as PushKind,
     title: value.title,
     body: value.body,
     graph_id: typeof graph === "string" && graph !== "" ? graph : null,
+    session_id: typeof session === "string" && session !== "" ? session : null,
+    file_id: typeof file === "string" && file !== "" ? file : null,
   };
 }

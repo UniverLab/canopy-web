@@ -5,6 +5,7 @@
 
 import type { Terminal } from "@xterm/xterm";
 import { createShell } from "./app.js";
+import { createFakeTranscribe } from "./fake-transcribe.js";
 import { signOut } from "./auth.js";
 import { CatalogStore } from "./catalog.js";
 import { createChannelHandler } from "./channel.js";
@@ -12,6 +13,7 @@ import { b64encode } from "./crypto.js";
 import { ALT_EXIT, buildAltScreen } from "./fake-alt-screen.js";
 import { createFakeControl, fakeHelloFeatures } from "./fake-control.js";
 import { createFakeDirs } from "./fake-dirs.js";
+import { createFakeCentre, createFakeNotifications } from "./fake-host-notifications.js";
 import { createFakeShelfDeleter } from "./fake-delete.js";
 import { createFakeGraphs } from "./fake-graphs.js";
 import { mountFakeGuest } from "./fake-guest.js";
@@ -19,6 +21,8 @@ import { createFakeKiller } from "./fake-kill.js";
 import { createFakeMetrics } from "./fake-metrics.js";
 import { createFakeResume } from "./fake-resume.js";
 import { createFakeScheduler } from "./fake-schedule.js";
+import { FAKE_CATALOG } from "./fake-catalog.js";
+import { createFakeQuickPrompts } from "./fake-quick-prompts.js";
 import { createFakeUploads } from "./fake-upload.js";
 import { GraphStore } from "./graph-store.js";
 import { MetricsStore } from "./metrics-store.js";
@@ -41,6 +45,7 @@ import { openSessionName, SessionStore } from "./sessions.js";
 import { LONG_OUTPUT, RAW_PART } from "../test/fixtures/long-snapshot.js";
 import { hostShelfImage, pushedShelfImage, smokeShelfImages } from "../test/fixtures/shelf-images.js";
 import type { ShelfImage } from "../test/fixtures/shelf-images.js";
+import { putRunShelfFiles } from "./fake-run-shelf.js";
 import "./styles.css";
 import "./keybar-clusters.css";
 
@@ -65,23 +70,6 @@ const joinBytes = (chunks: Uint8Array[]): Uint8Array => {
 };
 
 const textOf = (chunks: Uint8Array[]): string => new TextDecoder().decode(joinBytes(chunks));
-
-const CATALOG = {
-  stt: true,
-  clis: [
-    { cli: "muse", label: "Muse", models: ["spark", "core"], yolo: true },
-    { cli: "claude", label: "Claude", models: [] },
-  ],
-  projects: [
-    { name: "demo", path: "/home/u/demo" },
-    { name: "other", path: "/home/u/other" },
-  ],
-  presets: [{ name: "review", preview: "Review the current diff, then fix what you find." }],
-  skills: [
-    { name: "tdd", label: "TDD" },
-    { name: "docs", label: "Docs" },
-  ],
-};
 
 function composeText(draft: PromptDraft): string {
   const parts: string[] = [];
@@ -265,6 +253,8 @@ function main(): void {
   const fakeDirs = createFakeDirs({ deliver });
 
   const fakeScheduler = createFakeScheduler({ deliver, compose: composeText });
+  const fakeQuick = createFakeQuickPrompts({ deliver });
+  const fakeTranscribe = createFakeTranscribe({ deliver });
 
   // Guest mode (?screen=guest): the hub's grant over the sessions the
   // owner holds, enforced the way the hub enforces it — the list carries
@@ -272,8 +262,13 @@ function main(): void {
   // names no session, so the guest is untrusted: an empty list and every
   // attach denied.
   const fakeParams = new URLSearchParams(globalThis.location.search);
+  // ?runfile=1: the two HTML files of the run tests (fake-run-shelf.ts).
+  if (fakeParams.get("runfile") === "1") {
+    putRunShelfFiles(putShelfFile);
+  }
   const guestGrant: string[] | null =
     fakeParams.get("screen") === "guest" ? (fakeParams.get("grant")?.split(",") ?? ["smoke"]) : null;
+  const fakeNotifications = createFakeNotifications(deliver, guestGrant !== null);
 
   const send = (data: string): boolean => {
     const frame = JSON.parse(data) as {
@@ -293,6 +288,7 @@ function main(): void {
       sha256?: string;
       mime?: string;
       part?: number;
+      parts?: number;
       data?: string;
       data_b64?: string;
       cols?: number;
@@ -323,7 +319,7 @@ function main(): void {
         deliver({ t: "sessions", req: frame.req, items: held.filter((item) => guestGrant.includes(item.id)) });
       }
     } else if (frame.t === "catalog") {
-      deliver({ t: "catalog", req: frame.req, ...CATALOG });
+      deliver({ t: "catalog", req: frame.req, ...FAKE_CATALOG });
     } else if (fakeGraphs.handle(frame)) {
       // graphs, graph_watch and graph_unwatch: answered by the fixtures.
     } else if (fakeMetrics.handle(frame)) {
@@ -424,6 +420,7 @@ function main(): void {
       typeof frame.req === "string"
     ) {
       deliver({ t: "ok", req: frame.req });
+    } else if (fakeNotifications.handle(frame)) { // notifications_list and notifications_read
     } else if (typeof frame.req !== "string" || frame.req === "") {
       // Every request frame from here on carries a req: without one the
       // real host refuses it, so the fake answers bad_request too.
@@ -452,10 +449,8 @@ function main(): void {
     } else if (frame.t === "compose") {
       const draft = frame.draft ?? { sections: [], skills: [] };
       deliver({ t: "composed", req: frame.req, text: composeText(draft) });
-    } else if (frame.t === "transcribe" && typeof frame.req === "string") {
-      // The fake host's BYO STT: a fixed reply for the browser's audio,
-      // answered on the same E2E channel like the real host.
-      deliver({ t: "transcribed", req: frame.req, text: "smoke dictation" });
+    } else if (fakeTranscribe.handle(frame)) {
+      // transcribe parts and transcribe_cancel: the fake BYO STT answers once all arrived.
     } else if (frame.t === "prompt" && typeof frame.req === "string") {
       if (promptError) {
         deliver({ t: "error", req: frame.req, code: promptError.code, message: promptError.message });
@@ -463,8 +458,8 @@ function main(): void {
       } else {
         deliver({ t: "ok", req: frame.req });
       }
-    } else if (fakeScheduler.handle(frame)) {
-      // prompt_schedule, scheduled_list and scheduled_cancel.
+    } else if (fakeScheduler.handle(frame) || fakeQuick.handle(frame)) {
+      // prompt_schedule, scheduled_list and scheduled_cancel; quick_prompts and quick_prompt.
     }
     return true;
   };
@@ -511,11 +506,11 @@ function main(): void {
     return;
   }
 
-  // The shelf controller and the graph store the real entry point wires
-  // the same way.
+  // The shelf and graph stores, wired as the real entry point wires them.
   const shelf = new ShelfController({ send, sessions: store });
   const graphs = new GraphStore({ send });
   const metrics = new MetricsStore({ send });
+  const notifications = createFakeCentre({ send, shelf, graphs, sessionKnown: (id) => store.get(id) !== null, shell: () => shell });
   // The push control, wired like production: the row repaints in place.
   let repaintHome: () => void = () => {};
   const push = new PushController({ send, onChange: () => repaintHome() });
@@ -567,9 +562,12 @@ function main(): void {
       onSendDraft: (draft, req) => controller.sendPromptDraft(draft, req),
       onSendTyped: (text) => controller.sendInputText(text),
       onTranscribe: (req, mime, dataB64) => controller.sendTranscribe(req, mime, dataB64),
+      onTranscribeCancel: (req) => controller.sendTranscribeCancel(req),
       onSchedule: (draft, fireAt, req) => controller.sendPromptSchedule(draft, fireAt, req),
       onScheduledList: (req) => controller.sendScheduledList(req),
       onScheduledCancel: (scheduleId, req) => controller.sendScheduledCancel(scheduleId, req),
+      onQuickList: (req) => controller.sendQuickPromptsList(req),
+      onQuickPrompt: (name, req) => controller.sendQuickPrompt(name, req),
       onGraphsRequest: () => {
         graphs.requestList();
       },
@@ -587,7 +585,7 @@ function main(): void {
         metrics.unwatch();
       },
     },
-    { catalog, shelf, graphs, metrics, push },
+    { catalog, shelf, graphs, metrics, push, notifications },
   );
   repaintHome = () => shell.repaintSessionsHome();
 
@@ -609,7 +607,7 @@ function main(): void {
   });
 
   // The smoke test drives the same routing the app uses.
-  const router = createFrameRouter({ store, controller, shell, catalog, shelf, graphs, metrics, push });
+  const router = createFrameRouter({ store, controller, shell, catalog, shelf, graphs, metrics, push, notifications });
   const frames = createChannelHandler({
     onSnapshot: router.handleSnapshot,
     onFrame: router.handleFrame,
@@ -747,6 +745,7 @@ function main(): void {
     pushMetrics: (patch?: Record<string, unknown>) => {
       fakeMetrics.pushMetrics(patch ?? {});
     },
+    raiseNotification: (patch: Record<string, unknown>) => fakeNotifications.raise(patch),
     resizeFromElsewhere: (cols: number, rows: number, id = "smoke") => {
       setPtySize(id, cols, rows);
     },
@@ -785,6 +784,7 @@ declare global {
       graphControl?: (action: GraphControlAction) => void;
       /** Push one metrics frame, with the patch merged over the fixture. */
       pushMetrics: (patch?: Record<string, unknown>) => void;
+      raiseNotification?: (patch: Record<string, unknown>) => void;
       /** Guest mode only: open one session by id, listed or not. */
       guestOpen?: (id: string) => void;
       /** Guest mode only: the canonical codes the invite form submitted. */

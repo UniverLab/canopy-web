@@ -18,9 +18,10 @@ import {
   buildResizeRelease,
   buildScheduledCancel,
   buildScheduledList,
-  encodeTranscribe,
 } from "./protocol.js";
+import { encodeTranscribeCancel, encodeTranscribeParts } from "./transcribe-frames.js";
 import type { OutFrame, PromptDraft } from "./protocol.js";
+import { buildQuickPrompt, buildQuickPrompts } from "./protocol-quick.js";
 
 export interface SessionTerminal {
   write: (data: Uint8Array) => void;
@@ -106,8 +107,18 @@ export class SessionController {
   // Browser dictation: captured audio goes out over this same E2E
   // channel as a transcribe frame — never through a Worker — and the
   // host answers transcribed{req,text}. Channel-level, not session-bound.
+  // Every part goes out in order; false as soon as one fails to send.
   sendTranscribe(req: string, mime: string, dataB64: string): boolean {
-    return this.callbacks.send(encodeTranscribe(req, mime, dataB64));
+    for (const frame of encodeTranscribeParts(req, mime, dataB64)) {
+      if (!this.callbacks.send(frame)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  sendTranscribeCancel(req: string): boolean {
+    return this.callbacks.send(encodeTranscribeCancel(req));
   }
 
   // The Builder's scheduling path: the same draft, delivered at fireAt.
@@ -130,6 +141,19 @@ export class SessionController {
       return false;
     }
     return this.callbacks.send(buildScheduledCancel(req, this.openId, scheduleId));
+  }
+
+  // The host's quick prompts are not tied to a session: the list needs no
+  // open session, a send names the open one.
+  sendQuickPromptsList(req: string): boolean {
+    return this.callbacks.send(buildQuickPrompts(req));
+  }
+
+  sendQuickPrompt(name: string, req: string): boolean {
+    if (this.openId === null) {
+      return false;
+    }
+    return this.callbacks.send(buildQuickPrompt(req, this.openId, name));
   }
 
   // The size path: the device asserts its PTY size for the open

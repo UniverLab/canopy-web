@@ -91,15 +91,19 @@ for (const viewport of [
       expect(keyBox.scrollHeight, `${keyBox.key} scrollHeight`).toBeLessThanOrEqual(keyBox.clientHeight + 1);
     }
 
-    // Paste sits right after Copy in the toolbar row, whole and reachable
-    // without sliding the row.
+    // Paste sits after Copy in the toolbar row (Dictate may sit between
+    // them), whole and reachable without sliding the row.
     const toolbar = await page.evaluate(() => {
       const controls = document.querySelector(".term-controls") as HTMLElement;
       const copy = document.querySelector("#term-copy");
       const paste = document.querySelector("#term-paste");
       const rowBox = controls.getBoundingClientRect();
+      const afterCopy =
+        copy?.nextElementSibling?.id === "term-dictate"
+          ? copy.nextElementSibling.nextElementSibling
+          : copy?.nextElementSibling;
       return {
-        pasteAfterCopy: copy?.nextElementSibling === paste,
+        pasteAfterCopy: afterCopy === paste,
         scrollWidth: controls.scrollWidth,
         clientWidth: controls.clientWidth,
         rowRight: rowBox.right,

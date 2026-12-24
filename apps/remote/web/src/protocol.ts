@@ -65,6 +65,7 @@ export interface Catalog {
   skills: CatalogSkill[];
   /** True when the host transcribes browser audio (its own BYO STT); missing means no. */
   stt?: boolean;
+  quick_prompts?: boolean;
 }
 
 // A prompt draft is what the Prompt Builder sends; the host turns it into
@@ -329,8 +330,8 @@ function collect<T>(value: unknown, parse: (item: unknown) => T | null): T[] {
   return out;
 }
 
-// A catalog frame is best-effort: malformed entries are dropped instead of
-// failing the whole reply, so one bad project never empties the pickers.
+// A catalog frame is best-effort: malformed entries are dropped, so one bad
+// project never empties the pickers. A flag (stt, quick_prompts) lands only when true.
 export function parseCatalog(frame: unknown): Catalog | null {
   if (frameType(frame) !== "catalog" || !isRecord(frame)) {
     return null;
@@ -340,8 +341,8 @@ export function parseCatalog(frame: unknown): Catalog | null {
     projects: collect(frame.projects, parseProject),
     presets: collect(frame.presets, parsePreset),
     skills: collect(frame.skills, parseSkill),
-    // A host without the flag means unsupported: only an explicit true lands.
     ...(frame.stt === true ? { stt: true as const } : {}),
+    ...(frame.quick_prompts === true ? { quick_prompts: true as const } : {}),
   };
 }
 
@@ -365,13 +366,9 @@ export function parseComposed(frame: unknown): { req: string; text: string } | n
   return { req: frame.req, text: frame.text };
 }
 
-// Browser dictation over the E2E DataChannel: the device sends its captured
-// audio and the host answers `transcribed{req,text}` from its own BYO STT.
-// No Worker audio traffic — the bytes never leave the peer-to-peer channel.
-export function encodeTranscribe(req: string, mime: string, dataB64: string): string {
-  return JSON.stringify({ t: "transcribe", req, mime, data_b64: dataB64 });
-}
-
+// Browser dictation over the E2E DataChannel: the host answers
+// `transcribed{req,text}` from its own BYO STT. The frames are built in
+// transcribe-frames.ts. No Worker audio traffic.
 export function parseTranscribed(frame: unknown): { req: string; text: string } | null {
   if (frameType(frame) !== "transcribed" || !isRecord(frame)) {
     return null;

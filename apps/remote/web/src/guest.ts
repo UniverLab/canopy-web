@@ -189,6 +189,7 @@ export function createGuestSession(root: HTMLElement, deps: GuestSessionDeps): G
     sheetComposed: () => {},
     sheetScheduled: () => {},
     sheetScheduledList: () => {},
+    sheetQuickPrompts: () => {},
     sheetOk: () => {},
     sheetError: () => {},
   };

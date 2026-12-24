@@ -11,6 +11,7 @@ import { previewKind, resolveMime } from "./preview.js";
 import { buildShelfDelete, newReqId } from "./protocol.js";
 import type { FilePart, ReplyError, ShelfItem, ShelfList } from "./protocol.js";
 import { deleteLabel } from "./shelf-delete.js";
+import type { DeleteSource, DeleteSurface, ViewerCurrent } from "./shelf-delete.js";
 import {
   BlobLru,
   LRU_MAX_BYTES,
@@ -28,6 +29,7 @@ import type { CachedFileScope } from "./shelf-file-cache.js";
 import { ShelfSheet } from "./shelf.js";
 import { ShelfPage } from "./shelf-page.js";
 import type { ShelfPageOwner } from "./shelf-page.js";
+import type { ShelfAttach } from "./shelf-viewer-attach.js";
 import type { SessionStore } from "./sessions.js";
 import { UploadQueue } from "./upload.js";
 import type { ShelfPutAck, ShelfPutReady, UploadAttachment, UploadTaskView } from "./upload.js";
@@ -41,14 +43,14 @@ export interface ShelfHandle {
   /** True while the Files sheet is up (the Files button's folder opens). */
   isOpen: () => boolean;
   open: (parent: HTMLElement) => void;
-  /**
-   * The same grid as an attachment picker: a tap hands the file back and
-   * closes. Only while hello.features carries shelf_upload.
-   */
-  openPick: (parent: HTMLElement, onPick: (item: ShelfItem) => void) => void;
+  /** The relay link went down: a viewer delete still in flight fails at once. */
+  connectionDropped: () => void;
   close: () => void;
-  /** Mount the Files page into a home slot or session pane (one at a time). */
-  mountPage: (host: HTMLElement, uploadTarget: () => string | null) => void;
+  /**
+   * Mount the Files page into a home slot or session pane (one at a time).
+   * `attach` adds "Attach to session" to its viewer; the home omits it.
+   */
+  mountPage: (host: HTMLElement, uploadTarget: () => string | null, attach?: ShelfAttach) => void;
   /** Drop the Files page; the sheet picker is untouched. */
   closePage: () => void;
   /** The Files page shows now: arrivals land on screen, nothing stays unseen. */
@@ -61,6 +63,9 @@ export interface ShelfHandle {
   /** Re-send a dropped upload's begin with its own sha and parts. */
   retryUpload: (id: string) => void;
   takeAttachment: (id: string) => UploadAttachment | null;
+  /** A known file's id; openPageFile opens its viewer on the mounted page. */
+  hasFile: (fileId: string) => boolean;
+  openPageFile: (fileId: string) => boolean;
 }
 
 /** What the frame router pushes into the shelf. */
@@ -87,6 +92,26 @@ export interface ShelfDeps {
   files?: ShelfFileCache;
 }
 
+/** One delete request on the wire, waiting for its ok, error or the push. */
+interface DeleteAttempt {
+  fileId: string;
+  label: string;
+  source: DeleteSource;
+  /** A failed attempt stays known: a late ok still settles the file. */
+  failed: boolean;
+  timer: ReturnType<typeof setTimeout> | null;
+}
+
+/** A viewer attempt with no answer after this long fails (the host is silent). */
+const VIEWER_TIMEOUT_MS = 10000;
+const NO_ANSWER = "No answer from your computer. Try again.";
+const CONNECTION_LOST = "Connection lost. Try again when it is back.";
+
+/** The notice a settled delete leaves in the list, for the file shown. */
+function settledNotice(view: ViewerCurrent): string {
+  return view.tapped ? `Deleted ${view.label}` : `${view.label} is no longer available`;
+}
+
 export class ShelfController implements ShelfHandle, ShelfFrames {
   private readonly store = new ShelfStore();
   private readonly lru: BlobLru;
@@ -95,8 +120,8 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
   private readonly send: (data: string) => boolean;
   private readonly sessions: SessionStore | null;
   private readonly requested = new Set<string>();
-  /** Deletes waiting for an ok or an error, by request id. */
-  private readonly deletes = new Map<string, { fileId: string; label: string }>();
+  /** Delete requests on the wire, by request id, until their file settles. */
+  private readonly attempts = new Map<string, DeleteAttempt>();
   /** Deletes whose push landed first: the late reply is swallowed, never shown. */
   private readonly settledDeletes = new Set<string>();
   private readonly pendingDeletes = new Set<string>();
@@ -142,6 +167,11 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
         this.sheet?.applyBlob(fileId, url);
         this.page?.applyBlob(fileId, url);
       },
+      onProgress: (fileId, got) => {
+        this.sheet?.applyDownloadProgress(fileId, got);
+        this.page?.applyDownloadProgress(fileId, got);
+      },
+      onFailed: (fileId, text) => this.forwardDownloadFailed(fileId, text),
     });
     this.stopStore = this.store.subscribe(() => {
       // A hello clears the lists before the fresh replies land: the sheet
@@ -215,6 +245,10 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
   cancelUpload(id: string): void {
     this.queue.cancel(id);
   }
+  hasFile(fileId: string): boolean {
+    return this.store.unionItems(this.sessionKinds()).some((row) => row.file_id === fileId);
+  }
+  openPageFile(fileId: string): boolean { return this.page?.openById(fileId) ?? false; }
 
   retryUpload(id: string): void {
     if (this.uploadEnabled()) {
@@ -237,17 +271,6 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
     this.notifyUi();
   }
 
-  openPick(parent: HTMLElement, onPick: (item: ShelfItem) => void): void {
-    if (!this.uploadEnabled()) {
-      return;
-    }
-    this.close();
-    const sheet = this.createSheet();
-    this.sheet = sheet;
-    sheet.open(parent, onPick);
-    this.notifyUi();
-  }
-
   /** The session kinds the union reads, so terminal shelves stay out. */
   private sessionKinds(): Map<string, string> {
     const kinds = new Map<string, string>();
@@ -257,7 +280,7 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
     return kinds;
   }
 
-  mountPage(host: HTMLElement, uploadTarget: () => string | null): void {
+  mountPage(host: HTMLElement, uploadTarget: () => string | null, attach?: ShelfAttach): void {
     if (!this.store.enabled) {
       return;
     }
@@ -267,6 +290,7 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
       uploadEnabled: () => this.uploadEnabled(),
       startUploads: (files, target) => this.startUploads(files, target),
       uploadTarget,
+      attach,
     });
     this.page = page;
     page.mount(host);
@@ -300,7 +324,7 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
       unpin: (fileId) => this.lru.unpin(fileId),
       isYours: (item) =>
         this.uploaded.has(item.file_id) || item.origin === "device" || item.origin === "upload",
-      onDelete: (item) => this.deleteFile(item),
+      onDelete: (item, source) => this.deleteFile(item, source),
     };
   }
 
@@ -323,7 +347,7 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
   }
 
   /** Delete one shelf file now: no confirm, the host answers the truth. */
-  deleteFile(item: ShelfItem): void {
+  deleteFile(item: ShelfItem, source: DeleteSource = "cell"): void {
     if (!this.store.enabled || this.pendingDeletes.has(item.file_id)) {
       return;
     }
@@ -331,10 +355,108 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
     if (!this.send(buildShelfDelete(req, item.file_id))) {
       return;
     }
-    this.deletes.set(req, { fileId: item.file_id, label: deleteLabel(item) });
+    const attempt: DeleteAttempt = {
+      fileId: item.file_id,
+      label: deleteLabel(item),
+      source,
+      failed: false,
+      timer: null,
+    };
+    if (source === "viewer") {
+      attempt.timer = setTimeout(() => this.timeOut(req), VIEWER_TIMEOUT_MS);
+    }
+    this.attempts.set(req, attempt);
     this.pendingDeletes.add(item.file_id);
-    this.sheet?.deleteState(item.file_id, true, null);
-    this.page?.deleteState(item.file_id, true, null);
+    for (const surface of this.surfaces()) {
+      surface.deleteState(item.file_id, true, null);
+    }
+  }
+
+  /** The viewer's attempt got no answer in time: it fails, and can be retried. */
+  private timeOut(req: string): void {
+    const attempt = this.attempts.get(req);
+    if (attempt && !attempt.failed) {
+      this.failViewerAttempt(attempt, NO_ANSWER);
+    }
+  }
+
+  /** The relay link went down: every viewer attempt still in flight fails. */
+  connectionDropped(): void {
+    for (const attempt of this.attempts.values()) {
+      if (attempt.source === "viewer" && !attempt.failed) {
+        this.failViewerAttempt(attempt, CONNECTION_LOST);
+      }
+    }
+    for (const item of this.fetcher.suspendedItems()) {
+      this.forwardDownloadFailed(item.file_id, CONNECTION_LOST);
+    }
+  }
+
+  /** A download that will not finish: the sheet and page show why, in the viewer. */
+  private forwardDownloadFailed(fileId: string, text: string): void {
+    this.sheet?.applyDownloadFailed(fileId, text);
+    this.page?.applyDownloadFailed(fileId, text);
+  }
+
+  /** A viewer attempt failed: the button works again, the viewer shows why. */
+  private failViewerAttempt(attempt: DeleteAttempt, text: string): void {
+    attempt.failed = true;
+    this.clearTimer(attempt);
+    this.pendingDeletes.delete(attempt.fileId);
+    for (const surface of this.surfaces()) {
+      surface.deleteState(attempt.fileId, false, null);
+      surface.viewerError(attempt.fileId, text);
+    }
+  }
+
+  private clearTimer(attempt: DeleteAttempt): void {
+    if (attempt.timer !== null) {
+      clearTimeout(attempt.timer);
+      attempt.timer = null;
+    }
+  }
+
+  private clearAttempts(): void {
+    for (const attempt of this.attempts.values()) {
+      this.clearTimer(attempt);
+    }
+    this.attempts.clear();
+  }
+
+  /** The sheet and the Files page: whichever is up gets the delete state. */
+  private surfaces(): DeleteSurface[] {
+    const list: DeleteSurface[] = [];
+    if (this.sheet) {
+      list.push(this.sheet);
+    }
+    if (this.page) {
+      list.push(this.page);
+    }
+    return list;
+  }
+
+  /**
+   * The file is gone: its attempts end (a late reply is swallowed), and a
+   * viewer still on it closes with a word in the list. Any signal that
+   * says so lands here first, so the first one to arrive wins.
+   */
+  private settleFile(fileId: string): void {
+    for (const [req, attempt] of this.attempts) {
+      if (attempt.fileId === fileId) {
+        this.clearTimer(attempt);
+        this.attempts.delete(req);
+        this.settledDeletes.add(req);
+      }
+    }
+    this.pendingDeletes.delete(fileId);
+    for (const surface of this.surfaces()) {
+      surface.deleteState(fileId, false, null);
+      const view = surface.viewerCurrent();
+      if (view?.fileId === fileId) {
+        surface.closeViewer();
+        surface.showNotice(settledNotice(view));
+      }
+    }
   }
 
   // --- frame handlers -------------------------------------------------
@@ -360,12 +482,14 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
     this.queue.reset();
     this.uploaded.clear();
     this.requested.clear();
-    this.deletes.clear();
+    this.clearAttempts();
     this.settledDeletes.clear();
     // Ahead of the reset's re-render, so no disabled × from the old
     // connection survives into the new one (this also clears its line).
     for (const fileId of this.pendingDeletes) {
-      this.sheet?.deleteState(fileId, false, null);
+      for (const surface of this.surfaces()) {
+        surface.deleteState(fileId, false, null);
+      }
     }
     this.pendingDeletes.clear();
     if (on && this.store.enabled) {
@@ -425,6 +549,7 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
     if (!this.store.enabled) {
       return;
     }
+    this.settleFile(fileId);
     this.store.remove(fileId);
     this.offlinePreviews.delete(fileId);
     // Those bytes belonged to a file the host took back: a future file
@@ -435,18 +560,6 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
       void this.files.delete(this.scope, fileId);
     }
     this.persistOffline();
-    // A push landing ahead of its reply settles the delete it answers:
-    // the file is gone, so the late ok or error is swallowed, never shown.
-    for (const [req, deletion] of this.deletes) {
-      if (deletion.fileId === fileId) {
-        this.deletes.delete(req);
-        this.settledDeletes.add(req);
-      }
-    }
-    if (this.pendingDeletes.delete(fileId)) {
-      this.sheet?.deleteState(fileId, false, null);
-      this.page?.deleteState(fileId, false, null);
-    }
   }
 
   handlePart(part: FilePart): boolean {
@@ -463,13 +576,14 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
     if (this.settledDeletes.delete(req)) {
       return true;
     }
-    const deletion = this.deletes.get(req);
-    if (!deletion) {
+    const attempt = this.attempts.get(req);
+    if (!attempt) {
       return false;
     }
-    // The host took the request; the file itself leaves on the push.
-    this.deletes.delete(req);
-    this.finishDelete(deletion.fileId);
+    // The host took it: the file is gone, the list drops it on the push.
+    this.attempts.delete(req);
+    this.clearTimer(attempt);
+    this.settleFile(attempt.fileId);
     return true;
   }
 
@@ -481,16 +595,9 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
       if (this.settledDeletes.delete(error.req)) {
         return true;
       }
-      const deletion = this.deletes.get(error.req);
-      if (deletion) {
-        this.deletes.delete(error.req);
-        // Already gone host-side: not_found removes like the push would.
-        if (error.code === "not_found") {
-          this.handleRemoved(deletion.fileId);
-          return true;
-        }
-        this.finishDelete(deletion.fileId, deletion.label);
-        return true;
+      const attempt = this.attempts.get(error.req);
+      if (attempt) {
+        return this.handleDeleteError(error.req ?? "", error, attempt);
       }
     }
     if (this.queue.handleError(error)) {
@@ -499,11 +606,32 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
     return this.fetcher.handleError(error);
   }
 
-  /** A delete answered: the control re-enables, the error line follows. */
+  /** A delete the host refused: not_found removes the file, the rest fail it. */
+  private handleDeleteError(req: string, error: ReplyError, attempt: DeleteAttempt): boolean {
+    this.attempts.delete(req);
+    this.clearTimer(attempt);
+    // Already gone host-side: not_found removes like the push would.
+    if (error.code === "not_found") {
+      this.handleRemoved(attempt.fileId);
+      return true;
+    }
+    if (attempt.source === "cell") {
+      this.finishDelete(attempt.fileId, attempt.label);
+      return true;
+    }
+    // A viewer attempt that already failed ignores a second error.
+    if (!attempt.failed) {
+      this.failViewerAttempt(attempt, `Couldn't delete ${attempt.label}`);
+    }
+    return true;
+  }
+
+  /** A cell delete answered with an error: the control re-enables, the line follows. */
   private finishDelete(fileId: string, error: string | null = null): void {
     this.pendingDeletes.delete(fileId);
-    this.sheet?.deleteState(fileId, false, error);
-    this.page?.deleteState(fileId, false, error);
+    for (const surface of this.surfaces()) {
+      surface.deleteState(fileId, false, error);
+    }
   }
 
   handlePutReady(frame: ShelfPutReady): void {
@@ -520,6 +648,7 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
   }
 
   dispose(): void {
+    this.clearAttempts();
     this.close();
     this.closePage();
     this.fetcher.reset();

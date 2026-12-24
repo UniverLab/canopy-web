@@ -52,7 +52,12 @@ function fullscreenAvailable(): boolean {
   }
 }
 
-export function termControlsHtml(): string {
+/**
+ * The controls row. The Quick tool renders only when quick (the host offers
+ * prompts, the person may write); the Dictate button only when dictate (the
+ * host transcribes and this browser can record).
+ */
+export function termControlsHtml(quick = false, dictate = false): string {
   const fullscreen = fullscreenAvailable()
     ? `
         <button type="button" id="term-fullscreen" aria-pressed="false" aria-label="Enter fullscreen" title="Enter fullscreen">${icon("maximize")}</button>`
@@ -68,9 +73,10 @@ export function termControlsHtml(): string {
           aria-label="Show terminal keys"
           title="Show or hide the terminal keys"
         >${icon("keyboard")}<span>Keys</span></button>
-        <button type="button" id="term-quickinput" aria-pressed="false" aria-label="Show quick input" title="Show or hide the quick input">${icon("pencilRuler")}<span>Quick</span></button>
+        <button type="button" id="term-quickinput" aria-label="Quick prompts" title="Quick prompts"${quick ? "" : " hidden"}>${icon("pencilRuler")}<span>Quick</span></button>
         <button type="button" id="term-builder" aria-label="Builder" title="Builder">${icon("blocks")}<span>Builder</span></button>
         <button type="button" id="term-copy" aria-label="Copy text" title="Copy text from the terminal">${icon("copy")}</button>
+        <button type="button" id="term-dictate" aria-label="Dictate" title="Dictate" aria-pressed="false"${dictate ? "" : " hidden"}>${icon("mic")}</button>
         <button type="button" id="term-paste" aria-label="Paste text" title="Paste text">${icon("clipboardPaste")}</button>${fullscreen}
       </div>`;
 }
@@ -171,10 +177,14 @@ export interface TermControlsDeps {
   onLocalSize: (cols: number, rows: number) => void;
   /** Open the Prompt Builder sheet; the controls row owns its button. */
   onBuilder: () => void;
+  /** Open the quick prompts sheet; the Quick tool is shown only when allowed. */
+  onQuick?: () => void;
   /** Open the Copy sheet; the controls row owns its button. */
   onCopy: () => void;
   /** Paste from the clipboard (or open the hand-paste box); the controls row owns its button. */
   onPaste: () => void;
+  /** Start or stop dictation; the controls row owns its button. */
+  onDictate?: () => void;
 }
 
 export interface TermControls {
@@ -230,8 +240,10 @@ export function wireTermControls(deps: TermControlsDeps): TermControls {
   root.querySelector("#term-zoom-in")?.addEventListener("click", () => stepWidth(-RESIZE_STEP_COLS));
   root.querySelector("#term-zoom-out")?.addEventListener("click", () => stepWidth(RESIZE_STEP_COLS));
   root.querySelector("#term-builder")?.addEventListener("click", () => deps.onBuilder());
+  root.querySelector("#term-quickinput")?.addEventListener("click", () => deps.onQuick?.());
   root.querySelector("#term-copy")?.addEventListener("click", () => deps.onCopy());
   root.querySelector("#term-paste")?.addEventListener("click", () => deps.onPaste());
+  root.querySelector("#term-dictate")?.addEventListener("click", () => deps.onDictate?.());
   // The Keys switch hides the ten-key bar and nothing else: the resize
   // buttons and the builder stay put. The choice is remembered per device.
   const keysButton = root.querySelector<HTMLButtonElement>("#term-keys");

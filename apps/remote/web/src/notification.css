@@ -1,0 +1,98 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* The notification centre: the header bell and the sheet's rows. Touch
+   targets are at least 44 px; unread rows are marked by a dot and a bold
+   title, never by colour alone. */
+
+.notif-bell {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  padding: 0;
+  background: none;
+  border: 0;
+  color: inherit;
+}
+
+/* The bell keeps its 44 px box in the header row: it never shrinks, so the
+ * title and host chip give up width first. */
+.topbar .notif-bell {
+  flex: 0 0 auto;
+}
+
+.notif-count {
+  position: absolute;
+  top: 0.25rem;
+  right: 0.15rem;
+  min-width: 1.1rem;
+  padding: 0 0.25rem;
+  border-radius: 1rem;
+  background: var(--accent, currentColor);
+  color: var(--surface, #fff);
+  font-size: 0.7rem;
+  line-height: 1.1rem;
+  text-align: center;
+}
+
+.notif-summary,
+.notif-empty,
+.notif-day {
+  margin: 0.5rem 0;
+}
+
+.notif-read-all,
+.notif-more {
+  min-height: 2.75rem;
+}
+
+.notif-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.notif-row {
+  display: flex;
+  gap: 0.6rem;
+  align-items: flex-start;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.5rem 0;
+  background: none;
+  border: 0;
+  color: inherit;
+  text-align: start;
+}
+
+.notif-row.is-unread .notif-title {
+  font-weight: 700;
+}
+
+.notif-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.notif-body,
+.notif-time {
+  opacity: 0.8;
+  font-size: 0.85rem;
+}
+
+.notif-dot {
+  display: inline-block;
+  width: 0.45rem;
+  height: 0.45rem;
+  margin-right: 0.3rem;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.notif-gone {
+  margin: 0 0 0.5rem 2rem;
+  font-size: 0.85rem;
+}

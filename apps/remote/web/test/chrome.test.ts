@@ -35,6 +35,24 @@ describe("renderTopbar", () => {
     expect(root.querySelector(".topbar > #fondo")).not.toBeNull();
   });
 
+  it("puts the host label in its own box so a long name can be cut inside the chip", () => {
+    const root = document.createElement("div");
+    root.innerHTML = renderTopbar(state({ hostLabel: "a-very-long-host-name-that-must-be-cut-with-an-ellipsis" }));
+    const chip = root.querySelector(".host.chip") as HTMLElement;
+    const label = chip.querySelector(".host-name") as HTMLElement;
+    expect(label.textContent).toBe("a-very-long-host-name-that-must-be-cut-with-an-ellipsis");
+    expect(label.parentElement).toBe(chip);
+  });
+
+  it("puts the account name in its own box so a long login can be cut inside the chip", () => {
+    const root = document.createElement("div");
+    root.innerHTML = renderTopbar(state({ login: "a-very-long-account-name-that-must-be-cut-with-an-ellipsis" }));
+    const chip = root.querySelector("summary.login.chip") as HTMLElement;
+    const label = chip.querySelector(".login-name") as HTMLElement;
+    expect(label.textContent).toBe("a-very-long-account-name-that-must-be-cut-with-an-ellipsis");
+    expect(label.parentElement).toBe(chip);
+  });
+
   it("renders Canopy's 10-line SVG banner and lowercase Old Standard TT remote tag", () => {
     const html = renderTopbar(state());
     expect(html).not.toContain("<style");

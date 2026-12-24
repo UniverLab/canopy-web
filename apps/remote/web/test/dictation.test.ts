@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// The mobile quick input and the E2E dictation button: catalog stt
-// parsing, the transcribe/transcribed frames, the mic visibility gate,
-// the quick bar's Send path, and transcribed text landing in the textarea
-// for review without ever auto-sending to the PTY.
+// The E2E dictation button: catalog stt parsing, the transcribe/transcribed
+// frames, the mic visibility gate, and transcribed text landing in the
+// Prompt Builder's textarea for review without ever auto-sending to the PTY.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Builder } from "../src/builder.js";
 import { CatalogStore, emptyCatalog } from "../src/catalog.js";
@@ -16,13 +15,10 @@ import {
   pickMime,
 } from "../src/dictation.js";
 import {
-  encodeTranscribe,
   parseCatalog,
   parseTranscribed,
 } from "../src/protocol.js";
-import { SessionRoute } from "../src/session-route.js";
-import type { TerminalFactory } from "../src/terminal.js";
-import { quickInputHtml, wireQuickInput } from "../src/quick-input.js";
+import { encodeTranscribeParts } from "../src/transcribe-frames.js";
 import { FakeStorage } from "./fakes.js";
 
 /** A MediaRecorder stand-in: capture starts, stop fires onstop, chunks flow. */
@@ -75,23 +71,6 @@ function restoreAudio(): void {
   Reflect.deleteProperty(globalThis.navigator, "mediaDevices");
 }
 
-function stubPhoneLayout(phone: boolean): () => void {
-  const real = globalThis.matchMedia;
-  globalThis.matchMedia = ((query: string) => ({
-    matches: phone ? query === "(max-width: 639px)" : query === "(pointer: fine)",
-    media: query,
-    onchange: null,
-    addEventListener: () => undefined,
-    removeEventListener: () => undefined,
-    addListener: () => undefined,
-    removeListener: () => undefined,
-    dispatchEvent: () => false,
-  })) as unknown as typeof globalThis.matchMedia;
-  return () => {
-    globalThis.matchMedia = real;
-  };
-}
-
 const tick = async (): Promise<void> => {
   for (let i = 0; i < 5; i += 1) {
     await Promise.resolve();
@@ -125,11 +104,13 @@ describe("catalog stt", () => {
 
 describe("transcribe frames", () => {
   it("round-trips the transcribe frame and its transcribed reply", () => {
-    const raw = encodeTranscribe("r1", "audio/webm;codecs=opus", "QUJD");
-    expect(JSON.parse(raw)).toEqual({
+    const [raw] = encodeTranscribeParts("r1", "audio/webm;codecs=opus", "QUJD");
+    expect(JSON.parse(raw as string)).toEqual({
       t: "transcribe",
       req: "r1",
       mime: "audio/webm;codecs=opus",
+      part: 0,
+      parts: 1,
       data_b64: "QUJD",
     });
     expect(parseTranscribed({ t: "transcribed", req: "r1", text: "hello" })).toEqual({
@@ -165,12 +146,6 @@ describe("mic visibility gate", () => {
     expect(micVisible(true, false)).toBe(false);
   });
 
-  it("hides the mic slot in the quick bar markup when gated off", () => {
-    expect(quickInputHtml({ mic: true, open: true })).toContain("quick-input-mic");
-    expect(quickInputHtml({ mic: false, open: true })).not.toContain("quick-input-mic");
-    expect(quickInputHtml({ mic: true, open: false })).toContain('id="quick-input" hidden');
-    expect(quickInputHtml({ mic: true, open: true })).toContain('id="quick-input">');
-  });
 });
 
 describe("dictation capture", () => {
@@ -298,135 +273,6 @@ describe("dictation capture", () => {
     } finally {
       FakeMediaRecorder.prototype.stop = origStop;
     }
-  });
-});
-
-describe("quick input bar", () => {
-  let root: HTMLDivElement;
-
-  beforeEach(() => {
-    root = document.createElement("div");
-    document.body.appendChild(root);
-  });
-
-  afterEach(() => {
-    restoreAudio();
-    root.remove();
-    document.body.innerHTML = "";
-    vi.useRealTimers();
-  });
-
-  it("sends typed text through onSendTyped and clears the textarea", () => {
-    root.innerHTML = quickInputHtml({ mic: false, open: true });
-    const sent: string[] = [];
-    const handle = wireQuickInput(root, {
-      mic: false,
-      onSend: (text) => {
-        sent.push(text);
-      },
-    });
-    expect(handle).not.toBeNull();
-    const input = root.querySelector<HTMLTextAreaElement>("#quick-input-text");
-    input!.value = "hello";
-    input!.dispatchEvent(new Event("input", { bubbles: true }));
-    root.querySelector<HTMLButtonElement>("#quick-input-send")!.click();
-    expect(sent).toEqual(["hello\r"]);
-    expect(input!.value).toBe("");
-    handle!.dispose();
-  });
-
-  it("keeps typed text when onSend returns false", () => {
-    root.innerHTML = quickInputHtml({ mic: false, open: true });
-    const handle = wireQuickInput(root, {
-      mic: false,
-      onSend: () => false,
-    });
-    const input = root.querySelector<HTMLTextAreaElement>("#quick-input-text")!;
-    input.value = "keep me";
-    root.querySelector<HTMLButtonElement>("#quick-input-send")!.click();
-    expect(input.value).toBe("keep me");
-    handle!.dispose();
-  });
-
-  it("ignores a blank Send", () => {
-    root.innerHTML = quickInputHtml({ mic: false, open: true });
-    const sent: string[] = [];
-    const handle = wireQuickInput(root, {
-      mic: false,
-      onSend: (text) => {
-        sent.push(text);
-      },
-    });
-    root.querySelector<HTMLTextAreaElement>("#quick-input-text")!.value = "   ";
-    root.querySelector<HTMLButtonElement>("#quick-input-send")!.click();
-    expect(sent).toEqual([]);
-    handle!.dispose();
-  });
-
-  it("fills the textarea from transcribed without auto-sending", async () => {
-    installAudio();
-    root.innerHTML = quickInputHtml({ mic: true, open: true });
-    const sent: string[] = [];
-    const frames: { req: string; mime: string; dataB64: string }[] = [];
-    const handle = wireQuickInput(root, {
-      mic: true,
-      onSend: (text) => {
-        sent.push(text);
-      },
-      onTranscribe: (req, mime, dataB64) => {
-        frames.push({ req, mime, dataB64 });
-        return true;
-      },
-    });
-    root.querySelector<HTMLButtonElement>("#quick-input-mic")!.click();
-    await tick();
-    root.querySelector<HTMLButtonElement>("#quick-input-mic")!.click();
-    await tick();
-    expect(frames).toHaveLength(1);
-    const handled = handle!.handleTranscribed(frames[0]!.req, "hello world");
-    expect(handled).toBe(true);
-    expect(root.querySelector<HTMLTextAreaElement>("#quick-input-text")!.value).toContain(
-      "hello world",
-    );
-    expect(sent).toEqual([]);
-    handle!.dispose();
-  });
-
-  it("ignores transcribed for an unknown req and drops a failed send", async () => {
-    installAudio();
-    root.innerHTML = quickInputHtml({ mic: true, open: true });
-    const handle = wireQuickInput(root, {
-      mic: true,
-      onTranscribe: () => false,
-    });
-    expect(handle!.handleTranscribed("nope", "hello")).toBe(false);
-    root.querySelector<HTMLButtonElement>("#quick-input-mic")!.click();
-    await tick();
-    root.querySelector<HTMLButtonElement>("#quick-input-mic")!.click();
-    await tick();
-    expect(root.querySelector<HTMLElement>("#quick-input-status")!.hidden).toBe(false);
-    handle!.dispose();
-  });
-
-  it("cancel discards the audio and stops every track", async () => {
-    const { stops } = installAudio();
-    root.innerHTML = quickInputHtml({ mic: true, open: true });
-    const frames: string[] = [];
-    const handle = wireQuickInput(root, {
-      mic: true,
-      onTranscribe: (req) => {
-        frames.push(req);
-        return true;
-      },
-    });
-    root.querySelector<HTMLButtonElement>("#quick-input-mic")!.click();
-    await tick();
-    root.querySelector<HTMLButtonElement>("#quick-input-cancel")!.click();
-    await tick();
-    expect(frames).toEqual([]);
-    expect(stops[0]).toHaveBeenCalledTimes(1);
-    expect(stops[1]).toHaveBeenCalledTimes(1);
-    handle!.dispose();
   });
 });
 
@@ -621,192 +467,5 @@ describe("builder mic", () => {
     );
     expect(root.querySelector<HTMLElement>("#builder-mic-status")!.hidden).toBe(false);
     builder.close();
-  });
-});
-
-describe("session route quick input", () => {
-  let root: HTMLDivElement;
-  let cleanups: (() => void)[];
-
-  const setup = (opts?: {
-    stt?: boolean;
-    guest?: boolean;
-    onSendTyped?: (text: string) => boolean;
-    onTranscribe?: (req: string, mime: string, dataB64: string) => boolean;
-  }): SessionRoute => {
-    const factory = (() => {
-      throw new Error("no terminal in this test");
-    }) as unknown as TerminalFactory;
-    const catalog = new CatalogStore();
-    catalog.replace({ ...emptyCatalog(), stt: opts?.stt ?? true });
-    return new SessionRoute(
-      root,
-      { terminalFactory: factory, shelf: null, catalog, guest: opts?.guest },
-      {
-        onKeyPress: () => {},
-        onTerminalInput: () => {},
-        onControlSize: () => {},
-        onReleaseSize: () => {},
-        onKill: () => false,
-        onSendTyped: opts?.onSendTyped ?? (() => true),
-        onTranscribe: opts?.onTranscribe ?? (() => true),
-        onLeaveSession: () => {},
-        onAttach: () => {},
-        onDetach: () => {},
-      },
-      {
-        header: () => "",
-        banner: () => "",
-        wireBanner: () => {},
-        route: () => "session",
-        openBuilder: () => {},
-        openCopy: () => {},
-      },
-    );
-  };
-
-  beforeEach(() => {
-    root = document.createElement("div");
-    document.body.appendChild(root);
-    cleanups = [];
-  });
-
-  afterEach(() => {
-    restoreAudio();
-    for (const cleanup of cleanups.splice(0)) {
-      cleanup();
-    }
-    root.remove();
-    document.body.innerHTML = "";
-  });
-
-  it("opens the bar with a mic on a phone and hides it behind the toggle on wide screens", () => {
-    installAudio();
-    cleanups.push(stubPhoneLayout(true));
-    const route = setup();
-    route.open("s1", "build");
-    route.render();
-    expect(root.querySelector("#quick-input")).not.toBeNull();
-    expect(root.querySelector<HTMLElement>("#quick-input")!.hidden).toBe(false);
-    expect(root.querySelector("#quick-input-mic")).not.toBeNull();
-    expect(root.querySelector("#term-quickinput")!.getAttribute("aria-pressed")).toBe("true");
-    route.dispose();
-  });
-
-  it("starts shut on a wide screen and the toggle pins it open", () => {
-    cleanups.push(stubPhoneLayout(false));
-    const route = setup({ stt: false });
-    route.open("s1", "build");
-    route.render();
-    expect(root.querySelector<HTMLElement>("#quick-input")!.hidden).toBe(true);
-    root.querySelector<HTMLButtonElement>("#term-quickinput")!.click();
-    expect(root.querySelector<HTMLElement>("#quick-input")!.hidden).toBe(false);
-    expect(root.querySelector("#term-quickinput")!.getAttribute("aria-pressed")).toBe("true");
-    route.dispose();
-  });
-
-  it("hides the mic for guests while keeping the bar", () => {
-    installAudio();
-    cleanups.push(stubPhoneLayout(true));
-    const route = setup({ guest: true });
-    route.open("s1", "build");
-    route.render();
-    expect(root.querySelector("#quick-input")).not.toBeNull();
-    expect(root.querySelector("#quick-input-mic")).toBeNull();
-    route.dispose();
-  });
-
-  it("sends the bar through onSendTyped and routes transcribed to its textarea", async () => {
-    installAudio();
-    cleanups.push(stubPhoneLayout(true));
-    const sent: string[] = [];
-    const reqs: string[] = [];
-    const route = setup({
-      onSendTyped: (text) => {
-        sent.push(text);
-        return true;
-      },
-      onTranscribe: (req) => {
-        reqs.push(req);
-        return true;
-      },
-    });
-    route.open("s1", "build");
-    route.render();
-    const input = root.querySelector<HTMLTextAreaElement>("#quick-input-text")!;
-    input.value = "typed line";
-    root.querySelector<HTMLButtonElement>("#quick-input-send")!.click();
-    expect(sent).toEqual(["typed line\r"]);
-    expect(input.value).toBe("");
-
-    root.querySelector<HTMLButtonElement>("#quick-input-mic")!.click();
-    await tick();
-    root.querySelector<HTMLButtonElement>("#quick-input-mic")!.click();
-    await tick();
-    expect(reqs).toHaveLength(1);
-    expect(route.handleTranscribed(reqs[0]!, "routed line")).toBe(true);
-    expect(input.value).toContain("routed line");
-    expect(sent).toEqual(["typed line\r"]);
-    expect(route.handleTranscribed("unknown", "nope")).toBe(false);
-
-    // Matching transcribe error surfaces inline and clears the pending req.
-    root.querySelector<HTMLButtonElement>("#quick-input-mic")!.click();
-    await tick();
-    root.querySelector<HTMLButtonElement>("#quick-input-mic")!.click();
-    await tick();
-    expect(reqs).toHaveLength(2);
-    expect(route.handleTranscribeError("other", "ignored")).toBe(false);
-    expect(route.handleTranscribeError(reqs[1]!, "host stt error")).toBe(true);
-    expect(root.querySelector<HTMLElement>("#quick-input-status")!.textContent).toBe(
-      "host stt error",
-    );
-    route.dispose();
-  });
-
-  it("updates the mic slot in place when catalog arrives after render", () => {
-    installAudio();
-    cleanups.push(stubPhoneLayout(true));
-    const catalog = new CatalogStore();
-    const factory = (() => {
-      throw new Error("no terminal in this test");
-    }) as unknown as TerminalFactory;
-    const route = new SessionRoute(
-      root,
-      { terminalFactory: factory, shelf: null, catalog },
-      {
-        onKeyPress: () => {},
-        onTerminalInput: () => {},
-        onControlSize: () => {},
-        onReleaseSize: () => {},
-        onKill: () => false,
-        onSendTyped: () => true,
-        onTranscribe: () => true,
-        onLeaveSession: () => {},
-        onAttach: () => {},
-        onDetach: () => {},
-      },
-      {
-        header: () => "",
-        banner: () => "",
-        wireBanner: () => {},
-        route: () => "session",
-        openBuilder: () => {},
-        openCopy: () => {},
-      },
-    );
-    route.open("s1", "build");
-    route.render();
-    expect(root.querySelector("#quick-input-mic")).toBeNull();
-    const input = root.querySelector<HTMLTextAreaElement>("#quick-input-text")!;
-    input.value = "keep text";
-
-    catalog.replace({ ...emptyCatalog(), stt: true });
-    expect(root.querySelector("#quick-input-mic")).not.toBeNull();
-    expect(root.querySelector<HTMLTextAreaElement>("#quick-input-text")!.value).toBe("keep text");
-
-    catalog.clear();
-    expect(root.querySelector("#quick-input-mic")).toBeNull();
-    expect(root.querySelector<HTMLTextAreaElement>("#quick-input-text")!.value).toBe("keep text");
-    route.dispose();
   });
 });

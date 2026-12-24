@@ -6,6 +6,7 @@
 // in as text nodes, like everywhere else on the shelf.
 
 import type { ShelfItem } from "./protocol.js";
+import { labelledButtonHtml } from "./shelf-viewer-bar.js";
 
 /** The `from · age` line under a file's name, in the grid and the viewer. */
 export function metaLine(item: ShelfItem): string {
@@ -32,6 +33,28 @@ export function formatAge(nowMs: number, thenMs: number): string {
 /** How a delete names its file: the name, or the id when it has none. */
 export function deleteLabel(item: ShelfItem): string {
   return item.name !== "" ? item.name : item.file_id;
+}
+
+/** Who asked for a delete: a grid cell's × or the viewer's Delete button. */
+export type DeleteSource = "viewer" | "cell";
+
+/** How long the list's notice stays before it leaves on its own. */
+export const NOTICE_MS = 4000;
+
+/** What the viewer shows: the file, whether Delete was tapped on it, its name. */
+export interface ViewerCurrent {
+  fileId: string;
+  tapped: boolean;
+  label: string;
+}
+
+/** A sheet or the Files page as the delete controller drives it. */
+export interface DeleteSurface {
+  deleteState(fileId: string, pending: boolean, error: string | null): void;
+  viewerCurrent(): ViewerCurrent | null;
+  viewerError(fileId: string, text: string | null): void;
+  closeViewer(): void;
+  showNotice(text: string): void;
 }
 
 /** A surface showing one file's delete state: the viewer implements it. */
@@ -61,12 +84,11 @@ export function createCellDelete(
 }
 
 /**
- * The viewer bar's Delete button, inserted ahead of the close control.
- * Null when the feature is off — then the bar keeps its old shape.
+ * The viewer bar's Delete button, appended to the bar's action row. Null
+ * when the feature is off — then the bar keeps its old shape.
  */
 export function createViewerDelete(
-  bar: HTMLElement,
-  close: HTMLElement,
+  actions: HTMLElement,
   current: () => ShelfItem | undefined,
   onDelete: ((item: ShelfItem) => void) | null,
 ): HTMLButtonElement | null {
@@ -77,14 +99,15 @@ export function createViewerDelete(
   button.type = "button";
   button.className = "viewer-delete";
   button.id = "shelf-delete";
-  button.textContent = "Delete";
+  button.setAttribute("aria-label", "Delete");
+  button.innerHTML = labelledButtonHtml("deleteLeft", "Delete");
   button.addEventListener("click", () => {
     const item = current();
     if (item) {
       onDelete(item);
     }
   });
-  bar.insertBefore(button, close);
+  actions.append(button);
   return button;
 }
 
@@ -96,8 +119,10 @@ export function createViewerDelete(
 export class ShelfDeleteUi {
   private readonly pending = new Set<string>();
   private error: HTMLElement | null = null;
+  private notice: HTMLElement | null = null;
+  private noticeTimer: ReturnType<typeof setTimeout> | null = null;
 
-  /** The error line goes between the empty note and the sections. */
+  /** The error and notice lines go between the empty note and the sections. */
   mount(body: HTMLElement, grid: HTMLElement): void {
     const line = document.createElement("p");
     line.className = "shelf-delete-error";
@@ -105,6 +130,43 @@ export class ShelfDeleteUi {
     line.hidden = true;
     body.insertBefore(line, grid);
     this.error = line;
+
+    const notice = document.createElement("p");
+    notice.className = "shelf-delete-notice";
+    notice.id = "shelf-delete-notice";
+    notice.setAttribute("role", "status");
+    notice.setAttribute("aria-live", "polite");
+    notice.hidden = true;
+    body.insertBefore(notice, grid);
+    this.notice = notice;
+  }
+
+  /** A newer notice replaces the one showing; it leaves after NOTICE_MS. */
+  showNotice(text: string): void {
+    const line = this.notice;
+    if (!line) {
+      return;
+    }
+    this.clearNoticeTimer();
+    line.hidden = false;
+    line.textContent = text;
+    this.noticeTimer = setTimeout(() => this.clearNotice(), NOTICE_MS);
+  }
+
+  /** Opening a file removes the notice at once. */
+  clearNotice(): void {
+    this.clearNoticeTimer();
+    if (this.notice) {
+      this.notice.hidden = true;
+      this.notice.textContent = "";
+    }
+  }
+
+  private clearNoticeTimer(): void {
+    if (this.noticeTimer !== null) {
+      clearTimeout(this.noticeTimer);
+      this.noticeTimer = null;
+    }
   }
 
   isPending(fileId: string): boolean {

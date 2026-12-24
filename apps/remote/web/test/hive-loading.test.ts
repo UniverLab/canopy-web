@@ -270,3 +270,77 @@ describe("mountHiveLoading", () => {
     expect(host.querySelector(".hive-loading")).toBeNull();
   });
 });
+
+/** The sprite indices drawn, without the canvases the blur and glow draw. */
+function litSprites(log: string[]): Set<number> {
+  return new Set(drawnSprites(log).filter((n) => !Number.isNaN(n)));
+}
+
+describe("mountHiveLoading download mode", () => {
+  let host: HTMLElement;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    host = document.createElement("div");
+    document.body.appendChild(host);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    host.remove();
+  });
+
+  it("lights the centre cells first and keeps them lit as the share grows", () => {
+    const log: string[] = [];
+    const handle = mountTest(host, log, "download", "");
+    handle.setFill(0.3);
+    vi.advanceTimersByTime(1000);
+    // 0.3 of 7 cells is 2: the centre pair, and nothing else is lit.
+    expect(litSprites(log)).toEqual(new Set([2, 3]));
+    handle.setFill(0.6);
+    vi.advanceTimersByTime(1000);
+    // A smaller share afterwards never darkens what is already lit.
+    handle.setFill(0.1);
+    log.length = 0;
+    vi.advanceTimersByTime(1000);
+    expect(litSprites(log)).toEqual(new Set([1, 2, 3, 4]));
+    handle.destroy();
+  });
+
+  it("stalls: the comb stops, the stage says so, and taps do nothing", () => {
+    const log: string[] = [];
+    const handle = mountTest(host, log, "download", "");
+    handle.setFill(0.5);
+    handle.stall();
+    expect(host.querySelector<HTMLElement>(".hive-loading")?.dataset["state"]).toBe("stalled");
+    const frozen = log.length;
+    tap(host);
+    vi.advanceTimersByTime(3000);
+    expect(log.length).toBe(frozen);
+    handle.destroy();
+  });
+
+  it("with reduced motion paints the share once, with no loop and no ripples", () => {
+    const log: string[] = [];
+    host.getBoundingClientRect = () => STAGE_BOX;
+    const handle = mountHiveLoading(host, {
+      initialStatus: "",
+      mode: "download",
+      reduced: true,
+      cells: CELLS,
+      mapSize: { w: 7, h: 1 },
+      locate: () => 0,
+      createContext: () => stubCtx(log),
+      sprites: stubSprites(),
+      pulseSprites: stubSprites(),
+    });
+    handle.setFill(0.5);
+    const painted = log.length;
+    expect(painted).toBeGreaterThan(0);
+    vi.advanceTimersByTime(2000);
+    tap(host);
+    vi.advanceTimersByTime(2000);
+    expect(log.length).toBe(painted);
+    handle.destroy();
+  });
+});

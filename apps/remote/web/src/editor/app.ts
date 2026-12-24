@@ -12,6 +12,7 @@
  * Every boot starts blank — `spec` and `next` and nothing else. There
  * is no autosave: Import loads a document, Export stores a draft.
  */
+import "../sr-only.css";
 import { isRecord } from "../../../../../packages/plate/guards.js";
 import type { JsonValue } from "../../../../../src/schema.js";
 import type { NodeKind } from "../../../../graphs/src/node-kinds.js";
