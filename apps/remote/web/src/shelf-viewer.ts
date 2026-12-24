@@ -19,10 +19,11 @@ import { formatBytes, previewKind } from "./preview.js";
 import type { PreviewKind } from "./preview.js";
 import { createViewerDelete, deleteLabel, metaLine } from "./shelf-delete.js";
 import type { DeleteSource } from "./shelf-delete.js";
-import { renderMarkdown } from "./shelf-markdown.js";
+import { paintMarkdown, paintText } from "./shelf-viewer-fill.js";
 import type { PdfReader } from "./shelf-pdf.js";
 import { createViewerAttach, type ShelfAttach } from "./shelf-viewer-attach.js";
 import { ViewerDeleteLines, paintViewerDelete } from "./shelf-viewer-delete.js";
+import { ViewerDownload } from "./shelf-viewer-download.js";
 
 const MIN_ZOOM = 1;
 const MAX_ZOOM = 6;
@@ -88,6 +89,8 @@ export class ShelfViewer {
   private pdfReader: PdfReader | null = null;
   private pdfToken = 0;
   private pdfSwipe: { x: number; y: number } | null = null;
+  /** The wait for a file still downloading: the honeycomb and its progress. */
+  private readonly download = new ViewerDownload();
 
   constructor(deps: ViewerDeps) {
     this.deps = deps;
@@ -249,6 +252,7 @@ export class ShelfViewer {
       this.deps.unpin(this.shownFileId);
     }
     this.closePdf();
+    this.download.cancel();
     this.clearMedia();
     this.overlay = null;
     this.stage = null;
@@ -337,7 +341,22 @@ export class ShelfViewer {
   /** A blob arrived: show it if the viewer is on that file. */
   applyBlob(fileId: string): void {
     if (this.items[this.index]?.file_id === fileId) {
+      this.download.done();
       this.render();
+    }
+  }
+
+  /** Bytes of the file on screen so far: the honeycomb fills to the share. */
+  applyDownloadProgress(fileId: string, got: number): void {
+    if (this.items[this.index]?.file_id === fileId) {
+      this.download.progress(got);
+    }
+  }
+
+  /** The file on screen will not arrive: the honeycomb stalls under the reason. */
+  applyDownloadFailed(fileId: string, text: string): void {
+    if (this.items[this.index]?.file_id === fileId) {
+      this.download.fail(text);
     }
   }
 
@@ -453,10 +472,13 @@ export class ShelfViewer {
     this.shownUrl = url;
     this.stage.dataset.kind = kind;
     this.img.alt = item.name;
+    if (url !== null) {
+      this.download.cancel();
+    }
     if (url === null) {
       this.hideAll();
-      this.note.hidden = false;
-      this.note.textContent = "Loading…";
+      this.note.hidden = true;
+      this.download.start(item, this.stage, this.deps.ensure);
       this.deps.ensure(item);
     } else if (kind === "image") {
       this.hideAll();
@@ -588,42 +610,18 @@ export class ShelfViewer {
     this.fillCard(item, url);
   }
 
-  /** Text and code: one text node, never HTML. */
   private fillText(item: ShelfItem): void {
     const text = this.text;
-    if (!text) {
-      return;
+    if (text) {
+      paintText(text, this.deps.blob(item.file_id), () => this.text === text && this.shownFileId === item.file_id);
     }
-    text.textContent = "";
-    const blob = this.deps.blob(item.file_id);
-    if (!blob) {
-      return;
-    }
-    const fileId = item.file_id;
-    void blob.text().then((value) => {
-      if (this.text === text && this.shownFileId === fileId) {
-        text.textContent = value;
-      }
-    });
   }
 
-  /** Markdown as formatted text: safe nodes only, never raw HTML. */
   private fillMarkdown(item: ShelfItem): void {
     const md = this.md;
-    if (!md) {
-      return;
+    if (md) {
+      paintMarkdown(md, this.deps.blob(item.file_id), () => this.md === md && this.shownFileId === item.file_id);
     }
-    md.replaceChildren();
-    const blob = this.deps.blob(item.file_id);
-    if (!blob) {
-      return;
-    }
-    const fileId = item.file_id;
-    void blob.text().then((value) => {
-      if (this.md === md && this.shownFileId === fileId) {
-        md.replaceChildren(renderMarkdown(value));
-      }
-    });
   }
 
   /** Everything else: name, size, type and a blob download. */
@@ -678,6 +676,9 @@ export class ShelfViewer {
   };
 
   private onPointerDown = (ev: PointerEvent): void => {
+    if (this.download.owns(ev.target)) {
+      return;
+    }
     if (this.kind === "pdf") {
       this.onPdfDown(ev);
       return;

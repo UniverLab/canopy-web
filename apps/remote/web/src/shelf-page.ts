@@ -192,6 +192,15 @@ export class ShelfPage {
     }
   }
 
+  /** Bytes of a file still downloading: the viewer's honeycomb follows. */
+  applyDownloadProgress(fileId: string, got: number): void {
+    this.viewer?.applyDownloadProgress(fileId, got);
+  }
+
+  applyDownloadFailed(fileId: string, text: string): void {
+    this.viewer?.applyDownloadFailed(fileId, text);
+  }
+
   applyBlob(fileId: string, url: string): void {
     const item = this.items.find((row) => row.file_id === fileId);
     for (const el of this.grid?.querySelectorAll<HTMLElement>(".shelf-item") ?? []) {

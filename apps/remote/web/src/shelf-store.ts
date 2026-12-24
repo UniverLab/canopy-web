@@ -13,6 +13,8 @@ import type { FilePart, PromptDraft, ReplyError, ShelfItem, ShelfList } from "./
 import { previewKind, resolveMime } from "./preview.js";
 import type { CachedFileScope } from "./shelf-file-cache.js";
 import { PartialDownloads } from "./shelf-partial.js";
+import { joinParts, receivedBytes } from "./shelf-parts.js";
+import type { PartEntry } from "./shelf-parts.js";
 
 /** A shelf to address: a session id, or null for the host's own shelf. */
 export type ShelfKey = string | null;
@@ -334,6 +336,10 @@ interface FetchDeps {
   lru: BlobLru;
   /** A finished file: its object URL and the bytes that made it. */
   onBlob: (fileId: string, url: string, bytes: Uint8Array) => void;
+  /** Bytes received so far for a file still downloading (a resume starts above 0). */
+  onProgress?: (fileId: string, got: number) => void;
+  /** A file that will not arrive: the reason, for the viewer to show. */
+  onFailed?: (fileId: string, text: string) => void;
   /** The stored copies; with no store or no scope every file is fetched. */
   files?: StoredFiles;
   /** Whose copies apply right now (null while the user or host is unknown). */
@@ -423,7 +429,19 @@ export class ShelfFetcher {
         this.inFlight.delete(req);
         this.wanted.delete(item.file_id);
         this.partials.keep(item, transfer.parts);
+        // The link refused the request: the viewer shows why, and Retry can resume.
+        this.deps.onFailed?.(item.file_id, `Couldn't load ${item.name}.`);
+      } else if (transfer.parts.length > 0) {
+        this.reportProgress(item.file_id, transfer.parts);
       }
+    }
+  }
+
+  /** The viewer's progress line: bytes so far, nothing when none arrived. */
+  private reportProgress(fileId: string, parts: PartEntry[]): void {
+    const got = receivedBytes(parts);
+    if (got > 0) {
+      this.deps.onProgress?.(fileId, got);
     }
   }
 
@@ -442,6 +460,7 @@ export class ShelfFetcher {
     }
     transfer.parts.push({ part: part.part, data: part.data });
     if (!part.last) {
+      this.reportProgress(part.file_id, transfer.parts);
       return true;
     }
     this.inFlight.delete(part.req);
@@ -494,6 +513,7 @@ export class ShelfFetcher {
       // not_found and forbidden: asking again changes nothing.
       this.wanted.delete(transfer.item.file_id);
       this.partials.forget(transfer.item.file_id);
+      this.deps.onFailed?.(transfer.item.file_id, `Couldn't load ${transfer.item.name}.`);
     }
     this.pump();
     return true;
@@ -529,29 +549,6 @@ export class ShelfFetcher {
     }
     this.timers.clear();
   }
-}
-
-/** Parts in part order, duplicates (a re-sent part) counted once. */
-function joinParts(parts: Transfer["parts"]): Uint8Array {
-  const ordered = [...parts].sort((a, b) => a.part - b.part);
-  const chunks: Uint8Array[] = [];
-  let lastIndex = Number.NaN;
-  let total = 0;
-  for (const entry of ordered) {
-    if (entry.part === lastIndex) {
-      continue;
-    }
-    lastIndex = entry.part;
-    chunks.push(entry.data);
-    total += entry.data.byteLength;
-  }
-  const bytes = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return bytes;
 }
 
 /** The one request the shelf sends for a whole list. */

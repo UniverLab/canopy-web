@@ -164,6 +164,11 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
         this.sheet?.applyBlob(fileId, url);
         this.page?.applyBlob(fileId, url);
       },
+      onProgress: (fileId, got) => {
+        this.sheet?.applyDownloadProgress(fileId, got);
+        this.page?.applyDownloadProgress(fileId, got);
+      },
+      onFailed: (fileId, text) => this.forwardDownloadFailed(fileId, text),
     });
     this.stopStore = this.store.subscribe(() => {
       // A hello clears the lists before the fresh replies land: the sheet
@@ -375,6 +380,15 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
         this.failViewerAttempt(attempt, CONNECTION_LOST);
       }
     }
+    for (const item of this.fetcher.suspendedItems()) {
+      this.forwardDownloadFailed(item.file_id, CONNECTION_LOST);
+    }
+  }
+
+  /** A download that will not finish: the sheet and page show why, in the viewer. */
+  private forwardDownloadFailed(fileId: string, text: string): void {
+    this.sheet?.applyDownloadFailed(fileId, text);
+    this.page?.applyDownloadFailed(fileId, text);
   }
 
   /** A viewer attempt failed: the button works again, the viewer shows why. */

@@ -287,6 +287,21 @@ card with the reason.
 Download and Delete stay available for every file, and swiping or using
 the arrow keys steps through the files in the order shown.
 
+A file that is still downloading when it opens shows the living honeycomb
+where the file will appear, the same one as the session's loading screen.
+The cells light from the centre outwards with the real share of bytes, and
+a small line under them gives the percentage and the size ("40% · 2.0 KB of
+5.0 KB"), also read by assistive technology as a progress bar. A resumed
+download starts from the part already received. When the file is ready the
+honeycomb dissolves into it in about a third of a second. A file that is
+already on the phone, or ready within 150 ms, opens with no honeycomb. Touching
+or dragging the honeycomb sends light ripples without moving the viewer.
+If the download fails ("Couldn't load NAME.") or the connection drops
+("Connection lost. Try again when it is back."), the honeycomb stops and dims
+under that line and a **Retry** button asks for the file again. With reduced
+motion preferred the cells light with the progress without any movement or
+ripples. Closing the viewer stops the animation at once.
+
 Deleting from the viewer's Delete button shows "Deleting…" until the
 computer answers. If the answer is an error, or nothing comes back within
 10 seconds, or the connection drops, the viewer stays on the same file, the

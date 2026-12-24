@@ -2354,6 +2354,7 @@ label > textarea {
 }
 
 .viewer-stage {
+  position: relative;
   flex: 1;
   min-height: 0;
   display: grid;
@@ -2384,6 +2385,53 @@ label > textarea {
 
 .viewer-note[hidden] {
   display: none;
+}
+
+/* A file still downloading: the honeycomb fills the stage, the progress
+   line sits at its foot, and a failure stalls it dim under the reason. */
+.viewer-stage .hive-loading {
+  position: absolute;
+  inset: 0;
+  min-height: 0;
+  border-radius: 0;
+}
+
+.viewer-stage .hive-loading[data-state="stalled"] {
+  opacity: 0.35;
+}
+
+.viewer-download-layer {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.6rem;
+  padding: 1rem;
+  text-align: center;
+  pointer-events: none;
+}
+
+.viewer-progress {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.viewer-download-fail {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.viewer-retry {
+  pointer-events: auto;
+  min-height: 2.75rem;
+  padding: 0 1rem;
+  font: inherit;
 }
 
 .viewer-bar {
