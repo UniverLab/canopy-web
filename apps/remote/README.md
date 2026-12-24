@@ -267,7 +267,7 @@ union, newest first by default — on the home screen beside Sessions
 and Graphs, and inside a session as the third pane. Terminal sessions
 contribute none of their files to the union. New arrivals badge the
 Files tab until it is shown, which clears the badge. A List/Mosaic switch above the grid
-changes the layout and the choice is remembered on the device. A **Newest first** / **Oldest first** button beside it shows the order in use and switches it; switching goes back to the top of the list without downloading anything again. The order is remembered on the device, and a file that arrives keeps the place you are reading. An **Upload** button above the grid sends files to the host — or to the open session from its Files pane — on hosts that speak `shelf_upload`. To give the open session a file that is already on the shelf, open it from the session's Files pane and tap **Attach to session** beside Download: the viewer closes, the session shows, and the file's reference is typed into the input without being submitted. Small
+changes the layout and the choice is remembered on the device. A **Newest first** / **Oldest first** button beside it shows the order in use and switches it; switching goes back to the top of the list without downloading anything again. The order is remembered on the device, and a file that arrives keeps the place you are reading. An **Upload** button above the grid sends files (on a phone it shares a row with the order and view buttons, with the same gap the home's tabs use) to the host — or to the open session from its Files pane — on hosts that speak `shelf_upload`. To give the open session a file that is already on the shelf, open it from the session's Files pane and tap **Attach to session** beside Download: the viewer closes, the session shows, and the file's reference is typed into the input without being submitted. Small
 files (256 KiB or less) are fetched ahead so their previews are local;
 larger images load as their cells come into view, and other larger files
 download when opened or when Download is tapped. A reconnect re-asks for
@@ -277,7 +277,7 @@ shelf (its name, type, size or creation time) downloads from the start,
 and so does a host that answers from the first part again. A failed upload offers **Retry** beside its
 dismiss, re-sending without reselecting the file, and files dropped
 together get unique names (`a.txt`, `a (2).txt`). Each file is titled
-with its own name in every shelf list and the viewer, wrapped in full so
+with its own name in every shelf list, wrapped in full so
 files sharing a caption or differing only at the end stay distinguishable.
 When a file has a caption, it appears below the name as a quieter
 secondary line (not shown when empty or blank). Thumbnail and viewer
@@ -294,6 +294,13 @@ or a PDF that is damaged or needs a password, falls back to a download
 card with the reason.
 Download and Delete stay available for every file, and swiping or using
 the arrow keys steps through the files in the order shown.
+Up to 640 px wide the viewer's bar has two rows. The first holds the name,
+cut with an ellipsis when it does not fit (its full text is the title), the
+caption on one line under it when there is one, the counter and the close
+button. The second holds previous, next, Download, Attach to session (when
+offered) and Delete; there Download, Attach and Delete show only their icons,
+and their names stay for screen readers. Above 640 px the bar keeps one row
+with the labels beside the icons.
 
 A file that is still downloading when it opens shows the living honeycomb
 where the file will appear, the same one as the session's loading screen.
@@ -417,7 +424,11 @@ as installed. It
 never appears on the sign-in screen, in the guest view, or over an open
 session.
 
-The connected host's badge in the header names its state. When the host's
+The connected host's badge in the header names its state. From 360 px the
+header's controls (settings, account, bell, host and Disconnect) share one
+row under the logo, with the metrics below; a long account or host name is
+cut with an ellipsis. Below 640 px Disconnect shows only its icon, and
+screen readers still hear its name. When the host's
 sign-in expired, the sessions home says so above the session list: the fix
 is to run `canopy remote login` on the host, with a **Copy** button. That
 host is never offered for connection.
@@ -434,8 +445,8 @@ the header, on the home and inside a session, with the unread count (`9+`
 from ten). Guests see no bell: the host refuses them by its own check. The
 bell opens the **Notifications** sheet: the kept notifications, newest first,
 under *Today*, *Yesterday* or the date. Each row shows its kind's icon, title,
-body and time; an unread row is marked by a dot and the word "unread", not
-colour alone. The list loads 50 rows at a time as its end comes into view.
+body and time; an unread row is marked by a dot, and screen readers announce the word
+"unread" (it is not drawn), so the mark is not colour alone. The list loads 50 rows at a time as its end comes into view.
 **Mark all as read** marks every row; an empty list says "No notifications
 yet".
 
