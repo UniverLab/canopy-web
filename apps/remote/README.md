@@ -384,8 +384,9 @@ view, the running one advancing every 2 seconds.
 
 The signed-in header carries a gear: **Settings** opens the settings view
 at its own address, so the phone's back button closes it. The view holds the
-**Notifications** row for a host that speaks `push`, the connected
-computer's name and state, how long the sign-in lasts, the app version and,
+**Notifications** row for a host that speaks `push`, which says that it
+covers graphs and files sent by agents, the connected computer's name and
+state, how long the sign-in lasts, the app version and,
 while the app is not installed, an **Install app** button. Turning
 notifications on asks the browser's permission, fetches the host's
 key, subscribes, and hands the subscription to the host; turning it off
@@ -444,8 +445,10 @@ file. A target that no longer exists leaves the row saying "No longer
 available" and opens nothing. New and read notifications arrive live and
 change the count and list in place; a reconnection reads the list again.
 
-A file_received push tapped on the phone opens the Remote on that file, also
-when the Remote was closed, and marks its row read.
+A file_received push (an agent sent a file) tapped on the phone opens the
+Remote on that file, also when the Remote was closed, and marks its row read.
+Each file keeps its own phone notification: notifications of different
+sessions, and of different files, do not replace each other.
 
 The frames, all additive to v1: the browser sends `notifications_list{req,
 before?}` (page one has no `before`; `before` is the id of the last item
