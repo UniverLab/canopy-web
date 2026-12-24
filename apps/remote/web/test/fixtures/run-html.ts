@@ -8,6 +8,8 @@
 
 export const RUN_PROBE_NAME = "run-probe.html";
 export const STILL_PAGE_NAME = "still-page.html";
+/** A 60-character name: the phone bar must hold it at 320 to 430 px. */
+export const LONG_PAGE_NAME = "the-sixty-character-file-name-for-the-phone-bar-check-x.html";
 
 export const RUN_PROBE_HTML = `<!doctype html>
 <html lang="en">

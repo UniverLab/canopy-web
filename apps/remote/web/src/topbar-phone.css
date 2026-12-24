@@ -1,0 +1,57 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* The header's controls on one row under the logo from 360 px up; the
+ * account and host names give up width with an ellipsis. Below 640 px
+ * Disconnect shows its icon only; below 360 px the row may wrap.
+ *
+ * Above 640 px the wrapper stays a flex row sized to its content inside
+ * .topbar-inner. */
+
+.topbar .topbar-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  row-gap: 0.4rem;
+  min-width: 0;
+}
+
+/* A flex chip does not ellipsise its bare text; the label is its own
+ * box, so a long host name is cut inside the chip, never pushing a control. */
+.topbar .login .login-name,
+.topbar .host .host-name {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .topbar .topbar-row {
+    flex: 1 1 100%;
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    row-gap: 0.4rem;
+    min-width: 0;
+  }
+
+  .topbar .topbar-row .account,
+  .topbar .topbar-row .login {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .topbar #conn-disconnect .disconnect-label {
+    display: none;
+  }
+}
+
+@media (max-width: 359px) {
+  .topbar .topbar-row {
+    flex-wrap: wrap;
+  }
+}

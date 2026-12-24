@@ -3,6 +3,12 @@
 // time newest first, and the read frames. A guest is refused by the fake
 // as the real host refuses it, by the identity of the connection.
 
+import { NotificationCentre } from "./notification-centre.js";
+import { FileOpen, openNotificationItem } from "./notification-open.js";
+import { newReqId } from "./protocol.js";
+import type { GraphStore } from "./graph-store.js";
+import type { ShelfController } from "./shelf-controller.js";
+
 const PAGE = 50;
 
 interface FakeNotification {
@@ -99,4 +105,54 @@ export function createFakeNotifications(deliver: (frame: unknown) => void, guest
       return true;
     },
   };
+}
+
+/** What the simulated centre opens on a tap: the same shell calls main.ts makes. */
+export interface FakeCentreShell {
+  showSession: (id: string, name: string) => void;
+  showHomeFiles: () => void;
+  openGraph: (id: string, name?: string) => void;
+  showFilesPane: () => void;
+}
+
+export interface FakeCentreDeps {
+  send: (data: string) => boolean;
+  shelf: ShelfController;
+  graphs: GraphStore;
+  sessionKnown: (sessionId: string) => boolean;
+  shell: () => FakeCentreShell;
+}
+
+/**
+ * The notification centre of the simulated host, wired as main.ts wires
+ * the real one: the bell, the sheet, and a tap that opens its graph or its
+ * file in the viewer.
+ */
+export function createFakeCentre(deps: FakeCentreDeps): NotificationCentre {
+  const { shelf, graphs } = deps;
+  const fileOpen = new FileOpen({
+    hasFile: (fileId) => shelf.hasFile(fileId),
+    sessionKnown: deps.sessionKnown,
+    openPageFile: (fileId) => shelf.openPageFile(fileId),
+    subscribe: (listener) => shelf.subscribe(listener),
+    showFilesPane: () => deps.shell().showFilesPane(),
+  });
+  const showSession = (id: string | null): void => {
+    const shell = deps.shell();
+    if (id === null) {
+      shell.showHomeFiles();
+    } else {
+      shell.showSession(id, id);
+    }
+  };
+  return new NotificationCentre({
+    send: deps.send,
+    reqId: () => newReqId(),
+    openItem: (item) =>
+      openNotificationItem(item, {
+        graphKnown: (graphId) => !graphs.hasListed() || graphs.list().some((graph) => graph.id === graphId),
+        openGraph: (graphId) => deps.shell().openGraph(graphId, graphId),
+        openFile: (sessionId, fileId) => fileOpen.open(sessionId, fileId, showSession),
+      }),
+  });
 }

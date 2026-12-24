@@ -13,7 +13,7 @@ import { b64encode } from "./crypto.js";
 import { ALT_EXIT, buildAltScreen } from "./fake-alt-screen.js";
 import { createFakeControl, fakeHelloFeatures } from "./fake-control.js";
 import { createFakeDirs } from "./fake-dirs.js";
-import { createFakeNotifications } from "./fake-host-notifications.js";
+import { createFakeCentre, createFakeNotifications } from "./fake-host-notifications.js";
 import { createFakeShelfDeleter } from "./fake-delete.js";
 import { createFakeGraphs } from "./fake-graphs.js";
 import { mountFakeGuest } from "./fake-guest.js";
@@ -506,11 +506,11 @@ function main(): void {
     return;
   }
 
-  // The shelf controller and the graph store the real entry point wires
-  // the same way.
+  // The shelf and graph stores, wired as the real entry point wires them.
   const shelf = new ShelfController({ send, sessions: store });
   const graphs = new GraphStore({ send });
   const metrics = new MetricsStore({ send });
+  const notifications = createFakeCentre({ send, shelf, graphs, sessionKnown: (id) => store.get(id) !== null, shell: () => shell });
   // The push control, wired like production: the row repaints in place.
   let repaintHome: () => void = () => {};
   const push = new PushController({ send, onChange: () => repaintHome() });
@@ -585,7 +585,7 @@ function main(): void {
         metrics.unwatch();
       },
     },
-    { catalog, shelf, graphs, metrics, push },
+    { catalog, shelf, graphs, metrics, push, notifications },
   );
   repaintHome = () => shell.repaintSessionsHome();
 
@@ -607,7 +607,7 @@ function main(): void {
   });
 
   // The smoke test drives the same routing the app uses.
-  const router = createFrameRouter({ store, controller, shell, catalog, shelf, graphs, metrics, push });
+  const router = createFrameRouter({ store, controller, shell, catalog, shelf, graphs, metrics, push, notifications });
   const frames = createChannelHandler({
     onSnapshot: router.handleSnapshot,
     onFrame: router.handleFrame,

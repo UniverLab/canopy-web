@@ -431,6 +431,17 @@ const NOTIFICATION_BUDGET = 1_024;
  */
 const SHELF_CACHE_BUDGET = 1_024;
 /**
+ * Allowance for the phone chrome (the two-row file viewer bar and its
+ * order and button rules, the phone header row, the Files toolbar row and
+ * the sr-only rule): measured +295 B gzip over the allowed total (main
+ * 220 525 vs 220 230) once the Files toolbar takes the home tabs' gap
+ * (0.25rem, 0.2rem up to 639 px), CSS and JS. Raised from 320 for those
+ * 2 B past the trimmed build; still under the 512 B ceiling. Added in the
+ * feature commit like SHELF_CACHE_BUDGET: the bar and the header rules ride
+ * the main stylesheet and the viewer rides the main bundle.
+ */
+const PHONE_CHROME_BUDGET = 330;
+/**
  * The lazy WebGL renderer chunk (@xterm/addon-webgl 0.19.0): measured
  * 30 504 B gzip of JS, plus the 1 024 B allowance. It is fetched after the
  * terminal's first frame, so the main bundle does not carry it. With the
@@ -613,7 +624,8 @@ describe("the remote's bundle", () => {
         SWIPE_TUTORIAL_BUDGET +
         PDF_MAIN_BUDGET +
         NOTIFICATION_BUDGET +
-        SHELF_CACHE_BUDGET,
+        SHELF_CACHE_BUDGET +
+        PHONE_CHROME_BUDGET,
     );
     expect(guestJs, JSON.stringify(report)).toBeLessThanOrEqual(
       GUEST_BUDGET + GUEST_INVITE_BUDGET + TAIL_PIN_BUDGET + FILES_TAB_GUEST_BUDGET,

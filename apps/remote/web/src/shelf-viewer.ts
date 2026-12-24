@@ -15,10 +15,10 @@
 // cannot play or read falls back to the card through the error path.
 
 import type { ShelfItem } from "./protocol.js";
-import { icon } from "./icons-dom.js";
 import { previewKind } from "./preview.js";
 import type { PreviewKind } from "./preview.js";
 import { createViewerDelete, deleteLabel, metaLine } from "./shelf-delete.js";
+import { buildViewerBar } from "./shelf-viewer-bar.js";
 import type { DeleteSource } from "./shelf-delete.js";
 import { paintCard, paintMarkdown, paintText } from "./shelf-viewer-fill.js";
 import { ViewerRun } from "./shelf-viewer-run.js";
@@ -167,47 +167,9 @@ export class ShelfViewer {
     stage.append(img, video, audio, md, frame, text, card, note);
     this.run.attach(stage, frame);
 
-    const bar = document.createElement("div");
-    bar.className = "viewer-bar";
-    const prev = document.createElement("button");
-    prev.type = "button";
-    prev.id = "shelf-prev";
-    prev.setAttribute("aria-label", "Previous file");
-    prev.innerHTML = icon("chevronLeft");
-    const captionBlock = document.createElement("div");
-    captionBlock.className = "viewer-caption-block";
-    const title = document.createElement("span");
-    title.className = "viewer-name";
-    title.id = "shelf-name";
-    const caption = document.createElement("span");
-    caption.className = "viewer-caption";
-    caption.id = "shelf-caption";
-    caption.hidden = true;
-    const meta = document.createElement("span");
-    meta.className = "viewer-meta";
-    meta.id = "shelf-meta";
-    captionBlock.append(title, caption, meta);
-    const counter = document.createElement("span");
-    counter.className = "viewer-count";
-    counter.id = "shelf-count";
-    const next = document.createElement("button");
-    next.type = "button";
-    next.id = "shelf-next";
-    next.setAttribute("aria-label", "Next file");
-    next.innerHTML = icon("chevronRight");
-    const link = document.createElement("a");
-    link.className = "viewer-download";
-    link.id = "shelf-download";
-    link.textContent = "Download";
-    const close = document.createElement("button");
-    close.type = "button";
-    close.className = "viewer-close";
-    close.id = "shelf-viewer-close";
-    close.setAttribute("aria-label", "Close");
-    close.innerHTML = icon("x");
-    bar.append(prev, captionBlock, counter, next, link, close);
+    const { bar, actions, prev, next, link, close, title, caption, meta, counter } = buildViewerBar();
     const onTap = this.deps.onDelete ? (item: ShelfItem) => this.tapDelete(item) : null;
-    this.deleteBtn = createViewerDelete(bar, close, () => this.items[this.index], onTap);
+    this.deleteBtn = createViewerDelete(actions, () => this.items[this.index], onTap);
     this.attachSync = this.deps.attach
       ? createViewerAttach(link, () => this.items[this.index] ?? null, this.deps.attach, () => this.close())
       : null;
@@ -537,6 +499,7 @@ export class ShelfViewer {
     }
     if (this.title) {
       this.title.textContent = item.name;
+      this.title.title = item.name;
     }
     if (this.caption) {
       const cap = item.caption?.trim() ? item.caption : "";

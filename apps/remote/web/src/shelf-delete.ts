@@ -6,6 +6,7 @@
 // in as text nodes, like everywhere else on the shelf.
 
 import type { ShelfItem } from "./protocol.js";
+import { labelledButtonHtml } from "./shelf-viewer-bar.js";
 
 /** The `from · age` line under a file's name, in the grid and the viewer. */
 export function metaLine(item: ShelfItem): string {
@@ -83,12 +84,11 @@ export function createCellDelete(
 }
 
 /**
- * The viewer bar's Delete button, inserted ahead of the close control.
- * Null when the feature is off — then the bar keeps its old shape.
+ * The viewer bar's Delete button, appended to the bar's action row. Null
+ * when the feature is off — then the bar keeps its old shape.
  */
 export function createViewerDelete(
-  bar: HTMLElement,
-  close: HTMLElement,
+  actions: HTMLElement,
   current: () => ShelfItem | undefined,
   onDelete: ((item: ShelfItem) => void) | null,
 ): HTMLButtonElement | null {
@@ -99,14 +99,15 @@ export function createViewerDelete(
   button.type = "button";
   button.className = "viewer-delete";
   button.id = "shelf-delete";
-  button.textContent = "Delete";
+  button.setAttribute("aria-label", "Delete");
+  button.innerHTML = labelledButtonHtml("deleteLeft", "Delete");
   button.addEventListener("click", () => {
     const item = current();
     if (item) {
       onDelete(item);
     }
   });
-  bar.insertBefore(button, close);
+  actions.append(button);
   return button;
 }
 

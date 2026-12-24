@@ -32,7 +32,12 @@ export class ViewerDeleteLines {
 /** Pending reads "Deleting…" and holds the button; idle reads "Delete". */
 export function paintViewerDelete(button: HTMLButtonElement | null, pending: boolean): void {
   if (button) {
+    const text = pending ? "Deleting…" : "Delete";
     button.disabled = pending;
-    button.textContent = pending ? "Deleting…" : "Delete";
+    button.setAttribute("aria-label", text);
+    const label = button.querySelector(".btn-label");
+    if (label) {
+      label.textContent = text;
+    }
   }
 }

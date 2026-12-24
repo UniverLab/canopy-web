@@ -4,6 +4,7 @@
 // screen. A tap reads the file, closes the viewer, then hands the file over.
 
 import type { ShelfItem } from "./protocol.js";
+import { labelledButtonHtml } from "./shelf-viewer-bar.js";
 
 /** The session side of the viewer's Attach button. */
 export interface ShelfAttach {
@@ -29,7 +30,8 @@ export function createViewerAttach(
   button.type = "button";
   button.className = "viewer-attach";
   button.id = "shelf-attach";
-  button.textContent = "Attach to session";
+  button.setAttribute("aria-label", "Attach to session");
+  button.innerHTML = labelledButtonHtml("paperclip", "Attach to session");
   button.hidden = true;
   button.addEventListener("click", () => {
     const item = current();

@@ -7,6 +7,7 @@
 // builders. The upload tray below the toolbar is the session view's own
 // (mountUploads owns its element); this page only carries the grid.
 
+import "./files-toolbar.css";
 import type { ShelfItem } from "./protocol.js";
 import { previewKind } from "./preview.js";
 import { ShelfDeleteUi } from "./shelf-delete.js";

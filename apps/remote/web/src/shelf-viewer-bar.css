@@ -1,0 +1,62 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* The viewer bar: above 640 px the wrappers vanish and the controls keep one
+ * row in this order; on a phone the head sits over the action row. */
+
+.viewer-bar-head,
+.viewer-bar-actions { display: contents; }
+
+#shelf-prev { order: 1; }
+.viewer-caption-block { order: 2; }
+.viewer-count { order: 3; }
+#shelf-next { order: 4; }
+.viewer-download { order: 5; }
+.viewer-attach { order: 6; }
+.viewer-delete { order: 7; }
+#shelf-viewer-close { order: 8; }
+
+.viewer-bar .btn-label,
+.viewer-bar .viewer-count { white-space: nowrap; }
+
+@media (max-width: 640px) {
+  .shelf-viewer > .viewer-bar {
+    align-self: stretch;
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.4rem;
+    padding: 0.5rem 0.6rem max(0.5rem, env(safe-area-inset-bottom));
+  }
+  .viewer-bar .viewer-bar-head,
+  .viewer-bar .viewer-bar-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
+  }
+  .viewer-bar .viewer-caption-block { flex: 1 1 0; min-width: 0; }
+  .viewer-bar .viewer-name,
+  .viewer-bar .viewer-caption,
+  .viewer-bar .viewer-meta {
+    display: block;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* Every control is a 44 px square; the labels give way to the icons. */
+  .viewer-bar .viewer-bar-head > button,
+  .viewer-bar .viewer-bar-actions > * {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    box-sizing: border-box;
+    width: 2.75rem;
+    height: 2.75rem;
+    padding: 0;
+  }
+  .viewer-bar [hidden] { display: none !important; }
+  .viewer-bar .btn-label { display: none; }
+}

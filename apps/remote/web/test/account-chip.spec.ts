@@ -29,12 +29,16 @@ test("account_chip_aligns_with_header", async ({ page }) => {
     const gear = document.querySelector(".topbar #settings-open") as HTMLElement;
     const accountBox = account.getBoundingClientRect();
     const gearBox = gear.getBoundingClientRect();
-    // The centred group: the gear beside the account chip, one box.
+    // The centred group: the gear beside the account chip (and the bell), one box.
+    // The owner's notification bell rides the same centred row (the fake
+    // host wires the notification centre like the real entry point).
+    const bell = document.querySelector(".topbar #notif-bell") as HTMLElement | null;
+    const boxes = [gearBox, accountBox, ...(bell === null ? [] : [bell.getBoundingClientRect()])];
     const chipBox = {
-      left: Math.min(gearBox.left, accountBox.left),
-      right: Math.max(gearBox.right, accountBox.right),
-      top: Math.min(gearBox.top, accountBox.top),
-      bottom: Math.max(gearBox.bottom, accountBox.bottom),
+      left: Math.min(...boxes.map((box) => box.left)),
+      right: Math.max(...boxes.map((box) => box.right)),
+      top: Math.min(...boxes.map((box) => box.top)),
+      bottom: Math.max(...boxes.map((box) => box.bottom)),
     };
     const bannerBox = banner.getBoundingClientRect();
     return {

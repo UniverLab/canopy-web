@@ -5,6 +5,7 @@
 // control — the header account menu on every signed-in route. The shell
 // owns the state; this module only paints and wires it.
 
+import "./topbar-phone.css";
 import { icon, type RemoteIconName } from "./icons-dom.js";
 import { connectFailMessage } from "./peer.js";
 import type { OnlineHost } from "./relay.js";
@@ -87,7 +88,7 @@ export function gearHtml(mark: boolean): string {
 function accountHtml(login: string, signOutError: string | null, open: boolean, showInstall: boolean): string {
   return (
     `<details class="account" id="account"${open || signOutError !== null ? " open" : ""}>` +
-    `<summary class="login chip" aria-label="Account ${esc(login)}">${esc(login)}</summary>` +
+    `<summary class="login chip" aria-label="Account ${esc(login)}"><span class="login-name">${esc(login)}</span></summary>` +
     `<div class="account-menu">` +
     `<p class="account-name">${esc(login)}</p>` +
     (showInstall ? renderInstallMenuButton() : "") +
@@ -98,6 +99,11 @@ function accountHtml(login: string, signOutError: string | null, open: boolean, 
   );
 }
 
+/** The header's controls in one row under the logo; empty when there are none. */
+function topbarRow(controls: string): string {
+  return controls === "" ? "" : `<div class="topbar-row">${controls}</div>`;
+}
+
 // Canopy's 10-line header banner + lowercase "remote" tag, without importing graphs art.
 export function renderTopbar(state: TopbarState): string {
   const host =
@@ -105,10 +111,10 @@ export function renderTopbar(state: TopbarState): string {
       ? ""
       : `<span class="host chip">` +
         `<span class="icon-slot" id="conn-icon" data-morph="host" aria-hidden="true">${icon(state.link)}</span>` +
-        `${esc(state.hostLabel)}</span>`;
+        `<span class="host-name">${esc(state.hostLabel)}</span></span>`;
   const disconnect =
     state.showDisconnect === true
-      ? `<button type="button" id="conn-disconnect" class="disconnect" aria-label="Disconnect">${icon("x")}<span>Disconnect</span></button>`
+      ? `<button type="button" id="conn-disconnect" class="disconnect" aria-label="Disconnect">${icon("x")}<span class="disconnect-label">Disconnect</span></button>`
       : "";
   // The honeycomb's host: the first child of the sticky band, so it
   // rides the stickiness for free; fondo.ts mounts the kit on it after
@@ -118,13 +124,15 @@ export function renderTopbar(state: TopbarState): string {
     `<div class="fondo" id="fondo" aria-hidden="true"></div>` +
     `<div class="topbar-inner">` +
     `<button type="button" id="brand-home" class="brand-home" aria-label="Canopy remote, home">${renderRemoteHomeBanner()}</button>` +
-    (state.login === null
-      ? ""
-      : gearHtml(state.gearMark === true) +
-        accountHtml(state.login, state.signOutError, state.accountOpen, state.showInstall === true)) +
-    (state.bell === undefined || state.bell === null ? "" : renderNotifBell(state.bell.count)) +
-    host +
-    disconnect +
+    topbarRow(
+      (state.login === null
+        ? ""
+        : gearHtml(state.gearMark === true) +
+          accountHtml(state.login, state.signOutError, state.accountOpen, state.showInstall === true)) +
+        (state.bell === undefined || state.bell === null ? "" : renderNotifBell(state.bell.count)) +
+        host +
+        disconnect,
+    ) +
     (state.metricsStrip ?? "") +
     `</div></header>`
   );

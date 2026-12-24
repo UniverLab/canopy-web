@@ -5,6 +5,7 @@
 // read and opens what it is about; a row whose target is gone says so and
 // opens nothing. The store owns the data; this module paints and wires it.
 
+import "./sr-only.css";
 import { icon, type RemoteIconName } from "./icons-dom.js";
 import {
   buildNotificationRead,
