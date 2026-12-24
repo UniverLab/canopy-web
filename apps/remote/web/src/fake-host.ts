@@ -44,6 +44,7 @@ import { openSessionName, SessionStore } from "./sessions.js";
 import { LONG_OUTPUT, RAW_PART } from "../test/fixtures/long-snapshot.js";
 import { hostShelfImage, pushedShelfImage, smokeShelfImages } from "../test/fixtures/shelf-images.js";
 import type { ShelfImage } from "../test/fixtures/shelf-images.js";
+import { putRunShelfFiles } from "./fake-run-shelf.js";
 import "./styles.css";
 import "./keybar-clusters.css";
 
@@ -260,6 +261,10 @@ function main(): void {
   // names no session, so the guest is untrusted: an empty list and every
   // attach denied.
   const fakeParams = new URLSearchParams(globalThis.location.search);
+  // ?runfile=1: the two HTML files of the run tests (fake-run-shelf.ts).
+  if (fakeParams.get("runfile") === "1") {
+    putRunShelfFiles(putShelfFile);
+  }
   const guestGrant: string[] | null =
     fakeParams.get("screen") === "guest" ? (fakeParams.get("grant")?.split(",") ?? ["smoke"]) : null;
 

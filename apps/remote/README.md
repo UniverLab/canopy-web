@@ -284,7 +284,9 @@ secondary line (not shown when empty or blank). Thumbnail and viewer
 images use the file name as their alternative text. The viewer plays videos (centered and fitted inside the stage without
 scrolling) and audio with the native controls, animates GIFs, renders
 markdown as formatted text (links open in a new tab), and shows HTML
-pages sandboxed with no scripts; PDFs show their pages one below the
+pages sandboxed with no scripts; an HTML page with a script or an `on*`
+attribute gets a Run button, and Run plays it in a second frame (see
+"Running an HTML page" below); PDFs show their pages one below the
 other, fitted to the width, with the current page and the total shown,
 pinch and double-tap zoom, and scrolling to move around a zoomed page
 (links inside a PDF do nothing); a file the browser cannot play or read,
@@ -318,6 +320,32 @@ delete, or the file was removed elsewhere), the viewer closes and the list
 says so for four seconds: "Deleted NAME" if you tapped Delete on it, or
 "NAME is no longer available" otherwise. The viewer never moves to another
 file by itself. Names longer than the line are cut with an ellipsis.
+
+### Running an HTML page
+
+An HTML file with a `<script>` element or an `on*` attribute shows a **Run**
+button over its still view; any other HTML opens as before, with no button.
+**Run** replaces the still view with the running page, which fills the viewer;
+the button then reads **Stop** and goes back to the still view. Closing the
+viewer or moving to another file removes the running page.
+
+The isolation comes from two frames. The still view keeps its empty sandbox
+and no scripts. The running page lives in an iframe with
+`sandbox="allow-scripts"` and nothing else, loading `/run/`, a document of
+ours with its own Content-Security-Policy (`public/_headers`: no network,
+no frames, no forms, no base URL). The viewer hands it the HTML by
+`postMessage` once the frame says it is listening, and the frame takes
+one message, and only from its parent. Because the sandbox gives the page
+an opaque origin, it cannot read the Remote's origin, cookies, storage or
+IndexedDB, call the Remote's functions, open windows, navigate the Remote
+or reach the network; the viewer ignores every message it sends.
+Scrolling and touches inside the page stay with the page; the previous,
+next, download, delete and close controls keep working.
+
+A page that needs the network shows what it could load and the viewer says
+"This page runs without internet access" under **Stop**. If the running frame
+does not answer within five seconds, the viewer returns to the still view
+and says "This page could not be run.".
 
 ## Watching graphs
 

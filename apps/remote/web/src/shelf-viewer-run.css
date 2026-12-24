@@ -1,0 +1,41 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* The running page's frame, the Run/Stop button and the note under it,
+   imported by shelf-viewer-run.ts (so the viewer's bundle carries them). */
+
+.viewer-run {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: var(--paper, #fff);
+}
+
+#shelf-viewer-run {
+  position: absolute;
+  bottom: 3.25rem;
+  left: 50%;
+  translate: -50% 0;
+  z-index: 1;
+}
+
+#shelf-viewer-run[hidden] {
+  display: none;
+}
+
+.viewer-run-note {
+  position: absolute;
+  bottom: 0.75rem;
+  left: 50%;
+  translate: -50% 0;
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  color: var(--muted);
+  white-space: nowrap;
+  z-index: 1;
+}
+
+.viewer-run-note[hidden] {
+  display: none;
+}

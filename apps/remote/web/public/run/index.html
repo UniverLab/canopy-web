@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Run</title>
+</head>
+<body>
+<script>
+// The loader of the running frame: it says it is listening, takes one
+// message from its parent, and writes that HTML as its own document.
+// Nothing else is read; the parent is the only sender it accepts.
+if (window.parent !== window) {
+  window.parent.postMessage({ t: "ready" }, "*");
+  window.addEventListener("message", function accept(ev) {
+    if (ev.source !== window.parent || !ev.data || ev.data.t !== "html") {
+      return;
+    }
+    window.removeEventListener("message", accept);
+    document.open();
+    document.write(String(ev.data.html));
+    document.close();
+  });
+}
+</script>
+</body>
+</html>

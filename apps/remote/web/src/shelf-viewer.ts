@@ -5,7 +5,8 @@
 // (preview.ts: the host's sniffed type, or the extension when the host
 // says nothing): images in <img src="blob:…">, video in <video controls
 // playsinline>, audio in <audio controls>, markdown as formatted text,
-// HTML inside a sandboxed <iframe> with an opaque origin and no scripts,
+// HTML inside a sandboxed <iframe> with an opaque origin and no scripts
+// (a Run button plays its scripts in a second frame: shelf-viewer-run.ts),
 // other text as text nodes, PDFs page by page through the lazy reader
 // (shelf-pdf.ts), and everything else as a download card —
 // and every download carries a blob URL with download=, never a tab.
@@ -15,11 +16,12 @@
 
 import type { ShelfItem } from "./protocol.js";
 import { icon } from "./icons-dom.js";
-import { formatBytes, previewKind } from "./preview.js";
+import { previewKind } from "./preview.js";
 import type { PreviewKind } from "./preview.js";
 import { createViewerDelete, deleteLabel, metaLine } from "./shelf-delete.js";
 import type { DeleteSource } from "./shelf-delete.js";
-import { paintMarkdown, paintText } from "./shelf-viewer-fill.js";
+import { paintCard, paintMarkdown, paintText } from "./shelf-viewer-fill.js";
+import { ViewerRun } from "./shelf-viewer-run.js";
 import type { PdfReader } from "./shelf-pdf.js";
 import { createViewerAttach, type ShelfAttach } from "./shelf-viewer-attach.js";
 import { ViewerDeleteLines, paintViewerDelete } from "./shelf-viewer-delete.js";
@@ -91,6 +93,8 @@ export class ShelfViewer {
   private pdfSwipe: { x: number; y: number } | null = null;
   /** The wait for a file still downloading: the honeycomb and its progress. */
   private readonly download = new ViewerDownload();
+  /** A runnable HTML file's Run button and its running frame. */
+  private readonly run = new ViewerRun();
 
   constructor(deps: ViewerDeps) {
     this.deps = deps;
@@ -161,6 +165,7 @@ export class ShelfViewer {
     note.className = "viewer-note";
     note.id = "shelf-viewer-note";
     stage.append(img, video, audio, md, frame, text, card, note);
+    this.run.attach(stage, frame);
 
     const bar = document.createElement("div");
     bar.className = "viewer-bar";
@@ -251,6 +256,7 @@ export class ShelfViewer {
     if (this.shownFileId !== "") {
       this.deps.unpin(this.shownFileId);
     }
+    this.run.stop();
     this.closePdf();
     this.download.cancel();
     this.clearMedia();
@@ -470,6 +476,8 @@ export class ShelfViewer {
     this.kind = kind;
     this.shownFileId = item.file_id;
     this.shownUrl = url;
+    const html = kind === "html" && url !== null ? this.deps.blob(item.file_id) : null;
+    this.run.offer(html, () => this.shownFileId === item.file_id);
     this.stage.dataset.kind = kind;
     this.img.alt = item.name;
     if (url !== null) {
@@ -624,25 +632,10 @@ export class ShelfViewer {
     }
   }
 
-  /** Everything else: name, size, type and a blob download. */
   private fillCard(item: ShelfItem, url: string): void {
-    const card = this.card;
-    if (!card) {
-      return;
+    if (this.card) {
+      paintCard(this.card, item, url);
     }
-    const name = document.createElement("p");
-    name.className = "viewer-card-name";
-    name.textContent = item.name;
-    const meta = document.createElement("p");
-    meta.className = "viewer-card-meta";
-    meta.textContent = `${formatBytes(item.size)} · ${item.mime === "" ? "unknown type" : item.mime}`;
-    const link = document.createElement("a");
-    link.className = "viewer-download";
-    link.textContent = "Download";
-    link.download = item.name;
-    link.href = url;
-    card.replaceChildren(name, meta, link);
-    card.hidden = false;
   }
 
   private applyTransform(): void {

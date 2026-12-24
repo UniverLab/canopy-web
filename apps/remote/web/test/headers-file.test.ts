@@ -18,14 +18,16 @@ describe("web/public/_headers", () => {
     resolveFromRoot("apps/remote/web/public/_headers"),
     "utf8",
   );
-  const lines = file.split("\n");
+  const blocks = file.trim().split("\n\n");
+  const general = blocks.find((block) => block.split("\n")[0] === "/*")?.split("\n") ?? [];
+  const runBlock = blocks.find((block) => block.split("\n")[0] === "/run/*")?.split("\n") ?? [];
 
   it("routes every path", () => {
-    expect(lines[0]).toBe("/*");
+    expect(general[0]).toBe("/*");
   });
 
   it("declares the exact CSP used by the Worker", () => {
-    const csp = lines.find((line) =>
+    const csp = general.find((line) =>
       line.trim().toLowerCase().startsWith("content-security-policy:"),
     );
     expect(csp?.slice("  Content-Security-Policy:".length).trim()).toBe(
@@ -34,11 +36,22 @@ describe("web/public/_headers", () => {
   });
 
   it("declares Referrer-Policy and X-Content-Type-Options", () => {
-    const names = lines
+    const names = general
       .filter((line) => line.startsWith("  "))
       .map((line) => line.trim().split(":")[0].toLowerCase());
     expect(names).toContain("referrer-policy");
     expect(names).toContain("x-content-type-options");
     expect(names).toHaveLength(3);
+  });
+
+  it("gives /run/ its own policy and detaches the general one", () => {
+    expect(runBlock[0]).toBe("/run/*");
+    expect(runBlock).toContain("  ! Content-Security-Policy");
+    const csp = runBlock.find((line) => line.startsWith("  Content-Security-Policy:"));
+    expect(csp?.slice("  Content-Security-Policy:".length).trim()).toBe(
+      "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; " +
+        "style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; " +
+        "font-src data:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'",
+    );
   });
 });
