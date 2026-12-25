@@ -601,16 +601,36 @@ renewed longest ago ends when a new one passes that) and 20 pending codes.
 
 ### Adding the connector from the settings
 
-The settings view of a computer that has synced its MCP tokens shows an
-**AI chats** section with three steps, each with its own copy button: allow
-it on the computer (`canopy remote mcp oauth read`, which lets the chat see
-sessions, graphs and results but change nothing), add the connector address
-`https://remote.univerlab.org/mcp` in the chat, and a first prompt to try
-it. A closed **Where to add it** disclosure says where each chat keeps its
-connector settings. The section also names `canopy remote mcp token list`
-and `canopy remote mcp token revoke <id>` for ending the access on the
-computer. The section needs the hosts list's `mcp: true` flag, which the
-room sends only while the computer's live connection has synced MCP tokens
-(`mcp_token_sync`, also with an empty list); the flag is never stored and
-grants nothing. The server card is served at
-`/.well-known/mcp/server-card.json` and `/mcp/server-card`.
+The settings view of a connected computer shows an **AI chats** section,
+between Notifications and Computer, once that computer has announced its MCP
+tokens. Guests do not see it. It has three steps, each with its own copy
+button (the button says what it copies; after a copy it reads «Copied» for
+two seconds). If the browser refuses the copy, the text stays selected so
+you can copy it by hand.
+
+1. **Allow it on your computer**: run `canopy remote mcp oauth read`. The
+   `read` level lets the chat see sessions, graphs and results, but not
+   change anything.
+2. **Add the connector in your chat**: add the connector address
+   `https://remote.univerlab.org/mcp`. The chat then opens this site to ask
+   for your permission.
+3. **Try it**: paste this first prompt into the chat once it is connected:
+   `Use the Canopy connector. List my sessions and graphs, tell me which ones need my attention and why, and do not change anything.`
+
+A closed **Where to add it** disclosure lists where each chat keeps its
+connector settings:
+
+- Claude: Settings, Connectors, add a custom connector.
+- ChatGPT: Settings, Connectors; it depends on your plan.
+- Gemini: Connected Apps on gemini.google.com; not available in every
+  country or account.
+
+Menus change; look for connector or MCP in the settings of your chat.
+
+To end the access, run `canopy remote mcp token list` on the computer to see
+the tokens, then `canopy remote mcp token revoke <id>` with the id of the one
+to end.
+
+The server card, which describes this gateway for tools that discover it, is
+served at `/.well-known/mcp/server-card.json` and `/mcp/server-card`. The card
+says the gateway needs OAuth and names the protected-resource metadata.
