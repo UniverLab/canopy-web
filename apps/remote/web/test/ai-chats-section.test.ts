@@ -64,7 +64,7 @@ describe("renderAiChatsSection", () => {
 
   it("says that read cannot change anything, and that the chat opens this site", () => {
     const text = mount(renderAiChatsSection(true)).textContent ?? "";
-    expect(text).toContain("`read` lets the chat see sessions, graphs and results but not change anything.");
+    expect(text).toContain("It lets the chat see sessions, graphs and results, and change nothing.");
     expect(text).toContain("The chat then opens this site to ask for your permission.");
   });
 

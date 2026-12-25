@@ -44,7 +44,7 @@ export interface AiChatStep {
 export const AI_CHATS_STEPS: readonly AiChatStep[] = [
   {
     heading: "Allow it on your computer",
-    sentence: "Run this on the computer. `read` lets the chat see sessions, graphs and results but not change anything.",
+    sentence: "Run this on the computer. It lets the chat see sessions, graphs and results, and change nothing.",
     copy: AI_CHATS_READ_COMMAND,
     button: "Copy the command",
   },

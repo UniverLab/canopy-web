@@ -155,7 +155,7 @@ function bodyOf(client: ClientMetadata, params: AuthorizeParams, mac: string, vi
   const heading = `<h1>Allow access to your Canopy computer?</h1>`;
   const intro = `<p class="muted">The client calls itself <strong>${name}</strong>. That is the name the client gives itself; Canopy cannot check it.</p>`;
   const target = `<p class="target">Access goes to <strong>${escapeHtml(redirectHost(params.redirect_uri))}</strong></p>`;
-  const oauthLine = `<p class="muted">OAuth access must be allowed on that computer with <code>canopy remote mcp oauth</code>.</p>`;
+  const oauthLine = `<p class="muted">The computer must allow it too. To let clients only look, run <code>canopy remote mcp oauth read</code> on it.</p>`;
   if (view.hosts.length === 0) {
     return `<main>${heading}${intro}${target}${scopeSection(params)}${noComputerSection(params)}${oauthLine}</main>`;
   }
