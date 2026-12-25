@@ -80,7 +80,8 @@ export function parseClientMetadata(body: unknown): ClientMetadata | string {
     return "invalid_redirect_uri";
   }
   const rawName = record["client_name"];
-  const name = typeof rawName === "string" ? rawName.slice(0, MAX_NAME_LENGTH) : "";
+  // The consent page and the host's terminal print it: no control or direction-changing characters.
+  const name = typeof rawName === "string" ? rawName.replace(/[\p{Cc}\p{Cf}]/gu, "").slice(0, MAX_NAME_LENGTH) : "";
   return { name, redirect_uris: [...uris] };
 }
 

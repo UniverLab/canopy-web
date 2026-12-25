@@ -139,6 +139,22 @@ describe("POST /mcp forwarding", () => {
     expect(await response.json()).toEqual(RESULT);
   });
 
+  it("answers a client's notifications and ping itself, and only for a good token", async () => {
+    const { env, room, state } = await harness();
+    const host = attach(state, "host", { host_id: HOST_ID });
+    room.webSocketMessage(host, syncFrame([{ token_id: TOKEN_ID, hash: await tokenHash() }]));
+
+    const initialized = { jsonrpc: "2.0", method: "notifications/initialized" };
+    const accepted = await worker.fetch(mcpPost(TOKEN, initialized), env);
+    expect(accepted.status).toBe(202);
+    expect(await accepted.text()).toBe("");
+    const pong = await worker.fetch(mcpPost(TOKEN, { jsonrpc: "2.0", id: 3, method: "ping" }), env);
+    expect(pong.status).toBe(200);
+    expect(await pong.json()).toEqual({ jsonrpc: "2.0", id: 3, result: {} });
+    expect((await worker.fetch(mcpPost(`cnpy_${UID}_${"b".repeat(64)}`, initialized), env)).status).toBe(401);
+    expect(host.sent).toEqual([]);
+  });
+
   it("answers 401 with a Bearer challenge for an unknown token", async () => {
     const { env, room, state } = await harness();
     const host = attach(state, "host", { host_id: HOST_ID });

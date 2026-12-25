@@ -617,6 +617,19 @@ describe("a grant the host can see and end", () => {
     expect(await atLimit.json()).toEqual({ error: "invalid_client" });
   });
 
+  it("drops control and direction-changing characters from a client's name", async () => {
+    const { env } = await harness();
+    const response = await worker.fetch(
+      new Request(`${ORIGIN}/oauth/register`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ client_name: "Cla\u001b[2Jude\u202e\n", redirect_uris: [REDIRECT] }),
+      }),
+      env,
+    );
+    expect(((await response.json()) as { client_name: string }).client_name).toBe("Cla[2Jude");
+  });
+
   it("refuses a registration with a redirect URI over 512 characters as invalid_redirect_uri, before any state is read", async () => {
     const { env, state } = await harness();
     const put = vi.spyOn(state.storage, "put");

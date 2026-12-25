@@ -207,6 +207,23 @@ function replyResponse(status: number, body: unknown): Response {
   return new Response(text, { status, headers });
 }
 
+/**
+ * The part of MCP's session protocol the relay answers itself, or null for a
+ * call the host must answer. A notification (no id) gets a 202 and no body: a
+ * client sends `notifications/initialized` while it connects, and gives up on
+ * any error. A `ping` asks only whether this endpoint is there.
+ */
+function answerLocally(rpc: Record<string, unknown>): Response | null {
+  const method = rpc["method"];
+  if (typeof method !== "string") {
+    return null;
+  }
+  if (rpc["id"] === undefined && method.startsWith("notifications/")) {
+    return replyResponse(202, null);
+  }
+  return method === "ping" && rpc["id"] !== undefined ? json({ jsonrpc: "2.0", id: rpc["id"], result: {} }, 200) : null;
+}
+
 /** The synced token records and the in-flight calls of one UserRoom. */
 export class McpRelay {
   private tokens: McpTokenRecord[] = [];
@@ -301,12 +318,17 @@ export class McpRelay {
     } catch {
       return rpcError(null, 400, -32700, "parse_error");
     }
-    const id = asRecord(body)?.["id"] ?? null;
-    if (asRecord(body) === null) {
+    const rpc = asRecord(body);
+    if (rpc === null) {
       return rpcError(null, 400, -32600, "invalid_request");
     }
+    const id = rpc["id"] ?? null;
     if (!this.takeRate(`${record.origin}:${record.token_id}`, Date.now())) {
       return rpcError(id, 429, -32029, "rate_limited");
+    }
+    const local = answerLocally(rpc);
+    if (local !== null) {
+      return local;
     }
     const host = findHostSocket(sockets, record.host_id);
     if (host === null) {
