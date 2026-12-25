@@ -568,11 +568,12 @@ selected unless there is exactly one, and `Allow` needs a selection. With no
 computer connected the page says so, asks the user to open Canopy and turn the
 Remote on, and offers only a link that repeats the request. The chosen
 computer is checked again against the user's connected computers when the code
-is issued; a form whose fixed computer was changed is refused with
-`invalid_consent`. When OAuth is off on the chosen computer, the client learns
-it on its first call; the page reminds the user that OAuth access must be
-allowed on that computer with `canopy remote mcp oauth`. A signed-out browser is sent through GitHub sign-in
-(`/auth/login`) and returns to the consent page. The approval itself needs
+is issued: a computer that is not connected now is refused with `unknown_host`,
+and a form whose fixed computer was changed is refused with `invalid_consent`.
+When OAuth is off on the chosen computer, the client learns it on its first
+call; the page reminds the user that OAuth access must be allowed on that
+computer with `canopy remote mcp oauth`. A signed-out browser is sent through
+GitHub sign-in (`/auth/login`) and returns to the consent page. The approval itself needs
 that session: a `POST /oauth/authorize` without it is refused with
 `401 login_required`. The connector then
 exchanges the single-use code (valid two minutes) at `POST /oauth/token` for
