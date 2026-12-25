@@ -29,7 +29,7 @@ function switchHtml(kind: PrefKind, { kinds, saving }: KindsModel): string {
 export function renderPushKinds(model: KindsModel): string {
   const body =
     model.status === "failed"
-      ? `<p>Could not load your choices.</p><button type="button" id="push-kinds-retry">Try again</button>`
+      ? `<p>Could not load your choices. These switches need Canopy 3.4 on this computer.</p><button type="button" id="push-kinds-retry">Try again</button>`
       : PREF_KINDS.map((kind) => switchHtml(kind, model)).join("") +
         `<p role="status">${esc(model.note ?? "")}</p><p>${PUSH_KINDS_ABOUT}</p>`;
   return `<div class="pk">${body}</div>`;
