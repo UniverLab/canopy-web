@@ -21,6 +21,7 @@ import {
   issueClientId,
   macText,
   parseClientMetadata,
+  REDIRECT_URI_MAX,
   verifyClientId,
   verifyMac,
   type ClientMetadata,
@@ -46,9 +47,25 @@ export interface AuthorizeParams {
 }
 
 const NO_STORE = { "cache-control": "no-store" };
+/** The largest body an `/oauth/*` POST may carry. */
+export const OAUTH_BODY_MAX_BYTES = 16384;
 
 function oauthError(status: number, error: string): Response {
   return json({ error }, status, NO_STORE);
+}
+
+/** A POST body as text, or null when it is over the 16 KiB limit. */
+async function readBounded(req: Request): Promise<string | null> {
+  if (Number(req.headers.get("content-length") ?? "0") > OAUTH_BODY_MAX_BYTES) {
+    return null;
+  }
+  const text = await req.text();
+  return new TextEncoder().encode(text).length > OAUTH_BODY_MAX_BYTES ? null : text;
+}
+
+/** The 413 for an oversized body, answered before any state is read. */
+function tooLarge(): Response {
+  return oauthError(413, "invalid_request");
 }
 
 function escapeHtml(text: string): string {
@@ -81,6 +98,9 @@ export function readAuthorizeParams(source: URLSearchParams): AuthorizeParams | 
   }
   if (!clientId || !redirectUri || !challenge || !hostId) {
     return "invalid_request";
+  }
+  if (redirectUri.length > REDIRECT_URI_MAX) {
+    return "invalid_redirect_uri";
   }
   const requested = (source.get("scope") ?? "read").split(" ").filter((scope) => scope !== "");
   const scopes = requested.filter((scope) => (MCP_SCOPES as readonly string[]).includes(scope));
@@ -169,9 +189,13 @@ export async function handleRegister(req: Request, env: OauthEnv): Promise<Respo
   if (!env.SESSION_SECRET) {
     return oauthError(500, "server_error");
   }
+  const raw = await readBounded(req);
+  if (raw === null) {
+    return tooLarge();
+  }
   let body: unknown;
   try {
-    body = await req.json();
+    body = JSON.parse(raw);
   } catch {
     return oauthError(400, "invalid_client_metadata");
   }
@@ -241,7 +265,11 @@ export async function handleAuthorizePost(req: Request, env: OauthEnv): Promise<
   if (!env.SESSION_SECRET) {
     return oauthError(500, "server_error");
   }
-  const form = new URLSearchParams(await req.text());
+  const raw = await readBounded(req);
+  if (raw === null) {
+    return tooLarge();
+  }
+  const form = new URLSearchParams(raw);
   const params = readAuthorizeParams(form);
   if (typeof params === "string") {
     return oauthError(400, params);
@@ -263,6 +291,7 @@ export async function handleAuthorizePost(req: Request, env: OauthEnv): Promise<
   const issued = await callRoom(env, uid, {
     op: "issue_code",
     client_id: params.client_id,
+    client_name: client.name,
     redirect_uri: params.redirect_uri,
     code_challenge: params.code_challenge,
     host_id: params.host_id,
@@ -283,7 +312,11 @@ export async function handleToken(req: Request, env: OauthEnv): Promise<Response
   if (!env.SESSION_SECRET) {
     return oauthError(500, "server_error");
   }
-  const form = new URLSearchParams(await req.text());
+  const raw = await readBounded(req);
+  if (raw === null) {
+    return tooLarge();
+  }
+  const form = new URLSearchParams(raw);
   const clientId = form.get("client_id") ?? "";
   if ((await verifyClientId(clientId, env.SESSION_SECRET)) === null) {
     return oauthError(401, "invalid_client");
@@ -295,11 +328,15 @@ export async function handleToken(req: Request, env: OauthEnv): Promise<Response
     if (parsed === null || parsed.kind !== "oc") {
       return oauthError(400, "invalid_grant");
     }
+    const redirectUri = form.get("redirect_uri") ?? "";
+    if (redirectUri.length > REDIRECT_URI_MAX) {
+      return oauthError(400, "invalid_redirect_uri");
+    }
     return callRoom(env, parsed.uid, {
       op: "exchange",
       code,
       client_id: clientId,
-      redirect_uri: form.get("redirect_uri") ?? "",
+      redirect_uri: redirectUri,
       code_verifier: form.get("code_verifier") ?? "",
     });
   }
@@ -319,7 +356,11 @@ export async function handleToken(req: Request, env: OauthEnv): Promise<Response
  * token was known, so the answer reveals nothing about a token.
  */
 export async function handleRevoke(req: Request, env: OauthEnv): Promise<Response> {
-  const form = new URLSearchParams(await req.text());
+  const raw = await readBounded(req);
+  if (raw === null) {
+    return tooLarge();
+  }
+  const form = new URLSearchParams(raw);
   const token = form.get("token") ?? "";
   const parsed = parseToken(token);
   if (parsed !== null && (parsed.kind === "oa" || parsed.kind === "rt") && env.SESSION_SECRET) {

@@ -57,7 +57,7 @@ import {
 } from "./room-frames.js";
 import { INTERNAL_NOTIFY_PATH, isNotifyFrame, notifyFromUrl } from "./room-notify.js";
 import { MCP_INTERNAL_PATH, MCP_TOKENS_KEY, McpRelay } from "./room-mcp.js";
-import { OAUTH_INTERNAL_PATH } from "./oauth-internal.js";
+import { OAUTH_INTERNAL_PATH, grantSyncBody, sendChangedGrants } from "./oauth-internal.js";
 import { OAUTH_TOKENS_KEY } from "./oauth-store.js";
 import * as sessions from "./room-sessions.js";
 import * as guests from "./room-guests.js";
@@ -272,8 +272,10 @@ export class UserRoom {
       return this.mcp.handleHttp(request, this.state.getWebSockets());
     }
     if (request.method === "POST" && url.pathname === OAUTH_INTERNAL_PATH) {
+      // Only an op that changed the OAuth state is saved; a refusal writes nothing.
+      this.mcp.oauth.takeDirty();
       return this.mcp.handleOauth(request, this.state.getWebSockets()).then((answer) => {
-        this.save();
+        if (this.mcp.oauth.takeDirty()) this.save();
         return answer;
       });
     }
@@ -379,6 +381,8 @@ export class UserRoom {
           server.send(identityFrame("device_identity", guest));
         }
       }
+      // A joining host learns its live OAuth grants; an empty list when it has none.
+      server.send(JSON.stringify({ from: "relay", body: grantSyncBody(this.mcp.oauth, hostId as string, Math.floor(Date.now() / 1000)) }));
     } else {
       // Guests never see the hosts list; the hosts see the guest instead.
       this.broadcastToGuestHosts(attachment, identityFrame("device_identity", attachment));
@@ -530,6 +534,7 @@ export class UserRoom {
     }
     const mcp = this.mcp.handleFrame(attachment.host_id ?? "", body);
     if (mcp === "stored") this.save();
+    sendChangedGrants(this.mcp.oauth, this.state.getWebSockets(), Math.floor(Date.now() / 1000));
     if (mcp === "rejected") socket.send(errorFrame("bad_frame"));
     if (mcp !== "other") return;
     if (typeof body === "object" && body !== null && (body as Record<string, unknown>)["t"] === "device_removed") {

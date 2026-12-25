@@ -845,7 +845,8 @@ describe("two hosts guest isolation", () => {
 
     const h2Reconnect = clientOf((await room.fetch(upgradeRequest("host", { "x-relay-host-id": HOST_2 }))));
     h2Reconnect.accept();
-    expect(await collectMessages(h2Reconnect)).toEqual([]);
+    // No guest is owed to h2, so its only frame is its (empty) OAuth grant list.
+    expect(await collectMessages(h2Reconnect)).toEqual([JSON.stringify({ from: "relay", body: { type: "mcp_grant_sync", grants: [] } })]);
 
     const h1Reconnect = clientOf((await room.fetch(upgradeRequest("host", { "x-relay-host-id": HOST_1 }))));
     h1Reconnect.accept();

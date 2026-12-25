@@ -3,9 +3,10 @@
  * OAuth client registration (RFC 7591) and PKCE S256 (RFC 7636) for the
  * Remote MCP gateway. Registration is anonymous and the relay keeps no
  * client table: a client_id carries its own metadata, `<payload>.<mac>`,
- * where the payload is the base64url JSON of {name, redirect_uris} and the
- * MAC is HMAC-SHA256 over the payload text with SESSION_SECRET. A forged or
- * altered client_id fails the MAC; nothing about a client is stored.
+ * where the payload is the base64url JSON of {client_name, redirect_uris}, the
+ * same shape a registration body has, and the MAC is HMAC-SHA256 over the
+ * payload text with SESSION_SECRET. A forged or altered client_id fails the
+ * MAC; nothing about a client is stored.
  */
 import { b64urlDecode, b64urlEncode, timingSafeEqual } from "./codec.js";
 
@@ -14,6 +15,9 @@ const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 const VERIFIER_PATTERN = /^[A-Za-z0-9._~-]{43,128}$/;
 const MAX_REDIRECT_URIS = 8;
 const MAX_NAME_LENGTH = 128;
+
+/** The longest redirect URI, in characters, the room accepts anywhere. */
+export const REDIRECT_URI_MAX = 512;
 
 /** The grant types a registered client may use. */
 export const CLIENT_GRANT_TYPES = ["authorization_code", "refresh_token"] as const;
@@ -70,7 +74,9 @@ export function parseClientMetadata(body: unknown): ClientMetadata | string {
   if (!Array.isArray(uris) || uris.length === 0 || uris.length > MAX_REDIRECT_URIS) {
     return "invalid_redirect_uri";
   }
-  if (!uris.every((uri): uri is string => typeof uri === "string" && isAllowedRedirectUri(uri))) {
+  const allowed = (uri: unknown): uri is string =>
+    typeof uri === "string" && uri.length <= REDIRECT_URI_MAX && isAllowedRedirectUri(uri);
+  if (!uris.every(allowed)) {
     return "invalid_redirect_uri";
   }
   const rawName = record["client_name"];
@@ -80,7 +86,8 @@ export function parseClientMetadata(body: unknown): ClientMetadata | string {
 
 /** A signed client_id for `metadata`. */
 export async function issueClientId(metadata: ClientMetadata, secret: string): Promise<string> {
-  const payload = b64urlEncode(ENCODER.encode(JSON.stringify(metadata)));
+  const body = { client_name: metadata.name, redirect_uris: metadata.redirect_uris };
+  const payload = b64urlEncode(ENCODER.encode(JSON.stringify(body)));
   return `${payload}.${await macText(secret, payload)}`;
 }
 

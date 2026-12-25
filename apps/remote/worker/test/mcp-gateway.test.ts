@@ -19,7 +19,7 @@ const RESULT = { jsonrpc: "2.0", id: 7, result: { tools: [] } };
 /** The mcp_req a host received, as the relay framed it. */
 interface McpReqFrame {
   from: string;
-  body: { type: string; req_id: string; token_id: string; scopes: string[]; body: unknown };
+  body: { type: string; req_id: string; origin: string; token_id: string; scopes: string[]; body: unknown };
 }
 
 /** The rooms by name, each over its own hibernation fake, as the namespace would hold them. */
@@ -344,5 +344,49 @@ describe("GET /.well-known/oauth-protected-resource", () => {
       scopes_supported: ["read", "orchestrate", "workspace-read", "workspace-write", "exec"],
       bearer_methods_supported: ["header"],
     });
+  });
+});
+
+describe("the host's reply statuses and the sync cap", () => {
+  it.each([204, 205, 304])("answers a host's %i reply with that status and no body", async (status) => {
+    const { env, room, state } = await harness();
+    const host = attach(state, "host", { host_id: HOST_ID });
+    room.webSocketMessage(host, syncFrame([{ token_id: TOKEN_ID, hash: await tokenHash() }]));
+
+    const pending = worker.fetch(mcpPost(TOKEN, RPC), env);
+    const frame = await nextMcpReq(host);
+    hostReply(room, host, frame.body.req_id, status, RESULT);
+    const response = await pending;
+    expect(response.status).toBe(status);
+    expect(await response.text()).toBe("");
+  });
+
+  it("answers a host's 202 with a null body and no body", async () => {
+    const { env, room, state } = await harness();
+    const host = attach(state, "host", { host_id: HOST_ID });
+    room.webSocketMessage(host, syncFrame([{ token_id: TOKEN_ID, hash: await tokenHash() }]));
+
+    const pending = worker.fetch(mcpPost(TOKEN, RPC), env);
+    const frame = await nextMcpReq(host);
+    hostReply(room, host, frame.body.req_id, 202, null);
+    const response = await pending;
+    expect(response.status).toBe(202);
+    expect(await response.text()).toBe("");
+  });
+
+  it("tags every mcp_req with its origin, and refuses a sync over 100 tokens", async () => {
+    const { env, room, state } = await harness();
+    const host = attach(state, "host", { host_id: HOST_ID });
+    room.webSocketMessage(host, syncFrame([{ token_id: TOKEN_ID, hash: await tokenHash() }]));
+    const pending = worker.fetch(mcpPost(TOKEN, RPC), env);
+    const frame = await nextMcpReq(host);
+    expect(frame.body.origin).toBe("host");
+    hostReply(room, host, frame.body.req_id, 200, RESULT);
+    await pending;
+
+    const many = Array.from({ length: 101 }, (_, index) => ({ token_id: `tok_${index}`, hash: "d".repeat(64) }));
+    room.webSocketMessage(host, syncFrame(many));
+    expect(host.frames().some((item) => JSON.stringify(item).includes("bad_frame"))).toBe(true);
+    expect(room.mcp.serialize().map((record) => record.token_id)).toEqual([TOKEN_ID]);
   });
 });

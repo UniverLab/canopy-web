@@ -15,7 +15,7 @@
 import { sha256Hex } from "./codec.js";
 import { ORIGIN } from "./agent-files.js";
 import { handleOauthRequest } from "./oauth-internal.js";
-import { OauthStore } from "./oauth-store.js";
+import { OauthStore, type OauthAccess } from "./oauth-store.js";
 import { applySecurityHeaders } from "./protocol.js";
 import { json, parseUid } from "./room-frames.js";
 import { findHostSocket } from "./room-hosts.js";
@@ -32,6 +32,11 @@ export const MCP_BODY_MAX_BYTES = 262144;
 /** The storage key holding the synced token records. */
 export const MCP_TOKENS_KEY = "mcpTokens";
 
+/** The most tokens one `mcp_token_sync` may carry. */
+export const MCP_SYNC_MAX = 100;
+/** Reply statuses that never carry a body. */
+const NO_BODY_STATUSES = new Set([204, 205, 304]);
+
 const MCP_RATE_MAX = 60;
 const MCP_RATE_WINDOW_MS = 60000;
 const MCP_INFLIGHT_MAX = 10;
@@ -40,8 +45,10 @@ const MCP_CLOSED_MAX = 256;
 const MCP_TOKEN_PATTERN = /^cnpy_(?:oa_)?([1-9][0-9]*)_[0-9a-f]{64}$/;
 const SHA256_HEX_PATTERN = /^[0-9a-f]{64}$/;
 
-/** One synced token: its hash, the host that minted it and its limits. */
+/** One synced host token: its hash, the host that minted it and its limits. */
 export interface McpTokenRecord {
+  /** Always "host": OAuth grants live in the OauthStore. */
+  origin: "host";
   token_id: string;
   sha256_hash: string;
   host_id: string;
@@ -49,6 +56,17 @@ export interface McpTokenRecord {
   /** Unix seconds, or null for a token that never expires. */
   expires_at: number | null;
   revoked: boolean;
+}
+
+/** Who a call is made for: a host token, or the grant an OAuth access belongs to. */
+export type CallerGrant = Pick<McpTokenRecord, "token_id" | "host_id" | "scopes"> & { origin: "host" | "oauth" };
+
+/** The `origin` values a frame may carry. */
+function parseOrigin(value: unknown): "host" | "oauth" | null {
+  if (value === undefined) {
+    return "host";
+  }
+  return value === "host" || value === "oauth" ? value : null;
 }
 
 /** What a room-side handler did with a host's management frame. */
@@ -110,7 +128,7 @@ function parseExpiry(value: unknown): number | null | undefined {
   if (value === null || value === undefined) {
     return null;
   }
-  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+  return typeof value === "number" && Number.isInteger(value) ? value : undefined;
 }
 
 /** One record as the room stores it, or null when a field is malformed. */
@@ -125,6 +143,7 @@ function parseRecord(value: unknown): McpTokenRecord | null {
     return null;
   }
   return {
+    origin: "host",
     token_id: item["token_id"],
     sha256_hash: item["sha256_hash"],
     host_id: typeof item["host_id"] === "string" ? item["host_id"] : "",
@@ -137,6 +156,9 @@ function parseRecord(value: unknown): McpTokenRecord | null {
 /** A host's `mcp_token_sync` token list, or null when any entry is malformed. */
 function parseSyncList(value: unknown, hostId: string): McpTokenRecord[] | null {
   if (!Array.isArray(value)) {
+    return null;
+  }
+  if (value.length > MCP_SYNC_MAX) {
     return null;
   }
   const records: McpTokenRecord[] = [];
@@ -167,10 +189,16 @@ function replyStatus(value: unknown): number {
   return typeof value === "number" && Number.isInteger(value) && value >= 200 && value <= 599 ? value : 502;
 }
 
-/** The host's answer as a JSON reply: a string body passes through as text. */
+/**
+ * The host's answer as a JSON reply: a string body passes through as text.
+ * 204, 205 and 304 carry no body, and neither does a 202 with a null body.
+ */
 function replyResponse(status: number, body: unknown): Response {
-  const text = typeof body === "string" ? body : JSON.stringify(body ?? null);
   const headers = applySecurityHeaders(new Headers({ "content-type": "application/json; charset=utf-8" }));
+  if (NO_BODY_STATUSES.has(status) || (status === 202 && (body ?? null) === null)) {
+    return new Response(null, { status, headers });
+  }
+  const text = typeof body === "string" ? body : JSON.stringify(body ?? null);
   return new Response(text, { status, headers });
 }
 
@@ -196,8 +224,9 @@ export class McpRelay {
   }
 
   /**
-   * Apply a host's management frame. Only the sender's own tokens change:
-   * a sync replaces that host's set, a revoke flips one of its tokens.
+   * Apply a host's management frame. Only the sender's own tokens and grants
+   * change: a sync replaces that host's set, a revoke ends one of its tokens
+   * or one of its grants.
    */
   handleFrame(hostId: string, body: unknown): McpFrame {
     const frame = asRecord(body);
@@ -208,7 +237,7 @@ export class McpRelay {
       return this.syncTokens(hostId, frame["tokens"]);
     }
     if (frame["type"] === "mcp_token_revoke") {
-      return this.revokeToken(hostId, frame["token_id"]);
+      return this.revokeToken(hostId, parseOrigin(frame["origin"]), frame["token_id"]);
     }
     return frame["type"] === "mcp_res" ? "handled" : "other";
   }
@@ -260,7 +289,7 @@ export class McpRelay {
   }
 
   /** Relay one JSON-RPC body to the record's host and await its reply. */
-  private async forward(request: Request, record: McpTokenRecord, sockets: RoomSocket[]): Promise<Response> {
+  private async forward(request: Request, record: CallerGrant, sockets: RoomSocket[]): Promise<Response> {
     let body: unknown;
     try {
       body = JSON.parse(await request.text());
@@ -271,7 +300,7 @@ export class McpRelay {
     if (asRecord(body) === null) {
       return rpcError(null, 400, -32600, "invalid_request");
     }
-    if (!this.takeRate(record.token_id, Date.now())) {
+    if (!this.takeRate(`${record.origin}:${record.token_id}`, Date.now())) {
       return rpcError(id, 429, -32029, "rate_limited");
     }
     const host = findHostSocket(sockets, record.host_id);
@@ -286,7 +315,10 @@ export class McpRelay {
       const timer = setTimeout(() => this.fail(reqId, 504, -32002, "host_timeout"), MCP_TIMEOUT_MS);
       this.pending.set(reqId, { host_id: record.host_id, id, timer, resolve });
     });
-    const frame = { from: "relay", body: { type: "mcp_req", req_id: reqId, token_id: record.token_id, scopes: record.scopes, body } };
+    const frame = {
+      from: "relay",
+      body: { type: "mcp_req", req_id: reqId, origin: record.origin, token_id: record.token_id, scopes: record.scopes, body },
+    };
     try {
       host.send(JSON.stringify(frame));
     } catch {
@@ -295,8 +327,8 @@ export class McpRelay {
     return answer;
   }
 
-  /** The unexpired, unrevoked record whose hash matches the bearer, or null. */
-  private async authorized(request: Request): Promise<McpTokenRecord | null> {
+  /** The unexpired, unrevoked host token or OAuth access the bearer names, or null. */
+  private async authorized(request: Request): Promise<CallerGrant | null> {
     const token = bearerToken(request);
     if (token === null || tokenUid(token) === null) {
       return null;
@@ -310,7 +342,8 @@ export class McpRelay {
         match = record;
       }
     }
-    return match ?? this.oauth.findAccess(hash, Math.floor(now / 1000));
+    const access: OauthAccess | null = match === null ? this.oauth.findAccess(hash, Math.floor(now / 1000)) : null;
+    return match ?? access;
   }
 
   /** POST /internal/oauth: the Worker's OAuth operations on this room's state. */
@@ -363,13 +396,19 @@ export class McpRelay {
     return "stored";
   }
 
-  /** Revoke one of the sender's own tokens; another host's id changes nothing. */
-  private revokeToken(hostId: string, tokenId: unknown): McpFrame {
-    if (typeof tokenId !== "string") {
+  /**
+   * End one of the sender's own host tokens, or one of its OAuth grants (the
+   * grant id is the token_id). Another host's id or grant changes nothing.
+   */
+  private revokeToken(hostId: string, origin: "host" | "oauth" | null, tokenId: unknown): McpFrame {
+    if (typeof tokenId !== "string" || origin === null) {
       return "rejected";
     }
+    if (origin === "oauth") {
+      return this.oauth.revokeGrant(hostId, tokenId) ? "stored" : "handled";
+    }
     for (const record of this.tokens) {
-      if (record.host_id === hostId && record.token_id === tokenId) {
+      if (record.origin === "host" && record.host_id === hostId && record.token_id === tokenId) {
         record.revoked = true;
       }
     }

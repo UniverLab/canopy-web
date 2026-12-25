@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { b64urlEncode, sha256Hex } from "../src/codec.js";
+import { b64urlEncode } from "../src/codec.js";
 import { handleCallback, handleLogin, safeReturnPath, signSession } from "../src/auth.js";
 import worker, { type Env } from "../src/index.js";
 import { newConnId, UserRoom } from "../src/room.js";
@@ -224,10 +224,10 @@ describe("OAuth code + PKCE flow into POST /mcp", () => {
     expect(tokens["access_token"]).toMatch(/^cnpy_oa_5150_[0-9a-f]{64}$/);
     expect(tokens["refresh_token"]).toMatch(/^cnpy_rt_5150_[0-9a-f]{64}$/);
 
-    const synced = (host.frames() as Array<{ body: { type: string; sha256_hash?: string } }>).find(
-      (frame) => frame.body.type === "mcp_token_sync",
-    );
-    expect(synced?.body.sha256_hash).toBe(await sha256Hex(tokens["access_token"] ?? ""));
+    const grants = latestGrants(host);
+    expect(grants).toHaveLength(1);
+    expect(grants[0]?.client_name).toBe("Test client");
+    expect(JSON.stringify(host.frames())).not.toContain(tokens["access_token"] ?? "NO_TOKEN");
 
     const pending = worker.fetch(mcpPost(tokens["access_token"] ?? ""), env);
     await new Promise((resolve) => setTimeout(resolve, 5));
@@ -375,6 +375,53 @@ function tokenIdsOf(host: FakeRoomSocket, type: string): string[] {
     .map((frame) => frame.body.token_id ?? "");
 }
 
+/** The grant metadata of one `mcp_grant_sync` frame. */
+interface GrantSummary {
+  grant_id: string;
+  client_name: string;
+  scopes: string[];
+  expires_at: number;
+}
+
+/** Every `mcp_grant_sync` the host received, in order. */
+function grantSyncs(host: FakeRoomSocket): GrantSummary[][] {
+  return (host.frames() as Array<{ body: { type: string; grants?: GrantSummary[] } }>)
+    .filter((frame) => frame.body.type === "mcp_grant_sync")
+    .map((frame) => frame.body.grants ?? []);
+}
+
+/** A host joins the room over the upgrade; returns the `mcp_grant_sync` bodies it was sent, in order. */
+async function joinedGrantSyncs(room: UserRoom, hostId: string): Promise<unknown[][]> {
+  const response = await room.fetch(
+    new Request("https://user-room/", {
+      headers: new Headers({ upgrade: "websocket", "x-relay-role": "host", "x-relay-host-id": hostId, "x-relay-label": "laptop" }),
+    }),
+  );
+  const client = (response as unknown as { webSocket?: JoinedClient }).webSocket;
+  if (client === undefined) {
+    throw new Error("expected a 101 carrying a client socket");
+  }
+  const messages: string[] = [];
+  client.addEventListener("message", (event) => messages.push(String((event as { data: unknown }).data)));
+  client.accept();
+  await new Promise((resolve) => setTimeout(resolve, 1));
+  return messages
+    .map((message) => (JSON.parse(message) as { body: { type: string; grants?: unknown[] } }).body)
+    .filter((body) => body.type === "mcp_grant_sync")
+    .map((body) => body.grants ?? []);
+}
+
+/** The client end of an upgraded socket, as the test runtime hands it back. */
+interface JoinedClient {
+  accept(): void;
+  addEventListener(type: "message", listener: (event: unknown) => void): void;
+}
+
+/** The grant list of the newest `mcp_grant_sync`, or [] when none arrived. */
+function latestGrants(host: FakeRoomSocket): GrantSummary[] {
+  return grantSyncs(host).at(-1) ?? [];
+}
+
 describe("sign-in returns to the authorize request", () => {
   const authorizePath = "/oauth/authorize?client_id=abc&state=xyz";
 
@@ -426,20 +473,214 @@ describe("sign-in returns to the authorize request", () => {
   });
 });
 
-describe("host sync on family revoke", () => {
-  it("tells the host every access token a refresh reuse revoked", async () => {
+describe("host sync on grant end", () => {
+  it("tells the host its grant list is empty after a refresh reuse ends the grant", async () => {
     const { env, host } = await harness();
     const clientId = await register(env);
     const { verifier, challenge } = await pkce();
     const first = await exchange(env, clientId, await authorize(env, clientId, challenge), verifier);
     const rotated = await tokenPost(env, { grant_type: "refresh_token", refresh_token: first["refresh_token"] ?? "", client_id: clientId });
     expect(rotated.status).toBe(200);
+    expect(latestGrants(host)).toHaveLength(1);
     const reuse = await tokenPost(env, { grant_type: "refresh_token", refresh_token: first["refresh_token"] ?? "", client_id: clientId });
     expect(reuse.status).toBe(400);
 
-    const synced = tokenIdsOf(host, "mcp_token_sync");
-    const revoked = tokenIdsOf(host, "mcp_token_revoke");
-    expect(synced.length).toBe(2);
-    expect([...revoked].sort()).toEqual([...synced].sort());
+    expect(grantSyncs(host).length).toBeGreaterThanOrEqual(3);
+    expect(latestGrants(host)).toEqual([]);
+    expect(tokenIdsOf(host, "mcp_token_sync")).toEqual([]);
+    expect(tokenIdsOf(host, "mcp_token_revoke")).toEqual([]);
+  });
+
+  it("answers invalid_grant to a spent refresh token older than 24 h and ends nothing", async () => {
+    const { env, host } = await harness();
+    const clientId = await register(env);
+    const { verifier, challenge } = await pkce();
+    const first = await exchange(env, clientId, await authorize(env, clientId, challenge), verifier);
+    const rotated = await tokenPost(env, { grant_type: "refresh_token", refresh_token: first["refresh_token"] ?? "", client_id: clientId });
+    expect(rotated.status).toBe(200);
+    const second = (await rotated.json()) as Record<string, string>;
+    const syncsBefore = grantSyncs(host).length;
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(Date.now() + 86401000);
+      const reuse = await tokenPost(env, { grant_type: "refresh_token", refresh_token: first["refresh_token"] ?? "", client_id: clientId });
+      expect(reuse.status).toBe(400);
+      expect(await reuse.json()).toEqual({ error: "invalid_grant" });
+      expect(grantSyncs(host).length).toBe(syncsBefore);
+      expect(latestGrants(host)).toHaveLength(1);
+      const live = await tokenPost(env, { grant_type: "refresh_token", refresh_token: second["refresh_token"] ?? "", client_id: clientId });
+      expect(live.status).toBe(200);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+/** The first access and refresh pair of a fresh grant, with the grant's id from the host's sync. */
+async function grantWithHost(env: Env, host: FakeRoomSocket): Promise<{ clientId: string; tokens: Record<string, string>; grantId: string }> {
+  const clientId = await register(env);
+  const { verifier, challenge } = await pkce();
+  const tokens = await exchange(env, clientId, await authorize(env, clientId, challenge), verifier);
+  return { clientId, tokens, grantId: latestGrants(host)[0]?.grant_id ?? "" };
+}
+
+/** An `mcp_token_revoke` frame from a host socket, naming an id and its origin. */
+function revokeFrame(room: UserRoom, host: FakeRoomSocket, tokenId: string, origin?: "host" | "oauth"): void {
+  const body = origin === undefined ? { type: "mcp_token_revoke", token_id: tokenId } : { type: "mcp_token_revoke", origin, token_id: tokenId };
+  room.webSocketMessage(host, JSON.stringify({ to: "room", body }));
+}
+
+describe("a grant the host can see and end", () => {
+  it("answers invalid_grant to a refresh once the host revokes its grant, and 401 to its access", async () => {
+    const { env, room, host } = await harness();
+    const { clientId, tokens, grantId } = await grantWithHost(env, host);
+    revokeFrame(room, host, grantId, "oauth");
+    expect(latestGrants(host)).toEqual([]);
+
+    const refreshed = await tokenPost(env, { grant_type: "refresh_token", refresh_token: tokens["refresh_token"] ?? "", client_id: clientId });
+    expect(refreshed.status).toBe(400);
+    expect(await refreshed.json()).toEqual({ error: "invalid_grant" });
+    expect((await worker.fetch(mcpPost(tokens["access_token"] ?? ""), env)).status).toBe(401);
+  });
+
+  it("leaves another host's grant alone when a host revokes an id that is not its own", async () => {
+    const { env, room, state, host } = await harness();
+    const { clientId, tokens, grantId } = await grantWithHost(env, host);
+    const other = state.makeSocket();
+    state.acceptWebSocket(other);
+    other.serializeAttachment({ role: "host", conn: newConnId(), host_id: "fedcba9876543210", label: "desk" } as RoomAttachment);
+    revokeFrame(room, other, grantId, "oauth");
+
+    const refreshed = await tokenPost(env, { grant_type: "refresh_token", refresh_token: tokens["refresh_token"] ?? "", client_id: clientId });
+    expect(refreshed.status).toBe(200);
+  });
+
+  it("sends a joining host its live grants, and an empty list to a host with none", async () => {
+    const { env, room, host } = await harness();
+    await grantWithHost(env, host);
+    expect(await joinedGrantSyncs(room, HOST_ID)).toEqual([[expect.objectContaining({ grant_id: expect.any(String) })]]);
+    expect(await joinedGrantSyncs(room, "fedcba9876543210")).toEqual([[]]);
+  });
+
+  it("writes nothing for an unknown token at /oauth/revoke or /oauth/token", async () => {
+    const { env, state } = await harness();
+    const clientId = await register(env);
+    const put = vi.spyOn(state.storage, "put");
+    const unknown = `cnpy_oa_${UID}_${"a".repeat(64)}`;
+    const revoked = await worker.fetch(new Request(`${ORIGIN}/oauth/revoke`, { method: "POST", headers: { "content-type": FORM }, body: new URLSearchParams({ token: unknown }).toString() }), env);
+    expect(revoked.status).toBe(200);
+    const refreshed = await tokenPost(env, { grant_type: "refresh_token", refresh_token: `cnpy_rt_${UID}_${"b".repeat(64)}`, client_id: clientId });
+    expect(refreshed.status).toBe(400);
+    expect(await refreshed.json()).toEqual({ error: "invalid_grant" });
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it("spends each grant's 60 calls a minute, and a renewed access token does not start a new allowance", async () => {
+    const { env, room, host } = await harness();
+    const { clientId, tokens } = await grantWithHost(env, host);
+    let access = tokens["access_token"] ?? "";
+    for (let call = 0; call < 60; call += 1) {
+      const pending = worker.fetch(mcpPost(access), env);
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      replyFromHost(room, host);
+      expect((await pending).status).toBe(200);
+      if (call === 29) {
+        const renewed = await tokenPost(env, { grant_type: "refresh_token", refresh_token: tokens["refresh_token"] ?? "", client_id: clientId });
+        access = ((await renewed.json()) as Record<string, string>)["access_token"] ?? "";
+      }
+    }
+    const limited = await worker.fetch(mcpPost(access), env);
+    expect(limited.status).toBe(429);
+  });
+
+  it("refuses an oversized /oauth/* body with 413 before reading state, and a redirect URI over 512 characters", async () => {
+    const { env, state } = await harness();
+    const put = vi.spyOn(state.storage, "put");
+    const big = await tokenPost(env, { grant_type: "refresh_token", refresh_token: "x".repeat(17000), client_id: "x" });
+    expect(big.status).toBe(413);
+    expect(await big.json()).toEqual({ error: "invalid_request" });
+
+    // 513 characters in all: one past the 512 limit.
+    const longUri = `https://a.example/${"a".repeat(513 - "https://a.example/".length)}`;
+    expect(longUri.length).toBe(513);
+    const query = new URLSearchParams({ response_type: "code", client_id: "c", redirect_uri: longUri, code_challenge: "x", code_challenge_method: "S256", host_id: HOST_ID });
+    const page = await worker.fetch(new Request(`${ORIGIN}/oauth/authorize?${query}`, { headers: { cookie: await sessionCookie() } }), env);
+    expect(page.status).toBe(400);
+    expect(await page.json()).toEqual({ error: "invalid_redirect_uri" });
+    expect(put).not.toHaveBeenCalled();
+
+    // 512 characters is the limit itself: it passes the length check and fails only on the unknown client.
+    const limitUri = `https://a.example/${"a".repeat(512 - "https://a.example/".length)}`;
+    query.set("redirect_uri", limitUri);
+    const atLimit = await worker.fetch(new Request(`${ORIGIN}/oauth/authorize?${query}`, { headers: { cookie: await sessionCookie() } }), env);
+    expect(await atLimit.json()).toEqual({ error: "invalid_client" });
+  });
+
+  it("refuses a registration with a redirect URI over 512 characters as invalid_redirect_uri, before any state is read", async () => {
+    const { env, state } = await harness();
+    const put = vi.spyOn(state.storage, "put");
+    const longUri = `https://a.example/${"a".repeat(513 - "https://a.example/".length)}`;
+    const refused = await worker.fetch(
+      new Request(`${ORIGIN}/oauth/register`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ client_name: "Claude", redirect_uris: [longUri] }),
+      }),
+      env,
+    );
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toEqual({ error: "invalid_redirect_uri" });
+    expect(put).not.toHaveBeenCalled();
+
+    const limitUri = `https://a.example/${"a".repeat(512 - "https://a.example/".length)}`;
+    const accepted = await worker.fetch(
+      new Request(`${ORIGIN}/oauth/register`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ client_name: "Claude", redirect_uris: [limitUri] }),
+      }),
+      env,
+    );
+    expect(accepted.status).toBe(201);
+  });
+});
+
+/** The sorted keys of one JSON object. */
+function keysOf(value: unknown): string[] {
+  return Object.keys(value as Record<string, unknown>).sort();
+}
+
+describe("the wire frames, as literal examples", () => {
+  it("emits the grant and request frames in the documented shape", async () => {
+    const { env, room, host } = await harness();
+    const { tokens, grantId } = await grantWithHost(env, host);
+    const pending = worker.fetch(mcpPost(tokens["access_token"] ?? ""), env);
+    await new Promise((resolve) => setTimeout(resolve, 1));
+    replyFromHost(room, host);
+    await pending;
+
+    const sent = (host.frames() as Array<{ body: Record<string, unknown> }>).map((frame) => frame.body);
+    const sync: Record<string, unknown> = sent.filter((body) => body["type"] === "mcp_grant_sync").at(-1) ?? {};
+    const req: Record<string, unknown> = sent.filter((body) => body["type"] === "mcp_req").at(-1) ?? {};
+    const documentedSync = JSON.parse(
+      '{"type":"mcp_grant_sync","grants":[{"grant_id":"4d2c0c1e-3b7a-4f1e-9a55-0d7e2b1c9f10","client_name":"Claude","scopes":["read"],"expires_at":2592000}]}',
+    ) as Record<string, unknown>;
+    const documentedReq = JSON.parse(
+      '{"type":"mcp_req","req_id":"r1","origin":"oauth","token_id":"4d2c0c1e-3b7a-4f1e-9a55-0d7e2b1c9f10","scopes":["read"],"body":{"jsonrpc":"2.0","id":1,"method":"tools/list"}}',
+    ) as Record<string, unknown>;
+    expect(keysOf(sync)).toEqual(keysOf(documentedSync));
+    expect(keysOf((sync["grants"] as unknown[])[0])).toEqual(keysOf((documentedSync["grants"] as unknown[])[0]));
+    expect(keysOf(req)).toEqual(keysOf(documentedReq));
+    expect(req["origin"]).toBe("oauth");
+    expect(req["token_id"]).toBe(grantId);
+  });
+
+  it("ends a grant from the documented mcp_token_revoke example", async () => {
+    const { env, room, host } = await harness();
+    const { tokens, grantId } = await grantWithHost(env, host);
+    const revoke = JSON.parse(`{"to":"room","body":{"type":"mcp_token_revoke","origin":"oauth","token_id":"${grantId}"}}`) as unknown;
+    room.webSocketMessage(host, JSON.stringify(revoke));
+    expect(latestGrants(host)).toEqual([]);
+    expect((await worker.fetch(mcpPost(tokens["access_token"] ?? ""), env)).status).toBe(401);
   });
 });

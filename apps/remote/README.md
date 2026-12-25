@@ -558,9 +558,10 @@ through `POST /mcp` with a bearer token. It obtains one without the QR
 pairing: the connector registers itself (`POST /oauth/register`, RFC 7591),
 sends the user to `GET /oauth/authorize` with a PKCE S256 challenge, and
 the user approves on a consent page that names the client and the scopes it
-asks for. The user must already be signed in with GitHub on
-remote.univerlab.org; a request made without that session is refused with
-`401 login_required` and is not redirected to sign-in. The connector then
+asks for. A signed-out browser is sent through GitHub sign-in
+(`/auth/login`) and returns to the consent page. The approval itself needs
+that session: a `POST /oauth/authorize` without it is refused with
+`401 login_required`. The connector then
 exchanges the single-use code (valid two minutes) at `POST /oauth/token` for
 an access token (`cnpy_oa_…`, one hour) and a refresh token (`cnpy_rt_…`,
 30 days). Each refresh rotates the refresh token; presenting a spent one
@@ -570,6 +571,13 @@ once. Discovery lives at `/.well-known/oauth-authorization-server` and
 or revoked gets `401` with a `WWW-Authenticate` header that points at the
 protected-resource metadata.
 
-Only a hash of each token is stored. The host learns a new access token's
-id, hash, scopes and expiry over its relay socket (`mcp_token_sync`),
-never the token itself.
+Only a hash of each token and of the client id is stored. A grant (one
+OAuth family) has one stable id, its `grant_id`, which is also the
+`token_id` of its calls. The room sends each host its live grants over its
+relay socket as `mcp_grant_sync` (`{grants:[{grant_id, client_name, scopes,
+expires_at}]}`) when the host joins and whenever a grant is created,
+renewed or ended, and a host ends one of its grants with
+`mcp_token_revoke` and `origin: "oauth"`. Host-minted tokens keep their own
+`mcp_token_sync` and `mcp_token_revoke` frames. Each grant is limited to 60
+calls a minute; the room keeps at most 20 live grants per user (the one
+renewed longest ago ends when a new one passes that) and 20 pending codes.
