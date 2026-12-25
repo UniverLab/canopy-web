@@ -18,6 +18,13 @@ import { handleCallback, handleLogin, handleLogout, handleMe, type AuthEnv } fro
 import { handleDeviceWs, handleHostWs, type RoomNamespace } from "./ws.js";
 import { handleTurn, type TurnEnv } from "./turn.js";
 import { MCP_PATH, handleMcp } from "./mcp-gateway.js";
+import {
+  handleAuthorizeGet,
+  handleAuthorizePost,
+  handleRegister,
+  handleRevoke,
+  handleToken,
+} from "./oauth-routes.js";
 import { applySecurityHeaders } from "./protocol.js";
 
 export { UserRoom } from "./room.js";
@@ -58,6 +65,10 @@ const ROUTE_METHODS: Record<string, string | readonly string[]> = {
   "/ws/host": "GET",
   "/turn": "GET",
   [MCP_PATH]: ["POST", "DELETE"],
+  "/oauth/register": "POST",
+  "/oauth/authorize": ["GET", "POST"],
+  "/oauth/token": "POST",
+  "/oauth/revoke": "POST",
 };
 
 /** True when the route answers this request method. */
@@ -171,6 +182,14 @@ async function dispatch(pathname: string, req: Request, env: Env): Promise<Respo
         return await handleTurn(req, env);
       case MCP_PATH:
         return await handleMcp(req, env);
+      case "/oauth/register":
+        return await handleRegister(req, env);
+      case "/oauth/authorize":
+        return req.method === "POST" ? await handleAuthorizePost(req, env) : await handleAuthorizeGet(req, env);
+      case "/oauth/token":
+        return await handleToken(req, env);
+      case "/oauth/revoke":
+        return await handleRevoke(req, env);
       default:
         return json({ error: "not_found" }, 404);
     }

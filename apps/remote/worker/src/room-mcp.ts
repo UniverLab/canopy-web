@@ -13,8 +13,12 @@
  * eviction, which only makes the limits looser for a minute.
  */
 import { sha256Hex } from "./codec.js";
+import { ORIGIN } from "./agent-files.js";
+import { handleOauthRequest } from "./oauth-internal.js";
+import { OauthStore } from "./oauth-store.js";
 import { applySecurityHeaders } from "./protocol.js";
 import { json, parseUid } from "./room-frames.js";
+import { findHostSocket } from "./room-hosts.js";
 import type { RoomSocket } from "./room.js";
 
 /** The room-internal path the Worker forwards an MCP request to. */
@@ -32,7 +36,8 @@ const MCP_RATE_MAX = 60;
 const MCP_RATE_WINDOW_MS = 60000;
 const MCP_INFLIGHT_MAX = 10;
 const MCP_CLOSED_MAX = 256;
-const MCP_TOKEN_PATTERN = /^cnpy_([1-9][0-9]*)_[0-9a-f]{64}$/;
+/** A host-minted `cnpy_<uid>_<hex>` or an OAuth access token `cnpy_oa_<uid>_<hex>`. */
+const MCP_TOKEN_PATTERN = /^cnpy_(?:oa_)?([1-9][0-9]*)_[0-9a-f]{64}$/;
 const SHA256_HEX_PATTERN = /^[0-9a-f]{64}$/;
 
 /** One synced token: its hash, the host that minted it and its limits. */
@@ -71,7 +76,10 @@ export function bearerToken(request: Request): string | null {
 
 /** The 401 every bad, expired or revoked bearer answers. */
 export function unauthorized(): Response {
-  return json({ error: "unauthorized" }, 401, { "www-authenticate": 'Bearer realm="canopy-remote-mcp"' });
+  const metadata = `${ORIGIN}/.well-known/oauth-protected-resource`;
+  return json({ error: "unauthorized" }, 401, {
+    "www-authenticate": `Bearer realm="canopy-remote-mcp", resource_metadata="${metadata}"`,
+  });
 }
 
 /** A JSON-RPC 2.0 error answer carrying the request's id. */
@@ -166,23 +174,14 @@ function replyResponse(status: number, body: unknown): Response {
   return new Response(text, { status, headers });
 }
 
-/** The host socket holding `hostId`, if one is attached. */
-function findHostSocket(sockets: RoomSocket[], hostId: string): RoomSocket | null {
-  for (const socket of sockets) {
-    const attachment = socket.deserializeAttachment();
-    if (attachment?.role === "host" && attachment.host_id === hostId) {
-      return socket;
-    }
-  }
-  return null;
-}
-
 /** The synced token records and the in-flight calls of one UserRoom. */
 export class McpRelay {
   private tokens: McpTokenRecord[] = [];
   private readonly pending = new Map<string, PendingCall>();
   private readonly rates = new Map<string, number[]>();
   private readonly closed = new Set<string>();
+  /** The OAuth codes and tokens minted for this user; `authorized` checks them too. */
+  readonly oauth = new OauthStore();
 
   /** Load the stored records; a malformed store loads as no tokens. */
   load(stored: unknown): void {
@@ -311,7 +310,12 @@ export class McpRelay {
         match = record;
       }
     }
-    return match;
+    return match ?? this.oauth.findAccess(hash, Math.floor(now / 1000));
+  }
+
+  /** POST /internal/oauth: the Worker's OAuth operations on this room's state. */
+  handleOauth(request: Request, sockets: RoomSocket[]): Promise<Response> {
+    return handleOauthRequest(request, this.oauth, sockets);
   }
 
   /** DELETE /mcp: the named logical session is closed for good. */

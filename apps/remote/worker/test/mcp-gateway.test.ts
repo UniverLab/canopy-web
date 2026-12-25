@@ -146,7 +146,9 @@ describe("POST /mcp forwarding", () => {
 
     const response = await worker.fetch(mcpPost(`cnpy_${UID}_${"b".repeat(64)}`, RPC), env);
     expect(response.status).toBe(401);
-    expect(response.headers.get("www-authenticate")).toBe('Bearer realm="canopy-remote-mcp"');
+    expect(response.headers.get("www-authenticate")).toBe(
+      'Bearer realm="canopy-remote-mcp", resource_metadata="https://remote.univerlab.org/.well-known/oauth-protected-resource"',
+    );
     expect(host.sent).toEqual([]);
   });
 
@@ -338,6 +340,7 @@ describe("GET /.well-known/oauth-protected-resource", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
       resource: "https://remote.univerlab.org/mcp",
+      authorization_servers: ["https://remote.univerlab.org"],
       scopes_supported: ["read", "orchestrate", "workspace-read", "workspace-write", "exec"],
       bearer_methods_supported: ["header"],
     });

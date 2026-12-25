@@ -539,3 +539,23 @@ first code.
 A guest the host leaves watch-only stays on the session with no key bar
 and no prompt builder: typing, the Paste button and sends are dropped for
 that session.
+
+## Connecting an AI client (OAuth)
+
+A cloud AI connector (Claude, ChatGPT, Gemini) reaches a host's sessions
+through `POST /mcp` with a bearer token. It obtains one without the QR
+pairing: the connector registers itself (`POST /oauth/register`, RFC 7591),
+sends the user to `GET /oauth/authorize` with a PKCE S256 challenge, and
+the user signs in with GitHub and approves on a consent page that names the
+client and the scopes it asks for. The connector then exchanges the
+single-use code at `POST /oauth/token` for an access token (`cnpy_oa_…`, one hour) and a refresh token (`cnpy_rt_…`,
+30 days). Each refresh rotates the refresh token; presenting a spent one
+revokes the whole family. `POST /oauth/revoke` (RFC 7009) ends a grant at
+once. Discovery lives at `/.well-known/oauth-authorization-server` and
+`/.well-known/oauth-protected-resource`. A bearer that is missing, expired
+or revoked gets `401` with a `WWW-Authenticate` header that points at the
+protected-resource metadata.
+
+Only a hash of each token is stored. The host learns a new access token's
+id, hash, scopes and expiry over its relay socket (`mcp_token_sync`),
+never the token itself.

@@ -55,3 +55,14 @@ export function hostItemsOf(sockets: RoomSocket[], rejected: RejectedMap): HostI
   items.sort((left, right) => (left.host_id < right.host_id ? -1 : left.host_id > right.host_id ? 1 : 0));
   return [...items, ...needsLoginItems(rejected, live)];
 }
+
+/** The host socket holding `hostId`, if one is attached. */
+export function findHostSocket(sockets: RoomSocket[], hostId: string): RoomSocket | null {
+  for (const socket of sockets) {
+    const attachment = socket.deserializeAttachment();
+    if (attachment?.role === "host" && attachment.host_id === hostId) {
+      return socket;
+    }
+  }
+  return null;
+}

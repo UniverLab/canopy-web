@@ -57,6 +57,8 @@ import {
 } from "./room-frames.js";
 import { INTERNAL_NOTIFY_PATH, isNotifyFrame, notifyFromUrl } from "./room-notify.js";
 import { MCP_INTERNAL_PATH, MCP_TOKENS_KEY, McpRelay } from "./room-mcp.js";
+import { OAUTH_INTERNAL_PATH } from "./oauth-internal.js";
+import { OAUTH_TOKENS_KEY } from "./oauth-store.js";
 import * as sessions from "./room-sessions.js";
 import * as guests from "./room-guests.js";
 import {
@@ -228,6 +230,7 @@ export class UserRoom {
         TURN_CREDENTIALS_KEY,
         sessions.GUEST_SESSIONS_KEY,
         MCP_TOKENS_KEY,
+        OAUTH_TOKENS_KEY,
       ]);
       const loaded = guests.loadGuestState(stored);
       this.guestAllowByHost = loaded.allow;
@@ -242,6 +245,7 @@ export class UserRoom {
       this.rejected = parseStoredRejected(stored.get(HOST_REJECTED_KEY));
       this.directory = parseStoredDirectory(stored.get(HOST_DIRECTORY_KEY));
       this.mcp.load(stored.get(MCP_TOKENS_KEY));
+      this.mcp.oauth.load(stored.get(OAUTH_TOKENS_KEY));
     });
   }
 
@@ -266,6 +270,12 @@ export class UserRoom {
     }
     if ((request.method === "POST" || request.method === "DELETE") && url.pathname === MCP_INTERNAL_PATH) {
       return this.mcp.handleHttp(request, this.state.getWebSockets());
+    }
+    if (request.method === "POST" && url.pathname === OAUTH_INTERNAL_PATH) {
+      return this.mcp.handleOauth(request, this.state.getWebSockets()).then((answer) => {
+        this.save();
+        return answer;
+      });
     }
     // The host-auth endpoints live in room-host-auth.ts; this lends the maps.
     const internal = handleHostAuthRequest(
@@ -562,6 +572,7 @@ export class UserRoom {
       [HOST_DIRECTORY_KEY]: { ...this.directory },
       [TURN_CREDENTIALS_KEY]: this.turnCredentials.map((record) => ({ ...record })),
       [MCP_TOKENS_KEY]: this.mcp.serialize(),
+      [OAUTH_TOKENS_KEY]: this.mcp.oauth.serialize(),
     };
     if (this.hasPerHostGuestState) {
       entries[guests.GUEST_ALLOW_BY_HOST_KEY] = guests.serializeAllowByHost(this.guestAllowByHost);

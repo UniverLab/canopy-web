@@ -8,6 +8,7 @@
  *   GET /.well-known/api-catalog                RFC 9727 linkset over the relay endpoints
  *   GET /.well-known/ai-catalog.json            ARD manifest: what an agent can use here
  *   GET /.well-known/agent-skills/index.json    the skills index (RFC v0.2.0)
+ *   GET /.well-known/oauth-authorization-server RFC 8414 metadata for the OAuth endpoints
  *   GET /.well-known/oauth-protected-resource   RFC 9728 metadata for the /mcp gateway
  *   GET /.well-known/agent-skills/<name>/*      the skill files themselves
  *
@@ -40,10 +41,10 @@ export const AGENT_LINK_HEADER =
 const SKILLS_SCHEMA = "https://schemas.agentskills.io/discovery/0.2.0/schema.json";
 
 /** The relay origin, for absolute sitemap URLs and linkset hrefs. */
-const ORIGIN = "https://remote.univerlab.org";
+export const ORIGIN = "https://remote.univerlab.org";
 
 /** The scopes a bearer token for `/mcp` may carry. */
-const MCP_SCOPES = ["read", "orchestrate", "workspace-read", "workspace-write", "exec"];
+export const MCP_SCOPES = ["read", "orchestrate", "workspace-read", "workspace-write", "exec"];
 
 /** True when the request prefers markdown over the SPA shell. */
 export function wantsMarkdown(req: Request): boolean {
@@ -223,12 +224,40 @@ function aiCatalogBody(): string {
   );
 }
 
+/**
+ * RFC 8414 authorization-server metadata: the OAuth 2.1 endpoints of the
+ * Remote MCP gateway. PKCE S256 is the only challenge method; clients are
+ * public (no secret) and registered anonymously through DCR.
+ */
+function oauthServerBody(): string {
+  return (
+    JSON.stringify(
+      {
+        issuer: ORIGIN,
+        authorization_endpoint: `${ORIGIN}/oauth/authorize`,
+        token_endpoint: `${ORIGIN}/oauth/token`,
+        registration_endpoint: `${ORIGIN}/oauth/register`,
+        revocation_endpoint: `${ORIGIN}/oauth/revoke`,
+        response_types_supported: ["code"],
+        grant_types_supported: ["authorization_code", "refresh_token"],
+        code_challenge_methods_supported: ["S256"],
+        token_endpoint_auth_methods_supported: ["none"],
+        revocation_endpoint_auth_methods_supported: ["none"],
+        scopes_supported: MCP_SCOPES,
+      },
+      null,
+      2,
+    ) + "\n"
+  );
+}
+
 /** RFC 9728 protected-resource metadata: where the MCP gateway lives and what it grants. */
 function protectedResourceBody(): string {
   return (
     JSON.stringify(
       {
         resource: `${ORIGIN}/mcp`,
+        authorization_servers: [ORIGIN],
         scopes_supported: MCP_SCOPES,
         bearer_methods_supported: ["header"],
       },
@@ -304,6 +333,9 @@ export function handleAgentFiles(req: Request): Response | typeof NOT_AGENT_FILE
   }
   if (pathname === "/.well-known/api-catalog") {
     return fileResponse(apiCatalogBody(), "application/linkset+json", true);
+  }
+  if (pathname === "/.well-known/oauth-authorization-server") {
+    return fileResponse(oauthServerBody(), "application/json; charset=utf-8", true);
   }
   if (pathname === "/.well-known/oauth-protected-resource") {
     return fileResponse(protectedResourceBody(), "application/json; charset=utf-8", true);
