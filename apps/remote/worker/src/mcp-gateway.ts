@@ -19,6 +19,9 @@ import type { RoomNamespace } from "./ws.js";
 /** The route the gateway serves. */
 export const MCP_PATH = "/mcp";
 
+/** The MCP protocol versions the gateway's daemon speaks (harness-canopy src/daemon/server.rs). */
+export const MCP_PROTOCOL_VERSIONS = ["2025-06-18"];
+
 /** The headers the room needs; everything else stays at the edge. */
 const FORWARDED_HEADERS = ["authorization", "content-type", "mcp-session-id"];
 

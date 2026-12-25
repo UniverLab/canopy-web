@@ -72,6 +72,11 @@ function parseOrigin(value: unknown): "host" | "oauth" | null {
 /** What a room-side handler did with a host's management frame. */
 export type McpFrame = "other" | "stored" | "handled" | "rejected";
 
+/** True for a host's `mcp_token_sync` frame, the one that announces its MCP tokens. */
+export function isTokenSync(body: unknown): boolean {
+  return asRecord(body)?.["type"] === "mcp_token_sync";
+}
+
 interface PendingCall {
   host_id: string;
   /** The JSON-RPC id, echoed in any error the relay answers with. */

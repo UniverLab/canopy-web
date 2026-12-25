@@ -598,3 +598,19 @@ renewed or ended, and a host ends one of its grants with
 `mcp_token_sync` and `mcp_token_revoke` frames. Each grant is limited to 60
 calls a minute; the room keeps at most 20 live grants per user (the one
 renewed longest ago ends when a new one passes that) and 20 pending codes.
+
+### Adding the connector from the settings
+
+The settings view of a computer that has synced its MCP tokens shows an
+**AI chats** section with three steps, each with its own copy button: allow
+it on the computer (`canopy remote mcp oauth read`, which lets the chat see
+sessions, graphs and results but change nothing), add the connector address
+`https://remote.univerlab.org/mcp` in the chat, and a first prompt to try
+it. A closed **Where to add it** disclosure says where each chat keeps its
+connector settings. The section also names `canopy remote mcp token list`
+and `canopy remote mcp token revoke <id>` for ending the access on the
+computer. The section needs the hosts list's `mcp: true` flag, which the
+room sends only while the computer's live connection has synced MCP tokens
+(`mcp_token_sync`, also with an empty list); the flag is never stored and
+grants nothing. The server card is served at
+`/.well-known/mcp/server-card.json` and `/mcp/server-card`.

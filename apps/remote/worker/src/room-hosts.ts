@@ -4,7 +4,7 @@
  * id's presence, and closing the socket holding an id. Pure over the socket
  * list, so the room passes what it already holds and keeps no extra state.
  */
-import type { HostItem } from "./protocol.js";
+import type { HostItem, RoomAttachment } from "./protocol.js";
 import { needsLoginItems, type RejectedMap } from "./room-host-auth.js";
 import type { RoomSocket } from "./room.js";
 
@@ -41,6 +41,12 @@ export function closeHost(sockets: RoomSocket[], hostId: string): void {
   }
 }
 
+/** A live host's entry; `mcp: true` only when its socket synced MCP tokens. */
+function hostItemOf(attachment: RoomAttachment): HostItem {
+  const item: HostItem = { host_id: attachment.host_id ?? "", label: attachment.label ?? "" };
+  return attachment.mcp === true ? { ...item, mcp: true } : item;
+}
+
 /** Live hosts sorted by id, then offline rejections as `needs_login`. */
 export function hostItemsOf(sockets: RoomSocket[], rejected: RejectedMap): HostItem[] {
   const items: HostItem[] = [];
@@ -48,7 +54,7 @@ export function hostItemsOf(sockets: RoomSocket[], rejected: RejectedMap): HostI
   for (const socket of sockets) {
     const attachment = socket.deserializeAttachment();
     if (attachment?.role === "host" && attachment.host_id !== undefined) {
-      items.push({ host_id: attachment.host_id, label: attachment.label ?? "" });
+      items.push(hostItemOf(attachment));
       live.add(attachment.host_id);
     }
   }

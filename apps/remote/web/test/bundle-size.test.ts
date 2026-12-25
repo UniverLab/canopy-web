@@ -424,6 +424,15 @@ const PDF_CSS_BUDGET = 1_445;
  */
 const PDF_MAIN_BUDGET = 1_024;
 /**
+ * Allowance for the settings view's AI-chats section (three copy steps,
+ * the connector address and first prompt, the where-to-add disclosure, the
+ * copy wiring) and the hosts list's `mcp` flag in the relay client: measured
+ * +1 050 B gzip over the allowed total (main 222 890 vs 221 840), JS only.
+ * Added in the feature commit like PDF_MAIN_BUDGET: the section rides the
+ * main bundle because the settings view does.
+ */
+const AI_CHATS_BUDGET = 1_280;
+/**
  * Allowance for the notification centre (the header bell and its count, the
  * sheet with its day groups and rows, the live store and the tap-to-open
  * routing): measured +624 B gzip over the allowed total (main 219 830 vs
@@ -636,7 +645,8 @@ describe("the remote's bundle", () => {
         PDF_MAIN_BUDGET +
         NOTIFICATION_BUDGET +
         SHELF_CACHE_BUDGET +
-        PHONE_CHROME_BUDGET,
+        PHONE_CHROME_BUDGET +
+        AI_CHATS_BUDGET,
     );
     expect(guestJs, JSON.stringify(report)).toBeLessThanOrEqual(
       GUEST_BUDGET + GUEST_INVITE_BUDGET + TAIL_PIN_BUDGET + FILES_TAB_GUEST_BUDGET,

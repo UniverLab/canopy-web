@@ -6,6 +6,7 @@
 // wiring. The gear's mark stays until settings was opened once, and only
 // while notifications could still be turned on for this host.
 
+import { hostHasMcp, wireAiChats } from "./ai-chats-section.js";
 import { REMOTE_FOOTER } from "./footer.js";
 import { hostPresence } from "./host-status.js";
 import type { OnlineHost } from "./relay.js";
@@ -161,6 +162,7 @@ export class SettingsRoute {
     this.root.querySelector("#settings-install")?.addEventListener("click", () => this.hooks.install());
     this.root.querySelector("#settings-swipe-tip")?.addEventListener("click", () => this.showSwipeTip());
     this.pushSection.wire();
+    wireAiChats(this.root);
   }
 
   /** Re-arm the swipe tutorial for the next session open and say so. */
@@ -182,6 +184,7 @@ export class SettingsRoute {
       presence: hostId === "" ? "offline" : hostPresence(hostId, this.hooks.online()),
       push: this.pushSection.model(),
       canInstall: this.hooks.canInstall(),
+      aiChats: hostId !== "" && hostHasMcp(hostId, this.hooks.online()),
     };
   }
 

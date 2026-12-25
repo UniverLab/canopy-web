@@ -11,17 +11,21 @@
  *   GET /.well-known/oauth-authorization-server RFC 8414 metadata for the OAuth endpoints
  *   GET /.well-known/oauth-protected-resource   RFC 9728 metadata for the /mcp gateway
  *   GET /.well-known/agent-skills/<name>/*      the skill files themselves
+ *   GET /.well-known/mcp/server-card.json       the MCP server card of the /mcp gateway
+ *   GET /mcp/server-card                        the same card, at its second address
  *
  * `fetch()` in index.ts checks this module first, before the routes: the
  * discovery files never reach the auth or relay handlers. Everything is
  * static text — the skill bytes come from the generated module the build
  * validated — and every response carries the relay's security headers.
  * Like graphs' agent files, everything here describes something that
- * really exists: there is no MCP card (canopy mcp is a local stdio
- * server, and a card needs a remote URL) and no status relation (no
- * health endpoint exists). `robots.txt` stays the static file it is:
+ * really exists: the MCP server card describes the remote gateway at
+ * /mcp (the local stdio server has no URL, so it gets no card), and
+ * there is no status relation (no health endpoint exists). `robots.txt`
+ * stays the static file it is:
  * this remote is private to signed-in users, and the file says so.
  */
+import { MCP_PATH, MCP_PROTOCOL_VERSIONS } from "./mcp-gateway.js";
 import { applySecurityHeaders } from "./protocol.js";
 import { BUNDLED_SKILLS } from "./skills-data.generated.js";
 
@@ -94,12 +98,23 @@ export const REMOTE_ABOUT = [
   "- `GET /ws/host` — the host's relay socket (host bearer).",
   "- `GET /turn` — TURN credentials for either end (either credential).",
   "",
+  "## AI chats (MCP)",
+  "",
+  "- An AI chat connects to the MCP server at https://remote.univerlab.org/mcp",
+  "  (streamable HTTP). Its server card is at",
+  "  https://remote.univerlab.org/.well-known/mcp/server-card.json.",
+  "- Access needs the user's GitHub sign-in and their permission: the chat",
+  "  opens this site to ask for it.",
+  "- The computer must allow it first: `canopy remote mcp oauth read` on the",
+  "  computer lets the chat read sessions, graphs and results, not change them.",
+  "",
   "## For agents",
   "",
   "- Service summary: https://remote.univerlab.org/llms.txt",
   "- API catalogue: https://remote.univerlab.org/.well-known/api-catalog",
   "- ARD manifest: https://remote.univerlab.org/.well-known/ai-catalog.json",
   "- Agent Skills: https://remote.univerlab.org/.well-known/agent-skills/index.json",
+  "- MCP server card: https://remote.univerlab.org/.well-known/mcp/server-card.json",
   "",
 ].join("\n");
 
@@ -150,6 +165,17 @@ function apiCatalogBody(): string {
             anchor: `${ORIGIN}/turn`,
             "service-doc": [doc("TURN credentials for either end — session cookie or host bearer")],
           },
+          {
+            anchor: `${ORIGIN}${MCP_PATH}`,
+            "service-doc": [doc("The MCP gateway for AI chats — GitHub sign-in and the computer's permission")],
+            describedby: [
+              {
+                href: `${ORIGIN}/.well-known/mcp/server-card.json`,
+                type: "application/json",
+                title: "MCP server card",
+              },
+            ],
+          },
         ],
       },
       null,
@@ -161,8 +187,7 @@ function apiCatalogBody(): string {
 /**
  * The ARD / AI Catalog manifest (specVersion 1.0): the API catalogue,
  * the Agent Skills index and the service summary. The shape mirrors
- * univerlab.org's own ai-catalog, minus the MCP entry — there is no
- * remote MCP server here to describe.
+ * univerlab.org's own ai-catalog, plus the MCP server card of the gateway.
  */
 function aiCatalogBody(): string {
   return (
@@ -216,6 +241,20 @@ function aiCatalogBody(): string {
               "is the canopy remote session channel end to end",
             ],
           },
+          {
+            identifier: "urn:air:remote.univerlab.org:mcp:server-card",
+            displayName: "Canopy remote MCP server card",
+            description:
+              "The MCP server card of the remote gateway at /mcp: the streamable HTTP address, " +
+              "its protocol versions, and the OAuth protected-resource metadata it needs.",
+            type: "application/json",
+            url: `${ORIGIN}/.well-known/mcp/server-card.json`,
+            representativeQueries: [
+              "what is the canopy remote MCP server",
+              "how does an AI chat connect to canopy remote",
+              "does the canopy remote MCP server need OAuth",
+            ],
+          },
         ],
       },
       null,
@@ -244,6 +283,33 @@ function oauthServerBody(): string {
         token_endpoint_auth_methods_supported: ["none"],
         revocation_endpoint_auth_methods_supported: ["none"],
         scopes_supported: MCP_SCOPES,
+      },
+      null,
+      2,
+    ) + "\n"
+  );
+}
+
+/**
+ * The MCP server card: what the gateway at /mcp is, its protocol versions,
+ * and that it needs OAuth, naming the protected-resource metadata.
+ */
+function serverCardBody(): string {
+  return (
+    JSON.stringify(
+      {
+        name: "remote.univerlab.org",
+        title: "Canopy remote",
+        version: "1.0.0",
+        description:
+          "Canopy's sessions, graphs and results for an AI chat, through the owner's paired computer. Needs GitHub sign-in and the computer's permission.",
+        website: ORIGIN,
+        remotes: [{ type: "streamable-http", url: `${ORIGIN}${MCP_PATH}` }],
+        protocolVersions: MCP_PROTOCOL_VERSIONS,
+        authorization: {
+          type: "oauth2",
+          protected_resource: `${ORIGIN}/.well-known/oauth-protected-resource`,
+        },
       },
       null,
       2,
@@ -342,6 +408,9 @@ export function handleAgentFiles(req: Request): Response | typeof NOT_AGENT_FILE
   }
   if (pathname === "/.well-known/ai-catalog.json") {
     return fileResponse(aiCatalogBody(), "application/json", true);
+  }
+  if (pathname === "/.well-known/mcp/server-card.json" || pathname === "/mcp/server-card") {
+    return fileResponse(serverCardBody(), "application/json; charset=utf-8", true);
   }
   if (pathname === "/.well-known/agent-skills/index.json") {
     return fileResponse(skillsIndexBody(), "application/json; charset=utf-8", true);

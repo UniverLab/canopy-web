@@ -76,9 +76,50 @@ describe("llms.txt", () => {
       "/ws/host",
       "/turn",
       "/.well-known/api-catalog",
+      "https://remote.univerlab.org/mcp",
+      "/.well-known/mcp/server-card.json",
+      "canopy remote mcp oauth read",
+      "GitHub sign-in",
     ]) {
       expect(body).toContain(line);
     }
+  });
+});
+
+describe("the MCP server card", () => {
+  for (const path of ["/.well-known/mcp/server-card.json", "/mcp/server-card"]) {
+    it(`answers ${path} with the gateway's card`, async () => {
+      const response = await worker.fetch(request(path), env);
+      expect(response.status).toBe(200);
+      expect(response.headers.get("content-type")).toBe("application/json; charset=utf-8");
+      expect(response.headers.get("access-control-allow-origin")).toBe("*");
+      expectSecurityHeaders(response);
+      const card = (await response.json()) as Record<string, unknown>;
+      expect(card["name"]).toBe("remote.univerlab.org");
+      expect(card["title"]).toBe("Canopy remote");
+      expect(typeof card["version"]).toBe("string");
+      expect(typeof card["description"]).toBe("string");
+      expect(card["website"]).toBe(ORIGIN);
+      expect(card["remotes"]).toEqual([{ type: "streamable-http", url: `${ORIGIN}/mcp` }]);
+      expect(card["protocolVersions"]).toEqual(["2025-06-18"]);
+      expect(card["authorization"]).toEqual({
+        type: "oauth2",
+        protected_resource: `${ORIGIN}/.well-known/oauth-protected-resource`,
+      });
+    });
+  }
+
+  it("names a protected resource the Worker serves", async () => {
+    const card = (await (await worker.fetch(request("/.well-known/mcp/server-card.json"), env)).json()) as {
+      authorization: { protected_resource: string };
+    };
+    const served = await worker.fetch(request(new URL(card.authorization.protected_resource).pathname), env);
+    expect(served.status).toBe(200);
+  });
+
+  it("answers a POST to the card with a 404, like the other discovery files", async () => {
+    const response = await worker.fetch(request("/mcp/server-card", { method: "POST" }), env);
+    expect(response.status).toBe(404);
   });
 });
 
@@ -117,6 +158,7 @@ describe("the API catalogue", () => {
       "wss://remote.univerlab.org/ws/device",
       "wss://remote.univerlab.org/ws/host",
       `${ORIGIN}/turn`,
+      `${ORIGIN}/mcp`,
     ]);
     for (const entry of body.linkset) {
       expect(entry["service-doc"]).toHaveLength(1);
@@ -142,7 +184,7 @@ describe("the API catalogue", () => {
 });
 
 describe("the ARD manifest", () => {
-  it("answers /.well-known/ai-catalog.json with the three resources", async () => {
+  it("answers /.well-known/ai-catalog.json with the four resources", async () => {
     const response = await worker.fetch(request("/.well-known/ai-catalog.json"), env);
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toBe("application/json");
@@ -166,7 +208,7 @@ describe("the ARD manifest", () => {
       displayName: "Canopy remote",
       identifier: "did:web:remote.univerlab.org",
     });
-    expect(body.entries).toHaveLength(3);
+    expect(body.entries).toHaveLength(4);
     for (const entry of body.entries) {
       expect(entry.identifier).toMatch(/^urn:air:remote\.univerlab\.org:/);
       expect(entry.displayName.length).toBeGreaterThan(0);
@@ -179,6 +221,7 @@ describe("the ARD manifest", () => {
       [
         `${ORIGIN}/.well-known/agent-skills/index.json`,
         `${ORIGIN}/.well-known/api-catalog`,
+        `${ORIGIN}/.well-known/mcp/server-card.json`,
         `${ORIGIN}/llms.txt`,
       ].sort(),
     );

@@ -56,7 +56,7 @@ import {
   upgradeResponse,
 } from "./room-frames.js";
 import { INTERNAL_NOTIFY_PATH, isNotifyFrame, notifyFromUrl } from "./room-notify.js";
-import { MCP_INTERNAL_PATH, MCP_TOKENS_KEY, McpRelay } from "./room-mcp.js";
+import { isTokenSync, MCP_INTERNAL_PATH, MCP_TOKENS_KEY, McpRelay } from "./room-mcp.js";
 import { OAUTH_INTERNAL_PATH, grantSyncBody, sendChangedGrants } from "./oauth-internal.js";
 import { OAUTH_TOKENS_KEY } from "./oauth-store.js";
 import * as sessions from "./room-sessions.js";
@@ -519,6 +519,18 @@ export class UserRoom {
   }
 
   /**
+   * Mark a host's live socket as having synced MCP tokens, and send the
+   * hosts list again so the browsers show the AI-chat section. The flag is
+   * in the socket's attachment only: a closed socket takes it along.
+   */
+  private flagMcp(socket: RoomSocket, attachment: RoomAttachment): void {
+    if (attachment.mcp === true) return;
+    attachment.mcp = true;
+    socket.serializeAttachment(attachment);
+    this.scheduleHosts();
+  }
+
+  /**
    * A management frame for this room: the host's invite lists replace the
    * old ones, silently, and every connected guest whose uid left the list
    * is closed with 4003 (`not_invited`) — the relay's second barrier when
@@ -536,6 +548,7 @@ export class UserRoom {
     if (mcp === "stored") this.save();
     sendChangedGrants(this.mcp.oauth, this.state.getWebSockets(), Math.floor(Date.now() / 1000));
     if (mcp === "rejected") socket.send(errorFrame("bad_frame"));
+    if (mcp === "stored" && isTokenSync(body)) this.flagMcp(socket, attachment);
     if (mcp !== "other") return;
     if (typeof body === "object" && body !== null && (body as Record<string, unknown>)["t"] === "device_removed") {
       const removed = applyDeviceRemoved(this, body as Record<string, unknown>, Math.floor(Date.now() / 1000));

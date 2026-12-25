@@ -654,7 +654,9 @@ function main(): void {
     const goOnline = (): void => {
       connectFake();
       shell.setConnectionState("connected");
-      shell.setOnlineHosts([{ host_id: "smoke", label: "smoke host" }]);
+      // ?mcp=on: the computer has announced its MCP tokens (the AI-chats section shows).
+      const mcpOn = fakeParams.get("mcp") === "on";
+      shell.setOnlineHosts([{ host_id: "smoke", label: "smoke host", ...(mcpOn ? { mcp: true } : {}) }]);
       send(buildList(newReqId()));
       send(buildCatalog(newReqId()));
     };
