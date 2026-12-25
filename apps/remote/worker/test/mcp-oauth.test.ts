@@ -105,6 +105,7 @@ async function authorize(env: Env, clientId: string, challenge: string, decision
   expect(page.status).toBe(200);
   const sig = /name="sig" value="([^"]+)"/.exec(await page.text())?.[1] ?? "";
   const form = new URLSearchParams(query);
+  form.set("fixed_host", HOST_ID);
   form.set("sig", sig);
   form.set("decision", decision);
   const answer = await worker.fetch(
@@ -682,5 +683,216 @@ describe("the wire frames, as literal examples", () => {
     room.webSocketMessage(host, JSON.stringify(revoke));
     expect(latestGrants(host)).toEqual([]);
     expect((await worker.fetch(mcpPost(tokens["access_token"] ?? ""), env)).status).toBe(401);
+  });
+});
+
+/** A second computer's id, attached to the user's room alongside HOST_ID. */
+const OTHER_HOST = "fedcba9876543210";
+
+/** A room for the user with no computer attached, and the worker's env over it. */
+async function emptyRoom(): Promise<{ env: Env; state: FakeRoomState }> {
+  const binding = new RoomsBinding();
+  const { room, state } = binding.entry(String(UID));
+  await room.ready;
+  return { env: { USER_ROOM: binding, ASSETS: new FakeAssets(), SESSION_SECRET: SECRET } as unknown as Env, state };
+}
+
+/** Attach one more host socket to the user's room. */
+function attachHost(state: FakeRoomState, hostId: string, label: string): FakeRoomSocket {
+  const socket = state.makeSocket();
+  state.acceptWebSocket(socket);
+  socket.serializeAttachment({ role: "host", conn: newConnId(), host_id: hostId, label } as RoomAttachment);
+  return socket;
+}
+
+/** The authorize request's query, optionally naming a computer with host_id. */
+function requestQuery(clientId: string, challenge: string, extra: Record<string, string> = {}): URLSearchParams {
+  return new URLSearchParams({
+    response_type: "code",
+    client_id: clientId,
+    redirect_uri: REDIRECT,
+    code_challenge: challenge,
+    code_challenge_method: "S256",
+    state: "xyz",
+    scope: "read",
+    ...extra,
+  });
+}
+
+/** GET the consent page for a query, signed in. */
+async function consentPageFor(env: Env, query: URLSearchParams): Promise<Response> {
+  return worker.fetch(new Request(`${ORIGIN}/oauth/authorize?${query}`, { headers: { cookie: await sessionCookie() } }), env);
+}
+
+/** The `sig` the consent page carries. */
+async function sigOf(page: Response): Promise<string> {
+  return /name="sig" value="([^"]+)"/.exec(await page.text())?.[1] ?? "";
+}
+
+/** POST a decision: the request's query as the form, plus the given fields. */
+async function postDecision(env: Env, query: URLSearchParams, fields: Record<string, string>): Promise<Response> {
+  const form = new URLSearchParams(query);
+  for (const [name, value] of Object.entries(fields)) {
+    form.set(name, value);
+  }
+  return worker.fetch(
+    new Request(`${ORIGIN}/oauth/authorize`, { method: "POST", headers: { "content-type": FORM, cookie: await sessionCookie() }, body: form.toString() }),
+    env,
+  );
+}
+
+/** A client registered under `name`, so its name can carry markup. */
+async function registerNamed(env: Env, name: string): Promise<string> {
+  const response = await worker.fetch(
+    new Request(`${ORIGIN}/oauth/register`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ client_name: name, redirect_uris: [REDIRECT] }),
+    }),
+    env,
+  );
+  return ((await response.json()) as { client_id: string }).client_id;
+}
+
+describe("the consent page chooses the computer", () => {
+  it("offers no choice and only a link to repeat the request when no computer is connected", async () => {
+    const { env } = await emptyRoom();
+    const clientId = await register(env);
+    const { challenge } = await pkce();
+    const page = await consentPageFor(env, requestQuery(clientId, challenge));
+    const text = await page.text();
+    expect(page.status).toBe(200);
+    expect(text).toContain("No computer is connected.");
+    expect(text).toContain("turn the Remote on");
+    expect(text).not.toContain('type="radio"');
+    expect(text).not.toContain("<form");
+    const href = (/class="button" href="([^"]+)"/.exec(text)?.[1] ?? "").replaceAll("&amp;", "&");
+    expect(new URL(href, ORIGIN).searchParams.get("client_id")).toBe(clientId);
+  });
+
+  it("lists the one connected computer as a radio button, selected", async () => {
+    const { env } = await harness();
+    const clientId = await register(env);
+    const { challenge } = await pkce();
+    const text = await (await consentPageFor(env, requestQuery(clientId, challenge))).text();
+    expect(text).toMatch(new RegExp(`type="radio" name="host_id" required value="${HOST_ID}" checked`));
+    expect((text.match(/type="radio"/g) ?? []).length).toBe(1);
+  });
+
+  it("lists two connected computers by label, none selected", async () => {
+    const { env, state } = await harness();
+    attachHost(state, OTHER_HOST, "desk");
+    const clientId = await register(env);
+    const { challenge } = await pkce();
+    const text = await (await consentPageFor(env, requestQuery(clientId, challenge))).text();
+    expect((text.match(/type="radio" name="host_id"/g) ?? []).length).toBe(2);
+    expect(text).not.toContain(" checked");
+    expect(text).toContain("laptop");
+    expect(text).toContain("desk");
+  });
+
+  it("shows a fixed computer's label with no radio button", async () => {
+    const { env } = await harness();
+    const clientId = await register(env);
+    const { challenge } = await pkce();
+    const page = await consentPageFor(env, requestQuery(clientId, challenge, { host_id: HOST_ID }));
+    const text = await page.text();
+    expect(page.status).toBe(200);
+    expect(text).toContain("<strong>laptop</strong>");
+    expect(text).not.toContain('type="radio"');
+    expect(text).toContain(`name="host_id" value="${HOST_ID}"`);
+  });
+
+  it("refuses a fixed computer the user does not have as unknown_host", async () => {
+    const { env } = await harness();
+    const clientId = await register(env);
+    const { challenge } = await pkce();
+    const page = await consentPageFor(env, requestQuery(clientId, challenge, { host_id: OTHER_HOST }));
+    expect(page.status).toBe(400);
+    expect(await page.json()).toEqual({ error: "unknown_host" });
+  });
+
+  it("answers approval without a chosen computer with the page again, and issues no code", async () => {
+    const { env, state } = await harness();
+    attachHost(state, OTHER_HOST, "desk");
+    const clientId = await register(env);
+    const { challenge } = await pkce();
+    const query = requestQuery(clientId, challenge);
+    const sig = await sigOf(await consentPageFor(env, query));
+    const answer = await postDecision(env, query, { sig, decision: "approve" });
+    const text = await answer.text();
+    expect(answer.status).toBe(200);
+    expect(answer.headers.get("location")).toBeNull();
+    expect(text).toContain("Choose a computer before you allow access.");
+    expect(text).not.toContain("code=");
+  });
+
+  it("refuses a chosen computer the user does not have as unknown_host", async () => {
+    const { env } = await harness();
+    const clientId = await register(env);
+    const { challenge } = await pkce();
+    const query = requestQuery(clientId, challenge);
+    const sig = await sigOf(await consentPageFor(env, query));
+    const answer = await postDecision(env, query, { sig, decision: "approve", host_id: OTHER_HOST });
+    expect(answer.status).toBe(400);
+    expect(await answer.json()).toEqual({ error: "unknown_host" });
+  });
+
+  it("issues a code for the computer the user chose", async () => {
+    const { env, state } = await harness();
+    attachHost(state, OTHER_HOST, "desk");
+    const clientId = await register(env);
+    const { challenge } = await pkce();
+    const query = requestQuery(clientId, challenge);
+    const sig = await sigOf(await consentPageFor(env, query));
+    const answer = await postDecision(env, query, { sig, decision: "approve", host_id: OTHER_HOST });
+    expect(answer.status).toBe(302);
+    expect(new URL(answer.headers.get("location") ?? "").searchParams.get("code")).toBeTruthy();
+  });
+
+  it("refuses a form that chooses another computer than the one the request fixed", async () => {
+    const { env, state } = await harness();
+    attachHost(state, OTHER_HOST, "desk");
+    const clientId = await register(env);
+    const { challenge } = await pkce();
+    const query = requestQuery(clientId, challenge, { host_id: HOST_ID });
+    const sig = await sigOf(await consentPageFor(env, query));
+    const answer = await postDecision(env, query, { sig, decision: "approve", fixed_host: HOST_ID, host_id: OTHER_HOST });
+    expect(answer.status).toBe(400);
+    expect(await answer.json()).toEqual({ error: "invalid_consent" });
+  });
+
+  it("refuses a form whose fixed computer was changed after signing", async () => {
+    const { env, state } = await harness();
+    attachHost(state, OTHER_HOST, "desk");
+    const clientId = await register(env);
+    const { challenge } = await pkce();
+    const query = requestQuery(clientId, challenge, { host_id: HOST_ID });
+    const sig = await sigOf(await consentPageFor(env, query));
+    const answer = await postDecision(env, query, { sig, decision: "approve", fixed_host: "", host_id: OTHER_HOST });
+    expect(answer.status).toBe(400);
+    expect(await answer.json()).toEqual({ error: "invalid_consent" });
+  });
+
+  it("escapes a client name that carries markup, and runs no script", async () => {
+    const { env } = await harness();
+    const clientId = await registerNamed(env, `<img src=x onerror="alert(1)"><script>x()</script>`);
+    const { challenge } = await pkce();
+    const text = await (await consentPageFor(env, requestQuery(clientId, challenge))).text();
+    expect(text).not.toContain("<img");
+    expect(text).not.toContain("<script");
+    expect(text).toContain("&lt;img");
+    expect(text).toContain("calls itself");
+  });
+
+  it("shows the redirect URI's host as the address that receives the access, and each scope's sentence", async () => {
+    const { env } = await harness();
+    const clientId = await register(env);
+    const { challenge } = await pkce();
+    const text = await (await consentPageFor(env, requestQuery(clientId, challenge, { scope: "read orchestrate" }))).text();
+    expect(text).toContain("Access goes to <strong>127.0.0.1:53682</strong>");
+    expect(text).toContain("See sessions, graphs and their results.");
+    expect(text).toContain("This is the same as access to the computer.");
+    expect(text).toContain("canopy remote mcp oauth");
   });
 });

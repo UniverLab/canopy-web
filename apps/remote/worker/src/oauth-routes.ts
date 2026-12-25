@@ -26,8 +26,9 @@ import {
   verifyMac,
   type ClientMetadata,
 } from "./oauth-client.js";
+import { consentPage, type ConsentView } from "./oauth-consent-page.js";
 import { parseToken } from "./oauth-tokens.js";
-import { applySecurityHeaders } from "./protocol.js";
+import { applySecurityHeaders, type HostItem } from "./protocol.js";
 import { json } from "./room-frames.js";
 import type { RoomNamespace } from "./ws.js";
 
@@ -36,12 +37,16 @@ export interface OauthEnv extends AuthEnv {
   USER_ROOM: RoomNamespace;
 }
 
-/** The parameters of one authorization request, validated for shape only. */
+/**
+ * The parameters of one authorization request, validated for shape only.
+ * `fixed_host` is the computer the request named (its `host_id`), or "" when
+ * the request named none and the user chooses on the consent page.
+ */
 export interface AuthorizeParams {
   client_id: string;
   redirect_uri: string;
   code_challenge: string;
-  host_id: string;
+  fixed_host: string;
   state: string | null;
   scopes: string[];
 }
@@ -68,15 +73,6 @@ function tooLarge(): Response {
   return oauthError(413, "invalid_request");
 }
 
-function escapeHtml(text: string): string {
-  return text
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
-}
-
 /** The room's answer to one op, as a parsed JSON body (or null). */
 async function callRoom(env: OauthEnv, uid: number, op: Record<string, unknown>): Promise<Response> {
   const request = new Request(`https://user-room${OAUTH_INTERNAL_PATH}`, {
@@ -87,16 +83,19 @@ async function callRoom(env: OauthEnv, uid: number, op: Record<string, unknown>)
   return env.USER_ROOM.get(env.USER_ROOM.idFromName(String(uid))).fetch(request);
 }
 
-/** The authorization request's parameters, or an RFC 6749 error code. */
-export function readAuthorizeParams(source: URLSearchParams): AuthorizeParams | string {
+/**
+ * The authorization request's parameters, or an RFC 6749 error code. The
+ * computer the request fixed is read from `fixedField`: `host_id` on the GET
+ * request, `fixed_host` on the form the consent page posts back.
+ */
+export function readAuthorizeParams(source: URLSearchParams, fixedField: "host_id" | "fixed_host"): AuthorizeParams | string {
   const clientId = source.get("client_id");
   const redirectUri = source.get("redirect_uri");
   const challenge = source.get("code_challenge");
-  const hostId = source.get("host_id");
   if (source.get("response_type") !== "code" || source.get("code_challenge_method") !== "S256") {
     return "invalid_request";
   }
-  if (!clientId || !redirectUri || !challenge || !hostId) {
+  if (!clientId || !redirectUri || !challenge) {
     return "invalid_request";
   }
   if (redirectUri.length > REDIRECT_URI_MAX) {
@@ -108,7 +107,7 @@ export function readAuthorizeParams(source: URLSearchParams): AuthorizeParams | 
     client_id: clientId,
     redirect_uri: redirectUri,
     code_challenge: challenge,
-    host_id: hostId,
+    fixed_host: source.get(fixedField) ?? "",
     state: source.get("state") || null,
     scopes: scopes.length > 0 ? scopes : ["read"],
   };
@@ -131,7 +130,7 @@ function consentText(uid: number, params: AuthorizeParams): string {
     params.client_id,
     params.redirect_uri,
     params.code_challenge,
-    params.host_id,
+    params.fixed_host,
     params.state ?? "",
     params.scopes.join(" "),
   ]);
@@ -141,35 +140,6 @@ function consentText(uid: number, params: AuthorizeParams): string {
 /** The MAC that binds a consent form to its parameters and the signed-in user. */
 function consentMac(secret: string, uid: number, params: AuthorizeParams): Promise<string> {
   return macText(secret, consentText(uid, params));
-}
-
-/** The consent page: the request's parameters as hidden fields plus a MAC. */
-function consentPage(client: ClientMetadata, params: AuthorizeParams, mac: string): Response {
-  const hidden = {
-    client_id: params.client_id,
-    redirect_uri: params.redirect_uri,
-    code_challenge: params.code_challenge,
-    code_challenge_method: "S256",
-    response_type: "code",
-    host_id: params.host_id,
-    state: params.state ?? "",
-    scope: params.scopes.join(" "),
-    sig: mac,
-  };
-  const fields = Object.entries(hidden)
-    .map(([name, value]) => `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`)
-    .join("");
-  const name = escapeHtml(client.name || "An AI client");
-  const html = [
-    "<!doctype html><meta charset=\"utf-8\"><title>Authorize Canopy remote</title>",
-    `<h1>${name} wants access to your Canopy host</h1>`,
-    `<p>It asks for: ${escapeHtml(params.scopes.join(", "))}.</p>`,
-    `<form method="post" action="/oauth/authorize">${fields}`,
-    `<button name="decision" value="approve">Allow</button>`,
-    `<button name="decision" value="deny">Deny</button></form>`,
-  ].join("");
-  const headers = applySecurityHeaders(new Headers({ "content-type": "text/html; charset=utf-8", ...NO_STORE }));
-  return new Response(html, { status: 200, headers });
 }
 
 /** Validate the client and its redirect URI; the error is the response to send. */
@@ -219,12 +189,18 @@ export async function handleRegister(req: Request, env: OauthEnv): Promise<Respo
   );
 }
 
-/** GET /oauth/authorize: the consent page, for a signed-in user and one of their hosts. */
+/** The user's connected computers, from the room that owns their grants. */
+async function liveHosts(env: OauthEnv, uid: number): Promise<HostItem[]> {
+  const answer = (await (await callRoom(env, uid, { op: "list_hosts" })).json()) as { hosts?: HostItem[] };
+  return answer.hosts ?? [];
+}
+
+/** GET /oauth/authorize: the consent page, for a signed-in user and their computers. */
 export async function handleAuthorizeGet(req: Request, env: OauthEnv): Promise<Response> {
   if (!env.SESSION_SECRET) {
     return oauthError(500, "server_error");
   }
-  const params = readAuthorizeParams(new URL(req.url).searchParams);
+  const params = readAuthorizeParams(new URL(req.url).searchParams, "host_id");
   if (typeof params === "string") {
     return oauthError(400, params);
   }
@@ -239,13 +215,25 @@ export async function handleAuthorizeGet(req: Request, env: OauthEnv): Promise<R
     const login = `/auth/login?return=${encodeURIComponent(`${url.pathname}${url.search}`)}`;
     return new Response(null, { status: 302, headers: applySecurityHeaders(new Headers({ location: login })) });
   }
-  const hostCheck = await callRoom(env, uid, { op: "check_host", host_id: params.host_id });
-  const hostState = (await hostCheck.json()) as { ok?: boolean };
-  if (hostState.ok !== true) {
+  const hosts = await liveHosts(env, uid);
+  if (params.fixed_host !== "" && !hosts.some((host) => host.host_id === params.fixed_host)) {
     return oauthError(400, "unknown_host");
   }
   const mac = await consentMac(env.SESSION_SECRET, uid, params);
-  return consentPage(client, params, mac);
+  return consentPage(client, params, mac, { hosts });
+}
+
+/** The consent page again, with a notice, for a form that chose no computer. */
+async function consentAgain(
+  env: OauthEnv,
+  secret: string,
+  uid: number,
+  client: ClientMetadata,
+  params: AuthorizeParams,
+  message: string,
+): Promise<Response> {
+  const view: ConsentView = { hosts: await liveHosts(env, uid), message };
+  return consentPage(client, params, await consentMac(secret, uid, params), view);
 }
 
 /** The redirect to the client, carrying the code (or the refusal) and the state. */
@@ -270,7 +258,7 @@ export async function handleAuthorizePost(req: Request, env: OauthEnv): Promise<
     return tooLarge();
   }
   const form = new URLSearchParams(raw);
-  const params = readAuthorizeParams(form);
+  const params = readAuthorizeParams(form, "fixed_host");
   if (typeof params === "string") {
     return oauthError(400, params);
   }
@@ -288,13 +276,20 @@ export async function handleAuthorizePost(req: Request, env: OauthEnv): Promise<
   if (form.get("decision") !== "approve") {
     return clientRedirect(params, { error: "access_denied" });
   }
+  const chosen = form.get("host_id") ?? "";
+  if (params.fixed_host !== "" && chosen !== params.fixed_host) {
+    return oauthError(400, "invalid_consent");
+  }
+  if (chosen === "") {
+    return consentAgain(env, env.SESSION_SECRET, uid, client, params, "Choose a computer before you allow access.");
+  }
   const issued = await callRoom(env, uid, {
     op: "issue_code",
     client_id: params.client_id,
     client_name: client.name,
     redirect_uri: params.redirect_uri,
     code_challenge: params.code_challenge,
-    host_id: params.host_id,
+    host_id: chosen,
     scopes: params.scopes,
   });
   if (!issued.ok) {

@@ -56,6 +56,18 @@ export function hostItemsOf(sockets: RoomSocket[], rejected: RejectedMap): HostI
   return [...items, ...needsLoginItems(rejected, live)];
 }
 
+/** The attached hosts sorted by id, without the offline rejections: the computers a consent may choose. */
+export function liveHostsOf(sockets: RoomSocket[]): HostItem[] {
+  const items: HostItem[] = [];
+  for (const socket of sockets) {
+    const attachment = socket.deserializeAttachment();
+    if (attachment?.role === "host" && attachment.host_id !== undefined) {
+      items.push({ host_id: attachment.host_id, label: attachment.label ?? "" });
+    }
+  }
+  return items.sort((left, right) => (left.host_id < right.host_id ? -1 : left.host_id > right.host_id ? 1 : 0));
+}
+
 /** The host socket holding `hostId`, if one is attached. */
 export function findHostSocket(sockets: RoomSocket[], hostId: string): RoomSocket | null {
   for (const socket of sockets) {

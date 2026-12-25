@@ -9,7 +9,7 @@
  */
 import type { GrantResult, OauthStore } from "./oauth-store.js";
 import { json } from "./room-frames.js";
-import { findHostSocket, hasHostId } from "./room-hosts.js";
+import { findHostSocket, hasHostId, liveHostsOf } from "./room-hosts.js";
 import type { RoomSocket } from "./room.js";
 
 /** The room-internal path the Worker forwards an OAuth op to. */
@@ -118,8 +118,8 @@ export async function handleOauthRequest(request: Request, store: OauthStore, so
 /** The answer to one parsed op; state changes are marked on the store. */
 async function dispatchOp(body: Body, store: OauthStore, sockets: RoomSocket[], now: number): Promise<Response> {
   switch (body["op"]) {
-    case "check_host":
-      return json({ ok: hasHostId(sockets, text(body, "host_id") ?? "") }, 200);
+    case "list_hosts":
+      return json({ hosts: liveHostsOf(sockets) }, 200);
     case "issue_code":
       return await issueCode(body, store, sockets, now);
     case "exchange":
