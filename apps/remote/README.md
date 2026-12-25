@@ -564,9 +564,12 @@ that session: a `POST /oauth/authorize` without it is refused with
 `401 login_required`. The connector then
 exchanges the single-use code (valid two minutes) at `POST /oauth/token` for
 an access token (`cnpy_oa_…`, one hour) and a refresh token (`cnpy_rt_…`,
-30 days). Each refresh rotates the refresh token; presenting a spent one
-revokes the whole family. `POST /oauth/revoke` (RFC 7009) ends a grant at
-once. Discovery lives at `/.well-known/oauth-authorization-server` and
+30 days). Each refresh rotates the refresh token; presenting a spent one from
+the last 24 hours revokes the whole grant, and an older spent one is refused
+with `invalid_grant` and ends nothing. `POST /oauth/revoke` (RFC 7009) ends a
+grant at once; a token it does not recognise changes nothing. A `/oauth/*`
+POST over 16 KiB gets `413`, and a redirect URI over 512 characters gets
+`invalid_redirect_uri`. Discovery lives at `/.well-known/oauth-authorization-server` and
 `/.well-known/oauth-protected-resource`. A bearer that is missing, expired
 or revoked gets `401` with a `WWW-Authenticate` header that points at the
 protected-resource metadata.
