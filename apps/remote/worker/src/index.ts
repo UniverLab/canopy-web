@@ -17,6 +17,7 @@ import {
 import { handleCallback, handleLogin, handleLogout, handleMe, type AuthEnv } from "./auth.js";
 import { handleDeviceWs, handleHostWs, type RoomNamespace } from "./ws.js";
 import { handleTurn, type TurnEnv } from "./turn.js";
+import { MCP_PATH, handleMcp } from "./mcp-gateway.js";
 import { applySecurityHeaders } from "./protocol.js";
 
 export { UserRoom } from "./room.js";
@@ -44,8 +45,11 @@ function json(body: unknown, status: number): Response {
   return new Response(JSON.stringify(body), { status, headers });
 }
 
-/** The method each defined path answers; anything else is a 405. */
-const ROUTE_METHODS: Record<string, string> = {
+/**
+ * The method(s) each defined path answers; anything else is a 405.
+ * `/mcp` is Streamable HTTP: POST for calls, DELETE to close a session.
+ */
+const ROUTE_METHODS: Record<string, string | readonly string[]> = {
   "/auth/login": "GET",
   "/auth/callback": "GET",
   "/auth/logout": "POST",
@@ -53,7 +57,13 @@ const ROUTE_METHODS: Record<string, string> = {
   "/ws/device": "GET",
   "/ws/host": "GET",
   "/turn": "GET",
+  [MCP_PATH]: ["POST", "DELETE"],
 };
+
+/** True when the route answers this request method. */
+function allowsMethod(allowed: string | readonly string[], method: string): boolean {
+  return typeof allowed === "string" ? allowed === method : allowed.includes(method);
+}
 
 export default {
   fetch(req: Request, env: Env): Promise<Response> {
@@ -68,7 +78,7 @@ export default {
     if (method === undefined) {
       return fallback(pathname, req, env);
     }
-    if (req.method !== method) {
+    if (!allowsMethod(method, req.method)) {
       return Promise.resolve(json({ error: "method_not_allowed" }, 405));
     }
     return dispatch(pathname, req, env);
@@ -159,6 +169,8 @@ async function dispatch(pathname: string, req: Request, env: Env): Promise<Respo
         return await handleHostWs(req, env);
       case "/turn":
         return await handleTurn(req, env);
+      case MCP_PATH:
+        return await handleMcp(req, env);
       default:
         return json({ error: "not_found" }, 404);
     }

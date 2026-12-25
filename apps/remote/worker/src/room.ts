@@ -35,21 +35,28 @@ import {
   RELAY_UID_HEADER,
   SOCKET_RATE_MAX,
   SOCKET_RATE_WINDOW_MS,
-  applySecurityHeaders,
   type HostItem,
-  type RelayErrorCode,
   type RoomAttachment,
 } from "./protocol.js";
 import {
   handleHostAuthRequest,
-  needsLoginItems,
   parseStoredDirectory,
   parseStoredRejected,
   type DirectoryMap,
   type RejectedMap,
 } from "./room-host-auth.js";
-import { closeHost, hasHostId, hostCount } from "./room-hosts.js";
+import { closeHost, hasHostId, hostCount, hostItemsOf } from "./room-hosts.js";
+import {
+  errorFrame,
+  hostsFrame,
+  identityFrame,
+  json,
+  parseUid,
+  pongFrame,
+  upgradeResponse,
+} from "./room-frames.js";
 import { INTERNAL_NOTIFY_PATH, isNotifyFrame, notifyFromUrl } from "./room-notify.js";
+import { MCP_INTERNAL_PATH, MCP_TOKENS_KEY, McpRelay } from "./room-mcp.js";
 import * as sessions from "./room-sessions.js";
 import * as guests from "./room-guests.js";
 import {
@@ -163,49 +170,6 @@ function parseStoredStamps(value: unknown): number[] {
   return value.filter((stamp): stamp is number => typeof stamp === "number" && Number.isFinite(stamp));
 }
 
-/** A 101 carrying `client`, with the relay's security headers. */
-function upgradeResponse(client: RoomSocket): Response {
-  const headers = applySecurityHeaders(new Headers());
-  const init: ResponseInit & { webSocket: RoomSocket } = { status: 101, headers, webSocket: client };
-  return new Response(null, init);
-}
-
-function json(body: unknown, status: number): Response {
-  const headers = applySecurityHeaders(
-    new Headers({ "content-type": "application/json; charset=utf-8" }),
-  );
-  return new Response(JSON.stringify(body), { status, headers });
-}
-
-function errorFrame(code: RelayErrorCode): string {
-  return JSON.stringify({ from: "relay", body: { t: "error", code } });
-}
-
-function hostsFrame(items: HostItem[]): string {
-  return JSON.stringify({ from: "relay", body: { t: "hosts", items } });
-}
-
-function pongFrame(): string {
-  return JSON.stringify({ from: "relay", body: { t: "pong" } });
-}
-
-/** A forwarded uid header, or null when it is missing or malformed. */
-function parseUid(value: string | null): number | null {
-  if (value === null || !/^[1-9][0-9]*$/.test(value)) {
-    return null;
-  }
-  const uid = Number(value);
-  return Number.isSafeInteger(uid) ? uid : null;
-}
-
-/** A guest's announcement to the hosts: who this conn belongs to. */
-function identityFrame(kind: "device_identity" | "device_left", attachment: RoomAttachment): string {
-  return JSON.stringify({
-    from: "relay",
-    body: { t: kind, conn: attachment.conn, role: attachment.role, login: attachment.login, uid: attachment.uid },
-  });
-}
-
 export class UserRoom {
   pairInit: number[] = [];
   /** Per-host guest allowlists and invites; `""` holds pre-upgrade legacy lists. */
@@ -233,6 +197,8 @@ export class UserRoom {
   turnGrants: Map<number, number[]> = new Map();
   /** TURN credentials this room's users were issued: identifiers and expiries only. */
   turnCredentials: TurnCredentialRecord[] = [];
+  /** The synced MCP tokens and the in-flight MCP calls to this user's hosts. */
+  readonly mcp = new McpRelay();
   /** Owner rooms each guest session joined, kept in the guest's own room. */
   guestSessions: sessions.GuestSessionsMap = {};
   /** Resolves once the stored guest lists and pair counters have loaded. */
@@ -261,6 +227,7 @@ export class UserRoom {
         TURN_GRANTS_KEY,
         TURN_CREDENTIALS_KEY,
         sessions.GUEST_SESSIONS_KEY,
+        MCP_TOKENS_KEY,
       ]);
       const loaded = guests.loadGuestState(stored);
       this.guestAllowByHost = loaded.allow;
@@ -274,10 +241,11 @@ export class UserRoom {
       sessions.pruneGuestSessions(this.guestSessions, Math.floor(Date.now() / 1000));
       this.rejected = parseStoredRejected(stored.get(HOST_REJECTED_KEY));
       this.directory = parseStoredDirectory(stored.get(HOST_DIRECTORY_KEY));
+      this.mcp.load(stored.get(MCP_TOKENS_KEY));
     });
   }
 
-  fetch(request: Request): Response {
+  fetch(request: Request): Response | Promise<Response> {
     const url = new URL(request.url);
     if (request.method === "GET" && url.pathname === HOSTS_PROBE_PATH) {
       return json({ hasHost: this.hasHost() }, 200);
@@ -295,6 +263,9 @@ export class UserRoom {
     }
     if (request.method === "POST" && url.pathname === INTERNAL_NOTIFY_PATH) {
       return notifyFromUrl(this.state.getWebSockets(), url);
+    }
+    if ((request.method === "POST" || request.method === "DELETE") && url.pathname === MCP_INTERNAL_PATH) {
+      return this.mcp.handleHttp(request, this.state.getWebSockets());
     }
     // The host-auth endpoints live in room-host-auth.ts; this lends the maps.
     const internal = handleHostAuthRequest(
@@ -412,6 +383,9 @@ export class UserRoom {
   }
 
   webSocketMessage(socket: RoomSocket, message: string | ArrayBuffer): void {
+    // A host's answer to a pending MCP call is not budgeted: the call paid for it.
+    const sender = socket.deserializeAttachment();
+    if (sender?.role === "host" && typeof message === "string" && this.mcp.acceptReply(sender.host_id ?? "", message)) return;
     // Signaling is small: every frame costs one token, and a socket that
     // spends its budget is closed instead of answered.
     if (!this.spendToken(socket)) {
@@ -497,6 +471,7 @@ export class UserRoom {
   private onSocketGone(socket: RoomSocket): void {
     const attachment = socket.deserializeAttachment();
     if (attachment?.role === "host") {
+      this.mcp.onHostGone(attachment.host_id ?? "");
       this.scheduleHosts();
     } else if (attachment?.role === "guest") {
       this.broadcastToGuestHosts(attachment, identityFrame("device_left", attachment));
@@ -543,6 +518,10 @@ export class UserRoom {
       socket.send(errorFrame("forbidden"));
       return;
     }
+    const mcp = this.mcp.handleFrame(attachment.host_id ?? "", body);
+    if (mcp === "stored") this.save();
+    if (mcp === "rejected") socket.send(errorFrame("bad_frame"));
+    if (mcp !== "other") return;
     if (typeof body === "object" && body !== null && (body as Record<string, unknown>)["t"] === "device_removed") {
       const removed = applyDeviceRemoved(this, body as Record<string, unknown>, Math.floor(Date.now() / 1000));
       if (!removed) socket.send(errorFrame("bad_frame"));
@@ -582,6 +561,7 @@ export class UserRoom {
       [HOST_REJECTED_KEY]: { ...this.rejected },
       [HOST_DIRECTORY_KEY]: { ...this.directory },
       [TURN_CREDENTIALS_KEY]: this.turnCredentials.map((record) => ({ ...record })),
+      [MCP_TOKENS_KEY]: this.mcp.serialize(),
     };
     if (this.hasPerHostGuestState) {
       entries[guests.GUEST_ALLOW_BY_HOST_KEY] = guests.serializeAllowByHost(this.guestAllowByHost);
@@ -678,17 +658,7 @@ export class UserRoom {
 
   /** Live hosts sorted by id, then offline rejections as `needs_login`. */
   private hostItems(): HostItem[] {
-    const items: HostItem[] = [];
-    const live = new Set<string>();
-    for (const socket of this.state.getWebSockets()) {
-      const attachment = socket.deserializeAttachment();
-      if (attachment?.role === "host" && attachment.host_id !== undefined) {
-        items.push({ host_id: attachment.host_id, label: attachment.label ?? "" });
-        live.add(attachment.host_id);
-      }
-    }
-    items.sort((left, right) => (left.host_id < right.host_id ? -1 : left.host_id > right.host_id ? 1 : 0));
-    return [...items, ...needsLoginItems(this.rejected, live)];
+    return hostItemsOf(this.state.getWebSockets(), this.rejected);
   }
 
   /**

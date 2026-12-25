@@ -101,21 +101,21 @@ afterEach(() => {
 describe("room fetch", () => {
   it("answers 426 without a websocket upgrade", async () => {
     const { room } = await setup();
-    const response = room.fetch(new Request("https://user-room/"));
+    const response = (await room.fetch(new Request("https://user-room/")));
     expect(response.status).toBe(426);
   });
 
   it("answers 400 for a missing role or a host without an id", async () => {
     const { room } = await setup();
-    const noRole = room.fetch(upgradeRequest("browser"));
+    const noRole = (await room.fetch(upgradeRequest("browser")));
     expect(noRole.status).toBe(400);
-    const noId = room.fetch(upgradeRequest("host", { "x-relay-label": "devbox" }));
+    const noId = (await room.fetch(upgradeRequest("host", { "x-relay-label": "devbox" })));
     expect(noId.status).toBe(400);
   });
 
   it("accepts a device and sends it the hosts list", async () => {
     const { state, room } = await setup();
-    const response = room.fetch(upgradeRequest("device"));
+    const response = (await room.fetch(upgradeRequest("device")));
     expect(response.status).toBe(101);
     expect(state.getWebSockets()).toHaveLength(1);
     const attachment = state.getWebSockets()[0]?.deserializeAttachment();
@@ -131,22 +131,22 @@ describe("room fetch", () => {
 
   it("broadcasts to every device when a host connects", async () => {
     const { room } = await setup();
-    const first = clientOf(room.fetch(upgradeRequest("device")));
+    const first = clientOf((await room.fetch(upgradeRequest("device"))));
     first.accept();
     expect(JSON.parse(await nextMessage(first))).toEqual({
       from: "relay",
       body: { t: "hosts", items: [] },
     });
-    const hostResponse = room.fetch(
+    const hostResponse = (await room.fetch(
       upgradeRequest("host", { "x-relay-host-id": HOST_ID, "x-relay-label": "devbox" }),
-    );
+    ));
     expect(hostResponse.status).toBe(101);
     await room.alarm();
     expect(JSON.parse(await nextMessage(first))).toEqual({
       from: "relay",
       body: { t: "hosts", items: [{ host_id: HOST_ID, label: "devbox" }] },
     });
-    const second = clientOf(room.fetch(upgradeRequest("device")));
+    const second = clientOf((await room.fetch(upgradeRequest("device"))));
     second.accept();
     expect(JSON.parse(await nextMessage(second))).toEqual({
       from: "relay",
@@ -156,10 +156,10 @@ describe("room fetch", () => {
 
   it("broadcasts to every device when a host disconnects", async () => {
     const { state, room } = await setup();
-    const device = clientOf(room.fetch(upgradeRequest("device")));
+    const device = clientOf((await room.fetch(upgradeRequest("device"))));
     device.accept();
     await nextMessage(device);
-    room.fetch(upgradeRequest("host", { "x-relay-host-id": HOST_ID, "x-relay-label": "devbox" }));
+    (await room.fetch(upgradeRequest("host", { "x-relay-host-id": HOST_ID, "x-relay-label": "devbox" })));
     await room.alarm();
     await nextMessage(device);
     const hostSocket = state.getWebSockets().find(
@@ -182,13 +182,13 @@ describe("room fetch", () => {
   it("replaces a host that reconnects with the same id", async () => {
     const { state, room } = await setup();
     const first = clientOf(
-      room.fetch(upgradeRequest("host", { "x-relay-host-id": HOST_ID, "x-relay-label": "old" })),
+      (await room.fetch(upgradeRequest("host", { "x-relay-host-id": HOST_ID, "x-relay-label": "old" }))),
     );
     first.accept();
     const replaced = state.getWebSockets();
     const closed = nextClose(first);
     const second = clientOf(
-      room.fetch(upgradeRequest("host", { "x-relay-host-id": HOST_ID, "x-relay-label": "new" })),
+      (await room.fetch(upgradeRequest("host", { "x-relay-host-id": HOST_ID, "x-relay-label": "new" }))),
     );
     second.accept();
     expect(await closed).toBe(4000);
@@ -197,7 +197,7 @@ describe("room fetch", () => {
       state.remove(socket);
       room.webSocketClose(socket);
     }
-    const device = clientOf(room.fetch(upgradeRequest("device")));
+    const device = clientOf((await room.fetch(upgradeRequest("device"))));
     device.accept();
     expect(JSON.parse(await nextMessage(device))).toEqual({
       from: "relay",
@@ -207,7 +207,7 @@ describe("room fetch", () => {
 
   it("decodes a percent-encoded accented label on ingest", async () => {
     const { room } = await setup();
-    const device = clientOf(room.fetch(upgradeRequest("device")));
+    const device = clientOf((await room.fetch(upgradeRequest("device"))));
     device.accept();
     expect(JSON.parse(await nextMessage(device))).toEqual({
       from: "relay",
@@ -215,9 +215,9 @@ describe("room fetch", () => {
     });
     const label = "caf\u00e9-\u00f1and\u00fa \u4e2d\u6587";
     const seen = nextMessage(device);
-    const hostResponse = room.fetch(
+    const hostResponse = (await room.fetch(
       upgradeRequest("host", { "x-relay-host-id": HOST_ID, "x-relay-label": encodeURIComponent(label) }),
-    );
+    ));
     expect(hostResponse.status).toBe(101);
     await room.alarm();
     expect(JSON.parse(await seen)).toEqual({
@@ -229,16 +229,16 @@ describe("room fetch", () => {
   it("leaves plain ASCII and plus signs untouched", async () => {
     for (const label of ["devbox", "devbox+v2", "a+b c"]) {
       const { room } = await setup();
-      const device = clientOf(room.fetch(upgradeRequest("device")));
+      const device = clientOf((await room.fetch(upgradeRequest("device"))));
       device.accept();
       expect(JSON.parse(await nextMessage(device))).toEqual({
         from: "relay",
         body: { t: "hosts", items: [] },
       });
       const seen = nextMessage(device);
-      const hostResponse = room.fetch(
+      const hostResponse = (await room.fetch(
         upgradeRequest("host", { "x-relay-host-id": HOST_ID, "x-relay-label": label }),
-      );
+      ));
       expect(hostResponse.status).toBe(101);
       await room.alarm();
       expect(JSON.parse(await seen)).toEqual({
@@ -251,16 +251,16 @@ describe("room fetch", () => {
   it("falls back to the raw string on malformed sequences without a 400", async () => {
     for (const raw of ["100%", "bad%2", "%ZZ", "%E0%A4%A", "caf%C3%A9%zz"]) {
       const { room } = await setup();
-      const device = clientOf(room.fetch(upgradeRequest("device")));
+      const device = clientOf((await room.fetch(upgradeRequest("device"))));
       device.accept();
       expect(JSON.parse(await nextMessage(device))).toEqual({
         from: "relay",
         body: { t: "hosts", items: [] },
       });
       const seen = nextMessage(device);
-      const hostResponse = room.fetch(
+      const hostResponse = (await room.fetch(
         upgradeRequest("host", { "x-relay-host-id": HOST_ID, "x-relay-label": raw }),
-      );
+      ));
       expect(hostResponse.status).toBe(101);
       await room.alarm();
       expect(JSON.parse(await seen)).toEqual({
@@ -273,12 +273,12 @@ describe("room fetch", () => {
   it("refuses the 9th device with 429 before the upgrade", async () => {
     const { state, room } = await setup();
     for (let index = 0; index < 8; index += 1) {
-      const response = room.fetch(upgradeRequest("device"));
+      const response = (await room.fetch(upgradeRequest("device")));
       expect(response.status).toBe(101);
     }
     expect(state.getWebSockets()).toHaveLength(8);
     const started = Date.now();
-    const ninth = room.fetch(upgradeRequest("device"));
+    const ninth = (await room.fetch(upgradeRequest("device")));
     expect(Date.now() - started).toBeLessThan(1000);
     expect(ninth.status).toBe(429);
     expect(await ninth.json()).toEqual({ error: "too_many_devices" });
@@ -290,15 +290,15 @@ describe("room fetch", () => {
   it("refuses the 9th host with 429 before the upgrade", async () => {
     const { state, room } = await setup();
     for (let index = 0; index < 8; index += 1) {
-      const response = room.fetch(
+      const response = (await room.fetch(
         upgradeRequest("host", { "x-relay-host-id": hostId(index), "x-relay-label": `host-${index}` }),
-      );
+      ));
       expect(response.status).toBe(101);
     }
     expect(state.getWebSockets()).toHaveLength(8);
-    const ninth = room.fetch(
+    const ninth = (await room.fetch(
       upgradeRequest("host", { "x-relay-host-id": hostId(8), "x-relay-label": "host-8" }),
-    );
+    ));
     expect(ninth.status).toBe(429);
     expect(await ninth.json()).toEqual({ error: "too_many_hosts" });
     // No 101, so no socket to open: the browser never sees an open event.
@@ -310,15 +310,15 @@ describe("room fetch", () => {
     const { state, room } = await setup();
     const old = attachFake(state, "host", { host_id: hostId(0), label: "devbox" });
     for (let index = 1; index < 8; index += 1) {
-      const response = room.fetch(
+      const response = (await room.fetch(
         upgradeRequest("host", { "x-relay-host-id": hostId(index), "x-relay-label": `host-${index}` }),
-      );
+      ));
       expect(response.status).toBe(101);
     }
     expect(state.getWebSockets()).toHaveLength(8);
-    const again = room.fetch(
+    const again = (await room.fetch(
       upgradeRequest("host", { "x-relay-host-id": hostId(0), "x-relay-label": "devbox" }),
-    );
+    ));
     expect(again.status).toBe(101);
     expect(old.closed).toEqual([{ code: 4000, reason: "replaced" }]);
     expect(state.getWebSockets()).toHaveLength(8);
@@ -343,9 +343,9 @@ describe("hosts coalescing", () => {
     const { state, room } = await setup();
     const device = attachFake(state, "device");
     for (let index = 0; index < 8; index += 1) {
-      const response = room.fetch(
+      const response = (await room.fetch(
         upgradeRequest("host", { "x-relay-host-id": hostId(index), "x-relay-label": `host-${index}` }),
-      );
+      ));
       expect(response.status).toBe(101);
     }
     dropHost(state, hostId(0), room);
@@ -366,9 +366,9 @@ describe("hosts coalescing", () => {
 
   it("sends an attaching device the current list without waiting for the alarm", async () => {
     const { state, room } = await setup();
-    room.fetch(upgradeRequest("host", { "x-relay-host-id": HOST_ID, "x-relay-label": "devbox" }));
-    room.fetch(upgradeRequest("host", { "x-relay-host-id": OTHER_HOST_ID, "x-relay-label": "live" }));
-    const device = clientOf(room.fetch(upgradeRequest("device")));
+    (await room.fetch(upgradeRequest("host", { "x-relay-host-id": HOST_ID, "x-relay-label": "devbox" })));
+    (await room.fetch(upgradeRequest("host", { "x-relay-host-id": OTHER_HOST_ID, "x-relay-label": "live" })));
+    const device = clientOf((await room.fetch(upgradeRequest("device"))));
     device.accept();
     expect(JSON.parse(await nextMessage(device))).toEqual({
       from: "relay",
@@ -405,7 +405,7 @@ describe("hosts probe", () => {
   it("answers false with no host attached, without needing an upgrade", async () => {
     const { state, room } = await setup();
     attachFake(state, "device");
-    const response = room.fetch(new Request(`https://user-room${HOSTS_PROBE_PATH}`));
+    const response = (await room.fetch(new Request(`https://user-room${HOSTS_PROBE_PATH}`)));
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ hasHost: false });
   });
@@ -414,19 +414,19 @@ describe("hosts probe", () => {
     const { state, room } = await setup();
     attachFake(state, "device");
     const host = attachFake(state, "host", { host_id: HOST_ID, label: "devbox" });
-    const present = room.fetch(new Request(`https://user-room${HOSTS_PROBE_PATH}`));
+    const present = (await room.fetch(new Request(`https://user-room${HOSTS_PROBE_PATH}`)));
     expect(present.status).toBe(200);
     expect(await present.json()).toEqual({ hasHost: true });
     host.close();
-    const gone = room.fetch(new Request(`https://user-room${HOSTS_PROBE_PATH}`));
+    const gone = (await room.fetch(new Request(`https://user-room${HOSTS_PROBE_PATH}`)));
     expect(gone.status).toBe(200);
     expect(await gone.json()).toEqual({ hasHost: false });
   });
 
   it("keeps the upgrade check for every other non-upgrade path", async () => {
     const { room } = await setup();
-    expect(room.fetch(new Request("https://user-room/")).status).toBe(426);
-    const post = room.fetch(new Request(`https://user-room${HOSTS_PROBE_PATH}`, { method: "POST" }));
+    expect((await room.fetch(new Request("https://user-room/"))).status).toBe(426);
+    const post = (await room.fetch(new Request(`https://user-room${HOSTS_PROBE_PATH}`, { method: "POST" })));
     expect(post.status).toBe(426);
   });
 });
@@ -435,7 +435,7 @@ describe("turn probe", () => {
   it("reports a device socket's uid as in room with a paired device and no host", async () => {
     const { state, room } = await setup();
     attachFake(state, "device", { login: "octo", uid: 123 });
-    const response = room.fetch(new Request(`https://user-room${TURN_PROBE_PATH}?uid=123&login=octo`));
+    const response = (await room.fetch(new Request(`https://user-room${TURN_PROBE_PATH}?uid=123&login=octo`)));
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ inRoom: true, hasPairedDevice: true, hasHost: false });
   });
@@ -443,16 +443,16 @@ describe("turn probe", () => {
   it("reports hasHost true once a verified host socket is attached", async () => {
     const { state, room } = await setup();
     attachFake(state, "device", { login: "octo", uid: 123 });
-    const deviceOnly = room.fetch(new Request(`https://user-room${TURN_PROBE_PATH}?uid=123&login=octo`));
+    const deviceOnly = (await room.fetch(new Request(`https://user-room${TURN_PROBE_PATH}?uid=123&login=octo`)));
     expect(await deviceOnly.json()).toEqual({ inRoom: true, hasPairedDevice: true, hasHost: false });
     attachFake(state, "host", { host_id: HOST_ID, label: "devbox" });
-    const withHost = room.fetch(new Request(`https://user-room${TURN_PROBE_PATH}?uid=123&login=octo`));
+    const withHost = (await room.fetch(new Request(`https://user-room${TURN_PROBE_PATH}?uid=123&login=octo`)));
     expect(await withHost.json()).toEqual({ inRoom: true, hasPairedDevice: true, hasHost: true });
   });
 
   it("reports an empty room as neither in room nor paired", async () => {
     const { room } = await setup();
-    const response = room.fetch(new Request(`https://user-room${TURN_PROBE_PATH}?uid=123&login=octo`));
+    const response = (await room.fetch(new Request(`https://user-room${TURN_PROBE_PATH}?uid=123&login=octo`)));
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ inRoom: false, hasPairedDevice: false, hasHost: false });
   });
@@ -460,7 +460,7 @@ describe("turn probe", () => {
   it("reports a missing uid as out of room", async () => {
     const { state, room } = await setup();
     attachFake(state, "device", { login: "octo", uid: 123 });
-    const response = room.fetch(new Request(`https://user-room${TURN_PROBE_PATH}`));
+    const response = (await room.fetch(new Request(`https://user-room${TURN_PROBE_PATH}`)));
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ inRoom: false, hasPairedDevice: true, hasHost: false });
   });
@@ -468,35 +468,35 @@ describe("turn probe", () => {
   it("admits allowlisted and invited guests without a paired device", async () => {
     const { room } = await setup();
     room.guestAllow = [222];
-    const allowed = room.fetch(new Request(`https://user-room${TURN_PROBE_PATH}?uid=222&login=guest`));
+    const allowed = (await room.fetch(new Request(`https://user-room${TURN_PROBE_PATH}?uid=222&login=guest`)));
     expect(await allowed.json()).toEqual({ inRoom: true, hasPairedDevice: false, hasHost: false });
     room.guestInvites = [
       { code_hash: "a".repeat(64), uid: 333, expires: Math.floor(Date.now() / 1000) + 3600 },
       { code_hash: "b".repeat(64), uid: 444, expires: Math.floor(Date.now() / 1000) - 10 },
     ];
-    const invited = room.fetch(new Request(`https://user-room${TURN_PROBE_PATH}?uid=333&login=invited`));
+    const invited = (await room.fetch(new Request(`https://user-room${TURN_PROBE_PATH}?uid=333&login=invited`)));
     expect(await invited.json()).toEqual({ inRoom: true, hasPairedDevice: false, hasHost: false });
-    const expired = room.fetch(new Request(`https://user-room${TURN_PROBE_PATH}?uid=444&login=stale`));
+    const expired = (await room.fetch(new Request(`https://user-room${TURN_PROBE_PATH}?uid=444&login=stale`)));
     expect(await expired.json()).toEqual({ inRoom: false, hasPairedDevice: false, hasHost: false });
   });
 
   it("admits an attached guest socket by uid", async () => {
     const { state, room } = await setup();
     attachFake(state, "guest", { login: "guest", uid: 222 });
-    const response = room.fetch(new Request(`https://user-room${TURN_PROBE_PATH}?uid=222&login=guest`));
+    const response = (await room.fetch(new Request(`https://user-room${TURN_PROBE_PATH}?uid=222&login=guest`)));
     expect(await response.json()).toEqual({ inRoom: true, hasPairedDevice: false, hasHost: false });
   });
 
   it("keeps the upgrade check for a non-GET probe", async () => {
     const { room } = await setup();
-    const post = room.fetch(new Request(`https://user-room${TURN_PROBE_PATH}?uid=123`, { method: "POST" }));
+    const post = (await room.fetch(new Request(`https://user-room${TURN_PROBE_PATH}?uid=123`, { method: "POST" })));
     expect(post.status).toBe(426);
   });
 });
 
 describe("turn grants", () => {
-  function grant(room: UserRoom, uid: number, method: string): Promise<{ limited: boolean }> {
-    const response = room.fetch(new Request(`https://user-room${TURN_GRANT_PATH}?uid=${uid}`, { method }));
+  async function grant(room: UserRoom, uid: number, method: string): Promise<{ limited: boolean }> {
+    const response = (await room.fetch(new Request(`https://user-room${TURN_GRANT_PATH}?uid=${uid}`, { method })));
     return response.json() as Promise<{ limited: boolean }>;
   }
 
@@ -632,11 +632,11 @@ describe("routing", () => {
 
   it("pins the exact hosts notice bytes", async () => {
     const { room } = await setup();
-    const device = clientOf(room.fetch(upgradeRequest("device")));
+    const device = clientOf((await room.fetch(upgradeRequest("device"))));
     device.accept();
     expect(await nextMessage(device)).toBe(`{"from":"relay","body":{"t":"hosts","items":[]}}`);
     const seen = nextMessage(device);
-    room.fetch(upgradeRequest("host", { "x-relay-host-id": HOST_ID, "x-relay-label": "devbox" }));
+    (await room.fetch(upgradeRequest("host", { "x-relay-host-id": HOST_ID, "x-relay-label": "devbox" })));
     await room.alarm();
     expect(await seen).toBe(
       `{"from":"relay","body":{"t":"hosts","items":[{"host_id":"${HOST_ID}","label":"devbox"}]}}`,
@@ -906,21 +906,21 @@ describe("eviction", () => {
     });
 
     // The invites survived: the invited guest connects, a stranger 403s.
-    const invited = second.fetch(
+    const invited = (await second.fetch(
       upgradeRequest("guest", {
         "x-relay-login": "second",
         "x-relay-uid": String(GUEST_UID),
         "x-relay-invite-hash": inviteHash,
       }),
-    );
+    ));
     expect(invited.status).toBe(101);
-    const stranger = second.fetch(
+    const stranger = (await second.fetch(
       upgradeRequest("guest", {
         "x-relay-login": "stranger",
         "x-relay-uid": "999",
         "x-relay-invite-hash": inviteHash,
       }),
-    );
+    ));
     expect(stranger.status).toBe(403);
 
     // The pair quota survived too: the next attempt rate-limits.
@@ -1030,14 +1030,14 @@ describe("host sign-in expiry", () => {
 
   it("shows a rejected host as needs_login", async () => {
     const { room } = await setup();
-    const device = clientOf(room.fetch(upgradeRequest("device")));
+    const device = clientOf((await room.fetch(upgradeRequest("device"))));
     device.accept();
     expect(JSON.parse(await nextMessage(device))).toEqual({
       from: "relay",
       body: { t: "hosts", items: [] },
     });
     const pushed = nextMessage(device);
-    const recorded = room.fetch(new Request(rejectedUrl(HOST_ID, "devbox", 1700000000), { method: "POST" }));
+    const recorded = (await room.fetch(new Request(rejectedUrl(HOST_ID, "devbox", 1700000000), { method: "POST" })));
     expect(recorded.status).toBe(200);
     await room.alarm();
     expect(JSON.parse(await pushed)).toEqual({
@@ -1048,14 +1048,14 @@ describe("host sign-in expiry", () => {
 
   it("lists live hosts first, then expired hosts sorted by id", async () => {
     const { room } = await setup();
-    room.fetch(upgradeRequest("host", { "x-relay-host-id": OTHER_HOST_ID, "x-relay-label": "live" }));
-    expect(room.fetch(new Request(rejectedUrl(OTHER_HOST_ID, "live", 1700000001), { method: "POST" })).status).toBe(
+    (await room.fetch(upgradeRequest("host", { "x-relay-host-id": OTHER_HOST_ID, "x-relay-label": "live" })));
+    expect((await room.fetch(new Request(rejectedUrl(OTHER_HOST_ID, "live", 1700000001), { method: "POST" }))).status).toBe(
       200,
     );
-    expect(room.fetch(new Request(rejectedUrl(HOST_ID, "devbox", 1700000000), { method: "POST" })).status).toBe(
+    expect((await room.fetch(new Request(rejectedUrl(HOST_ID, "devbox", 1700000000), { method: "POST" }))).status).toBe(
       200,
     );
-    const device = clientOf(room.fetch(upgradeRequest("device")));
+    const device = clientOf((await room.fetch(upgradeRequest("device"))));
     device.accept();
     expect(JSON.parse(await nextMessage(device))).toEqual({
       from: "relay",
@@ -1074,10 +1074,10 @@ describe("host sign-in expiry", () => {
     const firstState = new FakeRoomState(shared);
     const first = new UserRoom(firstState);
     await first.ready;
-    const device = clientOf(first.fetch(upgradeRequest("device")));
+    const device = clientOf((await first.fetch(upgradeRequest("device"))));
     device.accept();
     await nextMessage(device);
-    expect(first.fetch(new Request(rejectedUrl(HOST_ID, "devbox", 1700000000), { method: "POST" })).status).toBe(
+    expect((await first.fetch(new Request(rejectedUrl(HOST_ID, "devbox", 1700000000), { method: "POST" }))).status).toBe(
       200,
     );
     await first.alarm();
@@ -1085,7 +1085,7 @@ describe("host sign-in expiry", () => {
       { host_id: HOST_ID, label: "devbox", state: "needs_login" },
     ]);
     const cleared = nextMessage(device);
-    first.fetch(upgradeRequest("host", { "x-relay-host-id": HOST_ID, "x-relay-label": "devbox" }));
+    (await first.fetch(upgradeRequest("host", { "x-relay-host-id": HOST_ID, "x-relay-label": "devbox" })));
     await first.alarm();
     const frame = JSON.parse(await cleared);
     expect(frame).toEqual({
@@ -1105,8 +1105,8 @@ describe("host sign-in expiry", () => {
     const firstState = new FakeRoomState(shared);
     const first = new UserRoom(firstState);
     await first.ready;
-    expect(first.fetch(new Request(seenUrl(HOST_ID, 456, "devbox"), { method: "POST" })).status).toBe(200);
-    expect(first.fetch(new Request(rejectedUrl(HOST_ID, "devbox", 1700000000), { method: "POST" })).status).toBe(
+    expect((await first.fetch(new Request(seenUrl(HOST_ID, 456, "devbox"), { method: "POST" }))).status).toBe(200);
+    expect((await first.fetch(new Request(rejectedUrl(HOST_ID, "devbox", 1700000000), { method: "POST" }))).status).toBe(
       200,
     );
     await firstState.drainWrites();
@@ -1114,10 +1114,10 @@ describe("host sign-in expiry", () => {
     await second.ready;
     expect(second.rejected).toEqual({ [HOST_ID]: { rejected_at: 1700000000, label: "devbox" } });
     expect(second.directory[HOST_ID]).toMatchObject({ uid: 456, label: "devbox" });
-    const lookup = second.fetch(new Request(`https://user-room/internal/host-lookup?host_id=${HOST_ID}`));
+    const lookup = (await second.fetch(new Request(`https://user-room/internal/host-lookup?host_id=${HOST_ID}`)));
     expect(lookup.status).toBe(200);
     expect(await lookup.json()).toEqual({ uid: 456, label: "devbox" });
-    const device = clientOf(second.fetch(upgradeRequest("device")));
+    const device = clientOf((await second.fetch(upgradeRequest("device"))));
     device.accept();
     expect(JSON.parse(await nextMessage(device))).toEqual({
       from: "relay",
@@ -1127,9 +1127,9 @@ describe("host sign-in expiry", () => {
 
   it("answers the directory lookup and 404s unknown hosts", async () => {
     const { room } = await setup();
-    expect(room.fetch(new Request(`https://user-room/internal/host-lookup?host_id=${HOST_ID}`)).status).toBe(404);
-    expect(room.fetch(new Request(seenUrl(HOST_ID, 456, "devbox"), { method: "POST" })).status).toBe(200);
-    const found = room.fetch(new Request(`https://user-room/internal/host-lookup?host_id=${HOST_ID}`));
+    expect((await room.fetch(new Request(`https://user-room/internal/host-lookup?host_id=${HOST_ID}`))).status).toBe(404);
+    expect((await room.fetch(new Request(seenUrl(HOST_ID, 456, "devbox"), { method: "POST" }))).status).toBe(200);
+    const found = (await room.fetch(new Request(`https://user-room/internal/host-lookup?host_id=${HOST_ID}`)));
     expect(found.status).toBe(200);
     expect(await found.json()).toEqual({ uid: 456, label: "devbox" });
   });
@@ -1143,40 +1143,34 @@ describe("host sign-in expiry", () => {
     const badHash = await sha256Hex("gho_junk");
 
     // Legacy row without token_hash never matches a bare 401 hash check.
-    expect(first.fetch(new Request(seenUrl(OTHER_HOST_ID, 456, "legacy"), { method: "POST" })).status).toBe(200);
-    const legacy = await first
-      .fetch(new Request(`https://user-room/internal/host-lookup?host_id=${OTHER_HOST_ID}&token_hash=${goodHash}`))
-      .json();
+    expect((await first.fetch(new Request(seenUrl(OTHER_HOST_ID, 456, "legacy"), { method: "POST" }))).status).toBe(200);
+    const legacy = await (await first.fetch(new Request(`https://user-room/internal/host-lookup?host_id=${OTHER_HOST_ID}&token_hash=${goodHash}`))).json();
     expect(legacy).toEqual({ uid: 456, label: "legacy", token_matched: false });
 
     // Malformed token_hash is rejected on both seen and lookup.
     expect(
-      first.fetch(new Request(`${seenUrl(HOST_ID, 456, "devbox")}&token_hash=not-a-hash`, { method: "POST" })).status,
+      (await first.fetch(new Request(`${seenUrl(HOST_ID, 456, "devbox")}&token_hash=not-a-hash`, { method: "POST" }))).status,
     ).toBe(400);
     expect(
-      first.fetch(new Request(`https://user-room/internal/host-lookup?host_id=${HOST_ID}&token_hash=not-a-hash`)).status,
+      (await first.fetch(new Request(`https://user-room/internal/host-lookup?host_id=${HOST_ID}&token_hash=not-a-hash`))).status,
     ).toBe(400);
 
     // Valid token_hash persists across eviction and never leaves the DO in lookup responses.
     expect(
-      first.fetch(new Request(`${seenUrl(HOST_ID, 456, "devbox")}&token_hash=${goodHash}`, { method: "POST" })).status,
+      (await first.fetch(new Request(`${seenUrl(HOST_ID, 456, "devbox")}&token_hash=${goodHash}`, { method: "POST" }))).status,
     ).toBe(200);
     await firstState.drainWrites();
     const second = new UserRoom(new FakeRoomState(shared));
     await second.ready;
 
-    const bare = await second.fetch(new Request(`https://user-room/internal/host-lookup?host_id=${HOST_ID}`)).json();
+    const bare = await (await second.fetch(new Request(`https://user-room/internal/host-lookup?host_id=${HOST_ID}`))).json();
     expect(bare).toEqual({ uid: 456, label: "devbox" });
 
-    const matched = await second
-      .fetch(new Request(`https://user-room/internal/host-lookup?host_id=${HOST_ID}&token_hash=${goodHash}`))
-      .json();
+    const matched = await (await second.fetch(new Request(`https://user-room/internal/host-lookup?host_id=${HOST_ID}&token_hash=${goodHash}`))).json();
     expect(matched).toEqual({ uid: 456, label: "devbox", token_matched: true });
     expect("token_hash" in matched).toBe(false);
 
-    const mismatched = await second
-      .fetch(new Request(`https://user-room/internal/host-lookup?host_id=${HOST_ID}&token_hash=${badHash}`))
-      .json();
+    const mismatched = await (await second.fetch(new Request(`https://user-room/internal/host-lookup?host_id=${HOST_ID}&token_hash=${badHash}`))).json();
     expect(mismatched).toEqual({ uid: 456, label: "devbox", token_matched: false });
     expect("token_hash" in mismatched).toBe(false);
   });
@@ -1199,7 +1193,7 @@ describe("host sign-in expiry", () => {
     const { room } = await setup();
     for (let index = 0; index < 21; index += 1) {
       const id = index.toString(16).padStart(16, "0");
-      const recorded = room.fetch(new Request(rejectedUrl(id, "h", 1700000000 + index), { method: "POST" }));
+      const recorded = (await room.fetch(new Request(rejectedUrl(id, "h", 1700000000 + index), { method: "POST" })));
       expect(recorded.status).toBe(200);
     }
     expect(Object.keys(room.rejected)).toHaveLength(20);
@@ -1238,7 +1232,7 @@ describe("POST /internal/notify", () => {
     const { state, room } = await setup();
     const device = attachFake(state, "device", { login: "octo", uid: 123 });
     const guest = attachFake(state, "guest", { login: "invited", uid: 333 });
-    const reply = room.fetch(notifyRequest(notifyFields()));
+    const reply = (await room.fetch(notifyRequest(notifyFields())));
     expect(reply.status).toBe(200);
     expect(await reply.json()).toEqual({ ok: true, delivered: 1 });
     expect(device.frames()).toEqual([
@@ -1258,7 +1252,7 @@ describe("POST /internal/notify", () => {
       { id: payload.id },
     ];
     for (const fields of bad) {
-      const reply = room.fetch(notifyRequest(fields));
+      const reply = (await room.fetch(notifyRequest(fields)));
       expect(reply.status).toBe(400);
       expect(await reply.json()).toEqual({ error: "bad_notify" });
     }

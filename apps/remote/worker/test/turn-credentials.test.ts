@@ -48,16 +48,16 @@ async function issue(
   params: Record<string, string> = {},
 ): Promise<void> {
   const query = new URLSearchParams({ ids: ids.join(","), exp: String(nowSec() + 3600), ...params });
-  const response = room.fetch(new Request(`https://user-room/internal/turn-issued?${query}`, { method: "POST" }));
+  const response = (await room.fetch(new Request(`https://user-room/internal/turn-issued?${query}`, { method: "POST" })));
   expect(response.status).toBe(200);
   await state.drainWrites();
 }
 
 /** A session's sign-out, as the Worker sends it to the caller's room. */
 async function logout(room: UserRoom, state: FakeRoomState, jti: string): Promise<Response> {
-  const response = room.fetch(
+  const response = (await room.fetch(
     new Request(`https://user-room/internal/session-logout?jti=${jti}`, { method: "POST" }),
-  );
+  ));
   await state.drainWrites();
   return response;
 }
@@ -222,7 +222,7 @@ describe("guest drop revokes the owner's credentials held by the guest", () => {
     const rooms: RoomNamespace = {
       idFromName: (name: string) => name,
       get: (id: unknown): RoomStub => ({
-        fetch: async (request: Request) => (id === "2" ? guest.room.fetch(request) : owner.room.fetch(request)),
+        fetch: async (request: Request) => (id === "2" ? (await guest.room.fetch(request)) : (await owner.room.fetch(request))),
       }),
     };
     const ownerWithRooms = new UserRoom(owner.state, { ...ENV, USER_ROOM: rooms });

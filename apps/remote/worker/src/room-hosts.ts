@@ -4,6 +4,8 @@
  * id's presence, and closing the socket holding an id. Pure over the socket
  * list, so the room passes what it already holds and keeps no extra state.
  */
+import type { HostItem } from "./protocol.js";
+import { needsLoginItems, type RejectedMap } from "./room-host-auth.js";
 import type { RoomSocket } from "./room.js";
 
 /** How many distinct host ids are currently attached. */
@@ -37,4 +39,19 @@ export function closeHost(sockets: RoomSocket[], hostId: string): void {
       socket.close(4000, "replaced");
     }
   }
+}
+
+/** Live hosts sorted by id, then offline rejections as `needs_login`. */
+export function hostItemsOf(sockets: RoomSocket[], rejected: RejectedMap): HostItem[] {
+  const items: HostItem[] = [];
+  const live = new Set<string>();
+  for (const socket of sockets) {
+    const attachment = socket.deserializeAttachment();
+    if (attachment?.role === "host" && attachment.host_id !== undefined) {
+      items.push({ host_id: attachment.host_id, label: attachment.label ?? "" });
+      live.add(attachment.host_id);
+    }
+  }
+  items.sort((left, right) => (left.host_id < right.host_id ? -1 : left.host_id > right.host_id ? 1 : 0));
+  return [...items, ...needsLoginItems(rejected, live)];
 }

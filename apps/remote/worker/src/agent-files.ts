@@ -8,6 +8,7 @@
  *   GET /.well-known/api-catalog                RFC 9727 linkset over the relay endpoints
  *   GET /.well-known/ai-catalog.json            ARD manifest: what an agent can use here
  *   GET /.well-known/agent-skills/index.json    the skills index (RFC v0.2.0)
+ *   GET /.well-known/oauth-protected-resource   RFC 9728 metadata for the /mcp gateway
  *   GET /.well-known/agent-skills/<name>/*      the skill files themselves
  *
  * `fetch()` in index.ts checks this module first, before the routes: the
@@ -40,6 +41,9 @@ const SKILLS_SCHEMA = "https://schemas.agentskills.io/discovery/0.2.0/schema.jso
 
 /** The relay origin, for absolute sitemap URLs and linkset hrefs. */
 const ORIGIN = "https://remote.univerlab.org";
+
+/** The scopes a bearer token for `/mcp` may carry. */
+const MCP_SCOPES = ["read", "orchestrate", "workspace-read", "workspace-write", "exec"];
 
 /** True when the request prefers markdown over the SPA shell. */
 export function wantsMarkdown(req: Request): boolean {
@@ -219,6 +223,21 @@ function aiCatalogBody(): string {
   );
 }
 
+/** RFC 9728 protected-resource metadata: where the MCP gateway lives and what it grants. */
+function protectedResourceBody(): string {
+  return (
+    JSON.stringify(
+      {
+        resource: `${ORIGIN}/mcp`,
+        scopes_supported: MCP_SCOPES,
+        bearer_methods_supported: ["header"],
+      },
+      null,
+      2,
+    ) + "\n"
+  );
+}
+
 /** The skills index: one entry per bundled skill, digests included. */
 function skillsIndexBody(): string {
   return (
@@ -285,6 +304,9 @@ export function handleAgentFiles(req: Request): Response | typeof NOT_AGENT_FILE
   }
   if (pathname === "/.well-known/api-catalog") {
     return fileResponse(apiCatalogBody(), "application/linkset+json", true);
+  }
+  if (pathname === "/.well-known/oauth-protected-resource") {
+    return fileResponse(protectedResourceBody(), "application/json; charset=utf-8", true);
   }
   if (pathname === "/.well-known/ai-catalog.json") {
     return fileResponse(aiCatalogBody(), "application/json", true);
