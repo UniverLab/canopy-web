@@ -546,9 +546,12 @@ A cloud AI connector (Claude, ChatGPT, Gemini) reaches a host's sessions
 through `POST /mcp` with a bearer token. It obtains one without the QR
 pairing: the connector registers itself (`POST /oauth/register`, RFC 7591),
 sends the user to `GET /oauth/authorize` with a PKCE S256 challenge, and
-the user signs in with GitHub and approves on a consent page that names the
-client and the scopes it asks for. The connector then exchanges the
-single-use code at `POST /oauth/token` for an access token (`cnpy_oa_…`, one hour) and a refresh token (`cnpy_rt_…`,
+the user approves on a consent page that names the client and the scopes it
+asks for. The user must already be signed in with GitHub on
+remote.univerlab.org; a request made without that session is refused with
+`401 login_required` and is not redirected to sign-in. The connector then
+exchanges the single-use code (valid two minutes) at `POST /oauth/token` for
+an access token (`cnpy_oa_…`, one hour) and a refresh token (`cnpy_rt_…`,
 30 days). Each refresh rotates the refresh token; presenting a spent one
 revokes the whole family. `POST /oauth/revoke` (RFC 7009) ends a grant at
 once. Discovery lives at `/.well-known/oauth-authorization-server` and
