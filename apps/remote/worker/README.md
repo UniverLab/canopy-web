@@ -117,9 +117,10 @@ unknown well-known probes and file paths no built asset holds answer `404`.
 Worker code (`run_worker_first`) — `/` rides with the Worker so the document
 carries the Link header and answers markdown when asked. The discovery files
 (`/llms.txt`, `/sitemap.xml`, the API catalogue, the ARD manifest, the Agent
-Skills index and the skills) are static documents the Worker embeds; there is
-no MCP card (canopy mcp is a local stdio server, and a card needs a remote
-URL). Responses built by the Worker get the security headers from
+Skills index and the skills, plus `/.well-known/oauth-protected-resource`, the
+RFC 9728 metadata for the `/mcp` gateway) are static documents the Worker
+embeds; there is no MCP card (canopy mcp is a local stdio server, and a card
+needs a remote URL). Responses built by the Worker get the security headers from
 `src/protocol.ts`; asset responses get the identical headers from the
 `_headers` file in `apps/remote/web/public/`, which the deploy workflow keeps
 in sync by running `npm run build:remote-web` before `wrangler deploy`.
