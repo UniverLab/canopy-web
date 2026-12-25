@@ -27,6 +27,7 @@ import { createFakeUploads } from "./fake-upload.js";
 import { GraphStore } from "./graph-store.js";
 import { MetricsStore } from "./metrics-store.js";
 import { PushController } from "./push.js";
+import { createFakePush } from "./fake-push-kinds.js";
 import { buildDirList } from "./dir-protocol.js";
 import {
   buildCatalog,
@@ -50,11 +51,6 @@ import "./styles.css";
 import "./keybar-clusters.css";
 
 const b64 = (text: string): string => b64encode(new TextEncoder().encode(text));
-
-// The fake host's VAPID application server key: a fixed 65-byte uncompressed
-// P-256 point, base64url without padding, like the real host answers.
-const PUSH_TEST_KEY =
-  "BGoXUi3xsUjsTytqLBDm4VoMS30LG5UXb62UwIk7fe-Rn7BKaP_Y1zuq8IRUT1ogSYxl638povo27DWGIq4BZwc";
 
 // The terminal's recorded writes are bytes, exactly as xterm receives them;
 // joining them before decoding keeps a character split across frames whole.
@@ -269,6 +265,7 @@ function main(): void {
   const guestGrant: string[] | null =
     fakeParams.get("screen") === "guest" ? (fakeParams.get("grant")?.split(",") ?? ["smoke"]) : null;
   const fakeNotifications = createFakeNotifications(deliver, guestGrant !== null);
+  const fakePush = createFakePush(deliver);
 
   const send = (data: string): boolean => {
     const frame = JSON.parse(data) as {
@@ -413,13 +410,8 @@ function main(): void {
       }
     } else if (deleter.handle(frame)) {
       // shelf_delete: ok plus the removed broadcast, or an error.
-    } else if (frame.t === "push_key" && typeof frame.req === "string") {
-      deliver({ t: "push_key", req: frame.req, key: PUSH_TEST_KEY });
-    } else if (
-      (frame.t === "push_subscribe" || frame.t === "push_unsubscribe") &&
-      typeof frame.req === "string"
-    ) {
-      deliver({ t: "ok", req: frame.req });
+    } else if (fakePush.handle(frame)) {
+      // push_key, push_subscribe, push_unsubscribe, push_prefs and push_prefs_set.
     } else if (fakeNotifications.handle(frame)) { // notifications_list and notifications_read
     } else if (typeof frame.req !== "string" || frame.req === "") {
       // Every request frame from here on carries a req: without one the

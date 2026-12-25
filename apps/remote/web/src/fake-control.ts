@@ -11,7 +11,8 @@ import type { GraphControlAction } from "./protocol.js";
 /**
  * The hello's feature list: the shelf always, the upload half unless
  * ?upload=off, graph_control unless ?controls=off, session_resume unless
- * ?resume=off and dir_list unless ?dirs=off greet like an older host —
+ * ?resume=off, dir_list unless ?dirs=off and push_kinds unless
+ * ?push_kinds=off greet like an older host —
  * each view or dialog then shows nothing of the missing feature.
  */
 export function fakeHelloFeatures(search: string): string[] {
@@ -23,6 +24,7 @@ export function fakeHelloFeatures(search: string): string[] {
     ...(params.get("resume") === "off" ? [] : ["session_resume"]),
     ...(params.get("dirs") === "off" ? [] : ["dir_list"]),
     ...(params.get("push") === "off" ? [] : ["push"]),
+    ...(params.get("push_kinds") === "off" ? [] : ["push_kinds"]),
     ...(params.get("notifications") === "off" ? [] : ["notifications"]),
   ];
 }

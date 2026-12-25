@@ -314,6 +314,16 @@ const SHELF_INLINE_BUDGET = 3_072;
  */
 const PUSH_BUDGET = 6_144;
 /**
+ * Allowance for the per-kind notification switches (the push_prefs and
+ * push_prefs_set frames, the switches under the Notifications row, their
+ * loading, failed and saving states, and the fake host's answers): measured
+ * +1 161 B gzip over the pre-change main (main 221 721 vs 220 560). Set to
+ * 1 280 B by the owner's decision: the switches ride the main bundle, and
+ * trimming further would remove UX. Added in the feature commit like
+ * PUSH_BUDGET.
+ */
+const PUSH_KINDS_BUDGET = 1_280;
+/**
  * Allowance for the home status/config section (the status card, its copy
  * wiring and its styles ride the main bundle). Added in the feature commit
  * like PUSH_BUDGET — the deterministic gate measures the true delta.
@@ -616,6 +626,7 @@ describe("the remote's bundle", () => {
         SIGNIN_BUTTON_BUDGET +
         SHELF_INLINE_BUDGET +
         PUSH_BUDGET +
+        PUSH_KINDS_BUDGET +
         HOST_STATUS_BUDGET +
         SHELF_UNION_BUDGET +
         HOME_STORY_BUDGET +

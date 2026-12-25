@@ -14,6 +14,9 @@ import {
   buildPushUnsubscribe,
   newReqId,
 } from "./protocol.js";
+import { PushKinds } from "./push-kinds.js";
+import type { KindsModel } from "./push-kinds.js";
+import type { PushPrefsReply } from "./push-protocol.js";
 
 /** One host's push scope: the id percent-encoded, so no id escapes it. */
 export function pushScope(hostId: string): string {
@@ -118,10 +121,14 @@ export class PushController {
   private readonly onChange: () => void;
   private readonly hosts = new Map<string, HostPush>();
   private readonly pending = new Map<string, Pending>();
+  /** The per-kind switches of the shown host. */
+  readonly kinds: PushKinds;
+  private kindsFeature = false;
 
   constructor(deps: PushControllerDeps) {
     this.send = deps.send;
     this.onChange = deps.onChange;
+    this.kinds = new PushKinds({ send: deps.send, onChange: deps.onChange });
   }
 
   private defaultSupported = false;
@@ -129,6 +136,7 @@ export class PushController {
   /** The host's hello: the row shows only for an owner with the feature. */
   handleHello(features: string[], isOwner: boolean): void {
     this.defaultSupported = isOwner && features.includes("push");
+    this.kindsFeature = features.includes("push_kinds");
     for (const host of this.hosts.values()) {
       host.supported = this.defaultSupported;
     }
@@ -147,6 +155,25 @@ export class PushController {
   /** Whether the row shows for this host at all. */
   supports(id: string): boolean {
     return this.host(id).supported;
+  }
+
+  /**
+   * The switches show only on a host with push on for this device and the
+   * host's push_kinds feature; then the shown host's choices are asked for.
+   */
+  kindsFor(id: string): KindsModel | null {
+    const row = this.host(id);
+    if (!this.kindsFeature || !row.supported || row.status !== "on") {
+      this.kinds.hide();
+      return null;
+    }
+    this.kinds.show(id);
+    return this.kinds.model();
+  }
+
+  /** A push_prefs answer: settles the switches' request, when ours. */
+  handlePrefs(reply: PushPrefsReply): void {
+    this.kinds.handlePrefs(reply);
   }
 
   /** The row's exact state: status text plus the note below it. */
@@ -178,6 +205,9 @@ export class PushController {
 
   /** An error: fails its request with the host's message, when ours. */
   handleError(req: string | null, message: string): boolean {
+    if (this.kinds.handleError(req)) {
+      return true;
+    }
     if (req === null) {
       return false;
     }

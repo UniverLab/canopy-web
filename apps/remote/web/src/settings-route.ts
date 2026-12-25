@@ -121,6 +121,7 @@ export class SettingsRoute {
       return;
     }
     this.active = false;
+    this.pushSection.leave();
     if (isSettingsUrl()) {
       globalThis.history.replaceState(null, "", location.pathname);
     }
@@ -132,6 +133,7 @@ export class SettingsRoute {
       return;
     }
     this.active = false;
+    this.pushSection.leave();
     if (globalThis.history.state?.canopySettings === true) {
       globalThis.history.back();
     } else {

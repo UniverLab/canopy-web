@@ -406,6 +406,17 @@ the app on the home screen, with the steps. When the browser blocked the
 permission the row says so and how to allow it. Guests see no gear and no
 row. Signing out removes every push subscription of the browser.
 
+With notifications on, a host that announces `push_kinds` also shows five
+switches under the row, one per kind: **Needs your approval**
+(`graph_approval`), **Graph blocked** (`graph_blocked`), **Graph failed**
+(`graph_failed`), **Graph finished** (`graph_completed`) and **File from an
+agent** (`file_received`). The page asks the host with `push_prefs{req}`,
+which answers `push_prefs{req, kinds}` with one boolean per kind; moving a
+switch sends `push_prefs_set{req, kinds}` with that kind alone, and the
+host's full `push_prefs` answer settles it. A failed load offers a retry; a
+failed save reverts the switch and says so. Kinds turned off still appear in
+the notification list.
+
 Until settings is opened once, and while notifications are off or blocked
 for the host, the gear carries a small mark. The sessions home
 itself starts with New session and the session list: it carries no

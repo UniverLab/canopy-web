@@ -10,6 +10,7 @@ import "./settings-layout.css";
 import { icon } from "./icons-dom.js";
 import { presenceText, REMOTE_APP_VERSION } from "./host-status.js";
 import type { HostPresence } from "./host-status.js";
+import { renderPushKinds } from "./push-kinds-view.js";
 import { renderPushRow } from "./push-view.js";
 import type { PushRowModel } from "./push-view.js";
 import { esc } from "./sheet.js";
@@ -29,7 +30,10 @@ export interface SettingsModel {
 }
 
 function pushHtml(push: PushRowModel | null): string {
-  return push === null ? "" : renderPushRow(push);
+  if (push === null) {
+    return "";
+  }
+  return renderPushRow(push) + (push.kinds ? renderPushKinds(push.kinds) : "");
 }
 
 function accountLine(login: string | null): string {
