@@ -222,7 +222,8 @@ describe("guest session list", () => {
   it("says what an empty grant means, and what connecting means", () => {
     const { root, view, store } = setup();
     view.showList();
-    expect(root.querySelector("p.empty")?.textContent).toBe("Connecting to the host…");
+    expect(root.querySelector('#offline-hive [role="status"]')?.textContent).toBe("Connecting to the host…");
+    expect(root.querySelector("p.empty")).toBeNull();
     store.replace([]);
     expect(root.querySelector("p.empty")?.textContent).toBe("No sessions shared with you.");
   });

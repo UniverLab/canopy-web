@@ -129,6 +129,8 @@ describe("createShell", () => {
     root = document.createElement("div");
     document.body.appendChild(root);
     store = new SessionStore();
+    // The first (empty) list has arrived, so the tabs stand, not the connecting stage.
+    store.replace([]);
     catalog = new CatalogStore();
     catalog.replace({
       clis: [

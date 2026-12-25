@@ -141,6 +141,19 @@ function dropLoadingHive(root: HTMLElement): void {
   loadingHives.delete(root);
 }
 
+/** The smallest height the loading slot keeps, however low it starts. */
+const MIN_LOADING_HEIGHT_PX = 192;
+
+/**
+ * Sizes the loading slot from its measured top down to the bottom of the
+ * visible screen, so the hive fills the height left under the heading.
+ */
+function fitToViewportBottom(slot: HTMLElement): void {
+  const top = slot.getBoundingClientRect().top;
+  const height = Math.max(MIN_LOADING_HEIGHT_PX, Math.floor(window.innerHeight - top));
+  slot.style.height = `${height}px`;
+}
+
 /** Paint the Graphs tab into `root`; no state, no timers, no network.
  * While `loaded` is false the list is still on its way, so the tactile
  * loading hive holds the stage (its quiet line reads "Loading graphs")
@@ -163,6 +176,7 @@ export function renderGraphsList(
   if (!loaded) {
     const slot = root.querySelector<HTMLElement>(".graphs-loading");
     if (slot) {
+      fitToViewportBottom(slot);
       loadingHives.set(
         root,
         mountHiveLoading(slot, { initialStatus: "Loading graphs", mode: "graphs" }),

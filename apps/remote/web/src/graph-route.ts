@@ -80,6 +80,13 @@ export interface GraphRouteHooks {
   listSessions: () => SessionItem[];
   /** Whether the host has answered `list` on this page yet. */
   sessionsLoaded: () => boolean;
+  /**
+   * True while no session list has arrived and none is shown: the connecting
+   * stage stands in for the tabs (shell-owned).
+   */
+  connecting?: () => boolean;
+  /** The stage's hive fades out and the tabs come in (shell-owned). */
+  leaveStage?: () => void;
   /** The latest owner notification per session; without it no row badges. */
   notifies?: () => ReadonlyMap<string, SessionNotify>;
   /** Open a session from the Sessions tab (shell-owned). */
@@ -128,6 +135,8 @@ export class GraphRoute {
   private controlError: string | null = null;
   /** The Files tab's upload tray, mounted with the page. */
   private filesUploads: UploadView | null = null;
+  /** The connecting stage stood in for the tabs at the last paint. */
+  private stageShown = false;
   // The tactile loading hive on the graph stage, while the watch reply's
   // drawing is still on its way. Its quiet line carries the watch state.
   private hive: HiveLoadingHandle | null = null;
@@ -262,6 +271,22 @@ export class GraphRoute {
     }
     this.disposeHomeSwipe?.();
     this.disposeHomeSwipe = null;
+    this.stageShown = this.hooks.connecting?.() === true;
+    if (this.stageShown) {
+      // No list yet: one hive takes the area below the header, no tabs.
+      this.root.innerHTML = `
+    ${this.hooks.header()}
+    <main class="sessions">
+      ${this.hooks.banner()}
+      ${flash === null ? "" : `<p class="flash-ok" role="status">${icon("check")}<span>${esc(flash)}</span></p>`}
+      ${this.hooks.expiredHtml?.() ?? ""}
+      <div id="offline-hive" class="home-stage"></div>
+    </main>
+    ${REMOTE_FOOTER}`;
+      this.hooks.wireBanner();
+      this.hooks.wireExpired?.();
+      return;
+    }
     this.root.innerHTML = `
     ${this.hooks.header()}
     <main class="sessions">
@@ -314,6 +339,15 @@ export class GraphRoute {
 
   /** Whichever home tab is up gets its list painted into its host. */
   paintHome(): void {
+    if (this.stageShown && this.hooks.connecting?.() !== true) {
+      // The first list arrived: the stage fades out and the tabs come in.
+      this.stageShown = false;
+      this.hooks.leaveStage?.();
+      return;
+    }
+    if (this.stageShown) {
+      return;
+    }
     const tab = this.effectiveTab();
     const slot = this.root.querySelector<HTMLElement>(`#${HOME_HOST_IDS[tab]}`);
     if (!slot) {

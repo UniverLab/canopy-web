@@ -382,6 +382,13 @@ const TAIL_PIN_BUDGET = 512;
  */
 const FILES_TAB_GUEST_BUDGET = 64;
 /**
+ * Allowance for the guest's connecting stage and empty-shelf hive (the guest
+ * home takes the same hive stage as the host home): measured +89 B gzip over
+ * the allowed guest total (8 256 → 8 345). Added in the feature commit like
+ * FILES_TAB_GUEST_BUDGET: the guest views import the shared stage code.
+ */
+const GUEST_HIVE_BUDGET = 128;
+/**
  * Allowance for the swipe tutorial (the first-run layer, its inline hand and
  * arrow, its gesture and the settings row that re-arms it). Measured: the main
  * bundle was 28 B gzip over the allowance before this line was added (213 346
@@ -441,6 +448,14 @@ const SHELF_CACHE_BUDGET = 1_024;
  * the main stylesheet and the viewer rides the main bundle.
  */
 const PHONE_CHROME_BUDGET = 330;
+/**
+ * Allowance for the living hive stage (the connecting home and the empty
+ * shelf reuse the hive, the seeding helper and the stage's paint and leave
+ * paths, plus the Graphs fit): measured +1 038 B gzip over the allowed
+ * total (main 221 598 vs 220 560), JS and CSS. Added in the feature commit
+ * like PHONE_CHROME_BUDGET: the hive's stage code rides the main bundle.
+ */
+const HIVE_STAGE_BUDGET = 1_536;
 /**
  * The lazy WebGL renderer chunk (@xterm/addon-webgl 0.19.0): measured
  * 30 504 B gzip of JS, plus the 1 024 B allowance. It is fetched after the
@@ -625,10 +640,11 @@ describe("the remote's bundle", () => {
         PDF_MAIN_BUDGET +
         NOTIFICATION_BUDGET +
         SHELF_CACHE_BUDGET +
-        PHONE_CHROME_BUDGET,
+        PHONE_CHROME_BUDGET +
+        HIVE_STAGE_BUDGET,
     );
     expect(guestJs, JSON.stringify(report)).toBeLessThanOrEqual(
-      GUEST_BUDGET + GUEST_INVITE_BUDGET + TAIL_PIN_BUDGET + FILES_TAB_GUEST_BUDGET,
+      GUEST_BUDGET + GUEST_INVITE_BUDGET + TAIL_PIN_BUDGET + FILES_TAB_GUEST_BUDGET + GUEST_HIVE_BUDGET,
     );
     expect(editorJs, JSON.stringify(report)).toBeLessThanOrEqual(EDITOR_BUDGET);
     expect(editorCss, JSON.stringify(report)).toBeLessThanOrEqual(EDITOR_CSS_BUDGET);

@@ -2050,10 +2050,6 @@ label > textarea {
 
 /* The Files sheet: a thumbnail grid, two columns on a phone and four
  * from 900 px. */
-.shelf-empty {
-  margin: 0.5rem 0;
-}
-
 .shelf-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2222,6 +2218,21 @@ label > textarea {
  * the same grid flat, in union order, where a tap attaches. */
 .shelf-sections {
   padding: 0.25rem 0 0.75rem;
+}
+
+/* The empty shelf's comb: it fills the grid's place, above the footer. */
+.shelf-hive {
+  position: relative;
+  height: max(320px, 50dvh);
+}
+
+.shelf-hive:empty {
+  display: none;
+}
+
+.shelf-hive > .hive-loading {
+  height: 100%;
+  min-height: 0;
 }
 
 .shelf-section-title {
@@ -3351,4 +3362,57 @@ main.sessions .swipe-pane[hidden] {
   flex: 1;
   min-height: 0;
   overflow: auto;
+}
+
+/* The loading hive takes the height left below the Graphs heading, down to
+ * the bottom of the screen; the pane never scrolls because of it. */
+#pane-graphs-list:has(> .graphs-loading),
+.graphs-list-body:has(> .graphs-loading) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.graphs-loading {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.graphs-loading > .hive-loading {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+}
+
+/* The home's connecting stage: with no list yet, the hive takes the area
+ * below the header and the footer starts below the fold. */
+main.sessions:has(> #offline-hive.home-stage) {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100dvh - var(--topbar-h, 4rem));
+  padding-bottom: 0;
+}
+
+main.sessions #offline-hive.home-stage {
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 auto;
+  margin: 0;
+  min-height: 320px;
+}
+
+/* A flex child, not a percentage of an auto-height stage: the hive fills the
+ * stage and never collapses to its empty canvases. */
+main.sessions #offline-hive.home-stage > .hive-loading {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 320px;
+}
+
+/* The home's Graphs section: the hive runs to the bottom of the viewport. */
+main.sessions .graphs-loading {
+  flex: none;
+  min-height: 12rem;
 }

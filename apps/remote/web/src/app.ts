@@ -18,7 +18,7 @@ import { mountMorphSlot, type RemoteIconName, type MorphSlot } from "./icons-dom
 import { InstallControl } from "./install-control.js";
 import { MetricsRoute } from "./metrics-route.js";
 import { NewDialog } from "./new-dialog.js";
-import { OfflineHome } from "./offline-home.js";
+import { OfflineHome, sessionListAwaited } from "./offline-home.js";
 import { QuickPromptsSheet } from "./quick-prompts.js";
 import { SessionMenu } from "./session-menu.js";
 import { SessionGraphsPane, type SessionGraphsPaneCallbacks } from "./session-graphs-pane.js";
@@ -55,7 +55,8 @@ export function createShell(
   if (typeof navigator !== "undefined" && navigator.serviceWorker?.register) {
     navigator.serviceWorker.register("/offline-sw.js", { scope: "/" }).catch(() => {});
   }
-  const offlineHome = new OfflineHome();
+  const awaitingList = sessionListAwaited(store);
+  const offlineHome = new OfflineHome({ isConnecting: awaitingList });
   offlineHome.attach(root);
   let route: Route = "signin";
   let login: string | null = null;
@@ -375,6 +376,11 @@ export function createShell(
     },
     {
       listSessions: () => store.list(), sessionsLoaded: () => store.loaded(),
+      connecting: awaitingList,
+      leaveStage: () => {
+        offlineHome.release();
+        render();
+      },
       notifies: () => store.notifies,
       openSession: (id) => callbacks.onOpenSession(id),
       newSession: () => openNew(),

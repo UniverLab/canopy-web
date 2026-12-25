@@ -8,6 +8,8 @@
 // bundle's chunk. No pairing, no picker, no hub-level control of any kind.
 
 import { armSessionHint } from "./auth.js";
+import { mountHiveLoading, type HiveLoadingHandle } from "./hive-loading.js";
+import { CONNECTING_STATUS } from "./offline-home.js";
 import { formatInvite, inviteFormError, parseInvite } from "./guest-invite.js";
 import { renderTopbar, wireAccount } from "./chrome.js";
 import { rememberGuestReturn } from "./entry-path.js";
@@ -145,7 +147,30 @@ export function createGuestView(
     });
   }
 
+  // The comb shown while no session list has arrived: one stage below the
+  // header, dissolved in place when the first list comes.
+  let stageHive: HiveLoadingHandle | null = null;
+
+  function dropStageHive(): void {
+    stageHive?.dissolve();
+    stageHive = null;
+  }
+
+  function awaitingFirstList(): boolean {
+    return !store.loaded() && store.list().length === 0;
+  }
+
+  function paintStage(): void {
+    root.innerHTML = `${header()}<main class="sessions"><div id="offline-hive" class="home-stage"></div></main>${REMOTE_FOOTER}`;
+    wireChrome();
+    const stage = root.querySelector<HTMLElement>("#offline-hive");
+    if (stage) {
+      stageHive = mountHiveLoading(stage, { initialStatus: CONNECTING_STATUS, mode: "connecting" });
+    }
+  }
+
   function teardownSessionWidgets(): void {
+    dropStageHive();
     keyboardDispose?.();
     keyboardDispose = null;
     dropFocusDispose?.();
@@ -292,7 +317,15 @@ export function createGuestView(
   function paintList(): void {
     route = "list";
     document.title = remoteTitle("Sessions");
+    // Already staged and still waiting: keep the same comb moving.
+    if (awaitingFirstList() && root.querySelector("#offline-hive") !== null) {
+      return;
+    }
     teardownSessionWidgets();
+    if (awaitingFirstList()) {
+      paintStage();
+      return;
+    }
     const banner =
       listNotice === null
         ? ""

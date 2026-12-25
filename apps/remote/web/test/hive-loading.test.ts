@@ -31,7 +31,7 @@ function stubSprites(): SpriteStore {
 }
 
 function stubCtx(log: string[]): HiveFrameCtx {
-  return {
+  const ctx: HiveFrameCtx = {
     globalAlpha: 1,
     globalCompositeOperation: "source-over",
     fillStyle: "",
@@ -45,9 +45,14 @@ function stubCtx(log: string[]): HiveFrameCtx {
       log.push("fillRect");
     },
     drawImage: (image) => {
-      log.push(`drawImage:${(image as { sprite?: number }).sprite ?? "?"}`);
+      const sprite = (image as { sprite?: number }).sprite;
+      log.push(`drawImage:${sprite ?? "?"}`);
+      if (sprite !== undefined) {
+        log.push(`alpha:${ctx.globalAlpha}`);
+      }
     },
   };
+  return ctx;
 }
 
 const STAGE_BOX = {
@@ -68,20 +73,22 @@ function mountTest(
   mode: HiveLoadingMode = "connecting",
   initialStatus = "Attaching…",
   locate: (x: number, y: number) => number = () => 0,
+  geometry: { box: DOMRect; comb: boolean } = { box: STAGE_BOX, comb: false },
 ): HiveLoadingHandle {
-  host.getBoundingClientRect = () => STAGE_BOX;
+  host.getBoundingClientRect = () => geometry.box;
   const handle = mountHiveLoading(host, {
     initialStatus,
     mode,
     cells: CELLS,
     mapSize: { w: 7, h: 1 },
     locate,
+    comb: geometry.comb ? { source: {}, width: 7, height: 1 } : undefined,
     createContext: () => stubCtx(log),
     sprites: stubSprites(),
     pulseSprites: stubSprites(),
   });
   for (const el of host.querySelectorAll(".hive-canvases")) {
-    (el as HTMLElement).getBoundingClientRect = () => STAGE_BOX;
+    (el as HTMLElement).getBoundingClientRect = () => geometry.box;
   }
   return handle;
 }
@@ -225,6 +232,29 @@ describe("mountHiveLoading", () => {
     expect(log.length).toBe(frozen);
   });
 
+  it("the first frame already shows lit and fading cells", () => {
+    // A fixed random source keeps the primed comb the same on every run.
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
+    const log: string[] = [];
+    // A 60 px stage puts all seven cells in view; the comb lets the layout find them.
+    const box = { ...STAGE_BOX, height: 60, bottom: 60 } as unknown as DOMRect;
+    const handle = mountTest(host, log, "connecting", "Attaching…", undefined, {
+      box,
+      comb: true,
+    });
+    // Step frame by frame until the first paint lands.
+    for (let tick = 0; tick < 200 && !log.some((line) => line.startsWith("alpha:")); tick++) {
+      vi.advanceTimersByTime(16);
+    }
+    const alphas = log
+      .filter((line) => line.startsWith("alpha:"))
+      .map((line) => Number(line.slice("alpha:".length)));
+    // Lit cells paint near full strength (0.55); a cell that just died still paints, fainter.
+    expect(alphas.some((a) => a >= 0.5)).toBe(true);
+    expect(alphas.some((a) => a > 0.01 && a < 0.5)).toBe(true);
+    handle.destroy();
+  });
+
   it("renders the reduced-motion still and fades one cell on tap", () => {
     const log: string[] = [];
     host.getBoundingClientRect = () => STAGE_BOX;
@@ -242,9 +272,11 @@ describe("mountHiveLoading", () => {
     for (const el of host.querySelectorAll(".hive-canvases")) {
       (el as HTMLElement).getBoundingClientRect = () => STAGE_BOX;
     }
-    // No continuous stepping: mounting the still draws nothing.
+    // The scatter is painted once on mount, then the still never animates.
+    expect(log.length).toBeGreaterThan(0);
+    const scattered = log.length;
     vi.advanceTimersByTime(1000);
-    expect(log).toHaveLength(0);
+    expect(log.length).toBe(scattered);
     tap(host);
     vi.advanceTimersByTime(600);
     const faded = log.length;
@@ -253,6 +285,47 @@ describe("mountHiveLoading", () => {
     vi.advanceTimersByTime(3000);
     expect(log.length).toBe(faded);
     handle.destroy();
+  });
+
+  it("with reduced motion repaints the still scatter after every layout", () => {
+    const log: string[] = [];
+    let resized: (() => void) | null = null;
+    const original = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class {
+      constructor(cb: () => void) {
+        resized = cb;
+      }
+      observe(): void {}
+      disconnect(): void {}
+      unobserve(): void {}
+    } as unknown as typeof ResizeObserver;
+    try {
+      host.getBoundingClientRect = () => STAGE_BOX;
+      const handle = mountHiveLoading(host, {
+        initialStatus: "Attaching…",
+        mode: "connecting",
+        reduced: true,
+        cells: CELLS,
+        mapSize: { w: 7, h: 1 },
+        // The comb is injected, so the layout places the buffers (the path a real comb takes).
+        comb: { source: {}, width: 7, height: 1 },
+        locate: () => 0,
+        createContext: () => stubCtx(log),
+        sprites: stubSprites(),
+        pulseSprites: stubSprites(),
+      });
+      for (const el of host.querySelectorAll(".hive-canvases")) {
+        (el as HTMLElement).getBoundingClientRect = () => STAGE_BOX;
+      }
+      expect(resized).not.toBeNull();
+      const before = log.length;
+      (resized as unknown as () => void)();
+      // A layout pass redraws the lit scatter, so the comb is not left blank.
+      expect(drawnSprites(log.slice(before))).not.toHaveLength(0);
+      handle.destroy();
+    } finally {
+      globalThis.ResizeObserver = original;
+    }
   });
 
   it("mounts the container and status with no canvas, and never throws on taps", () => {
@@ -342,5 +415,71 @@ describe("mountHiveLoading download mode", () => {
     vi.advanceTimersByTime(2000);
     expect(log.length).toBe(painted);
     handle.destroy();
+  });
+});
+
+/** A side x side grid of unit cells, each touching its orthogonal neighbours. */
+function gridCells(side: number): Array<CanopyCell | null> {
+  const cells: Array<CanopyCell | null> = [];
+  for (let y = 0; y < side; y++) {
+    for (let x = 0; x < side; x++) {
+      const n: number[] = [];
+      if (x > 0) n.push(y * side + x - 1);
+      if (x < side - 1) n.push(y * side + x + 1);
+      if (y > 0) n.push((y - 1) * side + x);
+      if (y < side - 1) n.push((y + 1) * side + x);
+      cells.push({ x, y, w: 1, h: 1, n });
+    }
+  }
+  return cells;
+}
+
+describe("mountHiveLoading keeps the comb moving", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("never goes blank on a wait that runs for half a minute", () => {
+    const side = 20;
+    const cells = gridCells(side);
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const box = { ...STAGE_BOX, width: 200, height: 200, right: 200, bottom: 200 } as unknown as DOMRect;
+    host.getBoundingClientRect = () => box;
+    const log: string[] = [];
+    const sprites = createSpriteStore(cells.length, (n) => ({ sprite: n }) as unknown as CanvasImageSource);
+    const handle = mountHiveLoading(host, {
+      initialStatus: "Attaching…",
+      mode: "connecting",
+      cells,
+      mapSize: { w: side, h: side },
+      comb: { source: {}, width: side, height: side },
+      createContext: () => stubCtx(log),
+      sprites,
+      pulseSprites: stubSprites(),
+    });
+    for (const el of host.querySelectorAll(".hive-canvases")) {
+      (el as HTMLElement).getBoundingClientRect = () => box;
+    }
+    // Two seconds of warm-up, then thirty more seconds of waiting. A paint
+    // that draws a cell sprite is "alive"; the comb must still be alive in
+    // the last second, not only at the start.
+    vi.advanceTimersByTime(2000);
+    let lastAlive = -Infinity;
+    for (let t = 0; t < 30000; t += 16) {
+      const before = log.length;
+      vi.advanceTimersByTime(16);
+      const lines = log.slice(before);
+      if (lines.some((line) => /^drawImage:\d+$/.test(line))) {
+        lastAlive = t;
+      }
+    }
+    expect(lastAlive).toBeGreaterThanOrEqual(29000);
+    handle.destroy();
+    host.remove();
   });
 });
