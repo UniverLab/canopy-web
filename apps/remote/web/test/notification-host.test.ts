@@ -20,10 +20,10 @@ describe("simulated host notifications", () => {
 
   it("marks one row read and answers ok then notifications_state", () => {
     const { api, sent } = fake();
-    api.handle({ t: "notifications_read", req: "r2", id: "n1" });
+    api.handle({ t: "notifications_read", req: "r2", id: 1 });
     expect(sent.slice(-2)).toEqual([
       { t: "ok", req: "r2" },
-      { t: "notifications_state", ids: ["n1"], all: false, unread: 0 },
+      { t: "notifications_state", ids: [1], all: false, unread: 0 },
     ]);
   });
 
@@ -35,8 +35,8 @@ describe("simulated host notifications", () => {
 
   it("raises a notification frame with the unread count", () => {
     const { api, sent } = fake();
-    api.raise({ id: "n9", file_id: "f9" });
-    expect(sent.at(-1)).toMatchObject({ t: "notification", unread: 2, item: { id: "n9", file_id: "f9" } });
+    api.raise({ id: 9, file_id: "f9" });
+    expect(sent.at(-1)).toMatchObject({ t: "notification", unread: 2, item: { id: 9, file_id: "f9" } });
   });
 
   it("refuses a guest's notification requests with an error", () => {

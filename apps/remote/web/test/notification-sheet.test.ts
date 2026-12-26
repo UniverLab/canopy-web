@@ -60,7 +60,7 @@ describe("notification sheet clicks", () => {
 
   it("Mark all as read sends the all frame", () => {
     const t = setup();
-    t.store.setPage({ req: "r1", items: [item("a", false), item("b", false)], unread: 2, more: false });
+    t.store.setPage({ req: "r1", items: [item("1", false), item("2", false)], unread: 2, more: false });
     t.sent.length = 0;
     t.q<HTMLButtonElement>("#notif-read-all")?.click();
     expect(t.sent).toEqual([JSON.stringify({ t: "notifications_read", req: "r2", all: true })]);
@@ -69,25 +69,25 @@ describe("notification sheet clicks", () => {
 
   it("Mark all as read is disabled when nothing is unread", () => {
     const t = setup();
-    t.store.setPage({ req: "r1", items: [item("a", true)], unread: 0, more: false });
+    t.store.setPage({ req: "r1", items: [item("1", true)], unread: 0, more: false });
     expect(t.q<HTMLButtonElement>("#notif-read-all")?.disabled).toBe(true);
     t.sheet.close();
   });
 
   it("the load-more control asks the next page with the last id received", () => {
     const t = setup();
-    t.store.setPage({ req: "r1", items: [item("a", true), item("b", true)], unread: 0, more: true });
+    t.store.setPage({ req: "r1", items: [item("1", true), item("2", true)], unread: 0, more: true });
     t.sent.length = 0;
     t.q<HTMLButtonElement>("#notif-more")?.click();
-    expect(t.sent).toEqual([JSON.stringify({ t: "notifications_list", req: "r2", before: "b" })]);
+    expect(t.sent).toEqual([JSON.stringify({ t: "notifications_list", req: "r2", before: 2 })]);
     t.sheet.close();
   });
 
   it("a row whose target is gone says so and stays open", () => {
     const t = setup(() => false);
-    t.store.setPage({ req: "r1", items: [item("a", false)], unread: 1, more: false });
+    t.store.setPage({ req: "r1", items: [item("1", false)], unread: 1, more: false });
     t.sent.length = 0;
-    t.q<HTMLButtonElement>('[data-notif-id="a"]')?.click();
+    t.q<HTMLButtonElement>('[data-notif-id="1"]')?.click();
     expect(t.sent[0]).toContain('"t":"notifications_read"');
     expect(t.sheet.isOpen).toBe(true);
     expect(t.parent.textContent).toContain(GONE_MESSAGE);
@@ -96,8 +96,8 @@ describe("notification sheet clicks", () => {
 
   it("a row whose target opens closes the sheet", () => {
     const t = setup(() => true);
-    t.store.setPage({ req: "r1", items: [item("a", true)], unread: 0, more: false });
-    t.q<HTMLButtonElement>('[data-notif-id="a"]')?.click();
+    t.store.setPage({ req: "r1", items: [item("1", true)], unread: 0, more: false });
+    t.q<HTMLButtonElement>('[data-notif-id="1"]')?.click();
     expect(t.sheet.isOpen).toBe(false);
   });
 });
