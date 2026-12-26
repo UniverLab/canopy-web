@@ -112,6 +112,21 @@ describe("session dictation", () => {
     expect(visible(h.root, "#term-dictate-bar")).toBe(false);
   });
 
+  it("the bar's Stop ends the recording and sends it as a type the host accepts", async () => {
+    const h = harness();
+    expect(visible(h.root, "#term-dictate-stop")).toBe(false);
+    h.dictation.tap();
+    await settle(() => h.dictation.recording);
+    expect(visible(h.root, "#term-dictate-stop")).toBe(true);
+    h.root.querySelector<HTMLButtonElement>("#term-dictate-stop")?.click();
+    await settle(() => h.send.mock.calls.length > 0);
+    expect(h.dictation.recording).toBe(false);
+    expect(h.send).toHaveBeenCalledTimes(1);
+    expect(h.send.mock.calls[0]?.[1]).toBe("audio/webm");
+    expect(visible(h.root, "#term-dictate-stop")).toBe(false);
+    expect(text(h.root, "#term-dictate-status")).toBe("Transcribing…");
+  });
+
   it("cancel while transcribing tells the host and inserts nothing", async () => {
     const h = harness();
     const req = await recordAndSend(h);

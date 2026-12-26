@@ -1194,6 +1194,11 @@ label > textarea {
   padding-inline: 0.75rem;
 }
 
+#term-dictate-stop {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
 .term-dictate button[hidden] {
   display: none;
 }
