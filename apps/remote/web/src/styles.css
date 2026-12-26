@@ -1194,9 +1194,12 @@ label > textarea {
   padding-inline: 0.75rem;
 }
 
+/* Stop is the way out of a recording: solid white, as the terminal stage
+ * carries no teal call to action. */
 #term-dictate-stop {
-  background: var(--accent);
-  color: var(--accent-ink);
+  background: #fff;
+  border-color: #fff;
+  color: #000;
 }
 
 .term-dictate button[hidden] {
