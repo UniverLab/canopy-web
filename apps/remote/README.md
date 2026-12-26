@@ -366,9 +366,10 @@ screen and the page is visible: asked again 10 seconds after each reply,
 and when the tab opens, the page returns or the connection comes back.
 A small dot in the heading shows the sync: pulsing while a request is in
 progress, and the warning colour after a request that got no reply in 15
-seconds, until the next good reply. The dot is not a button, and there
-is no reload. Running graphs sort first, the rest by name; a row moves as
-its status changes.
+seconds, until the next good reply. With reduced motion the dot changes
+colour without pulsing. The dot is not a button, and there is no reload.
+Running graphs sort first, the rest by name; a row moves as its status
+changes.
 
 Tapping a row opens the graph: the same plate the catalogue draws, with
 the running node lit, the passed and failed nodes badged, and the queue
