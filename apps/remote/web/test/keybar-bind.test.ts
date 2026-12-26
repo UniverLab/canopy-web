@@ -105,6 +105,14 @@ describe("bindKeyBar", () => {
     expect(latches.hasLatch).toBe(false);
   });
 
+  it("starts a new line for Shift then Enter, and the next Enter submits", () => {
+    button("shift").click();
+    button("enter").click();
+    button("enter").click();
+    expect(sent).toEqual(["\x1b\r", "\r"]);
+    expect(latches.hasLatch).toBe(false);
+  });
+
   it("sends nothing from a read-only view, and arms no latch", () => {
     admit = false;
     button("ctrl").click();

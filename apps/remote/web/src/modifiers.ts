@@ -79,8 +79,14 @@ function homeEndBytes(id: string, mods: ModifierState, appCursor: boolean): Uint
   return new Uint8Array([0x1b, 0x5b, 0x31, 0x3b, xtermModifier(mods), fin]);
 }
 
-// The bar key with the latch applied. Esc and Enter are unaffected by the
-// modifiers; Tab with Shift is back-tab; Backspace sends DEL, or BS with
+// Enter with a latch: ESC CR, the bytes canopy's own terminal sends for a
+// modified Enter, so an agent starts a new line instead of submitting.
+function enterBytes(mods: ModifierState): Uint8Array {
+  return mods.ctrl || mods.shift ? new Uint8Array([0x1b, 0x0d]) : new Uint8Array([0x0d]);
+}
+
+// The bar key with the latch applied. Esc is unaffected by the modifiers;
+// Enter with either latch starts a new line; Tab with Shift is back-tab; Backspace sends DEL, or BS with
 // Ctrl latched (Shift is ignored); arrows carry the xterm modifier.
 // Modifier keys themselves have no bytes (the shell toggles the latch).
 // `appCursor` is the session's DECCKM state; it only changes plain Home/End.
@@ -101,7 +107,7 @@ export function keyBytesWithModifiers(
     return new Uint8Array([0x1b]);
   }
   if (id === "enter") {
-    return new Uint8Array([0x0d]);
+    return enterBytes(mods);
   }
   if (id === "backspace") {
     return mods.ctrl ? new Uint8Array([0x08]) : new Uint8Array([0x7f]);
@@ -144,9 +150,13 @@ export function isTerminalReport(text: string): boolean {
 // so an autocapitalized letter still works) and "[" into ESC; anything
 // else goes out unchanged. With Shift latched and Ctrl not, a single
 // lowercase letter goes out uppercase — the phone keyboard knows nothing
-// of our latch. Ctrl keeps precedence. The caller releases the latch
+// of our latch. Its Enter with either latch starts a new line, as the
+// bar's does. Ctrl keeps precedence. The caller releases the latch
 // after any input, modified or not.
 export function textBytesWithModifiers(text: string, mods: ModifierState): Uint8Array {
+  if (text === "\r") {
+    return enterBytes(mods);
+  }
   if (mods.ctrl && text.length === 1) {
     const ch = text[0] as string;
     if (ch === "[") {
