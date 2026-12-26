@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // The simulated host's notification centre: the kept list, paged 50 at a
 // time newest first, and the read frames. A guest is refused by the fake
-// as the real host refuses it, by the identity of the connection.
+// as the real host refuses it, by the identity of the connection. Rows
+// carry the host's own wire types: integer ids and RFC 3339 times.
 
 import { NotificationCentre } from "./notification-centre.js";
 import { FileOpen, openNotificationItem } from "./notification-open.js";
@@ -12,15 +13,15 @@ import type { ShelfController } from "./shelf-controller.js";
 const PAGE = 50;
 
 interface FakeNotification {
-  id: string;
+  id: number;
   kind: "file_received" | "graph_completed";
   title: string;
   body: string;
   graph_id: string | null;
   session_id: string | null;
   file_id: string | null;
-  created_at: number;
-  read_at: number | null;
+  created_at: string;
+  read_at: string | null;
 }
 
 export interface FakeNotifications {
@@ -33,14 +34,14 @@ export interface FakeNotifications {
 function seedItems(now: number): FakeNotification[] {
   return [
     {
-      id: "n1",
+      id: 1,
       kind: "file_received",
       title: "File received",
       body: "demo sent image.png",
       graph_id: null,
       session_id: "smoke",
       file_id: "f1",
-      created_at: now - 60_000,
+      created_at: new Date(now - 60_000).toISOString(),
       read_at: null,
     },
   ];
@@ -51,16 +52,16 @@ export function createFakeNotifications(deliver: (frame: unknown) => void, guest
   const unread = (): number => items.filter((item) => item.read_at === null).length;
 
   function list(req: string, before: unknown): void {
-    const sorted = [...items].sort((a, b) => b.created_at - a.created_at || (a.id < b.id ? 1 : -1));
-    const from = typeof before === "string" ? sorted.findIndex((item) => item.id === before) + 1 : 0;
+    const sorted = [...items].sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id - a.id);
+    const from = typeof before === "number" ? sorted.findIndex((item) => item.id === before) + 1 : 0;
     const page = sorted.slice(from, from + PAGE);
     deliver({ t: "notifications", req, items: page, unread: unread(), more: from + PAGE < sorted.length });
   }
 
   function markRead(req: string, frame: Record<string, unknown>): void {
-    const at = Date.now();
+    const at = new Date().toISOString();
     const ids = frame.all === true ? null : [frame.id];
-    const changed: string[] = [];
+    const changed: number[] = [];
     for (const item of items) {
       if (item.read_at === null && (ids === null || ids.includes(item.id))) {
         item.read_at = at;
@@ -76,14 +77,14 @@ export function createFakeNotifications(deliver: (frame: unknown) => void, guest
   return {
     raise(patch) {
       const item: FakeNotification = {
-        id: `n${items.length + 1}`,
+        id: items.length + 1,
         kind: "file_received",
         title: "File received",
         body: "",
         graph_id: null,
         session_id: "smoke",
         file_id: null,
-        created_at: Date.now(),
+        created_at: new Date().toISOString(),
         read_at: null,
         ...patch,
       };
