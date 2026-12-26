@@ -105,6 +105,8 @@ function keyByIdOrThrow(id: string): KeyDef {
 /** One arrow key: its tap, repeat and slide go to `onArrow`. */
 function arrowButton(def: KeyDef, onArrow: ArrowSend, disposers: Array<() => void>): HTMLElement {
   const button = keyButton(def, null);
+  // The slide belongs to the key: the panes under it must not follow.
+  button.dataset.noswipe = "";
   disposers.push(attachArrowGesture(button, def.id as ArrowDir, onArrow));
   return button;
 }

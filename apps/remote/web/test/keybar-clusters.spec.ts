@@ -144,3 +144,38 @@ test("a watch-only guest sees no key bar", async ({ page }) => {
   await expect(page.locator("#keybar")).toBeHidden();
   await expect(page.locator("#keybar[hidden]")).toHaveCount(1);
 });
+
+test.describe("sliding an arrow key", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  for (const [key, step] of [
+    ["left", -10],
+    ["right", -10],
+    ["right", 10],
+  ] as const) {
+    test(`keeps the session pane when ${key} slides by ${step * 8}px`, async ({ page }) => {
+      await page.goto("/fake.html");
+      await page.locator('[data-session="smoke"]').tap();
+      await page.locator("#swipe-tutorial").tap();
+      await expect(page.locator("#swipe-tutorial")).toHaveCount(0);
+      const box = await page.locator(`#keybar [data-key="${key}"]`).boundingBox();
+      if (!box) {
+        throw new Error(`no ${key} key`);
+      }
+      const x = box.x + box.width / 2;
+      const y = box.y + box.height / 2;
+      const cdp = await page.context().newCDPSession(page);
+      const touch = (type: "touchStart" | "touchMove" | "touchEnd", points: { x: number; y: number }[]) =>
+        cdp.send("Input.dispatchTouchEvent", { type, touchPoints: points });
+      await touch("touchStart", [{ x, y }]);
+      for (let i = 1; i <= 8; i++) {
+        await touch("touchMove", [{ x: x + i * step, y }]);
+      }
+      await touch("touchEnd", []);
+      // Longer than the pane transition: a swipe would have landed by now.
+      await page.waitForTimeout(600);
+      await expect(page.locator("#keybar")).toBeVisible();
+      await expect(page.locator("#keybar")).toBeInViewport();
+    });
+  }
+});
