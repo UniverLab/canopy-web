@@ -13,6 +13,7 @@ import { ShelfController } from "../src/shelf-controller.js";
 import { SHELF_VIEW_KEY, ShelfSheet } from "../src/shelf.js";
 import { HOME_TAB_KEY } from "../src/graph-route.js";
 import { SessionStore, renderSessions } from "../src/sessions.js";
+import { WAIT_MS, ViewerDownload } from "../src/shelf-viewer-download.js";
 
 const CALLBACKS: ShellCallbacks = {
   onPair: () => {},
@@ -99,6 +100,9 @@ interface ShellHarness {
   sent: string[];
 }
 
+/** Every viewer a test opens: each is closed in afterEach, before the body empties. */
+const owned: { close(): void }[] = [];
+
 function shellHarness(lruBytes?: number): ShellHarness {
   const root = document.createElement("div");
   document.body.appendChild(root);
@@ -112,11 +116,15 @@ function shellHarness(lruBytes?: number): ShellHarness {
     sessions,
     lruBytes,
   });
+  owned.push(shelf);
   const shell = createShell(root, sessions, CALLBACKS, { shelf });
   return { root, sessions, shelf, shell, sent };
 }
 
 afterEach(() => {
+  for (const item of owned.splice(0)) {
+    item.close();
+  }
   document.body.innerHTML = "";
 });
 
@@ -1212,6 +1220,7 @@ describe("shelf delete", () => {
       onDelete: null,
       onClosed: () => {},
     });
+    owned.push(sheet);
     sheet.open(root);
     expect(root.querySelectorAll(".shelf-cell")).toHaveLength(1);
     expect(root.querySelector(".shelf-delete")).toBeNull();
@@ -1415,5 +1424,54 @@ describe("shelf delete", () => {
     // And deleting again works: the old pending never blocks the new one.
     cellCross(root, "f2")?.click();
     expect(deleteReqs(sent)).toHaveLength(3);
+  });
+});
+
+describe("viewer download wait", () => {
+  function withFakeTimers(body: () => void): void {
+    vi.useFakeTimers();
+    try {
+      body();
+    } finally {
+      vi.useRealTimers();
+    }
+  }
+
+  function openDownload(): ShellHarness {
+    const harness = shellHarness();
+    harness.shelf.handleHello(["shelf"]);
+    harness.shelf.open(harness.root);
+    harness.shelf.handleList({ req: null, id: "s1", items: [shelfItem({ file_id: "f1", size: 1000 })] });
+    harness.root.querySelector<HTMLButtonElement>(".shelf-cell")?.click();
+    return harness;
+  }
+
+  it("leaves nothing pending when the viewer closes before the wait ends", () => {
+    withFakeTimers(() => {
+      const { shelf } = openDownload();
+      shelf.close();
+      expect(() => vi.advanceTimersByTime(WAIT_MS * 2)).not.toThrow();
+      expect(document.querySelector(".viewer-download-layer")).toBeNull();
+      expect(document.querySelector("#shelf-viewer")).toBeNull();
+    });
+  });
+
+  it("mounts nothing into a host that is not on the page", () => {
+    withFakeTimers(() => {
+      const host = document.createElement("div");
+      new ViewerDownload().start(shelfItem(), host, () => {});
+      vi.advanceTimersByTime(WAIT_MS);
+      expect(host.children).toHaveLength(0);
+    });
+  });
+
+  it("shows the loading comb when the download is still open past the wait", () => {
+    withFakeTimers(() => {
+      const { shelf } = openDownload();
+      vi.advanceTimersByTime(WAIT_MS);
+      expect(document.querySelector("#shelf-viewer .hive-loading")).not.toBeNull();
+      expect(document.querySelector(".viewer-download-layer")).not.toBeNull();
+      shelf.close();
+    });
   });
 });
