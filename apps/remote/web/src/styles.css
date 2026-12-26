@@ -1254,9 +1254,11 @@ label > textarea {
 /* The phone keyboard is open (followKeyboard sets data-keyboard and the
  * --vv-* props from the visual viewport): the session view pins itself to
  * the visual viewport so the terminal and the key bar end above the
- * keyboard instead of behind it. The bar, the terminal controls, the
- * onboarding hint and the spawn flash step aside — the banner
- * and the upload tray stay. The stage takes what is left and the pane
+ * keyboard instead of behind it. The bar, the onboarding hint and the
+ * spawn flash step aside. The terminal controls always stay: paste, copy
+ * and the microphone are used while typing, and the Keys switch is the
+ * only way back to a hidden key bar. The banner and the
+ * upload tray stay too. The stage takes what is left and the pane
  * and fit fill it, so the smaller box feeds the rows through the
  * usual ResizeObserver path; the
  * key bar keeps its two rows at a tighter key height. */
@@ -1274,7 +1276,6 @@ label > textarea {
 }
 
 .session-view[data-keyboard] .session-bar,
-.session-view[data-keyboard] .term-controls,
 .session-view[data-keyboard] .flash-ok {
   display: none;
 }

@@ -10,6 +10,8 @@ import { pointerIsFine } from "./terminal-prefs.js";
 
 export interface VisualViewportLike {
   readonly height: number;
+  /** Pinch zoom: the visual viewport shrinks by it with no keyboard open. */
+  readonly scale?: number;
 }
 
 /** The phone keyboard hides a share of the layout viewport. */
@@ -20,7 +22,7 @@ export function keyboardOpen(
   if (viewport === null || viewport === undefined) {
     return false;
   }
-  return layoutHeight - viewport.height > 120;
+  return layoutHeight - viewport.height * (viewport.scale ?? 1) > 120;
 }
 
 /**
@@ -28,7 +30,10 @@ export function keyboardOpen(
  * visual viewport: data-keyboard plus --vv-top/--vv-height let the
  * stylesheet keep the terminal and the key bar above the keyboard, and
  * the pane stays scrolled to its last rows. Listens to the visual
- * viewport's resize and scroll, coalesced through requestAnimationFrame;
+ * viewport's resize and scroll, and to the window's resize and
+ * fullscreenchange: fullscreen can settle the layout height after the
+ * visual viewport's last event, and a stale reading would leave the view
+ * pinned with no keyboard. Coalesced through requestAnimationFrame;
  * returns a dispose that removes the listeners and leaves no attribute
  * or property behind. Without visualViewport it does nothing. The
  * optional callback runs after every layout change, so the shell can pin
@@ -68,6 +73,8 @@ export function followKeyboard(
   };
   viewport.addEventListener("resize", schedule);
   viewport.addEventListener("scroll", schedule);
+  globalThis.window.addEventListener("resize", schedule);
+  document.addEventListener("fullscreenchange", schedule);
   apply();
   return () => {
     if (rafId !== 0) {
@@ -76,6 +83,8 @@ export function followKeyboard(
     }
     viewport.removeEventListener("resize", schedule);
     viewport.removeEventListener("scroll", schedule);
+    globalThis.window.removeEventListener("resize", schedule);
+    document.removeEventListener("fullscreenchange", schedule);
     main.removeAttribute("data-keyboard");
     main.style.removeProperty("--vv-top");
     main.style.removeProperty("--vv-height");
