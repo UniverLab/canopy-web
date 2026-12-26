@@ -8,6 +8,7 @@
 
 import { icon } from "./icons-dom.js";
 import { attachSwipe, isOnboarded, setOnboarded } from "./swipe-pane.js";
+import { dispatchSwipeSettled } from "./swipe-lock.js";
 import { isTouchScreen, mountTutorial } from "./swipe-tutorial.js";
 
 /** Which half of the session view shows: the terminal, graphs or files. */
@@ -67,6 +68,15 @@ export class SessionGraphsPane {
     }
     this.current = pane;
     this.callbacks.onPaneChange(pane);
+    this.settled();
+  }
+
+  /** The shown pane settled: tell the terminal (SWIPE_SETTLED on the panes). */
+  private settled(): void {
+    const panes = this.chrome?.querySelector<HTMLElement>(".swipe-panes");
+    if (panes) {
+      dispatchSwipeSettled(panes);
+    }
   }
 
   /**
@@ -184,7 +194,10 @@ export class SessionGraphsPane {
           }
           this.dismissTutorial();
         },
-        hasSelection ? { hasSelection } : undefined,
+        {
+          hasSelection,
+          onReturn: () => this.settled(),
+        },
       );
     }
 

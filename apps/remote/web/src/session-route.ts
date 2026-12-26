@@ -369,6 +369,7 @@ export class SessionRoute {
       onControlSize: (cols, rows) => this.callbacks.onControlSize(cols, rows),
       onReleaseSize: () => this.callbacks.onReleaseSize(),
       onLocalSize: (cols, rows) => this.resizeLocalTerminal(cols, rows),
+      refit: () => this.terminalView?.refit(),
       onBuilder: () => this.openBuilder(),
       onQuick: () => this.openQuickPrompts(),
       onCopy: () => this.openCopy(),

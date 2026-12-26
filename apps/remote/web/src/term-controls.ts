@@ -19,6 +19,7 @@
 // re-asserts this device's size again.
 
 import { icon } from "./icons-dom.js";
+import { SWIPE_SETTLED, swipeHoldsSize } from "./swipe-lock.js";
 import {
   OWNED_MAX_COLS,
   OWNED_MIN_COLS,
@@ -175,6 +176,8 @@ export interface TermControlsDeps {
   onReleaseSize: () => void;
   /** Resize the local terminal to cols × rows (the shell tracks the size). */
   onLocalSize: (cols: number, rows: number) => void;
+  /** Refit the terminal to the settled layout (a swipe settled with no new size). */
+  refit?: () => void;
   /** Open the Prompt Builder sheet; the controls row owns its button. */
   onBuilder: () => void;
   /** Open the quick prompts sheet; the Quick tool is shown only when allowed. */
@@ -378,6 +381,14 @@ export function wireTermControls(deps: TermControlsDeps): TermControls {
       needsReassert = false;
       force = true;
     }
+    // Mid-swipe or with the Session pane hidden the size holds: a forced
+    // assert waits for the settled layout instead of being dropped.
+    if (swipeHoldsSize(root.querySelector("#term-pane"))) {
+      if (force) {
+        needsReassert = true;
+      }
+      return;
+    }
     const sessionId = deps.sessionId();
     if (sessionId === null) {
       return;
@@ -446,11 +457,26 @@ export function wireTermControls(deps: TermControlsDeps): TermControls {
     globalThis.addEventListener("resize", schedule);
     globalThis.addEventListener("orientationchange", schedule);
     document.addEventListener("fullscreenchange", schedule);
+    // A swipe settled on a pane: the size is asserted once, from the
+    // settled layout (a hidden Session pane asserts nothing).
+    const panes = root.closest<HTMLElement>(".swipe-panes");
+    // The settled layout refits once: a size that changed refits inside
+    // the resize it sends; an unchanged size refits here, since the
+    // drag's refit was held back.
+    const onSettled = (): void => {
+      const before = lastSent;
+      assertSize(false);
+      if (lastSent === before) {
+        deps.refit?.();
+      }
+    };
+    panes?.addEventListener(SWIPE_SETTLED, onSettled);
     unwatch = () => {
       observer?.disconnect();
       globalThis.removeEventListener("resize", schedule);
       globalThis.removeEventListener("orientationchange", schedule);
       document.removeEventListener("fullscreenchange", schedule);
+      panes?.removeEventListener(SWIPE_SETTLED, onSettled);
     };
   };
 
