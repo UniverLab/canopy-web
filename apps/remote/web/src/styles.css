@@ -666,8 +666,36 @@ label > textarea {
   margin-left: auto;
 }
 
-.sessions-head #graphs-reload {
+/* The Graphs list's sync dot: dim and still at rest, the accent while a
+ * request is in progress, the warning colour after a failed one. The
+ * failure colour wins over the accent, so a retry pulses in warning. */
+.sessions-head .sync-dot {
   margin-left: auto;
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 50%;
+  background: var(--dot-unknown);
+}
+
+.sessions-head .sync-dot.is-pulsing {
+  background: var(--accent);
+  animation: sync-pulse 1.2s ease-in-out infinite;
+}
+
+.sessions-head .sync-dot.is-failed {
+  background: var(--dot-idle);
+}
+
+@keyframes sync-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sessions-head .sync-dot.is-pulsing {
+    animation: none;
+  }
 }
 
 /* The Agents / Terminals group headings: the h3 scale, one step down
@@ -1174,14 +1202,14 @@ label > textarea {
   display: none;
 }
 
-/* Ten keys, all visible: the bar is one info block and the keys inside
+/* Twelve keys, all visible: the bar is one info block and the keys inside
  * stay flat so the tint reads once. The two-row layout lives in
  * keybar-clusters.css, which loads after this sheet and owns
  * grid-template-columns; the columns below are only the pre-cluster
  * fallback. */
 .keybar {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: var(--gap);
   background: var(--tint-info);
   border: 1px solid var(--tint-line);
@@ -2050,10 +2078,6 @@ label > textarea {
 
 /* The Files sheet: a thumbnail grid, two columns on a phone and four
  * from 900 px. */
-.shelf-empty {
-  margin: 0.5rem 0;
-}
-
 .shelf-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2222,6 +2246,21 @@ label > textarea {
  * the same grid flat, in union order, where a tap attaches. */
 .shelf-sections {
   padding: 0.25rem 0 0.75rem;
+}
+
+/* The empty shelf's comb: it fills the grid's place, above the footer. */
+.shelf-hive {
+  position: relative;
+  height: max(320px, 50dvh);
+}
+
+.shelf-hive:empty {
+  display: none;
+}
+
+.shelf-hive > .hive-loading {
+  height: 100%;
+  min-height: 0;
 }
 
 .shelf-section-title {
@@ -3351,4 +3390,62 @@ main.sessions .swipe-pane[hidden] {
   flex: 1;
   min-height: 0;
   overflow: auto;
+}
+
+/* The loading hive takes the height left below the Graphs heading, down to
+ * the bottom of the screen; the pane never scrolls because of it. */
+#pane-graphs-list:has(> .graphs-loading),
+.graphs-list-body:has(> .graphs-loading) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.graphs-loading {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.graphs-loading > .hive-loading {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+}
+
+/* The home's connecting stage: with no list yet, the hive takes the area
+ * below the header and the footer starts below the fold. */
+main.sessions:has(> #offline-hive.home-stage) {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100dvh - var(--topbar-h, 4rem));
+  padding-bottom: 0;
+}
+
+main.sessions #offline-hive.home-stage {
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 auto;
+  margin: 0;
+  min-height: 320px;
+}
+
+/* A flex child, not a percentage of an auto-height stage: the hive fills the
+ * stage and never collapses to its empty canvases. */
+main.sessions #offline-hive.home-stage > .hive-loading {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 320px;
+}
+
+/* The offline Files tab hides the hive in place: hidden must beat the stage's flex. */
+main.sessions #offline-hive.home-stage[hidden] {
+  display: none;
+}
+
+/* The home's Graphs section: the hive runs to the bottom of the viewport. */
+main.sessions .graphs-loading {
+  flex: none;
+  min-height: 12rem;
 }

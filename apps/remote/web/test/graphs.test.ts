@@ -153,36 +153,37 @@ describe("the status vocabulary", () => {
 describe("renderGraphsList", () => {
   it("empty-states a machine with no graphs", () => {
     const root = document.createElement("div");
-    renderGraphsList(root, [], { onOpen: () => {}, onReload: () => {} }, true);
+    renderGraphsList(root, [], { onOpen: () => {} }, true);
     expect(root.querySelector(".empty")?.textContent).toBe("No graphs running on this machine");
     expect(root.querySelectorAll(".graph-row")).toHaveLength(0);
   });
 
   it("holds the stage with the loading hive while the list is on its way", () => {
     const root = document.createElement("div");
-    renderGraphsList(root, [], { onOpen: () => {}, onReload: () => {} }, false);
+    renderGraphsList(root, [], { onOpen: () => {} }, false);
     // No headline, no spinner, no empty state: the hive's quiet line
     // carries the wait, and assistive tech reads it through role=status.
     expect(root.querySelector(".hive-loading")).not.toBeNull();
     expect(root.querySelector(".empty")).toBeNull();
     expect(root.textContent).not.toMatch(/Attaching/);
-    expect(root.querySelector('[role="status"]')?.textContent).toMatch(/Loading graphs/);
+    expect(root.querySelector('.graphs-loading [role="status"]')?.textContent).toMatch(/Loading graphs/);
     expect(root.querySelectorAll(".graph-row")).toHaveLength(0);
   });
 
-  it("reloads the list from the header button", () => {
+  it("has no reload button: the list keeps itself current behind a sync dot", () => {
     const root = document.createElement("div");
-    let reloads = 0;
-    renderGraphsList(root, [], { onOpen: () => {}, onReload: () => { reloads += 1; } }, true);
-    (root.querySelector("#graphs-reload") as HTMLButtonElement).click();
-    expect(reloads).toBe(1);
+    renderGraphsList(root, [], { onOpen: () => {} }, true);
+    expect(root.querySelector("#graphs-reload")).toBeNull();
+    expect(root.querySelector("button")).toBeNull();
+    const dot = root.querySelector(".sync-dot") as HTMLElement;
+    expect(dot.getAttribute("role")).toBe("img");
+    expect(dot.getAttribute("aria-label")).toBe("Up to date");
   });
 
   it("rows each graph with its chip, fraction, bar, spec and workdir", () => {
     const root = document.createElement("div");
     renderGraphsList(root, [summary(), summary({ id: "g2", name: "quality-bubble" })], {
       onOpen: () => {},
-      onReload: () => {},
     }, true);
     const rows = root.querySelectorAll(".graph-row");
     expect(rows).toHaveLength(2);
@@ -201,7 +202,6 @@ describe("renderGraphsList", () => {
     const root = document.createElement("div");
     renderGraphsList(root, [summary({ node_done: 3, node_total: 6 })], {
       onOpen: () => {},
-      onReload: () => {},
     }, true);
     const row = root.querySelector(".graph-row") as HTMLElement;
     expect(row.querySelector(".graph-count")?.textContent).toBe("1/4");
@@ -212,7 +212,6 @@ describe("renderGraphsList", () => {
     const root = document.createElement("div");
     renderGraphsList(root, [summary({ node_done: 0, node_total: 0 })], {
       onOpen: () => {},
-      onReload: () => {},
     }, true);
     const row = root.querySelector(".graph-row") as HTMLElement;
     expect(row.querySelector(".graph-count")?.textContent).toBe("1/4");
@@ -224,7 +223,6 @@ describe("renderGraphsList", () => {
       const root = document.createElement("div");
       renderGraphsList(root, [summary(overrides)], {
         onOpen: () => {},
-        onReload: () => {},
       }, true);
       const row = root.querySelector(".graph-row") as HTMLElement;
       expect(row.querySelector(".graph-count")?.textContent).toBe("1/4");
@@ -236,7 +234,6 @@ describe("renderGraphsList", () => {
     const root = document.createElement("div");
     renderGraphsList(root, [summary({ node_done: 9, node_total: 6 })], {
       onOpen: () => {},
-      onReload: () => {},
     }, true);
     const row = root.querySelector(".graph-row") as HTMLElement;
     expect(row.querySelector(".graph-count")?.textContent).toBe("1/4");
@@ -248,7 +245,6 @@ describe("renderGraphsList", () => {
     const opened: Array<[string, string]> = [];
     renderGraphsList(root, [summary()], {
       onOpen: (id, name) => opened.push([id, name]),
-      onReload: () => {},
     }, true);
     (root.querySelector(".graph-row") as HTMLButtonElement).click();
     expect(opened).toEqual([["g1", "palette-loop"]]);
@@ -431,7 +427,7 @@ describe("GraphStore", () => {
       summary({ id: "g3", name: "c-third", status: "paused" }),
     ]);
     const root = document.createElement("div");
-    renderGraphsList(root, store.list(), { onOpen: () => {}, onReload: () => {} }, true);
+    renderGraphsList(root, store.list(), { onOpen: () => {} }, true);
     const rows = [...root.querySelectorAll(".graph-row")];
     expect(rows.map((row) => row.getAttribute("data-graph"))).toEqual(["g2", "g1", "g3"]);
   });
@@ -1336,7 +1332,7 @@ describe("the host contract vectors", () => {
     const store = new GraphStore({ send: () => true });
     store.handleGraphs(parsed);
     const root = document.createElement("div");
-    renderGraphsList(root, store.list(), { onOpen: () => {}, onReload: () => {} }, true);
+    renderGraphsList(root, store.list(), { onOpen: () => {} }, true);
     const rows = root.querySelectorAll(".graph-row");
     expect(rows).toHaveLength(3);
     for (const row of rows) {
@@ -1425,7 +1421,7 @@ describe("the host contract vectors", () => {
     });
     expect(parsed?.map((row) => row.id)).toEqual(["g1", "g2"]);
     const root = document.createElement("div");
-    renderGraphsList(root, parsed ?? [], { onOpen: () => {}, onReload: () => {} }, true);
+    renderGraphsList(root, parsed ?? [], { onOpen: () => {} }, true);
     expect(root.querySelectorAll(".graph-row")).toHaveLength(2);
   });
 });

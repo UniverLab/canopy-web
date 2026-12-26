@@ -170,7 +170,7 @@ describe("guest entry screens", () => {
     // it, so nothing scrolls the terminal out or covers it.
     const main = root.querySelector("main.session-view");
     expect(main?.querySelector("#term-pane")).not.toBeNull();
-    expect(main?.querySelectorAll("#keybar .key").length).toBe(10);
+    expect(main?.querySelectorAll("#keybar .key").length).toBe(12);
     // A guest never resizes: no resize controls at all.
     expect(main?.querySelector(".term-controls")).toBeNull();
     expect(main?.querySelector("#term-zoom-in")).toBeNull();
@@ -222,7 +222,8 @@ describe("guest session list", () => {
   it("says what an empty grant means, and what connecting means", () => {
     const { root, view, store } = setup();
     view.showList();
-    expect(root.querySelector("p.empty")?.textContent).toBe("Connecting to the host…");
+    expect(root.querySelector('#offline-hive [role="status"]')?.textContent).toBe("Connecting to the host…");
+    expect(root.querySelector("p.empty")).toBeNull();
     store.replace([]);
     expect(root.querySelector("p.empty")?.textContent).toBe("No sessions shared with you.");
   });
@@ -244,7 +245,7 @@ describe("guest session view", () => {
     view.showSession("s1", "build");
     expect(root.querySelector(".session-title")?.textContent).toBe("build");
     expect(root.querySelector("#term-pane .term-placeholder")?.textContent).toBe("Attaching…");
-    expect(root.querySelectorAll("#keybar button.key").length).toBe(10);
+    expect(root.querySelectorAll("#keybar button.key").length).toBe(12);
     // The terminal is the only text input; no builder, no Files either.
     expect(root.querySelector("textarea")).toBeNull();
     expect(root.querySelector("#term-builder")).toBeNull();

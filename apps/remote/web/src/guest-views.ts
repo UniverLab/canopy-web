@@ -8,16 +8,18 @@
 // bundle's chunk. No pairing, no picker, no hub-level control of any kind.
 
 import { armSessionHint } from "./auth.js";
+import { mountHiveLoading, type HiveLoadingHandle } from "./hive-loading.js";
+import { CONNECTING_STATUS } from "./offline-home.js";
 import { formatInvite, inviteFormError, parseInvite } from "./guest-invite.js";
 import { renderTopbar, wireAccount } from "./chrome.js";
 import { rememberGuestReturn } from "./entry-path.js";
 import { syncHeaderFondo } from "./fondo.js";
 import { REMOTE_FOOTER } from "./footer.js";
 import { icon } from "./icons-dom.js";
-import { renderKeyBar, updateKeyBarLatches } from "./keys.js";
+import { updateKeyBarLatches } from "./keys.js";
+import { bindKeyBar } from "./keybar-bind.js";
 import {
   isTerminalReport,
-  keyBytesWithModifiers,
   ModifierLatches,
   textBytesWithModifiers,
 } from "./modifiers.js";
@@ -113,6 +115,7 @@ export function createGuestView(
   let copyFloatDispose: (() => void) | null = null;
   let dropFocusDispose: (() => void) | null = null;
   let keyboardDispose: (() => void) | null = null;
+  let keyBarDispose: (() => void) | null = null;
   const termCopy = new TermCopySheet();
   const latches = new ModifierLatches();
 
@@ -145,9 +148,34 @@ export function createGuestView(
     });
   }
 
+  // The comb shown while no session list has arrived: one stage below the
+  // header, dissolved in place when the first list comes.
+  let stageHive: HiveLoadingHandle | null = null;
+
+  function dropStageHive(): void {
+    stageHive?.dissolve();
+    stageHive = null;
+  }
+
+  function awaitingFirstList(): boolean {
+    return !store.loaded() && store.list().length === 0;
+  }
+
+  function paintStage(): void {
+    root.innerHTML = `${header()}<main class="sessions"><div id="offline-hive" class="home-stage"></div></main>${REMOTE_FOOTER}`;
+    wireChrome();
+    const stage = root.querySelector<HTMLElement>("#offline-hive");
+    if (stage) {
+      stageHive = mountHiveLoading(stage, { initialStatus: CONNECTING_STATUS, mode: "connecting" });
+    }
+  }
+
   function teardownSessionWidgets(): void {
+    dropStageHive();
     keyboardDispose?.();
     keyboardDispose = null;
+    keyBarDispose?.();
+    keyBarDispose = null;
     dropFocusDispose?.();
     dropFocusDispose = null;
     copyFloatDispose?.();
@@ -292,7 +320,15 @@ export function createGuestView(
   function paintList(): void {
     route = "list";
     document.title = remoteTitle("Sessions");
+    // Already staged and still waiting: keep the same comb moving.
+    if (awaitingFirstList() && root.querySelector("#offline-hive") !== null) {
+      return;
+    }
     teardownSessionWidgets();
+    if (awaitingFirstList()) {
+      paintStage();
+      return;
+    }
     const banner =
       listNotice === null
         ? ""
@@ -409,33 +445,16 @@ export function createGuestView(
     });
     const bar = root.querySelector<HTMLElement>("#keybar");
     if (bar) {
-      renderKeyBar(bar, (def) => {
-        if (readOnly) {
-          return;
-        }
-        if (def.id === "ctrl") {
-          const armed = latches.toggleCtrl();
-          updateKeyBarLatches(bar, latches.snapshot());
-          if (armed) {
-            focusTerminalForLatch();
-          }
-          return;
-        }
-        if (def.id === "shift") {
-          const armed = latches.toggleShift();
-          updateKeyBarLatches(bar, latches.snapshot());
-          if (armed) {
-            focusTerminalForLatch();
-          }
-          return;
-        }
-        const bytes = keyBytesWithModifiers(def.id, latches.snapshot());
-        latches.release();
-        updateKeyBarLatches(bar, latches.snapshot());
-        if (terminalView) {
-          dropIdleFocus(terminalView);
-        }
-        callbacks.onInput(bytes);
+      keyBarDispose?.();
+      keyBarDispose = bindKeyBar({
+        bar,
+        latches,
+        send: (bytes) => callbacks.onInput(bytes),
+        terminal: () => terminalView,
+        focusForLatch: () => focusTerminalForLatch(),
+        appCursorOn: () => terminalView?.appCursorOn() ?? false,
+        // A guest's read-only view sends nothing.
+        admit: () => !readOnly,
       });
     }
     // As the owner's: the phone keyboard pins the session view to the

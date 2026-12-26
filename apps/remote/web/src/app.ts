@@ -18,7 +18,7 @@ import { mountMorphSlot, type RemoteIconName, type MorphSlot } from "./icons-dom
 import { InstallControl } from "./install-control.js";
 import { MetricsRoute } from "./metrics-route.js";
 import { NewDialog } from "./new-dialog.js";
-import { OfflineHome } from "./offline-home.js";
+import { OfflineHome, sessionListAwaited } from "./offline-home.js";
 import { QuickPromptsSheet } from "./quick-prompts.js";
 import { SessionMenu } from "./session-menu.js";
 import { SessionGraphsPane, type SessionGraphsPaneCallbacks } from "./session-graphs-pane.js";
@@ -55,8 +55,8 @@ export function createShell(
   if (typeof navigator !== "undefined" && navigator.serviceWorker?.register) {
     navigator.serviceWorker.register("/offline-sw.js", { scope: "/" }).catch(() => {});
   }
-  const offlineHome = new OfflineHome();
-  offlineHome.attach(root);
+  const awaitingList = sessionListAwaited(store);
+  const offlineHome = new OfflineHome({ isConnecting: awaitingList, onSync: (offline) => graphRoute.syncOffline(offline) });
   let route: Route = "signin";
   let login: string | null = null;
   let hostLabel = "";
@@ -114,6 +114,7 @@ export function createShell(
       sessionRoute.setPaneVisible(pane === "session");
       if (pane === "graphs") {
         paintPaneGraphs();
+        callbacks.onGraphsRequest();
       }
       if (shelf) {
         shelf.setPageVisible(pane === "files");
@@ -130,13 +131,10 @@ export function createShell(
   // The Files pane's upload tray: progress rows for uploads started from
   // the page, targeting the open session like the session pane's own.
   let pageUploads: UploadView | null = null;
-  // The graphs half of the session view's swipe panes, painted in place
-  // (a full render would tear the terminal down with it).
+  // The graphs half of the swipe panes, painted in place: a full render would tear the terminal down.
   const paintPaneGraphs = (host?: HTMLElement | null): void =>
-    paintSessionGraphs(host ?? root.querySelector<HTMLElement>("#pane-graphs-list"), graphsStore, {
-      onOpen: (id, name) => openGraph(id, name),
-      onReload: () => callbacks.onGraphsRequest(),
-    });
+    paintSessionGraphs(host ?? root.querySelector<HTMLElement>("#pane-graphs-list"), graphsStore,
+      { onOpen: (id, name) => openGraph(id, name) }, deps?.graphsSync?.view());
   // The New dialog opens from the sessions home and from the session
   // menu alike: no route guard, so it works while a session is open.
   const openNew = () => {
@@ -375,11 +373,17 @@ export function createShell(
     },
     {
       listSessions: () => store.list(), sessionsLoaded: () => store.loaded(),
+      connecting: awaitingList,
+      leaveStage: () => {
+        offlineHome.release();
+        render();
+      },
       notifies: () => store.notifies,
       openSession: (id) => callbacks.onOpenSession(id),
       newSession: () => openNew(),
       render: () => render(),
       openGraph: (id, name) => openGraph(id, name),
+      graphsView: () => deps?.graphsSync?.view(),
       leaveToSessions: () => {
         route = "sessions";
         beginRoute();
@@ -393,6 +397,7 @@ export function createShell(
       ...hostStatusHooks(root, () => ({ login, hostId, hostLabel, online })),
     },
   );
+  offlineHome.attach(root); // after graphRoute: attach reconciles at once
   const settingsRoute = new SettingsRoute(root, deps?.push ?? null, {
     header: () => header(),
     banner: () => connBanner(),
@@ -723,6 +728,7 @@ export function createShell(
     openGraph(id: string, name?: string): void {
       openGraph(id, name ?? id);
     },
+    isGraphsOnScreen: () => graphRoute.graphsOnScreen() || (route === "session" && sessionPane.pane === "graphs"),
     repaintSessionsHome(): void {
       if (route === "sessions" || route === "settings") {
         render();

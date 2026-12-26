@@ -2,7 +2,7 @@
 // The home screen and the graph route: the Sessions | Graphs tabs, the
 // sessions route that carries them (either list painted into its slot),
 // the graph route's view args, and the watch lifecycle — ask `graphs`
-// when the tab shows and every 10 s while it is visible, watch on open,
+// when the tab shows (the sync in graphs-sync.ts keeps it current), watch on open,
 // unwatch on back or hide, and rewatch on show. The shell owns render()
 // and the route; this module owns everything else the home screen needs,
 // through hooks the shell provides. The graph view also pauses and
@@ -20,12 +20,15 @@ import { attachHomeSwipe } from "./home-swipe.js";
 import { disposeGraphView, renderGraphView, updateGraphView } from "./graph-view.js";
 import type { GraphViewArgs } from "./graph-view.js";
 import { renderGraphsList } from "./graphs-list.js";
+import { IDLE_SYNC_VIEW } from "./graphs-sync.js";
+import type { SyncView } from "./graphs-sync.js";
 import type { GraphControlAction } from "./protocol.js";
 import { newReqId } from "./protocol.js";
 import type { SessionItem } from "./protocol.js";
 import { renderSessions } from "./sessions.js";
 import type { SessionNotify } from "./sessions.js";
 import type { ShelfHandle } from "./shelf-controller.js";
+import { OfflineFiles } from "./offline-files.js";
 import { mountUploads } from "./upload-view.js";
 import type { UploadView } from "./upload-view.js";
 
@@ -62,7 +65,7 @@ function setPageScrollTop(top: number): void {
 }
 
 export interface GraphRouteCallbacks {
-  /** Ask the host for the graphs list (the Graphs tab shows and polls it). */
+  /** Ask the host for the graphs list now (the Graphs tab shows it live). */
   onGraphsRequest: () => void;
   /** Start watching a graph: the host pushes graph_state until unwatched. */
   onWatchGraph: (id: string) => void;
@@ -80,6 +83,13 @@ export interface GraphRouteHooks {
   listSessions: () => SessionItem[];
   /** Whether the host has answered `list` on this page yet. */
   sessionsLoaded: () => boolean;
+  /**
+   * True while no session list has arrived and none is shown: the connecting
+   * stage stands in for the tabs (shell-owned).
+   */
+  connecting?: () => boolean;
+  /** The stage's hive fades out and the tabs come in (shell-owned). */
+  leaveStage?: () => void;
   /** The latest owner notification per session; without it no row badges. */
   notifies?: () => ReadonlyMap<string, SessionNotify>;
   /** Open a session from the Sessions tab (shell-owned). */
@@ -98,6 +108,8 @@ export interface GraphRouteHooks {
   connectionState: () => string;
   /** The shell's current route name ("sessions", "graph", …). */
   route: () => string;
+  /** The Graphs list's sync dot state (shell-owned); idle without it. */
+  graphsView?: () => SyncView | undefined;
   /** The expired-sign-in notice slot above the session list. */
   expiredHtml?: () => string;
   /** Wire the expired notice's copy button after the home paints. */
@@ -116,7 +128,6 @@ export class GraphRoute {
   private readonly callbacks: GraphRouteCallbacks;
   private readonly hooks: GraphRouteHooks;
   private stopStore: (() => void) | null = null;
-  private ticker: ReturnType<typeof globalThis.setInterval> | null = null;
   // A one-shot confirmation the next sessions render shows once, like
   // the session view's spawn flash: set by the shell, consumed by paint.
   private listFlash: string | null = null;
@@ -128,6 +139,8 @@ export class GraphRoute {
   private controlError: string | null = null;
   /** The Files tab's upload tray, mounted with the page. */
   private filesUploads: UploadView | null = null;
+  /** The connecting stage stood in for the tabs at the last paint. */
+  private stageShown = false;
   // The tactile loading hive on the graph stage, while the watch reply's
   // drawing is still on its way. Its quiet line carries the watch state.
   private hive: HiveLoadingHandle | null = null;
@@ -135,6 +148,8 @@ export class GraphRoute {
   private disposeHomeSwipe: (() => void) | null = null;
   /** The page scroll each home tab left at, restored when the tab returns. */
   private readonly tabScroll = new Map<HomeTab, number>();
+  /** The stage's Files tab: the cached shelf while offline, before any list. */
+  private readonly offlineFiles: OfflineFiles;
 
   constructor(
     root: HTMLElement,
@@ -148,6 +163,16 @@ export class GraphRoute {
     this.shelf = shelf;
     this.callbacks = callbacks;
     this.hooks = hooks;
+    this.offlineFiles = new OfflineFiles({
+      root,
+      shelf,
+      connecting: () => this.hooks.connecting?.() === true,
+    });
+  }
+
+  /** The connection went offline or back online: the stage's Files tab follows. */
+  syncOffline(offline: boolean): void {
+    this.offlineFiles.sync(offline);
   }
 
   /** The tab the home shows: Files needs the shelf, the rest always show. */
@@ -230,8 +255,18 @@ export class GraphRoute {
     this.paintHome();
     setPageScrollTop(this.tabScroll.get(tab) ?? 0);
     if (tab === "graphs") {
-      this.callbacks.onGraphsRequest();
+      this.graphsTabShown();
     }
+  }
+
+  /** The Graphs list came on screen: ask the host for it at once. */
+  graphsTabShown(): void {
+    this.callbacks.onGraphsRequest();
+  }
+
+  /** Whether the home's Graphs tab is the visible pane on a visible route. */
+  graphsOnScreen(): boolean {
+    return this.hooks.route() === "sessions" && this.homeTab === "graphs";
   }
 
   /** Flip the visible section, the row's pane name and the tab selection. */
@@ -262,6 +297,25 @@ export class GraphRoute {
     }
     this.disposeHomeSwipe?.();
     this.disposeHomeSwipe = null;
+    this.stageShown = this.hooks.connecting?.() === true;
+    if (this.stageShown) {
+      // No list yet: one hive takes the area below the header, no tabs.
+      this.root.innerHTML = `
+    ${this.hooks.header()}
+    <main class="sessions">
+      ${this.hooks.banner()}
+      ${flash === null ? "" : `<p class="flash-ok" role="status">${icon("check")}<span>${esc(flash)}</span></p>`}
+      ${this.hooks.expiredHtml?.() ?? ""}
+      <div id="offline-files-tabs"></div>
+      <div id="offline-hive" class="home-stage"></div>
+      <section id="home-pane-files-offline" aria-label="Files" hidden><div id="offline-files-host"></div></section>
+    </main>
+    ${REMOTE_FOOTER}`;
+      this.hooks.wireBanner();
+      this.hooks.wireExpired?.();
+      this.offlineFiles.refresh();
+      return;
+    }
     this.root.innerHTML = `
     ${this.hooks.header()}
     <main class="sessions">
@@ -280,9 +334,9 @@ export class GraphRoute {
     this.hooks.wireExpired?.();
     // Showing the Graphs tab asks the host for the list — on a tab click,
     // on the way back from a graph, or on landing here with the tab
-    // already up; the 10 s poll keeps it while it stays visible.
+    // already up; the sync keeps it current while it stays on screen.
     if (this.homeTab === "graphs") {
-      this.callbacks.onGraphsRequest();
+      this.graphsTabShown();
     }
   }
 
@@ -314,6 +368,19 @@ export class GraphRoute {
 
   /** Whichever home tab is up gets its list painted into its host. */
   paintHome(): void {
+    if (this.stageShown && this.hooks.connecting?.() !== true) {
+      // The first list arrived: the stage fades out and the tabs come in.
+      this.stageShown = false;
+      if (this.offlineFiles.takeSelected()) {
+        // Files was up on the stage: the full home lands on it when it can show.
+        this.homeTab = "files";
+      }
+      this.hooks.leaveStage?.();
+      return;
+    }
+    if (this.stageShown) {
+      return;
+    }
     const tab = this.effectiveTab();
     const slot = this.root.querySelector<HTMLElement>(`#${HOME_HOST_IDS[tab]}`);
     if (!slot) {
@@ -327,8 +394,7 @@ export class GraphRoute {
     if (tab === "graphs") {
       renderGraphsList(slot, this.graphs?.list() ?? [], {
         onOpen: (id, name) => this.hooks.openGraph(id, name),
-        onReload: () => this.callbacks.onGraphsRequest(),
-      }, this.graphs?.hasListed() ?? false);
+      }, this.graphs?.hasListed() ?? false, this.hooks.graphsView?.() ?? IDLE_SYNC_VIEW);
       this.syncHomeFilesBadge();
       return;
     }
@@ -560,7 +626,7 @@ export class GraphRoute {
     this.hive = null;
   }
 
-  /** The store subscription, the 10 s poll, and the hide hook. */
+  /** The store subscription and the hide hook. */
   start(): void {
     // The graph store feeds both the tab's list and the open graph view;
     // the view repaints in place, so pushes never disturb the view.
@@ -579,17 +645,6 @@ export class GraphRoute {
         document.title = graphTitle(this.displayName());
       }
     }) ?? null;
-    // The Graphs tab asks for the list when it shows and every 10 s while
-    // it is the visible view on a visible page.
-    this.ticker = globalThis.setInterval(() => {
-      if (
-        this.hooks.route() === "sessions" &&
-        this.homeTab === "graphs" &&
-        globalThis.document.hidden !== true
-      ) {
-        this.callbacks.onGraphsRequest();
-      }
-    }, 10000);
     globalThis.document.addEventListener("visibilitychange", this.onVisibility);
   }
 
@@ -608,10 +663,6 @@ export class GraphRoute {
 
   dispose(): void {
     this.dropHive();
-    if (this.ticker !== null) {
-      globalThis.clearInterval(this.ticker);
-      this.ticker = null;
-    }
     globalThis.document.removeEventListener("visibilitychange", this.onVisibility);
     this.stopStore?.();
     this.stopStore = null;

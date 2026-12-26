@@ -11,10 +11,16 @@ import type { GraphState, GraphSummary, GraphWatchReply } from "./protocol.js";
 export interface GraphStoreDeps {
   /** False when the frame could not be sent (no connection yet). */
   send: (data: string) => boolean;
+  /** Called on every list reply, before the list's listeners run. */
+  onListReply?: () => void;
+  /** Called when the store resets (leaving the host or pairing again). */
+  onReset?: () => void;
 }
 
 export class GraphStore {
   private readonly send: (data: string) => boolean;
+  private readonly onListReply: (() => void) | undefined;
+  private readonly onReset: (() => void) | undefined;
   private readonly listeners = new Set<() => void>();
   private items: GraphSummary[] = [];
   /** True once a list reply has arrived since the last reset. */
@@ -34,6 +40,8 @@ export class GraphStore {
 
   constructor(deps: GraphStoreDeps) {
     this.send = deps.send;
+    this.onListReply = deps.onListReply;
+    this.onReset = deps.onReset;
   }
 
   subscribe(listener: () => void): () => void {
@@ -102,6 +110,7 @@ export class GraphStore {
   // --- inbound --------------------------------------------------------
 
   handleGraphs(items: GraphSummary[]): void {
+    this.onListReply?.();
     this.items = items;
     this.listed = true;
     this.notify();
@@ -177,6 +186,7 @@ export class GraphStore {
     this.watchReq = null;
     this.watchErrorMessage = null;
     this.notify();
+    this.onReset?.();
   }
 
   // --- reads ----------------------------------------------------------

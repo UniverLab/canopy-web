@@ -32,6 +32,29 @@ describe("ModifierLatches", () => {
 });
 
 describe("keyBytesWithModifiers", () => {
+  it("sends Home and End as ESC [ H / F with no latch", () => {
+    expect([...keyBytesWithModifiers("home", NONE)]).toEqual([0x1b, 0x5b, 0x48]);
+    expect([...keyBytesWithModifiers("end", NONE)]).toEqual([0x1b, 0x5b, 0x46]);
+  });
+
+  it("sends Home and End as ESC O H / F while application cursor keys are on", () => {
+    expect([...keyBytesWithModifiers("home", NONE, true)]).toEqual([0x1b, 0x4f, 0x48]);
+    expect([...keyBytesWithModifiers("end", NONE, true)]).toEqual([0x1b, 0x4f, 0x46]);
+  });
+
+  it("sends the xterm modifier form for Home and End under a latch, either mode", () => {
+    for (const appCursor of [false, true]) {
+      expect([...keyBytesWithModifiers("home", SHIFT, appCursor)]).toEqual([0x1b, 0x5b, 0x31, 0x3b, 0x32, 0x48]);
+      expect([...keyBytesWithModifiers("end", CTRL, appCursor)]).toEqual([0x1b, 0x5b, 0x31, 0x3b, 0x35, 0x46]);
+      expect([...keyBytesWithModifiers("end", BOTH, appCursor)]).toEqual([0x1b, 0x5b, 0x31, 0x3b, 0x36, 0x46]);
+    }
+  });
+
+  it("leaves the arrows the same with application cursor keys on", () => {
+    expect([...keyBytesWithModifiers("up", NONE, true)]).toEqual([0x1b, 0x5b, 0x41]);
+    expect([...keyBytesWithModifiers("left", NONE, true)]).toEqual([0x1b, 0x5b, 0x44]);
+  });
+
   it("sends the base bytes with no latch", () => {
     expect([...keyBytesWithModifiers("esc", NONE)]).toEqual([0x1b]);
     expect([...keyBytesWithModifiers("tab", NONE)]).toEqual([0x09]);

@@ -67,7 +67,10 @@ describe("the settings view", () => {
   let shell: Shell;
 
   const boot = (push: PushController | null = ownerPush()): void => {
-    shell = createShell(root, new SessionStore(), noopCalls(), { catalog: new CatalogStore(), push });
+    // The first (empty) list has arrived, so the tabs stand, not the connecting stage.
+    const sessions = new SessionStore();
+    sessions.replace([]);
+    shell = createShell(root, sessions, noopCalls(), { catalog: new CatalogStore(), push });
     shell.setLogin("octo");
     shell.setHostLabel("demo host");
     shell.setHostId("h1");

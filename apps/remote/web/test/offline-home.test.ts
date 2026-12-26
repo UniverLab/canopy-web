@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createShell } from "../src/app.js";
 import type { ShellCallbacks } from "../src/app.js";
 import {
+  CONNECTING_STATUS,
   OFFLINE_STATUS_CACHED,
   OFFLINE_STATUS_WAITING,
   OfflineHome,
@@ -198,5 +199,83 @@ describe("OfflineHome", () => {
     window.dispatchEvent(new Event("online"));
     expect(root.querySelector(".hive-loading")).toBeNull();
     offlineHome.destroy();
+  });
+});
+
+describe("offline Files tab on the connecting stage", () => {
+  let root: HTMLDivElement;
+
+  beforeEach(() => {
+    localStorage.clear();
+    root = document.createElement("div");
+    document.body.appendChild(root);
+    setOnlineFlag(true);
+  });
+
+  afterEach(() => {
+    localStorage.clear();
+    document.body.innerHTML = "";
+    setOnlineFlag(true);
+  });
+
+  function openStage(): ReturnType<typeof createShell> {
+    const shell = createShell(root, new SessionStore(), CALLBACKS);
+    shell.setLogin("alice");
+    shell.setHostLabel("desk");
+    shell.showSessions();
+    return shell;
+  }
+
+  it("shows the hive and one Files tab offline with cached files, and no session tabs", () => {
+    saveOfflineShelf([sampleItem()]);
+    setOnlineFlag(false);
+    const shell = openStage();
+
+    expect(root.querySelector("#offline-hive .hive-loading[data-mode='offline']")).not.toBeNull();
+    expect(root.querySelector('[data-tab="files"]')).not.toBeNull();
+    expect(root.querySelector('[data-tab="sessions"]')).toBeNull();
+    expect(root.querySelector('[data-tab="graphs"]')).toBeNull();
+    shell.dispose();
+  });
+
+  it("shows no tab offline without cached files", () => {
+    setOnlineFlag(false);
+    const shell = openStage();
+
+    expect(root.querySelector(".hive-loading[data-mode='offline']")).not.toBeNull();
+    expect(root.querySelector("[data-tab]")).toBeNull();
+    shell.dispose();
+  });
+
+  it("adds the Files tab on connecting to offline, keeping the same hive element", () => {
+    saveOfflineShelf([sampleItem()]);
+    const shell = openStage();
+    const hive = root.querySelector("#offline-hive .hive-loading");
+    expect(hive).not.toBeNull();
+    expect(root.querySelector('[data-tab="files"]')).toBeNull();
+
+    setOnlineFlag(false);
+    window.dispatchEvent(new Event("offline"));
+
+    expect(root.querySelector('[data-tab="files"]')).not.toBeNull();
+    expect(root.querySelectorAll(".hive-loading")).toHaveLength(1);
+    expect(root.querySelector("#offline-hive .hive-loading")).toBe(hive);
+    shell.dispose();
+  });
+
+  it("removes the Files tab and shows the hive again on offline back to connecting", () => {
+    saveOfflineShelf([sampleItem()]);
+    setOnlineFlag(false);
+    const shell = openStage();
+    expect(root.querySelector('[data-tab="files"]')).not.toBeNull();
+
+    setOnlineFlag(true);
+    shell.setConnectionState("connecting");
+
+    expect(root.querySelector('[data-tab="files"]')).toBeNull();
+    const hive = root.querySelector("#offline-hive .hive-loading");
+    expect(hive).not.toBeNull();
+    expect(hive?.querySelector(".hive-status")?.textContent).toBe(CONNECTING_STATUS);
+    shell.dispose();
   });
 });
