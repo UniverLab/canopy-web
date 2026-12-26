@@ -24,7 +24,7 @@ import { decodeImage, loop } from "../../../../packages/look/fondo/runtime.js";
 import { createSpriteStore, drawCells, writeCellPixels } from "../../../../packages/look/fondo/sprites.js";
 import type { SpriteStore } from "../../../../packages/look/fondo/sprites.js";
 import { FONDO_ASSETS } from "./fondo.js";
-import { fillOrder, litCount } from "./hive-progress.js";
+import { litCount, paneFillOrder } from "./hive-progress.js";
 import { scatter, seedGroups, visibleCells } from "./hive-seed.js";
 import { hexRgb } from "./hive-color.js";
 
@@ -263,7 +263,7 @@ export function mountHiveLoading(host: HTMLElement, opts: HiveLoadingOptions): H
   let filling = false;
 
   const setFill = (f: number): void => {
-    if (!Number.isFinite(f)) {
+    if (!Number.isFinite(f) || stalled) {
       return;
     }
     fraction = Math.max(fraction, Math.min(1, f));
@@ -283,17 +283,10 @@ export function mountHiveLoading(host: HTMLElement, opts: HiveLoadingOptions): H
     stage.dataset["state"] = "stalled";
   };
 
-  // Cells join the lit set in centre-out order until the share is reached;
-  // reduced motion paints the new share at once, with no loop to do it.
+  // Visible cells light in pane-centre order up to the share; reduced motion paints at once.
   const applyFill = (): void => {
     if (!ready || cells.length === 0) {
       return;
-    }
-    if (order.length === 0) {
-      order = fillOrder(cells);
-    }
-    if (filled.length !== cells.length) {
-      filled = new Uint8Array(cells.length);
     }
     const target = litCount(fraction, order.length);
     while (filledCount < target) {
@@ -398,7 +391,15 @@ export function mountHiveLoading(host: HTMLElement, opts: HiveLoadingOptions): H
     s = Math.max(w / mapW, h / mapH);
     ox = (w - mapW * s) / 2;
     oy = (h - mapH * s) / 2;
-    visible = visibleCells(cells, w, h, (x, y) => ({ x: ox + x * s, y: oy + y * s }));
+    const toPane = (x: number, y: number) => ({ x: ox + x * s, y: oy + y * s });
+    visible = visibleCells(cells, w, h, toPane);
+    if (opts.mode === "download") {
+      order = paneFillOrder(visible, cells, toPane, w, h);
+      filled = new Uint8Array(cells.length);
+      filledCount = 0;
+      vis.fill(0);
+      applyFill();
+    }
     bc.setTransform(1, 0, 0, 1, 0, 0);
     bc.globalAlpha = 1;
     bc.fillStyle = "#011d1c";
@@ -407,9 +408,9 @@ export function mountHiveLoading(host: HTMLElement, opts: HiveLoadingOptions): H
     bc.drawImage(comb.source, ox, oy, mapW * s, mapH * s);
     bc.globalAlpha = 1;
     placeBuffers();
-    // placeBuffers clears the lit canvas; reduced motion has no loop to
-    // repaint it, so the still scatter is redrawn from its levels here.
-    if (reduced) {
+    // placeBuffers clears the lit canvas; reduced motion and a stalled
+    // download have no loop to repaint it, so the levels are redrawn here.
+    if (reduced || stalled) {
       paintLit();
     }
   };
@@ -781,7 +782,6 @@ export function mountHiveLoading(host: HTMLElement, opts: HiveLoadingOptions): H
         comb = img;
         ready = true;
         layout();
-        applyFill();
         primeHive();
       },
     ).catch(() => {

@@ -1,40 +1,36 @@
 // SPDX-License-Identifier: Apache-2.0
-// The download share of the living honeycomb: which cells light as a file
-// arrives. Cells fill from the centre outwards, so the first lit cells are
-// the ones nearest the middle of the comb and the order never changes; the
-// share is a pure function of the fraction, so it can only grow.
+// The download share of the living honeycomb: which visible cells light as
+// a file arrives. Cells fill from the centre of the pane outwards, so the
+// lit area grows as a circle. The order depends only on the pane and the
+// visible cells, and the lit count only on the fraction, so the share can
+// only grow while the pane keeps its size.
 
 import type { CanopyCell } from "../../../../packages/look/fondo/canopy.js";
+import type { PanePoint } from "./hive-seed.js";
 
 /**
- * Indices of the real cells, nearest the comb's centre first. Ties keep
- * index order, so the same geometry always fills in the same sequence.
+ * The visible cells (indices), nearest the pane's centre first. Distance is
+ * measured on screen: `toPane` maps a map-unit point to pane px. Ties keep
+ * index order, so the same pane always fills in the same sequence.
  */
-export function fillOrder(cells: Array<CanopyCell | null>): number[] {
-  const real: number[] = [];
-  let sumX = 0;
-  let sumY = 0;
-  cells.forEach((cell, index) => {
-    if (cell === null) {
-      return;
-    }
-    real.push(index);
-    sumX += cell.x + cell.w / 2;
-    sumY += cell.y + cell.h / 2;
-  });
-  if (real.length === 0) {
-    return real;
-  }
-  const cx = sumX / real.length;
-  const cy = sumY / real.length;
+export function paneFillOrder(
+  visible: number[],
+  cells: Array<CanopyCell | null>,
+  toPane: (x: number, y: number) => PanePoint,
+  paneW: number,
+  paneH: number,
+): number[] {
+  const cx = paneW / 2;
+  const cy = paneH / 2;
   const distance = (index: number): number => {
     const cell = cells[index];
     if (!cell) {
       return Number.POSITIVE_INFINITY;
     }
-    return Math.hypot(cell.x + cell.w / 2 - cx, cell.y + cell.h / 2 - cy);
+    const p = toPane(cell.x + cell.w / 2, cell.y + cell.h / 2);
+    return Math.hypot(p.x - cx, p.y - cy);
   };
-  return real
+  return visible
     .map((index) => ({ index, d: distance(index) }))
     .sort((a, b) => a.d - b.d || a.index - b.index)
     .map((entry) => entry.index);

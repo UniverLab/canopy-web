@@ -363,23 +363,6 @@ describe("mountHiveLoading download mode", () => {
     host.remove();
   });
 
-  it("lights the centre cells first and keeps them lit as the share grows", () => {
-    const log: string[] = [];
-    const handle = mountTest(host, log, "download", "");
-    handle.setFill(0.3);
-    vi.advanceTimersByTime(1000);
-    // 0.3 of 7 cells is 2: the centre pair, and nothing else is lit.
-    expect(litSprites(log)).toEqual(new Set([2, 3]));
-    handle.setFill(0.6);
-    vi.advanceTimersByTime(1000);
-    // A smaller share afterwards never darkens what is already lit.
-    handle.setFill(0.1);
-    log.length = 0;
-    vi.advanceTimersByTime(1000);
-    expect(litSprites(log)).toEqual(new Set([1, 2, 3, 4]));
-    handle.destroy();
-  });
-
   it("stalls: the comb stops, the stage says so, and taps do nothing", () => {
     const log: string[] = [];
     const handle = mountTest(host, log, "download", "");
@@ -414,6 +397,128 @@ describe("mountHiveLoading download mode", () => {
     tap(host);
     vi.advanceTimersByTime(2000);
     expect(log.length).toBe(painted);
+    handle.destroy();
+  });
+});
+
+/** Twenty unit cells in a row: a 100 px pane shows the middle ten (indices 5 to 14). */
+function rowCells(): Array<CanopyCell | null> {
+  return Array.from({ length: 20 }, (_, i) => ({ x: i, y: 0, w: 1, h: 1, n: [] }));
+}
+
+function paneBox(width: number): DOMRect {
+  return {
+    x: 0, y: 0, left: 0, top: 0, right: width, bottom: 10, width, height: 10,
+    toJSON: () => ({}),
+  } as unknown as DOMRect;
+}
+
+/** A download hive over the row, reduced motion, in a pane `width` px wide. */
+function mountRow(host: HTMLElement, log: string[], width: number) {
+  let box = paneBox(width);
+  let onResize: () => void = () => {};
+  host.getBoundingClientRect = () => box;
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(cb: () => void) {
+        onResize = cb;
+      }
+      observe(): void {}
+      disconnect(): void {}
+      unobserve(): void {}
+    },
+  );
+  const handle = mountHiveLoading(host, {
+    initialStatus: "",
+    mode: "download",
+    reduced: true,
+    cells: rowCells(),
+    mapSize: { w: 20, h: 1 },
+    comb: { source: {}, width: 20, height: 1 },
+    locate: () => 0,
+    createContext: () => stubCtx(log),
+    sprites: createSpriteStore(20, (n) => ({ sprite: n }) as unknown as CanvasImageSource),
+    pulseSprites: createSpriteStore(20, (n) => ({ sprite: n }) as unknown as CanvasImageSource),
+  });
+  return {
+    handle,
+    resize(next: number): void {
+      box = paneBox(next);
+      host.getBoundingClientRect = () => box;
+      onResize();
+    },
+  };
+}
+
+describe("mountHiveLoading download share across a pane narrower than the comb", () => {
+  let host: HTMLElement;
+
+  beforeEach(() => {
+    host = document.createElement("div");
+    document.body.appendChild(host);
+  });
+
+  afterEach(() => {
+    host.remove();
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    [0, 0],
+    [0.1, 1],
+    [0.25, 2],
+    [0.5, 5],
+    [0.75, 7],
+    [1, 10],
+  ])("lights floor(%s of the visible cells), all inside the pane", (fraction, count) => {
+    const log: string[] = [];
+    const { handle } = mountRow(host, log, 100);
+    handle.setFill(fraction);
+    const lit = litSprites(log);
+    expect(lit.size).toBe(count);
+    for (const k of lit) {
+      expect(k).toBeGreaterThanOrEqual(5);
+      expect(k).toBeLessThanOrEqual(14);
+    }
+    handle.destroy();
+  });
+
+  it("lights the cells nearest the pane's centre first", () => {
+    const log: string[] = [];
+    const { handle } = mountRow(host, log, 100);
+    handle.setFill(0.25);
+    // The pane centre is x = 50: cells 9 and 10 (centres 45 and 55) go first.
+    expect(litSprites(log)).toEqual(new Set([9, 10]));
+    handle.destroy();
+  });
+
+  it("keeps the same fraction when the pane changes size mid-download", () => {
+    const log: string[] = [];
+    const { handle, resize } = mountRow(host, log, 100);
+    handle.setFill(0.5);
+    expect(litSprites(log).size).toBe(5);
+    log.length = 0;
+    resize(200);
+    // At 200 px all twenty cells are visible: half of them, centre-out.
+    expect(litSprites(log)).toEqual(new Set([5, 6, 7, 8, 9, 10, 11, 12, 13, 14]));
+    log.length = 0;
+    // A smaller share afterwards does not darken the comb.
+    handle.setFill(0.2);
+    expect(litSprites(log).size).toBe(10);
+    handle.destroy();
+  });
+
+  it("keeps the share it had when the download failed, through a resize", () => {
+    const log: string[] = [];
+    const { handle, resize } = mountRow(host, log, 100);
+    handle.setFill(0.5);
+    handle.stall();
+    // A share that arrives after the failure does not move the comb.
+    handle.setFill(1);
+    log.length = 0;
+    resize(200);
+    expect(litSprites(log).size).toBe(10);
     handle.destroy();
   });
 });

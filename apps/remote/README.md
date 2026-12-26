@@ -310,7 +310,7 @@ with the labels beside the icons.
 
 A file that is still downloading when it opens shows the living honeycomb
 where the file will appear, the same one as the session's loading screen.
-The cells light from the centre outwards with the real share of bytes, and
+The cells on screen light from the centre of the view outwards, as a circle, with the real share of bytes (only the cells the screen shows count), and
 a small line under them gives the percentage and the size ("40% · 2.0 kB of
 5.0 kB"), also read by assistive technology as a progress bar. A resumed
 download starts from the part already received. When the file is ready the
