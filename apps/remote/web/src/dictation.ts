@@ -271,7 +271,8 @@ export class Dictation {
       this.events.onError(err instanceof Error ? err.message : "Could not read the recording.");
       return;
     }
-    this.events.onData(this.mime, dataB64);
+    // The host matches the bare type: "audio/webm;codecs=opus" is refused.
+    this.events.onData(this.mime.split(";", 1)[0] ?? this.mime, dataB64);
   }
 
   private clearTimer(): void {

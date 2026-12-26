@@ -34,6 +34,7 @@ export function termDictateHtml(): string {
   return `
         <div class="term-dictate" id="term-dictate-bar" role="status" hidden>
           <span class="term-dictate-status" id="term-dictate-status"></span>
+          <button type="button" id="term-dictate-stop" aria-label="Stop and transcribe" hidden>Stop</button>
           <button type="button" id="term-dictate-cancel" hidden>Cancel</button>
           <button type="button" id="term-dictate-copy" hidden>Copy</button>
           <button type="button" id="term-dictate-discard" hidden>Discard</button>
@@ -181,11 +182,13 @@ export class SessionDictation {
       return;
     }
     const req = newReqId();
+    // Registered first: an answer can arrive before send returns.
+    this.pending.set(req, sessionId);
     if (!this.callbacks.send(req, mime, dataB64)) {
+      this.pending.delete(req);
       this.fail("Not connected");
       return;
     }
-    this.pending.set(req, sessionId);
     this.paint();
   }
 
@@ -209,7 +212,12 @@ export class SessionDictation {
     if (!(target instanceof Element)) {
       return;
     }
-    if (target.closest("#term-dictate-cancel")) {
+    if (target.closest("#term-dictate-stop")) {
+      // The same stop as the second tap on the Dictate button.
+      if (this.dictation.recording) {
+        this.tap();
+      }
+    } else if (target.closest("#term-dictate-cancel")) {
       this.cancel();
     } else if (target.closest("#term-dictate-copy")) {
       this.copyHeld();
@@ -247,6 +255,7 @@ export class SessionDictation {
     const showing = this.error !== null || recording || busy || held;
     bar.hidden = !showing;
     this.setText(root, "#term-dictate-status", this.statusText(recording, busy, held));
+    this.setHidden(root, "#term-dictate-stop", !recording);
     this.setHidden(root, "#term-dictate-cancel", !(recording || busy));
     this.setHidden(root, "#term-dictate-copy", !held);
     this.setHidden(root, "#term-dictate-discard", !held);
