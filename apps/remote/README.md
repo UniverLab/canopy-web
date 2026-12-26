@@ -310,8 +310,10 @@ with the labels beside the icons.
 
 A file that is still downloading when it opens shows the living honeycomb
 where the file will appear, the same one as the session's loading screen.
-The cells on screen light from the centre of the view outwards, as a circle, with the real share of bytes (only the cells the screen shows count), and
-a small line under them gives the percentage and the size ("40% · 2.0 kB of
+The cells light from the centre of the view outwards, so the lit area grows
+as a circle. Only the cells the screen shows count: at 25% a quarter of
+those visible cells is lit, however many cells the comb has off screen. A
+small line under them gives the percentage and the size ("40% · 2.0 kB of
 5.0 kB"), also read by assistive technology as a progress bar. A resumed
 download starts from the part already received. When the file is ready the
 honeycomb dissolves into it in about a third of a second. A file that is
@@ -319,7 +321,8 @@ already on the phone, or ready within 150 ms, opens with no honeycomb. Touching
 or dragging the honeycomb sends light ripples without moving the viewer.
 If the download fails ("Couldn't load NAME.") or the connection drops
 ("Connection lost. Try again when it is back."), the honeycomb stops and dims
-under that line and a **Retry** button asks for the file again. With reduced
+under that line, keeping the share it had when the download failed, and a
+**Retry** button asks for the file again. With reduced
 motion preferred the cells light with the progress without any movement or
 ripples. Closing the viewer stops the animation at once.
 
