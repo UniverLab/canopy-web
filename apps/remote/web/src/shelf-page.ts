@@ -2,7 +2,7 @@
 // The Files page: the same thumbnail grid and viewer the Files sheet
 // shows, mounted as a page of its own — on the home route beside the
 // session and graphs lists, and in the session view as the third swipe
-// pane. No Sheet: the toolbar, the empty note and the sections render
+// pane. No Sheet: the toolbar, the empty comb and the sections render
 // straight into the host, reusing the sheet's section, cell and viewer
 // builders. The upload tray below the toolbar is the session view's own
 // (mountUploads owns its element); this page only carries the grid.
@@ -11,6 +11,8 @@ import "./files-toolbar.css";
 import type { ShelfItem } from "./protocol.js";
 import { previewKind } from "./preview.js";
 import { ShelfDeleteUi } from "./shelf-delete.js";
+import { syncEmptyShelfHive } from "./hive-empty-shelf.js";
+import type { HiveLoadingHandle } from "./hive-loading.js";
 import type { DeleteSource, ViewerCurrent } from "./shelf-delete.js";
 import {
   EAGER_PREVIEW_BYTES,
@@ -60,7 +62,11 @@ export class ShelfPage {
   private readonly deleteUi = new ShelfDeleteUi();
   private host: HTMLElement | null = null;
   private grid: HTMLElement | null = null;
-  private empty: HTMLElement | null = null;
+  /** The comb shown in place of the grid while the shelf has no files. */
+  private emptyHost: HTMLElement | null = null;
+  private emptyHive: HiveLoadingHandle | null = null;
+  /** Watches the upload tray: a row there counts as a file for the comb. */
+  private trayObserver: MutationObserver | null = null;
   private toolbar: HTMLElement | null = null;
   private tray: HTMLElement | null = null;
   private observer: IntersectionObserver | null = null;
@@ -121,12 +127,11 @@ export class ShelfPage {
     tray.className = "upload-tray";
     tray.id = "upload-tray";
     tray.hidden = true;
-    const empty = document.createElement("p");
-    empty.className = "empty shelf-empty";
-    empty.textContent = "No files on this shelf yet.";
+    const emptyHost = document.createElement("div");
+    emptyHost.className = "shelf-hive";
     const grid = document.createElement("div");
     grid.className = "shelf-sections";
-    page.append(toolbar, tray, empty, grid);
+    page.append(toolbar, tray, emptyHost, grid);
     const input = document.createElement("input");
     input.type = "file";
     input.multiple = true;
@@ -145,13 +150,15 @@ export class ShelfPage {
     this.host = page;
     this.toolbar = toolbar;
     this.tray = tray;
-    this.empty = empty;
+    this.emptyHost = emptyHost;
     this.grid = grid;
     this.viewToggle = toggle;
     this.orderButton = order;
     this.uploadInput = input;
     this.syncOrder();
     this.render();
+    this.trayObserver = new MutationObserver(() => this.syncEmptyHive());
+    this.trayObserver.observe(tray, { childList: true });
     document.addEventListener("keydown", this.onKeydown);
     this.ticker = globalThis.setInterval(() => this.render(), 15000);
     // Mounting is not showing: the shell marks seen through
@@ -171,10 +178,14 @@ export class ShelfPage {
     }
     this.observer?.disconnect();
     this.observer = null;
+    this.trayObserver?.disconnect();
+    this.trayObserver = null;
     this.host?.remove();
     this.host = null;
     this.grid = null;
-    this.empty = null;
+    this.emptyHive?.destroy();
+    this.emptyHive = null;
+    this.emptyHost = null;
     this.toolbar = null;
     this.tray = null;
     this.viewToggle = null;
@@ -340,15 +351,26 @@ export class ShelfPage {
     }
   };
 
+  /** The comb waits in the grid's place while the shelf and its tray are empty. */
+  private syncEmptyHive(): void {
+    const host = this.emptyHost;
+    if (!host) {
+      return;
+    }
+    // The comb leaves at the first file or the first upload row, and
+    // returns when the last file is gone and no row remains.
+    const rows = this.tray?.childElementCount ?? 0;
+    const none = this.items.length === 0 && rows === 0;
+    this.emptyHive = syncEmptyShelfHive(this.emptyHive, host, none);
+  }
+
   private render(): void {
     const grid = this.grid;
     if (!grid) {
       return;
     }
     grid.classList.toggle("shelf-list", this.viewMode === "list");
-    if (this.empty) {
-      this.empty.hidden = this.items.length > 0;
-    }
+    this.syncEmptyHive();
     // A rebuild keeps the cell in view where it was, unless at the top.
     const scroller = scrollerOf(grid);
     const anchor = captureAnchor(scroller, grid);

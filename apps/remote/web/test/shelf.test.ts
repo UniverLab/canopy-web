@@ -750,8 +750,10 @@ describe("shelf surfaces", () => {
 
   it("counts unseen files on the Files tab and clears it when the page shows", () => {
     localStorage.removeItem(HOME_TAB_KEY);
-    const { root, shelf, shell } = shellHarness();
+    const { root, sessions, shelf, shell } = shellHarness();
     shelf.handleHello(["shelf"]);
+    // The host's first list ends the connecting stage: the tabs need it.
+    sessions.replace([]);
     shell.showSessions();
     const tab = root.querySelector<HTMLButtonElement>('[data-tab="files"]');
     expect(tab).not.toBeNull();
@@ -1041,7 +1043,7 @@ describe("union shelf", () => {
     root.querySelector<HTMLButtonElement>('[data-tab="files"]')?.click();
     expect(root.querySelector(".shelf-page")).not.toBeNull();
     expect(root.querySelectorAll(".shelf-cell")).toHaveLength(0);
-    expect(root.querySelector(".shelf-empty")?.textContent).toBe("No files on this shelf yet.");
+    expect(root.querySelector(".shelf-hive .hive-status")?.textContent).toBe("No files on this shelf yet.");
     root.querySelector<HTMLButtonElement>('[data-tab="sessions"]')?.click();
     noDeleteTraffic(sent);
   });

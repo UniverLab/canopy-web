@@ -48,6 +48,12 @@ export class ModifierLatches {
 }
 
 const ARROW_FINAL: Record<string, number> = { up: 0x41, down: 0x42, right: 0x43, left: 0x44 };
+const HOME_END_FINAL: Record<string, number> = { home: 0x48, end: 0x46 };
+
+// xterm modify-keys code: 2 is shift, 5 is ctrl, 6 is both.
+function xtermModifier(mods: ModifierState): number {
+  return mods.ctrl && mods.shift ? 0x36 : mods.ctrl ? 0x35 : 0x32;
+}
 
 function arrowBytes(id: string, mods: ModifierState): Uint8Array | null {
   const fin = ARROW_FINAL[id];
@@ -57,19 +63,39 @@ function arrowBytes(id: string, mods: ModifierState): Uint8Array | null {
   if (!mods.ctrl && !mods.shift) {
     return new Uint8Array([0x1b, 0x5b, fin]);
   }
-  // xterm modify-arrow: 2 is shift, 5 is ctrl, 6 is both.
-  const mod = mods.ctrl && mods.shift ? 0x36 : mods.ctrl ? 0x35 : 0x32;
-  return new Uint8Array([0x1b, 0x5b, 0x31, 0x3b, mod, fin]);
+  return new Uint8Array([0x1b, 0x5b, 0x31, 0x3b, xtermModifier(mods), fin]);
+}
+
+// Home and End: ESC [ H / F, or ESC O H / F while the program has application
+// cursor keys on (DECCKM). A latch always sends the xterm modifier form.
+function homeEndBytes(id: string, mods: ModifierState, appCursor: boolean): Uint8Array | null {
+  const fin = HOME_END_FINAL[id];
+  if (fin === undefined) {
+    return null;
+  }
+  if (!mods.ctrl && !mods.shift) {
+    return new Uint8Array([0x1b, appCursor ? 0x4f : 0x5b, fin]);
+  }
+  return new Uint8Array([0x1b, 0x5b, 0x31, 0x3b, xtermModifier(mods), fin]);
 }
 
 // The bar key with the latch applied. Esc and Enter are unaffected by the
 // modifiers; Tab with Shift is back-tab; Backspace sends DEL, or BS with
 // Ctrl latched (Shift is ignored); arrows carry the xterm modifier.
 // Modifier keys themselves have no bytes (the shell toggles the latch).
-export function keyBytesWithModifiers(id: string, mods: ModifierState): Uint8Array {
+// `appCursor` is the session's DECCKM state; it only changes plain Home/End.
+export function keyBytesWithModifiers(
+  id: string,
+  mods: ModifierState,
+  appCursor = false,
+): Uint8Array {
   const arrow = arrowBytes(id, mods);
   if (arrow) {
     return arrow;
+  }
+  const homeEnd = homeEndBytes(id, mods, appCursor);
+  if (homeEnd) {
+    return homeEnd;
   }
   if (id === "esc") {
     return new Uint8Array([0x1b]);

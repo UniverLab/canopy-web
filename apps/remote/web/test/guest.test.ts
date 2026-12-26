@@ -613,6 +613,17 @@ describe("createGuestSession", () => {
     session.push(JSON.stringify({ t: "snapshot_more", id, data: "", last: true }));
   }
 
+  it("shows one connecting stage until the first session list arrives", () => {
+    const { root, session } = setupSession();
+    session.view.showList();
+    expect(root.querySelector("#offline-hive.home-stage")).not.toBeNull();
+    expect(root.querySelector("#guest-list")).toBeNull();
+    expect(root.querySelector('#offline-hive [role="status"]')?.textContent).toBe("Connecting to the host…");
+    session.push(JSON.stringify({ t: "sessions", items: [{ id: "s1", name: "build" }] }));
+    expect(root.querySelector("#guest-list")).not.toBeNull();
+    expect(root.querySelector("#offline-hive")).toBeNull();
+  });
+
   it("lists the granted sessions and attaches on open", () => {
     const { root, sent, session } = setupSession();
     session.view.showList();
@@ -1012,7 +1023,10 @@ describe("mountGuest", () => {
     await until(() => m.peerHarness.latest().remoteDescription !== null);
     m.peerHarness.latest().firstChannel().remoteOpen();
     await m.done;
-    await until(() => m.root.querySelector("#guest-list") !== null);
+    // No session list has arrived yet: the connecting stage stands in for it.
+    await until(
+      () => m.root.querySelector("#guest-list") !== null || m.root.querySelector("#offline-hive") !== null,
+    );
     // Admission spends the secret: only the door stays in this tab.
     expect(m.storage.getItem(inviteKey(m))).toBe(CODE);
     // The peer and the relay socket drop; Retry finds the door shut: the

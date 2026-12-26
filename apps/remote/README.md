@@ -77,17 +77,23 @@ after Settings → "Show the swipe tip again". Escape or the back button
 returns straight to the session.
 
 The key bar under the terminal carries what a phone keyboard lacks in two
-rows of five keys: Esc, Tab, Backspace, up, and Enter on the first row;
-Shift, Ctrl, left, down, and right on the second. Every key keeps a 44 px
-touch target inside the screen from 360 px wide without sideways scrolling,
-freeing the third row's height for the terminal. Ctrl and Shift are
-one-shot modifiers: a tap arms the key and opens the keyboard, the
-next key goes out with it, and a second tap disarms it. On a phone, only
-Ctrl, Shift, and a tap on the terminal pane open the keyboard; other bar keys
-keep a dismissed keyboard closed, and you can always reopen it with Ctrl,
-Shift, or a pane tap. While the keyboard is up the session view follows it:
-the terminal and the key bar stay above it and the pane keeps its last rows in
-view, with the header row and terminal controls stepping aside.
+rows of six keys: Esc, Tab, Home, up, End, and Backspace on the first row;
+Shift, Ctrl, left, down, right, and Enter on the second. Home sends the start
+of the line and End the end of it (application cursor keys, when a program
+turns them on, change their bytes). Left and right are a tap, a repeat or a
+slide: a tap sends one arrow, holding for 400 ms repeats it every 60 ms, and
+sliding a finger sideways sends one arrow for each 10 px, following the
+finger's direction. Every key keeps a 44 px touch target inside the screen
+from 360 px wide without sideways scrolling, freeing the third row's height
+for the terminal. Ctrl and Shift are one-shot modifiers: a tap arms the key
+and opens the keyboard, the next key goes out with it (for a repeated or slid
+arrow, only its first arrow), and a second tap disarms it. On a phone, only
+Ctrl, Shift, and a tap on the terminal pane open the keyboard; other bar keys,
+including Home, End, a repeat and a slide, keep a dismissed keyboard closed,
+and you can always reopen it with Ctrl, Shift, or a pane tap. While the
+keyboard is up the session view follows it: the terminal and the key bar stay
+above it and the pane keeps its last rows in view, with the header row and
+terminal controls stepping aside.
 
 On phones (up to 639 px wide), the toolbar row above the key bar shows
 every tool as an icon-only 44 px-tall button that fits across 360 px
@@ -304,8 +310,10 @@ with the labels beside the icons.
 
 A file that is still downloading when it opens shows the living honeycomb
 where the file will appear, the same one as the session's loading screen.
-The cells light from the centre outwards with the real share of bytes, and
-a small line under them gives the percentage and the size ("40% · 2.0 kB of
+The cells light from the centre of the view outwards, so the lit area grows
+as a circle. Only the cells the screen shows count: at 25% a quarter of
+those visible cells is lit, however many cells the comb has off screen. A
+small line under them gives the percentage and the size ("40% · 2.0 kB of
 5.0 kB"), also read by assistive technology as a progress bar. A resumed
 download starts from the part already received. When the file is ready the
 honeycomb dissolves into it in about a third of a second. A file that is
@@ -313,7 +321,8 @@ already on the phone, or ready within 150 ms, opens with no honeycomb. Touching
 or dragging the honeycomb sends light ripples without moving the viewer.
 If the download fails ("Couldn't load NAME.") or the connection drops
 ("Connection lost. Try again when it is back."), the honeycomb stops and dims
-under that line and a **Retry** button asks for the file again. With reduced
+under that line, keeping the share it had when the download failed, and a
+**Retry** button asks for the file again. With reduced
 motion preferred the cells light with the progress without any movement or
 ripples. Closing the viewer stops the animation at once.
 
@@ -356,12 +365,20 @@ and says "This page could not be run.".
 
 ## Watching graphs
 
+Every wait shows the same living honeycomb. It is already moving when it first paints and keeps moving while it is on screen; a tap or a drag adds its ripple to the motion without restarting it. On the home, while the first session list has not arrived, the honeycomb fills the area below the header with "Connecting to the host…" as its line, and Sessions, Graphs and the New session button appear in one step when the first session list arrives. An offline or retrying home keeps that one honeycomb and changes only its line; offline with cached shelf files, it also shows one Files tab that opens the cached shelf. A Graphs list that is still loading fills the height below its heading down to the bottom of the screen. A shelf with no files shows the honeycomb in the file grid's place, with "No files on this shelf yet." as its line and the upload controls above it; it leaves when the first file or upload appears and returns when the last file is deleted. With reduced motion the honeycomb is a still scatter of softly lit cells, with no continuous animation. Each honeycomb is removed when its place is left, and none animates while the page is hidden.
+
 The home screen switches between three tabs — **Sessions**, **Graphs** and **Files** — and remembers the open one on the device across reloads. The Files tab shows the files page described below and carries the unseen-files count; when the host offers no files (guests never get any) the tab is hidden. Graphs lists
 every graph running on the machine — name, status, `done/total` with a
 progress bar that follows the running spec through the graph's nodes,
-the current spec and the workdir — refreshed when shown and
-every 10 seconds while visible. Running graphs sort first, the rest by
-name; a row moves as its status changes, with no reload.
+the current spec and the workdir. It keeps itself current while it is on
+screen and the page is visible: asked again 10 seconds after each reply,
+and when the tab opens, the page returns or the connection comes back.
+A small dot in the heading shows the sync: pulsing while a request is in
+progress, and the warning colour after a request that got no reply in 15
+seconds, until the next good reply. With reduced motion the dot changes
+colour without pulsing. The dot is not a button, and there is no reload.
+Running graphs sort first, the rest by name; a row moves as its status
+changes.
 
 Tapping a row opens the graph: the same plate the catalogue draws, with
 the running node lit, the passed and failed nodes badged, and the queue
@@ -486,7 +503,11 @@ hides the feature) answers the same frames.
 When the browser is offline or the relay cannot be reached, the home
 screen mounts the same dark honeycomb with a quiet monospace line
 (`offline · cached shelf available` or `offline · waiting for network`)
-and drops it cleanly once the browser returns online. A minimal Service
+and drops it cleanly once the browser returns online. Offline with cached
+shelf files, the home shows the honeycomb and one Files tab that opens the
+cached shelf. Offline with no cached files, it shows only the honeycomb.
+While connecting, it shows only the honeycomb. Sessions, Graphs and New
+session appear when the first session list arrives. A minimal Service
 Worker (`offline-sw.js`) caches the app shell, self-hosted fonts, hive
 assets, and manifest/icons while keeping `/api/*`, `/auth/*`, `/ws/*`,
 `/mcp`, and marketing `/home/*.webp` scenes out of precache.

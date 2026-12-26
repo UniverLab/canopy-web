@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0
- * The phone key bar's two rows of five equal keys:
- *   row 1: Esc, Tab, Backspace, Up, Enter
- *   row 2: Shift, Ctrl, Left, Down, Right
+ * The phone key bar's two rows of six equal keys:
+ *   row 1: Esc, Tab, Home, Up, End, Backspace
+ *   row 2: Shift, Ctrl, Left, Down, Right, Enter
  * The tokens (--tint-*, --gap, --radius-card, --accent) and the flat key
  * look stay the ones styles.css defines. */
 
@@ -15,16 +15,16 @@
 .kc-row1,
 .kc-row2 {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: var(--gap);
 }
 
 .kc-row1 {
-  grid-template-areas: "esc tab backspace up enter";
+  grid-template-areas: "esc tab home up end backspace";
 }
 
 .kc-row2 {
-  grid-template-areas: "shift ctrl left down right";
+  grid-template-areas: "shift ctrl left down right enter";
 }
 
 .kc-row1 .key[data-key="esc"] {
@@ -39,12 +39,16 @@
   grid-area: backspace;
 }
 
+.kc-row1 .key[data-key="home"] {
+  grid-area: home;
+}
+
 .kc-row1 .key[data-key="up"] {
   grid-area: up;
 }
 
-.kc-row1 .key[data-key="enter"] {
-  grid-area: enter;
+.kc-row1 .key[data-key="end"] {
+  grid-area: end;
 }
 
 .kc-row2 .key[data-key="shift"] {
@@ -53,6 +57,10 @@
 
 .kc-row2 .key[data-key="ctrl"] {
   grid-area: ctrl;
+}
+
+.kc-row2 .key[data-key="enter"] {
+  grid-area: enter;
 }
 
 .kc-row2 .key[data-key="left"] {
@@ -71,6 +79,18 @@
 .keybar .key {
   min-height: 44px;
   min-width: 44px;
+  /* Home and End keep their word on one line in a six-column row. */
+  white-space: nowrap;
+}
+
+/* Left and Right are a tap, a repeat or a slide: the finger's sideways
+ * travel must reach the key, never scroll the pane, select text or open
+ * the callout menu. */
+.keybar .key[data-key="left"],
+.keybar .key[data-key="right"] {
+  touch-action: none;
+  -webkit-touch-callout: none;
+  user-select: none;
 }
 
 /* On a phone the page never scrolls sideways outside the terminal pane. */

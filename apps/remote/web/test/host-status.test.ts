@@ -140,7 +140,10 @@ describe("the sessions home expired notice", () => {
     calls.onConnect = (hostId) => {
       connected.push(hostId);
     };
-    shell = createShell(root, new SessionStore(), calls, { catalog: new CatalogStore() });
+    // The first (empty) list has arrived, so the tabs and #session-list stand.
+    const sessions = new SessionStore();
+    sessions.replace([]);
+    shell = createShell(root, sessions, calls, { catalog: new CatalogStore() });
     shell.setLogin("octo");
     shell.setHostLabel("demo host");
     shell.setHostId("h1");

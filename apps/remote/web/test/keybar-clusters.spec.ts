@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-// The phone key bar's two rows of five keys at 360x640 and 390x844 against
+// The phone key bar's two rows of six keys at 360x640 and 390x844 against
 // the fake host: the bar screenshots, every key keeps a 44 px touch target
-// and stays wholly inside the bar and viewport without clipping, Backspace
-// sits to the left of Up and Enter to its right, Paste sits beside Copy in
+// and stays wholly inside the bar and viewport without clipping, Home and
+// End sit on the two sides of Up, Backspace sits above Enter in the last column, Paste sits beside Copy in
 // the toolbar row without horizontal scroll, the page never scrolls
 // sideways outside the terminal pane, and a watch-only guest sees no key
 // bar.
@@ -30,7 +30,7 @@ for (const viewport of [
     await expect(bar).toBeVisible();
     await bar.screenshot({ path: testInfo.outputPath(`keybar-clusters-${viewport.width}.png`) });
 
-    // Row 1 sits above row 2: 5 + 5 keys, Paste moved to the toolbar.
+    // Row 1 sits above row 2: 6 + 6 keys, Paste moved to the toolbar.
     const rowClasses = await page.evaluate(() =>
       [...(document.querySelector("#keybar")?.children ?? [])].map((el) => el.className),
     );
@@ -40,13 +40,13 @@ for (const viewport of [
         (el) => el.getAttribute("data-key"),
       ),
     );
-    expect(row1Keys).toEqual(["esc", "tab", "backspace", "up", "enter"]);
+    expect(row1Keys).toEqual(["esc", "tab", "home", "up", "end", "backspace"]);
     const row2Keys = await page.evaluate(() =>
       [...document.querySelectorAll("#keybar .kc-row2 .key")].map(
         (el) => el.getAttribute("data-key"),
       ),
     );
-    expect(row2Keys).toEqual(["shift", "ctrl", "left", "down", "right"]);
+    expect(row2Keys).toEqual(["shift", "ctrl", "left", "down", "right", "enter"]);
     await expect(page.locator('#keybar .key[data-key="paste"]')).toHaveCount(0);
 
     // Every key keeps its 44 px touch target, stays inside the bar and
@@ -74,13 +74,16 @@ for (const viewport of [
       return { barRight: barBox.right, keys, row1, row2 };
     });
 
-    expect(measured.keys).toHaveLength(10);
+    expect(measured.keys).toHaveLength(12);
     expect(measured.row1).not.toBeNull();
     expect(measured.row2).not.toBeNull();
     expect(measured.row1!.bottom).toBeLessThanOrEqual(measured.row2!.top + 1);
     const byKey = new Map(measured.keys.map((k) => [k.key, k]));
-    expect(byKey.get("backspace")!.right).toBeLessThanOrEqual(byKey.get("up")!.left + 1);
-    expect(byKey.get("up")!.right).toBeLessThanOrEqual(byKey.get("enter")!.left + 1);
+    expect(byKey.get("home")!.right).toBeLessThanOrEqual(byKey.get("up")!.left + 1);
+    expect(byKey.get("up")!.right).toBeLessThanOrEqual(byKey.get("end")!.left + 1);
+    expect(byKey.get("end")!.right).toBeLessThanOrEqual(byKey.get("backspace")!.left + 1);
+    // Backspace sits above Enter: the same last column in the two rows.
+    expect(Math.abs(byKey.get("backspace")!.left - byKey.get("enter")!.left)).toBeLessThanOrEqual(1);
     for (const keyBox of measured.keys) {
       expect(keyBox.width, `${keyBox.key} width`).toBeGreaterThanOrEqual(44);
       expect(keyBox.height, `${keyBox.key} height`).toBeGreaterThanOrEqual(44);
@@ -140,4 +143,39 @@ test("a watch-only guest sees no key bar", async ({ page }) => {
   );
   await expect(page.locator("#keybar")).toBeHidden();
   await expect(page.locator("#keybar[hidden]")).toHaveCount(1);
+});
+
+test.describe("sliding an arrow key", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  for (const [key, step] of [
+    ["left", -10],
+    ["right", -10],
+    ["right", 10],
+  ] as const) {
+    test(`keeps the session pane when ${key} slides by ${step * 8}px`, async ({ page }) => {
+      await page.goto("/fake.html");
+      await page.locator('[data-session="smoke"]').tap();
+      await page.locator("#swipe-tutorial").tap();
+      await expect(page.locator("#swipe-tutorial")).toHaveCount(0);
+      const box = await page.locator(`#keybar [data-key="${key}"]`).boundingBox();
+      if (!box) {
+        throw new Error(`no ${key} key`);
+      }
+      const x = box.x + box.width / 2;
+      const y = box.y + box.height / 2;
+      const cdp = await page.context().newCDPSession(page);
+      const touch = (type: "touchStart" | "touchMove" | "touchEnd", points: { x: number; y: number }[]) =>
+        cdp.send("Input.dispatchTouchEvent", { type, touchPoints: points });
+      await touch("touchStart", [{ x, y }]);
+      for (let i = 1; i <= 8; i++) {
+        await touch("touchMove", [{ x: x + i * step, y }]);
+      }
+      await touch("touchEnd", []);
+      // Longer than the pane transition: a swipe would have landed by now.
+      await page.waitForTimeout(600);
+      await expect(page.locator("#keybar")).toBeVisible();
+      await expect(page.locator("#keybar")).toBeInViewport();
+    });
+  }
 });

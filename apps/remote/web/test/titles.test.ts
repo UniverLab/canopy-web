@@ -63,12 +63,15 @@ describe("shell titles", () => {
     root = document.createElement("div");
     document.body.appendChild(root);
     graphs = new GraphStore({ send: () => true });
+    // The first (empty) session list has arrived, so the tabs stand.
+    const sessions = new SessionStore();
+    sessions.replace([]);
     const factory: TerminalFactory = () => {
       throw new Error("no terminal in a title test");
     };
     shell = createShell(
       root,
-      new SessionStore(),
+      sessions,
       {
         onPair: () => {},
         onConnect: () => {},

@@ -28,6 +28,7 @@
 
 import { AltScroll } from "./terminal-alt-scroll.js";
 import { openPhoneKeyboard } from "./phone-keyboard.js";
+import { AppCursorTracker } from "./terminal-app-cursor.js";
 import { BracketedPasteTracker } from "./terminal-bracketed.js";
 import { terminalFontGate } from "./terminal-font.js";
 import type { TerminalFactory, TerminalHandle } from "./terminal-handle.js";
@@ -111,6 +112,7 @@ export class TerminalView {
   private readonly fling = new Fling();
   private readonly altScroll: AltScroll;
   private readonly pasteMode = new BracketedPasteTracker();
+  private readonly appCursor = new AppCursorTracker();
   private stopObserving: (() => void) | null = null;
   private paneClick: { parent: HTMLElement; handler: () => void } | null = null;
   private touchGesture: {
@@ -247,6 +249,7 @@ export class TerminalView {
 
   write(data: Uint8Array): void {
     this.pasteMode.track(data);
+    this.appCursor.track(data);
     if (this.handle) {
       this.handle.write(data);
       return;
@@ -255,6 +258,7 @@ export class TerminalView {
   }
 
   bracketedPasteOn(): boolean { return this.pasteMode.isOn(); }
+  appCursorOn(): boolean { return this.appCursor.isOn(); }
   clear(): void {
     this.pendingWrites.length = 0;
     this.handle?.clear();

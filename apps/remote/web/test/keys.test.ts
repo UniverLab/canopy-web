@@ -23,6 +23,8 @@ describe("key bar bytes", () => {
     expect(bytesOf("right")).toEqual([0x1b, 0x5b, 0x43]);
     expect(bytesOf("backspace")).toEqual([0x7f]);
     expect(bytesOf("enter")).toEqual([0x0d]);
+    expect(bytesOf("home")).toEqual([0x1b, 0x5b, 0x48]);
+    expect(bytesOf("end")).toEqual([0x1b, 0x5b, 0x46]);
   });
 
   it("gives the latching modifiers no bytes of their own", () => {
@@ -33,7 +35,7 @@ describe("key bar bytes", () => {
     expect(isLatchKey("tab")).toBe(false);
   });
 
-  it("defines ten keys in two rows", () => {
+  it("defines twelve keys in two rows of six", () => {
     expect(KEY_DEFS.map((def) => def.id)).toEqual([
       "esc",
       "ctrl",
@@ -45,14 +47,18 @@ describe("key bar bytes", () => {
       "right",
       "backspace",
       "enter",
+      "home",
+      "end",
     ]);
-    // Row 1: Esc, Tab, Backspace, up, Enter.
-    // Row 2: Shift, Ctrl, left, down, right.
-    expect(ROW1_ORDER).toEqual(["esc", "tab", "backspace", "up", "enter"]);
-    expect(ROW2_ORDER).toEqual(["shift", "ctrl", "left", "down", "right"]);
+    // Row 1: Esc, Tab, Home, Up, End, Backspace.
+    // Row 2: Shift, Ctrl, Left, Down, Right, Enter.
+    expect(ROW1_ORDER).toEqual(["esc", "tab", "home", "up", "end", "backspace"]);
+    expect(ROW2_ORDER).toEqual(["shift", "ctrl", "left", "down", "right", "enter"]);
     expect(BAR_ORDER).toEqual([...ROW1_ORDER, ...ROW2_ORDER]);
     expect([...KEY_DEFS.map((def) => def.id)].sort()).toEqual([...BAR_ORDER].sort());
     expect(keyById("paste")).toBeNull();
+    expect(keyById("home")?.ariaLabel).toBe("Home");
+    expect(keyById("end")?.ariaLabel).toBe("End");
     expect(keyById("nope")).toBeNull();
     expect(keyById("ctrl-c")).toBeNull();
     expect(keyById("y")).toBeNull();
@@ -69,20 +75,21 @@ describe("renderKeyBar", () => {
     const bar = document.createElement("div");
     document.body.appendChild(bar);
     const pressed: KeyDef[] = [];
-    renderKeyBar(bar, (def) => pressed.push(def));
+    renderKeyBar(bar, (def) => pressed.push(def), () => {});
     const buttons = [...bar.querySelectorAll<HTMLButtonElement>("button.key")];
-    expect(buttons).toHaveLength(10);
+    expect(buttons).toHaveLength(12);
     expect(buttons.map((button) => button.dataset.key)).toEqual(BAR_ORDER);
     expect(buttons[0]?.textContent).toBe("Esc");
-    buttons[7]?.click();
-    expect(pressed.map((def) => def.id)).toEqual(["left"]);
+    // Enter is the key at index 11; Left (index 8) is a gesture, not a click.
+    buttons[11]?.click();
+    expect(pressed.map((def) => def.id)).toEqual(["enter"]);
     expect(bar.getAttribute("role")).toBe("toolbar");
   });
 
   it("groups row 1 above row 2", () => {
     const bar = document.createElement("div");
     document.body.appendChild(bar);
-    renderKeyBar(bar, () => {});
+    renderKeyBar(bar, () => {}, () => {});
     const clusters = [...bar.children];
     expect(clusters.map((el) => el.className)).toEqual(["kc-row1", "kc-row2"]);
     const row1Keys = [...bar.querySelectorAll(".kc-row1 button.key")].map((button) =>
@@ -96,13 +103,14 @@ describe("renderKeyBar", () => {
     expect(bar.querySelector('button.key[data-key="paste"]')).toBeNull();
   });
 
-  it("lays out two five-column rows through grid areas", () => {
+  it("lays out two six-column rows through grid areas", () => {
     const path = isAbsolute("apps/remote/web/src/keybar-clusters.css")
       ? "apps/remote/web/src/keybar-clusters.css"
       : join(process.cwd(), "apps/remote/web/src/keybar-clusters.css");
     const css = readFileSync(path, "utf8");
-    expect(css).toContain('grid-template-areas: "esc tab backspace up enter"');
-    expect(css).toContain('grid-template-areas: "shift ctrl left down right"');
+    expect(css).toContain("repeat(6, minmax(0, 1fr))");
+    expect(css).toContain('grid-template-areas: "esc tab home up end backspace"');
+    expect(css).toContain('grid-template-areas: "shift ctrl left down right enter"');
     for (const id of ROW1_ORDER) {
       expect(css, id).toContain(`.kc-row1 .key[data-key="${id}"]`);
     }
@@ -119,7 +127,7 @@ describe("renderKeyBar", () => {
   it("draws Tab, the arrows, Backspace and Enter as icons", () => {
     const bar = document.createElement("div");
     document.body.appendChild(bar);
-    renderKeyBar(bar, () => {});
+    renderKeyBar(bar, () => {}, () => {});
     for (const id of ["tab", "left", "up", "down", "right", "backspace", "enter"]) {
       const button = bar.querySelector<HTMLButtonElement>(`button.key[data-key="${id}"]`);
       expect(button?.textContent, id).toBe("");
@@ -135,7 +143,7 @@ describe("renderKeyBar", () => {
   it("draws no circle or dot anywhere in the key bar", () => {
     const bar = document.createElement("div");
     document.body.appendChild(bar);
-    renderKeyBar(bar, () => {});
+    renderKeyBar(bar, () => {}, () => {});
     updateKeyBarLatches(bar, { ctrl: true, shift: true });
     expect(bar.querySelector(".latch-icon")).toBeNull();
     expect(bar.querySelector('[data-icon="circle"]')).toBeNull();
@@ -152,7 +160,7 @@ describe("renderKeyBar", () => {
     const bar = document.createElement("div");
     document.body.appendChild(bar);
     const pressed: KeyDef[] = [];
-    renderKeyBar(bar, (def) => pressed.push(def));
+    renderKeyBar(bar, (def) => pressed.push(def), () => {});
     const tab = bar.querySelector<HTMLButtonElement>('button.key[data-key="tab"]');
     const mousedown = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
     tab?.dispatchEvent(mousedown);
@@ -165,7 +173,7 @@ describe("renderKeyBar", () => {
   it("marks the latches unpressed until the shell updates them", () => {
     const bar = document.createElement("div");
     document.body.appendChild(bar);
-    renderKeyBar(bar, () => {});
+    renderKeyBar(bar, () => {}, () => {});
     const ctrl = bar.querySelector<HTMLButtonElement>('button.key[data-key="ctrl"]');
     const shift = bar.querySelector<HTMLButtonElement>('button.key[data-key="shift"]');
     const tab = bar.querySelector<HTMLButtonElement>('button.key[data-key="tab"]');

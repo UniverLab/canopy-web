@@ -3,12 +3,16 @@
 // name, status chip with icon and word, done/total with a thin progress
 // bar, the current spec and the workdir — plus the status vocabulary the
 // graph view's header reuses. Read-only: a row opens the graph, nothing
-// here pauses, continues or resets anything.
+// here pauses, continues or resets anything. The heading carries the sync
+// dot; the list refreshes itself (see graphs-sync.ts).
 
 import { mountHiveLoading } from "./hive-loading.js";
 import type { HiveLoadingHandle } from "./hive-loading.js";
 import { icon } from "./icons-dom.js";
 import type { RemoteIconName } from "./icons-dom.js";
+import { IDLE_SYNC_VIEW } from "./graphs-sync.js";
+import type { SyncView } from "./graphs-sync.js";
+import { patchSyncDot, syncDotHtml } from "./graphs-sync-dot.js";
 import type { GraphSummary, SpecStatus } from "./protocol.js";
 
 /** The word the chip shows: a blocked graph reads blocked, not paused. */
@@ -66,7 +70,6 @@ export function specMark(status: SpecStatus): SpecMark {
 
 export interface GraphsListCallbacks {
   onOpen: (id: string, name: string) => void;
-  onReload: () => void;
 }
 
 function esc(text: string): string {
@@ -141,36 +144,67 @@ function dropLoadingHive(root: HTMLElement): void {
   loadingHives.delete(root);
 }
 
-/** Paint the Graphs tab into `root`; no state, no timers, no network.
- * While `loaded` is false the list is still on its way, so the tactile
- * loading hive holds the stage (its quiet line reads "Loading graphs")
- * instead of the empty state. */
-export function renderGraphsList(
-  root: HTMLElement,
-  items: GraphSummary[],
-  callbacks: GraphsListCallbacks,
-  loaded: boolean,
-): void {
-  dropLoadingHive(root);
-  root.innerHTML =
-    `<div class="sessions-head"><h2>Graphs</h2>` +
-    `<button type="button" id="graphs-reload"><span>Reload</span></button></div>` +
-    (!loaded
-      ? `<div class="graphs-loading"></div>`
-      : items.length === 0
-        ? `<p class="empty">No graphs running on this machine</p>`
-        : `<ul class="graph-list">${items.map(row).join("")}</ul>`);
-  if (!loaded) {
-    const slot = root.querySelector<HTMLElement>(".graphs-loading");
-    if (slot) {
-      loadingHives.set(
-        root,
-        mountHiveLoading(slot, { initialStatus: "Loading graphs", mode: "graphs" }),
-      );
-    }
+/** The smallest height the loading slot keeps, however low it starts. */
+const MIN_LOADING_HEIGHT_PX = 192;
+
+/**
+ * Sizes the loading slot from its measured top down to the bottom of the
+ * visible screen, so the hive fills the height left under the heading.
+ */
+function fitToViewportBottom(slot: HTMLElement): void {
+  const top = slot.getBoundingClientRect().top;
+  const height = Math.max(MIN_LOADING_HEIGHT_PX, Math.floor(window.innerHeight - top));
+  slot.style.height = `${height}px`;
+}
+
+/** The last list each root painted: an unchanged reply is not painted again. */
+const paintedSignature = new WeakMap<HTMLElement, string>();
+/** A repaint that arrived while a row was pressed, applied once it ends. */
+const deferredPaint = new WeakMap<HTMLElement, () => void>();
+const pressWired = new WeakSet<HTMLElement>();
+
+/** Tracks a press on the root: a repaint would swallow the click, so it waits. */
+function wirePress(root: HTMLElement): void {
+  if (pressWired.has(root)) {
+    return;
   }
-  root.querySelector("#graphs-reload")?.addEventListener("click", () => callbacks.onReload());
-  for (const button of root.querySelectorAll<HTMLButtonElement>("[data-graph]")) {
+  pressWired.add(root);
+  const endPress = (): void => {
+    delete root.dataset.pressing;
+    const run = deferredPaint.get(root);
+    if (run) {
+      deferredPaint.delete(root);
+      // The click follows the release: a tick lets it land on the old row.
+      globalThis.setTimeout(run, 0);
+    }
+  };
+  // The release is listened for on the window: a mouse dragged off the
+  // list and let go outside it must still end the press.
+  root.addEventListener("pointerdown", () => {
+    root.dataset.pressing = "1";
+    const release = (): void => {
+      globalThis.removeEventListener("pointerup", release);
+      globalThis.removeEventListener("pointercancel", release);
+      endPress();
+    };
+    globalThis.addEventListener("pointerup", release);
+    globalThis.addEventListener("pointercancel", release);
+  });
+}
+
+function mountLoading(root: HTMLElement, body: HTMLElement, loaded: boolean): void {
+  if (loaded) {
+    return;
+  }
+  const slot = body.querySelector<HTMLElement>(".graphs-loading");
+  if (slot) {
+    fitToViewportBottom(slot);
+    loadingHives.set(root, mountHiveLoading(slot, { initialStatus: "Loading graphs", mode: "graphs" }));
+  }
+}
+
+function wireRows(body: HTMLElement, callbacks: GraphsListCallbacks): void {
+  for (const button of body.querySelectorAll<HTMLButtonElement>("[data-graph]")) {
     button.addEventListener("click", () => {
       const id = button.getAttribute("data-graph");
       if (id) {
@@ -178,4 +212,74 @@ export function renderGraphsList(
       }
     });
   }
+}
+
+/** Repaints the list body; the heading and its live region stay put. The
+ * scroll position and the focused row survive the swap. */
+function paintBody(root: HTMLElement, items: GraphSummary[], callbacks: GraphsListCallbacks, loaded: boolean): void {
+  const body = root.querySelector<HTMLElement>(".graphs-body");
+  if (!body) {
+    return;
+  }
+  dropLoadingHive(root);
+  const active = document.activeElement;
+  const focusedId = active instanceof HTMLElement && body.contains(active) ? active.getAttribute("data-graph") : null;
+  const scrollTop = window.scrollY;
+  body.innerHTML =
+    !loaded
+      ? `<div class="graphs-loading"></div>`
+      : items.length === 0
+        ? `<p class="empty">No graphs running on this machine</p>`
+        : `<ul class="graph-list">${items.map(row).join("")}</ul>`;
+  mountLoading(root, body, loaded);
+  wireRows(body, callbacks);
+  if (focusedId !== null) {
+    for (const button of body.querySelectorAll<HTMLElement>("[data-graph]")) {
+      if (button.getAttribute("data-graph") === focusedId) {
+        button.focus({ preventScroll: true });
+      }
+    }
+  }
+  if (window.scrollY !== scrollTop) {
+    window.scrollTo(0, scrollTop);
+  }
+}
+
+/** Paint the Graphs tab into `root`; no network, no timers of its own.
+ * While `loaded` is false the list is still on its way, so the tactile
+ * loading hive holds the stage (its quiet line reads "Loading graphs")
+ * instead of the empty state. `view` is the sync dot's state. */
+export function renderGraphsList(
+  root: HTMLElement,
+  items: GraphSummary[],
+  callbacks: GraphsListCallbacks,
+  loaded: boolean,
+  view: SyncView = IDLE_SYNC_VIEW,
+): void {
+  wirePress(root);
+  if (root.dataset.pressing === "1" && root.querySelector(".graphs-body")) {
+    patchSyncDot(root, view);
+    // The dot is the sync's own: the deferred run repaints the list only.
+    deferredPaint.set(root, () => applyList(root, items, callbacks, loaded));
+    return;
+  }
+  if (root.querySelector(".graphs-body")) {
+    patchSyncDot(root, view);
+  } else {
+    root.innerHTML =
+      `<div class="sessions-head"><h2>Graphs</h2>${syncDotHtml(view)}</div>` +
+      `<div class="graphs-body"></div>`;
+    paintedSignature.delete(root);
+  }
+  applyList(root, items, callbacks, loaded);
+}
+
+/** Repaints the body only when the list changed since the last paint. */
+function applyList(root: HTMLElement, items: GraphSummary[], callbacks: GraphsListCallbacks, loaded: boolean): void {
+  const signature = JSON.stringify([items, loaded]);
+  if (paintedSignature.get(root) === signature) {
+    return;
+  }
+  paintedSignature.set(root, signature);
+  paintBody(root, items, callbacks, loaded);
 }

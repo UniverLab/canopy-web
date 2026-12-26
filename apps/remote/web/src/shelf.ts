@@ -21,6 +21,8 @@ import {
 } from "./shelf-order.js";
 import type { ShelfOrder } from "./shelf-order.js";
 import { ShelfViewer } from "./shelf-viewer.js";
+import { syncEmptyShelfHive } from "./hive-empty-shelf.js";
+import type { HiveLoadingHandle } from "./hive-loading.js";
 
 export interface SheetOwner {
   items: () => ShelfItem[];
@@ -180,7 +182,9 @@ export class ShelfSheet {
   private readonly owner: SheetOwner;
   private sheet: Sheet | null = null;
   private grid: HTMLElement | null = null;
-  private empty: HTMLElement | null = null;
+  /** The comb waits here while the shelf is empty; the status line says so. */
+  private emptyHost: HTMLElement | null = null;
+  private emptyHive: HiveLoadingHandle | null = null;
   private observer: IntersectionObserver | null = null;
   private ticker: ReturnType<typeof globalThis.setInterval> | null = null;
   private viewer: ShelfViewer | null = null;
@@ -225,17 +229,16 @@ export class ShelfSheet {
     toolbar.append(controls);
     this.orderButton = order;
     this.viewToggle = toggle;
-    const empty = document.createElement("p");
-    empty.className = "empty shelf-empty";
-    empty.textContent = "No files on this shelf yet.";
+    const emptyHost = document.createElement("div");
+    emptyHost.className = "shelf-hive";
     const grid = document.createElement("div");
     grid.className = "shelf-sections";
-    body.append(toolbar, empty, grid);
+    body.append(toolbar, emptyHost, grid);
     this.syncToggle();
     this.syncOrder();
     this.deleteUi.mount(body, grid);
     this.sheet = sheet;
-    this.empty = empty;
+    this.emptyHost = emptyHost;
     this.grid = grid;
     this.source = this.owner.items();
     this.items = orderShelfItems(this.source, this.order);
@@ -389,7 +392,9 @@ export class ShelfSheet {
     this.sheet?.close();
     this.sheet = null;
     this.grid = null;
-    this.empty = null;
+    this.emptyHive?.destroy();
+    this.emptyHive = null;
+    this.emptyHost = null;
     const focus = this.sheetFocus as HTMLElement | null;
     this.sheetFocus = null;
     if (focus && focus.isConnected) {
@@ -434,15 +439,20 @@ export class ShelfSheet {
     }
   };
 
+  /** The comb leaves at the first file and returns when the shelf is empty again. */
+  private syncEmptyHive(): void {
+    if (this.emptyHost) {
+      this.emptyHive = syncEmptyShelfHive(this.emptyHive, this.emptyHost, this.items.length === 0);
+    }
+  }
+
   private render(): void {
     const grid = this.grid;
     if (!grid) {
       return;
     }
     grid.classList.toggle("shelf-list", this.viewMode === "list");
-    if (this.empty) {
-      this.empty.hidden = this.items.length > 0;
-    }
+    this.syncEmptyHive();
     // A rebuild keeps the cell in view where it was, unless at the top.
     const scroller = scrollerOf(grid);
     const anchor = captureAnchor(scroller, grid);

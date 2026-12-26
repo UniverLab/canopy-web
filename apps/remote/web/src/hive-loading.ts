@@ -24,10 +24,13 @@ import { decodeImage, loop } from "../../../../packages/look/fondo/runtime.js";
 import { createSpriteStore, drawCells, writeCellPixels } from "../../../../packages/look/fondo/sprites.js";
 import type { SpriteStore } from "../../../../packages/look/fondo/sprites.js";
 import { FONDO_ASSETS } from "./fondo.js";
-import { fillOrder, litCount } from "./hive-progress.js";
+import { litCount, paneFillOrder } from "./hive-progress.js";
+import { scatter, seedGroups, visibleCells } from "./hive-seed.js";
+import { hexRgb } from "./hive-color.js";
 
 /** Which wait the hive covers: the live states and the offline shelf. */
-export type HiveLoadingMode = "connecting" | "retrying" | "graphs" | "offline" | "download";
+/** "empty" is a shelf with no files: it behaves like "graphs". */
+export type HiveLoadingMode = "connecting" | "retrying" | "graphs" | "offline" | "download" | "empty";
 
 export interface HiveLoadingHandle {
   /** Replace the quiet secondary status line (never a headline). */
@@ -92,14 +95,17 @@ const OPEN_MS = 350;
 const FADE_MS = 340;
 const REDUCED_FADE_MS = 180;
 const FADE_SLACK_MS = 20;
+/** Visible lit cells below this trigger a new batch of groups... */
+const LIT_FLOOR = 6;
+/** ...at most one batch per this many milliseconds. */
+const SEED_GAP_MS = 600;
+/** Groups lit per top-up batch. */
+const TOPUP_GROUPS = 6;
+/** Before the first frame: rounds of unpainted steps, and the pairs seeded per round. */
+const PRIME_ROUNDS = 6;
+const PRIME_PAIRS = 2;
 /** Last touch in client px: a hive mounted next opens from it. */
 let lastTouch: { x: number; y: number } | null = null;
-
-function hexRgb(hex: string): [number, number, number] {
-  const parts = hex.match(/\w\w/g) as string[];
-  const [r, g, b] = parts.map((x) => parseInt(x, 16));
-  return [r ?? 0, g ?? 0, b ?? 0];
-}
 
 /** Soft edge-only fade: the center stays solid, never a punched hole. */
 const EDGE_MASK =
@@ -257,7 +263,7 @@ export function mountHiveLoading(host: HTMLElement, opts: HiveLoadingOptions): H
   let filling = false;
 
   const setFill = (f: number): void => {
-    if (!Number.isFinite(f)) {
+    if (!Number.isFinite(f) || stalled) {
       return;
     }
     fraction = Math.max(fraction, Math.min(1, f));
@@ -277,17 +283,10 @@ export function mountHiveLoading(host: HTMLElement, opts: HiveLoadingOptions): H
     stage.dataset["state"] = "stalled";
   };
 
-  // Cells join the lit set in centre-out order until the share is reached;
-  // reduced motion paints the new share at once, with no loop to do it.
+  // Visible cells light in pane-centre order up to the share; reduced motion paints at once.
   const applyFill = (): void => {
     if (!ready || cells.length === 0) {
       return;
-    }
-    if (order.length === 0) {
-      order = fillOrder(cells);
-    }
-    if (filled.length !== cells.length) {
-      filled = new Uint8Array(cells.length);
     }
     const target = litCount(fraction, order.length);
     while (filledCount < target) {
@@ -322,6 +321,9 @@ export function mountHiveLoading(host: HTMLElement, opts: HiveLoadingOptions): H
   let pulseStore: SpriteStore | null = opts.pulseSprites ?? null;
   let comb: { source: unknown; width: number; height: number } | null = opts.comb ?? null;
   let ready = cells.length > 0;
+  // Cells whose centre lies in the pane, recomputed on every layout.
+  let visible: number[] = [];
+  let lastSeed = -Infinity;
 
   const bg = document.createElement("canvas");
   const lit = document.createElement("canvas");
@@ -389,6 +391,15 @@ export function mountHiveLoading(host: HTMLElement, opts: HiveLoadingOptions): H
     s = Math.max(w / mapW, h / mapH);
     ox = (w - mapW * s) / 2;
     oy = (h - mapH * s) / 2;
+    const toPane = (x: number, y: number) => ({ x: ox + x * s, y: oy + y * s });
+    visible = visibleCells(cells, w, h, toPane);
+    if (opts.mode === "download") {
+      order = paneFillOrder(visible, cells, toPane, w, h);
+      filled = new Uint8Array(cells.length);
+      filledCount = 0;
+      vis.fill(0);
+      applyFill();
+    }
     bc.setTransform(1, 0, 0, 1, 0, 0);
     bc.globalAlpha = 1;
     bc.fillStyle = "#011d1c";
@@ -397,6 +408,11 @@ export function mountHiveLoading(host: HTMLElement, opts: HiveLoadingOptions): H
     bc.drawImage(comb.source, ox, oy, mapW * s, mapH * s);
     bc.globalAlpha = 1;
     placeBuffers();
+    // placeBuffers clears the lit canvas; reduced motion and a stalled
+    // download have no loop to repaint it, so the levels are redrawn here.
+    if (reduced || stalled) {
+      paintLit();
+    }
   };
 
   // Lit, glow and the glow source share one buffer in map units (HALO per
@@ -488,6 +504,55 @@ export function mountHiveLoading(host: HTMLElement, opts: HiveLoadingOptions): H
     });
   };
 
+  // One automaton step, no paint: the comb's motion is seeded, then stepped.
+  const advance = (): void => {
+    stepCells(state, next, cells, Math.random);
+    const tmp = state;
+    state = next;
+    next = tmp;
+  };
+  const litVisible = (): number => {
+    let n = 0;
+    for (const k of visible) {
+      if (state[k] === ON) {
+        n++;
+      }
+    }
+    return n;
+  };
+  const seedVisible = (n: number): void => {
+    for (const [a, b] of seedGroups(cells, visible, n)) {
+      state[a] = ON;
+      state[b] = ON;
+    }
+  };
+  // The first frame shows lit and fading groups: unpainted rounds ease levels too.
+  const primeMotion = (): void => {
+    for (let round = 0; round < PRIME_ROUNDS; round++) {
+      advance();
+      seedVisible(PRIME_PAIRS);
+      easeLevels(1);
+    }
+    seedVisible(PRIME_PAIRS);
+  };
+  // Reduced motion: a still, sparse scatter of softly lit cells, painted once.
+  const paintScatter = (): void => {
+    for (const [k, level] of scatter(visible)) {
+      vis[k] = level;
+    }
+    paintLit();
+  };
+  const primeHive = (): void => {
+    if (opts.mode === "download") {
+      return;
+    }
+    if (reduced) {
+      paintScatter();
+    } else {
+      primeMotion();
+    }
+  };
+
   let lastStep = 0;
   let lastDraw = 0;
   let lastMove = 0;
@@ -512,28 +577,8 @@ export function mountHiveLoading(host: HTMLElement, opts: HiveLoadingOptions): H
     gc.drawImage(combGlow, 0, 0, glow.width, glow.height);
   };
 
-  const frame = (now: number): void => {
-    if (destroyed || !ready) {
-      return;
-    }
-    if (w === 0 || h === 0) {
-      layout();
-      if (w === 0 || h === 0) {
-        return;
-      }
-    }
-    if (now - lastStep > STEP_MS) {
-      stepCells(state, next, cells, Math.random);
-      const tmp = state;
-      state = next;
-      next = tmp;
-      lastStep = now;
-    }
-    if (now - lastDraw < DRAW_MS) {
-      return;
-    }
-    const steps = lastDraw ? Math.min((now - lastDraw) / 16.7, 6) : 1;
-    lastDraw = now;
+  /** Eases every cell's level toward its state; true while any cell still shows. */
+  const easeLevels = (steps: number): boolean => {
     let litAny = false;
     for (let k = 0; k < cells.length; k++) {
       if (!cells[k]) {
@@ -548,6 +593,33 @@ export function mountHiveLoading(host: HTMLElement, opts: HiveLoadingOptions): H
         litAny = true;
       }
     }
+    return litAny;
+  };
+
+  const frame = (now: number): void => {
+    if (destroyed || !ready) {
+      return;
+    }
+    if (w === 0 || h === 0) {
+      layout();
+      if (w === 0 || h === 0) {
+        return;
+      }
+    }
+    if (now - lastStep > STEP_MS) {
+      advance();
+      lastStep = now;
+      if (opts.mode !== "download" && litVisible() < LIT_FLOOR && now - lastSeed >= SEED_GAP_MS) {
+        seedVisible(TOPUP_GROUPS);
+        lastSeed = now;
+      }
+    }
+    if (now - lastDraw < DRAW_MS) {
+      return;
+    }
+    const steps = lastDraw ? Math.min((now - lastDraw) / 16.7, 6) : 1;
+    lastDraw = now;
+    const litAny = easeLevels(steps);
     if (!litAny && blank) {
       return;
     }
@@ -570,6 +642,8 @@ export function mountHiveLoading(host: HTMLElement, opts: HiveLoadingOptions): H
       if (k >= state.length || !cells[k]) {
         return;
       }
+      // The fade runs over whatever this cell already shows, and leaves it so.
+      const prior = vis[k];
       vis[k] = 0.6;
       pulse[k] = 1;
       if (store) {
@@ -581,7 +655,7 @@ export function mountHiveLoading(host: HTMLElement, opts: HiveLoadingOptions): H
           return;
         }
         const t = Math.min(1, (now - start) / 500);
-        vis[k] = 0.6 * (1 - t);
+        vis[k] = prior + (0.6 - prior) * (1 - t);
         pulse[k] = 1 - t;
         lc.setTransform(1, 0, 0, 1, 0, 0);
         lc.clearRect(0, 0, lit.width, lit.height);
@@ -708,16 +782,7 @@ export function mountHiveLoading(host: HTMLElement, opts: HiveLoadingOptions): H
         comb = img;
         ready = true;
         layout();
-        applyFill();
-        if (!reduced) {
-          // A few idle cells so the hive breathes before the first tap.
-          for (let i = 0; i < 4; i++) {
-            const c = (Math.random() * cells.length) | 0;
-            if (cells[c]) {
-              state[c] = ON;
-            }
-          }
-        }
+        primeHive();
       },
     ).catch(() => {
       // Offline or missing assets: the flat deep stage and the truthful
@@ -727,6 +792,7 @@ export function mountHiveLoading(host: HTMLElement, opts: HiveLoadingOptions): H
     store = store ?? createSpriteStore(cells.length, buildSprite(TEAL));
     pulseStore = pulseStore ?? createSpriteStore(cells.length, buildSprite(PULSE_A));
     layout();
+    primeHive();
   }
 
   return { setStatus, setFill, stall, dissolve, destroy };
