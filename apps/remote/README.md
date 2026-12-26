@@ -64,7 +64,9 @@ back when the swipe is abandoned (or returns at once with reduced
 motion). The Session/Graphs/Files tabs in the shared header row offer
 the same switch, and only the visible session stays attached. Returning
 to the session keeps its terminal mounted, showing the last screen at
-once until the fresh state replaces it. Touch swipes may start on the
+once until the fresh state replaces it. The terminal keeps its size for
+the whole swipe; if the screen changed size while you were on Graphs or
+Files, the terminal refits once when you come back. Touch swipes may start on the
 terminal, while mouse drags there stay text selection and swipes
 starting in a text field are ignored. Vertical scrolls, text selection,
 multi-touch gestures, pinch-zoom, and sideways pans of a wide terminal
