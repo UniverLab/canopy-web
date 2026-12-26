@@ -321,6 +321,7 @@ async function main(): Promise<void> {
       if (state !== "connected") {
         // A viewer delete still waiting for its answer fails at once.
         shelf.connectionDropped();
+        push.handleClosed();
       }
       if (state === "connected") {
         // A fresh connect and a reconnect both land here: refresh the

@@ -27,6 +27,11 @@ async function stubPushBrowser(page: Page): Promise<void> {
           let held: unknown = null;
           subs.set(scope, {
             scope,
+            active: { state: "activated", addEventListener() {}, removeEventListener() {} },
+            installing: null,
+            waiting: null,
+            addEventListener() {},
+            removeEventListener() {},
             pushManager: {
               getSubscription: async () => held,
               subscribe: async () => {

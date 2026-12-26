@@ -17,6 +17,7 @@ import {
 import { PushKinds } from "./push-kinds.js";
 import type { KindsModel } from "./push-kinds.js";
 import type { PushPrefsReply } from "./push-protocol.js";
+import { CLOSED_MESSAGE, waitActive, withReplyLimit } from "./push-wait.js";
 
 /** One host's push scope: the id percent-encoded, so no id escapes it. */
 export function pushScope(hostId: string): string {
@@ -220,10 +221,23 @@ export class PushController {
     return true;
   }
 
+  /** A reply to a request; the wait ends after the reply limit. */
   private waitFor(kind: PendingKind, hostId: string, req: string): Promise<string> {
-    return new Promise<string>((resolve, reject) => {
+    const answered = new Promise<string>((resolve, reject) => {
       this.pending.set(req, { hostId, kind, resolve, reject });
     });
+    return withReplyLimit(answered, () => {
+      this.pending.delete(req);
+    });
+  }
+
+  /** Every request still waiting fails at once: the channel has closed. */
+  handleClosed(): void {
+    const waiting = [...this.pending.values()];
+    this.pending.clear();
+    for (const next of waiting) {
+      next.reject(new Error(CLOSED_MESSAGE));
+    }
   }
 
   private async askKey(hostId: string): Promise<string> {
@@ -231,6 +245,7 @@ export class PushController {
     const answered = this.waitFor("key", hostId, req);
     if (!this.send(buildPushKey(req))) {
       this.pending.delete(req);
+      void answered.catch(() => undefined);
       throw new Error("Could not reach the host");
     }
     return answered;
@@ -240,6 +255,7 @@ export class PushController {
     const answered = this.waitFor(kind, hostId, req);
     if (!this.send(frame)) {
       this.pending.delete(req);
+      void answered.catch(() => undefined);
       throw new Error("Could not reach the host");
     }
     await answered;
@@ -283,6 +299,7 @@ export class PushController {
         throw new Error("This browser cannot show notifications.");
       }
       const reg = await worker.register("/push-sw.js", { scope: pushScope(hostId) });
+      await waitActive(reg);
       const existing = await reg.pushManager.getSubscription();
       const sub =
         existing ??

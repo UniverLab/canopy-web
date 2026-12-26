@@ -414,7 +414,13 @@ state, how long the sign-in lasts, the app version and,
 while the app is not installed, an **Install app** button. Turning
 notifications on asks the browser's permission, fetches the host's
 key, subscribes, and hands the subscription to the host; turning it off
-unsubscribes and tells the host to forget this browser. Each host holds
+unsubscribes and tells the host to forget this browser. The first tap is
+enough: the browser finishes registering the notification worker before
+it subscribes. If that takes more than 10 seconds, or the host does not
+answer within 15 seconds, or the connection closes meanwhile, the row
+says so ("Notifications could not start in this browser. Try again.",
+"The host did not answer. Try again.", "The connection closed. Try
+again.") and the next tap starts again. Each host holds
 its own subscription, so one host never silences another. A tap on a
 graph notification opens the graph after sign-in and the connection; a
 notification the page cannot read appears as a generic Canopy notification.

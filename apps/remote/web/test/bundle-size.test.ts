@@ -314,6 +314,13 @@ const SHELF_INLINE_BUDGET = 3_072;
  */
 const PUSH_BUDGET = 6_144;
 /**
+ * Allowance for the notification control's first-tap activation wait and
+ * the host reply limits (src/push-wait.ts: the wait for the new push
+ * worker to activate, the 15 s reply limit and the closed-channel
+ * failures). Added in the feature commit like PUSH_BUDGET.
+ */
+const PUSH_WAIT_BUDGET = 1_536;
+/**
  * Allowance for the per-kind notification switches (the push_prefs and
  * push_prefs_set frames, the switches under the Notifications row, their
  * loading, failed and saving states, and the fake host's answers): measured
@@ -674,6 +681,7 @@ describe("the remote's bundle", () => {
         SIGNIN_BUTTON_BUDGET +
         SHELF_INLINE_BUDGET +
         PUSH_BUDGET +
+        PUSH_WAIT_BUDGET +
         PUSH_KINDS_BUDGET +
         HOST_STATUS_BUDGET +
         SHELF_UNION_BUDGET +
