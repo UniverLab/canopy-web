@@ -423,6 +423,17 @@ the app on the home screen, with the steps. When the browser blocked the
 permission the row says so and how to allow it. Guests see no gear and no
 row. Signing out removes every push subscription of the browser.
 
+With notifications on, a host that announces `push_kinds` also shows five
+switches under the row, one per kind: **Needs your approval**
+(`graph_approval`), **Graph blocked** (`graph_blocked`), **Graph failed**
+(`graph_failed`), **Graph finished** (`graph_completed`) and **File from an
+agent** (`file_received`). The page asks the host with `push_prefs{req}`,
+which answers `push_prefs{req, kinds}` with one boolean per kind; moving a
+switch sends `push_prefs_set{req, kinds}` with that kind alone, and the
+host's full `push_prefs` answer settles it. A failed load offers a retry; a
+failed save reverts the switch and says so. Kinds turned off still appear in
+the notification list.
+
 Until settings is opened once, and while notifications are off or blocked
 for the host, the gear carries a small mark. The sessions home
 itself starts with New session and the session list: it carries no
@@ -560,3 +571,87 @@ first code.
 A guest the host leaves watch-only stays on the session with no key bar
 and no prompt builder: typing, the Paste button and sends are dropped for
 that session.
+
+## Connecting an AI client (OAuth)
+
+A cloud AI connector (Claude, ChatGPT, Gemini) reaches a host's sessions
+through `POST /mcp` with a bearer token. It obtains one without the QR
+pairing: the connector registers itself (`POST /oauth/register`, RFC 7591),
+sends the user to `GET /oauth/authorize` with a PKCE S256 challenge, and
+the user approves on a consent page. The page shows the host of the redirect
+URI as the address that receives the access, the client's name as the name
+the client gives itself, and one sentence per scope (`read`, `orchestrate`,
+`workspace-read`, `workspace-write`, `exec`; `orchestrate` says it equals
+access to the computer). The request may name the computer with `host_id`;
+then the page shows that computer's label and offers no choice. Without
+`host_id` the page lists the user's connected computers as radio buttons, none
+selected unless there is exactly one, and `Allow` needs a selection. With no
+computer connected the page says so, asks the user to open Canopy and turn the
+Remote on, and offers only a link that repeats the request. The chosen
+computer is checked again against the user's connected computers when the code
+is issued: a computer that is not connected now is refused with `unknown_host`,
+and a form whose fixed computer was changed is refused with `invalid_consent`.
+When OAuth is off on the chosen computer, the client learns it on its first
+call; the page reminds the user that OAuth access must be allowed on that
+computer with `canopy remote mcp oauth`. A signed-out browser is sent through
+GitHub sign-in (`/auth/login`) and returns to the consent page. The approval itself needs
+that session: a `POST /oauth/authorize` without it is refused with
+`401 login_required`. The connector then
+exchanges the single-use code (valid two minutes) at `POST /oauth/token` for
+an access token (`cnpy_oa_…`, one hour) and a refresh token (`cnpy_rt_…`,
+30 days). Each refresh rotates the refresh token; presenting a spent one from
+the last 24 hours revokes the whole grant, and an older spent one is refused
+with `invalid_grant` and ends nothing. `POST /oauth/revoke` (RFC 7009) ends a
+grant at once; a token it does not recognise changes nothing. A `/oauth/*`
+POST over 16 KiB gets `413`, and a redirect URI over 512 characters gets
+`invalid_redirect_uri`. Discovery lives at `/.well-known/oauth-authorization-server` and
+`/.well-known/oauth-protected-resource`. A bearer that is missing, expired
+or revoked gets `401` with a `WWW-Authenticate` header that points at the
+protected-resource metadata.
+
+Only a hash of each token and of the client id is stored. A grant (one
+OAuth family) has one stable id, its `grant_id`, which is also the
+`token_id` of its calls. The room sends each host its live grants over its
+relay socket as `mcp_grant_sync` (`{grants:[{grant_id, client_name, scopes,
+expires_at}]}`) when the host joins and whenever a grant is created,
+renewed or ended, and a host ends one of its grants with
+`mcp_token_revoke` and `origin: "oauth"`. Host-minted tokens keep their own
+`mcp_token_sync` and `mcp_token_revoke` frames. Each grant is limited to 60
+calls a minute; the room keeps at most 20 live grants per user (the one
+renewed longest ago ends when a new one passes that) and 20 pending codes.
+
+### Adding the connector from the settings
+
+The settings view of a connected computer shows an **AI chats** section,
+between Notifications and Computer, once that computer has announced its MCP
+tokens. Guests do not see it. It has three steps, each with its own copy
+button (the button says what it copies; after a copy it reads «Copied» for
+two seconds). If the browser refuses the copy, the text stays selected so
+you can copy it by hand.
+
+1. **Allow it on your computer**: run `canopy remote mcp oauth read`. The
+   `read` level lets the chat see sessions, graphs and results, but not
+   change anything.
+2. **Add the connector in your chat**: add the connector address
+   `https://remote.univerlab.org/mcp`. The chat then opens this site to ask
+   for your permission.
+3. **Try it**: paste this first prompt into the chat once it is connected:
+   `Use the Canopy connector. List my sessions and graphs, tell me which ones need my attention and why, and do not change anything.`
+
+A closed **Where to add it** disclosure lists where each chat keeps its
+connector settings:
+
+- Claude: Settings, Connectors, add a custom connector.
+- ChatGPT: Settings, Connectors; it depends on your plan.
+- Gemini: Connected Apps on gemini.google.com; not available in every
+  country or account.
+
+Menus change; look for connector or MCP in the settings of your chat.
+
+To end the access, run `canopy remote mcp token list` on the computer to see
+the tokens, then `canopy remote mcp token revoke <id>` with the id of the one
+to end.
+
+The server card, which describes this gateway for tools that discover it, is
+served at `/.well-known/mcp/server-card.json` and `/mcp/server-card`. The card
+says the gateway needs OAuth and names the protected-resource metadata.

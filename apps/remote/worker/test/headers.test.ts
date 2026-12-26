@@ -106,9 +106,9 @@ describe("security headers", () => {
         headers: { upgrade: "websocket", "x-relay-role": "device" },
       });
     for (let index = 0; index < 8; index += 1) {
-      expect(room.fetch(deviceUpgrade()).status).toBe(101);
+      expect((await room.fetch(deviceUpgrade())).status).toBe(101);
     }
-    const ninth = room.fetch(deviceUpgrade());
+    const ninth = (await room.fetch(deviceUpgrade()));
     expect(ninth.status).toBe(429);
     expect(await ninth.json()).toEqual({ error: "too_many_devices" });
     expectSecurityHeaders(ninth);
@@ -120,10 +120,10 @@ describe("security headers", () => {
     const upgrade = new Request("https://user-room/", {
       headers: { upgrade: "websocket", "x-relay-role": "browser" },
     });
-    for (const response of [room.fetch(new Request("https://user-room/")), room.fetch(upgrade)]) {
+    for (const response of [(await room.fetch(new Request("https://user-room/"))), (await room.fetch(upgrade))]) {
       expectSecurityHeaders(response);
     }
-    expect(room.fetch(new Request("https://user-room/")).status).toBe(426);
-    expect(room.fetch(upgrade).status).toBe(400);
+    expect((await room.fetch(new Request("https://user-room/"))).status).toBe(426);
+    expect((await room.fetch(upgrade)).status).toBe(400);
   });
 });

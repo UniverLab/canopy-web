@@ -10,6 +10,8 @@ import "./settings-layout.css";
 import { icon } from "./icons-dom.js";
 import { presenceText, REMOTE_APP_VERSION } from "./host-status.js";
 import type { HostPresence } from "./host-status.js";
+import { renderAiChatsSection } from "./ai-chats-section.js";
+import { renderPushKinds } from "./push-kinds-view.js";
 import { renderPushRow } from "./push-view.js";
 import type { PushRowModel } from "./push-view.js";
 import { esc } from "./sheet.js";
@@ -26,10 +28,15 @@ export interface SettingsModel {
   canInstall: boolean;
   /** The app version shown at the foot. */
   version?: string;
+  /** True when the connected computer announced its MCP tokens: shows the AI-chats section. */
+  aiChats?: boolean;
 }
 
 function pushHtml(push: PushRowModel | null): string {
-  return push === null ? "" : renderPushRow(push);
+  if (push === null) {
+    return "";
+  }
+  return renderPushRow(push) + (push.kinds ? renderPushKinds(push.kinds) : "");
 }
 
 function accountLine(login: string | null): string {
@@ -70,6 +77,7 @@ export function renderSettings(model: SettingsModel): string {
     `<h2 id="settings-title" tabindex="-1">Settings</h2>` +
     `</div>` +
     `<section class="settings-section" aria-label="Notifications">${pushHtml(model.push)}</section>` +
+    renderAiChatsSection(model.aiChats === true) +
     tutorialHtml() +
     `<section class="settings-section settings-computer" aria-label="Computer">` +
     `<h3>Computer</h3>` +

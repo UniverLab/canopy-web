@@ -314,6 +314,16 @@ const SHELF_INLINE_BUDGET = 3_072;
  */
 const PUSH_BUDGET = 6_144;
 /**
+ * Allowance for the per-kind notification switches (the push_prefs and
+ * push_prefs_set frames, the switches under the Notifications row, their
+ * loading, failed and saving states, and the fake host's answers): measured
+ * +1 161 B gzip over the pre-change main (main 221 721 vs 220 560). Set to
+ * 1 280 B by the owner's decision: the switches ride the main bundle, and
+ * trimming further would remove UX. Added in the feature commit like
+ * PUSH_BUDGET.
+ */
+const PUSH_KINDS_BUDGET = 1_280;
+/**
  * Allowance for the home status/config section (the status card, its copy
  * wiring and its styles ride the main bundle). Added in the feature commit
  * like PUSH_BUDGET — the deterministic gate measures the true delta.
@@ -420,6 +430,15 @@ const PDF_CSS_BUDGET = 1_445;
  * is the allowance, not a measured delta.
  */
 const PDF_MAIN_BUDGET = 1_024;
+/**
+ * Allowance for the settings view's AI-chats section (three copy steps,
+ * the connector address and first prompt, the where-to-add disclosure, the
+ * copy wiring) and the hosts list's `mcp` flag in the relay client: measured
+ * +1 050 B gzip over the allowed total (main 222 890 vs 221 840), JS only.
+ * Added in the feature commit like PDF_MAIN_BUDGET: the section rides the
+ * main bundle because the settings view does.
+ */
+const AI_CHATS_BUDGET = 1_280;
 /**
  * Allowance for the notification centre (the header bell and its count, the
  * sheet with its day groups and rows, the live store and the tap-to-open
@@ -655,6 +674,7 @@ describe("the remote's bundle", () => {
         SIGNIN_BUTTON_BUDGET +
         SHELF_INLINE_BUDGET +
         PUSH_BUDGET +
+        PUSH_KINDS_BUDGET +
         HOST_STATUS_BUDGET +
         SHELF_UNION_BUDGET +
         HOME_STORY_BUDGET +
@@ -665,6 +685,7 @@ describe("the remote's bundle", () => {
         NOTIFICATION_BUDGET +
         SHELF_CACHE_BUDGET +
         PHONE_CHROME_BUDGET +
+        AI_CHATS_BUDGET +
         HIVE_STAGE_BUDGET +
         GRAPHS_SYNC_BUDGET +
         KEYBAR_BUDGET +

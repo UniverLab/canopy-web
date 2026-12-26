@@ -107,6 +107,8 @@ export interface RoomAttachment {
   exp?: number;
   /** The frame budget, lazily set at the first frame: tokens left and when. */
   rate?: { tokens: number; at: number };
+  /** A host that synced its MCP tokens on this connection; live only, never stored. */
+  mcp?: boolean;
 }
 
 /** One host entry in the `hosts` notice. */
@@ -118,6 +120,11 @@ export interface HostItem {
    * for online hosts; older clients ignore the field.
    */
   state?: string;
+  /**
+   * Present (and true) only when the host synced its MCP tokens on its
+   * live connection: the browsers show the AI-chat section. Grants nothing.
+   */
+  mcp?: boolean;
 }
 
 /**

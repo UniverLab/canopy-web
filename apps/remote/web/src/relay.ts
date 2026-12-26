@@ -15,6 +15,8 @@ export interface OnlineHost {
    * relays never send it; anything else is dropped on parse.
    */
   state?: string;
+  /** True when the computer announced its MCP tokens on its live connection; the AI-chats section shows. */
+  mcp?: boolean;
 }
 
 export type WebSocketFactory = (url: string) => WebSocket;
@@ -101,11 +103,15 @@ export function parseHostsList(body: unknown): OnlineHost[] | null {
     if (typeof row.host_id === "string" && typeof row.label === "string") {
       // Unknown or older relays send no state; only `needs_login` is
       // kept, so a future or bogus value never changes the page.
+      const host: OnlineHost = { host_id: row.host_id, label: row.label };
       if (row.state === "needs_login") {
-        items.push({ host_id: row.host_id, label: row.label, state: "needs_login" });
-      } else {
-        items.push({ host_id: row.host_id, label: row.label });
+        host.state = "needs_login";
       }
+      // `mcp` is true only when the computer synced its MCP tokens; older relays omit it.
+      if (row.mcp === true) {
+        host.mcp = true;
+      }
+      items.push(host);
     }
   }
   return items;

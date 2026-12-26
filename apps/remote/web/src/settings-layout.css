@@ -7,3 +7,13 @@
   flex-direction: column;
   gap: var(--gap);
 }
+
+/* The AI-chats steps: the heading, its sentence and its copy row read as one block. */
+.ai-step h4,
+.ai-step p {
+  margin: 0 0 0.4rem;
+}
+
+.ai-step {
+  margin-top: 1rem;
+}

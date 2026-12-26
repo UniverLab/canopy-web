@@ -67,8 +67,8 @@ export function schedule(fn: () => void): void {
 function remoteStatusText(): string {
   return (
     `Canopy remote (${ORIGIN}) is a private remote for signed-in users: a browser app ` +
-    `plus a blind relay. Sign in with GitHub at /auth/login (identity only); the relay ` +
-    `sockets are /ws/device and /ws/host; /turn mints TURN credentials for either end. ` +
+    `plus a blind relay. Sign in with GitHub at /auth/login (identity only); ` +
+    `sockets: /ws/device, /ws/host; /mcp: Streamable HTTP; /turn mints TURN creds. ` +
     `Service summary: ${ORIGIN}/llms.txt; API catalogue: ${ORIGIN}/.well-known/api-catalog.`
   );
 }

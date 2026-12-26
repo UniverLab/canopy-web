@@ -261,6 +261,37 @@ function clearStateCookie(): string {
   });
 }
 
+/** The cookie that carries a sign-in's return path (an OAuth authorize request) across GitHub. */
+export const RETURN_COOKIE = "cr_return";
+
+/**
+ * A return path the sign-in may send the browser back to: only the OAuth
+ * authorize endpoint, as a same-site relative path. Anything else is null,
+ * so the callback falls back to `/`.
+ */
+export function safeReturnPath(value: string | null | undefined): string | null {
+  if (typeof value !== "string" || !value.startsWith("/oauth/authorize?")) {
+    return null;
+  }
+  return value.includes("\\") || value.includes("\n") ? null : value;
+}
+
+/** The return path a cookie carries, percent-decoded; undefined stays undefined. */
+function decodeReturn(value: string | undefined): string | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return undefined;
+  }
+}
+
+function clearReturnCookie(): string {
+  return serializeCookie(RETURN_COOKIE, "", { maxAge: 0, path: "/auth", httpOnly: true, secure: true, sameSite: "Lax" });
+}
+
 function json(body: unknown, status: number): Response {
   const headers = applySecurityHeaders(
     new Headers({ "content-type": "application/json; charset=utf-8" }),
@@ -284,7 +315,7 @@ function oauthFailed(): Response {
  * Redirect to GitHub's authorize page (identity only: no scope) and park
  * the state in a short-lived cookie.
  */
-export function handleLogin(_req: Request, env: AuthEnv): Response {
+export function handleLogin(req: Request, env: AuthEnv): Response {
   const clientId = env.GITHUB_CLIENT_ID;
   if (!clientId) {
     return misconfigured();
@@ -304,6 +335,19 @@ export function handleLogin(_req: Request, env: AuthEnv): Response {
       sameSite: "Lax",
     }),
   );
+  const giveBack = safeReturnPath(new URL(req.url).searchParams.get("return"));
+  if (giveBack !== null) {
+    headers.append(
+      "set-cookie",
+      serializeCookie(RETURN_COOKIE, encodeURIComponent(giveBack), {
+        maxAge: STATE_TTL_S,
+        path: "/auth",
+        httpOnly: true,
+        secure: true,
+        sameSite: "Lax",
+      }),
+    );
+  }
   return new Response(null, { status: 302, headers });
 }
 
@@ -342,8 +386,10 @@ export async function handleCallback(
     return oauthFailed();
   }
   const session = await signSession(user.id, user.login, sessionSecret, Math.floor(Date.now() / 1000));
-  const headers = applySecurityHeaders(new Headers({ location: "/" }));
+  const giveBack = safeReturnPath(decodeReturn(cookies[RETURN_COOKIE]));
+  const headers = applySecurityHeaders(new Headers({ location: giveBack ?? "/" }));
   headers.append("set-cookie", clearStateCookie());
+  headers.append("set-cookie", clearReturnCookie());
   headers.append(
     "set-cookie",
     serializeCookie(SESSION_COOKIE, session, {

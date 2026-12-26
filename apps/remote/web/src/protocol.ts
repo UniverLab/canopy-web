@@ -768,14 +768,18 @@ export {
 } from "./graphs-protocol.js";
 export {
   buildPushKey,
+  buildPushPrefs,
+  buildPushPrefsSet,
   buildPushSubscribe,
   buildPushUnsubscribe,
+  PREF_KINDS,
   parsePushKey,
   parsePushPayload,
+  parsePushPrefs,
 } from "./push-protocol.js";
 export { parseNotify } from "./notify-protocol.js";
 export type { NotifyEvent, NotifyKind } from "./notify-protocol.js";
-export type { PushKind, PushPayload } from "./push-protocol.js";
+export type { PrefKind, PushKind, PushPayload, PushPrefs, PushPrefsReply } from "./push-protocol.js";
 export type {
   GraphControlAction,
   GraphSpecRow,

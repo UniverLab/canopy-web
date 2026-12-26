@@ -5,6 +5,7 @@
 // screen. Installing the app lives in the separate install notice above
 // the session list. Guests never mount this: their shell is separate.
 
+import type { KindsModel } from "./push-kinds.js";
 import type { PushStatus } from "./push.js";
 import "./push.css";
 import { esc } from "./sheet.js";
@@ -28,6 +29,8 @@ export interface PushRowModel {
   /** An iPhone/iPad browser tab, not the installed app. */
   iosNeedsInstall: boolean;
   hostLabel: string;
+  /** The per-kind switches; absent or null while the host does not announce them. */
+  kinds?: KindsModel | null;
 }
 
 /** True on an iPhone, iPad or iPod touch, touch-Macs included. */

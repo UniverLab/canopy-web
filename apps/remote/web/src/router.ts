@@ -6,6 +6,7 @@
 // uses; main.ts and the fake host both route through here.
 
 import type { CatalogStore } from "./catalog.js";
+import type { PushPrefsReply } from "./push-protocol.js";
 import type { JoinedSnapshot } from "./channel.js";
 import { parseDirList } from "./dir-protocol.js";
 import type { DirList } from "./dir-protocol.js";
@@ -38,6 +39,7 @@ import {
   parseOk,
   parseOut,
   parsePushKey,
+  parsePushPrefs,
   parseResized,
   parseResumable,
   parseScheduled,
@@ -126,6 +128,8 @@ export interface PushFrames {
   handleOk: (req: string) => boolean;
   /** An error; true when it failed a pending subscribe or unsubscribe. */
   handleError: (req: string | null, message: string) => boolean;
+  /** A push_prefs answer: the per-kind switches' load or save. */
+  handlePrefs: (reply: PushPrefsReply) => void;
 }
 
 export interface FrameRouterDeps {
@@ -357,6 +361,11 @@ export function createFrameRouter(deps: FrameRouterDeps): FrameRouter {
       if (push?.handleKey(pushKey)) {
         return;
       }
+      return;
+    }
+    const prefs = parsePushPrefs(frame);
+    if (prefs !== null) {
+      push?.handlePrefs(prefs);
       return;
     }
     const ok = parseOk(frame);

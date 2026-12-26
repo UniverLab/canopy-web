@@ -5,6 +5,7 @@
 // host's push feature.
 
 import type { PushController } from "./push.js";
+import { wirePushKinds } from "./push-kinds-view.js";
 import { isInstalledApp, isIOSBrowser, wirePushRow } from "./push-view.js";
 import type { PushRowModel } from "./push-view.js";
 
@@ -36,10 +37,23 @@ export class PushSection {
       note: row.note,
       iosNeedsInstall: isIOSBrowser() && !installed,
       hostLabel: this.state.hostLabel() === "" ? this.state.hostId() : this.state.hostLabel(),
+      kinds: this.push.kindsFor(this.state.hostId()),
     };
   }
 
+  /** The section is left: the next showing asks the host for the choices again. */
+  leave(): void {
+    this.push?.kinds.hide();
+  }
+
   wire(): void {
+    const push = this.push;
+    if (push !== null) {
+      wirePushKinds(this.root, {
+        onSet: (kind, on) => push.kinds.set(kind, on),
+        onRetry: () => push.kinds.retry(),
+      });
+    }
     wirePushRow(this.root, {
       onToggle: () => {
         if (this.push === null || this.state.hostId() === "") {

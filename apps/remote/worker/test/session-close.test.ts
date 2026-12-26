@@ -59,9 +59,9 @@ class RoomBackedNamespace implements RoomNamespace {
     void id;
     const room = this.room;
     return {
-      fetch: (request: Request): Promise<Response> => {
+      fetch: async (request: Request): Promise<Response> => {
         this.fetched.push(request);
-        return Promise.resolve(room.fetch(request));
+        return await room.fetch(request);
       },
     };
   }
@@ -174,7 +174,7 @@ function turnEnv(revoked: ThrowingRevokedKV): TurnEnv {
 describe("device attachment records the session", () => {
   it("stores jti and exp from the door headers", async () => {
     const { state, room } = await setup();
-    room.fetch(upgradeRequest("device", { "x-relay-jti": "jti-a", "x-relay-exp": "1793100000" }));
+    (await room.fetch(upgradeRequest("device", { "x-relay-jti": "jti-a", "x-relay-exp": "1793100000" })));
     const attachment = state.getWebSockets()[0]?.deserializeAttachment();
     expect(attachment?.jti).toBe("jti-a");
     expect(attachment?.exp).toBe(1793100000);
@@ -182,7 +182,7 @@ describe("device attachment records the session", () => {
 
   it("stores nothing without the door headers, like before", async () => {
     const { state, room } = await setup();
-    room.fetch(upgradeRequest("device"));
+    (await room.fetch(upgradeRequest("device")));
     const attachment = state.getWebSockets()[0]?.deserializeAttachment();
     expect(attachment?.jti).toBeUndefined();
     expect(attachment?.exp).toBeUndefined();
@@ -192,8 +192,8 @@ describe("device attachment records the session", () => {
     const { state, room } = await setup();
     const near = Math.floor(Date.now() / 1000) + 600;
     const far = Math.floor(Date.now() / 1000) + 3600;
-    room.fetch(upgradeRequest("device", { "x-relay-jti": "jti-far", "x-relay-exp": String(far) }));
-    room.fetch(upgradeRequest("device", { "x-relay-jti": "jti-near", "x-relay-exp": String(near) }));
+    (await room.fetch(upgradeRequest("device", { "x-relay-jti": "jti-far", "x-relay-exp": String(far) })));
+    (await room.fetch(upgradeRequest("device", { "x-relay-jti": "jti-near", "x-relay-exp": String(near) })));
     await state.drainWrites();
     expect(await state.storage.getAlarm()).toBe(near * 1000);
   });
@@ -213,14 +213,14 @@ describe("POST /internal/session-logout", () => {
     const clients: TestClient[] = [];
     for (let index = 0; index < 2; index += 1) {
       const client = clientOf(
-        room.fetch(
+        (await room.fetch(
           upgradeRequest("device", {
             "x-relay-login": "octo",
             "x-relay-uid": "123",
             "x-relay-jti": jtis[index] as string,
             "x-relay-exp": String(exps[index]),
           }),
-        ),
+        )),
       );
       client.accept();
       clients.push(client);
@@ -232,9 +232,9 @@ describe("POST /internal/session-logout", () => {
     const { state, room, jtis, clients } = await roomWithSessions();
     const closedFirst = nextClose(clients[0] as TestClient);
     const params = new URLSearchParams({ jti: jtis[0] as string });
-    const response = room.fetch(
+    const response = (await room.fetch(
       new Request(`https://user-room${SESSION_LOGOUT_PATH}?${params}`, { method: "POST" }),
-    );
+    ));
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ closed: 1 });
     expect(await closedFirst).toEqual({ code: 4401, reason: "logged_out" });
@@ -257,20 +257,20 @@ describe("POST /internal/session-logout", () => {
     const attachment: RoomAttachment = { role: "device", conn: "conn-a", jti: "jti-a", exp: 1793100000 };
     socket.serializeAttachment(attachment);
     const params = new URLSearchParams({ jti: "jti-a" });
-    room.fetch(new Request(`https://user-room${SESSION_LOGOUT_PATH}?${params}`, { method: "POST" }));
+    (await room.fetch(new Request(`https://user-room${SESSION_LOGOUT_PATH}?${params}`, { method: "POST" })));
     expect(socket.closed).toEqual([{ code: 4401, reason: "logged_out" }]);
   });
 
   it("answers 400 without a jti and closes nothing unknown", async () => {
     const { room } = await setup();
-    const missing = room.fetch(
+    const missing = (await room.fetch(
       new Request(`https://user-room${SESSION_LOGOUT_PATH}`, { method: "POST" }),
-    );
+    ));
     expect(missing.status).toBe(400);
     const params = new URLSearchParams({ jti: "jti-unknown" });
-    const unknown = room.fetch(
+    const unknown = (await room.fetch(
       new Request(`https://user-room${SESSION_LOGOUT_PATH}?${params}`, { method: "POST" }),
-    );
+    ));
     expect(unknown.status).toBe(200);
     expect(await unknown.json()).toEqual({ closed: 0 });
   });
@@ -310,10 +310,10 @@ describe("alarm closes expired sessions", () => {
   it("a hosts push never strands behind a far expiry", async () => {
     const { state, room } = await setup();
     const far = Math.floor(Date.now() / 1000) + 3600;
-    room.fetch(upgradeRequest("device", { "x-relay-jti": "jti-far", "x-relay-exp": String(far) }));
+    (await room.fetch(upgradeRequest("device", { "x-relay-jti": "jti-far", "x-relay-exp": String(far) })));
     await state.drainWrites();
     expect(await state.storage.getAlarm()).toBe(far * 1000);
-    room.fetch(upgradeRequest("host", { "x-relay-host-id": HOST_ID, "x-relay-label": "devbox" }));
+    (await room.fetch(upgradeRequest("host", { "x-relay-host-id": HOST_ID, "x-relay-label": "devbox" })));
     await state.drainWrites();
     const hostsAlarm = await state.storage.getAlarm();
     expect(hostsAlarm).not.toBeNull();
@@ -529,7 +529,7 @@ describe("guest sessions record, expire, and close on logout", () => {
           if (entry === undefined) {
             throw new Error(`missing test room ${name}`);
           }
-          return entry.room.fetch(request);
+          return (await entry.room.fetch(request));
         },
       };
     }
@@ -571,7 +571,7 @@ describe("guest sessions record, expire, and close on logout", () => {
     const hash = await sha256Hex(INVITE_A);
     await seedOwnerInvites({ state, room }, [GUEST_1], [{ code: INVITE_A, uid: GUEST_1, expires: nowSec + 3600 }]);
     const exp = nowSec + 900;
-    const response = room.fetch(
+    const response = (await room.fetch(
       upgradeRequest("guest", {
         "x-relay-login": "guest1",
         "x-relay-uid": String(GUEST_1),
@@ -579,7 +579,7 @@ describe("guest sessions record, expire, and close on logout", () => {
         "x-relay-jti": "guest-jti-1",
         "x-relay-exp": String(exp),
       }),
-    );
+    ));
     expect(response.status).toBe(101);
     await state.drainWrites();
     const guestSocket = state.getWebSockets().find((socket) => socket.deserializeAttachment()?.role === "guest");
@@ -765,21 +765,21 @@ describe("guest sessions record, expire, and close on logout", () => {
 
   it("validates POST /internal/guest-session and persists across reload with caps", async () => {
     const { state, room } = await setup();
-    const getResp = room.fetch(new Request(`https://user-room${GUEST_SESSION_PATH}`, { method: "GET" }));
+    const getResp = (await room.fetch(new Request(`https://user-room${GUEST_SESSION_PATH}`, { method: "GET" })));
     expect(getResp.status).toBe(405);
-    const badResp = room.fetch(
+    const badResp = (await room.fetch(
       new Request(`https://user-room${GUEST_SESSION_PATH}?jti=&owner_uid=0&exp=bad`, { method: "POST" }),
-    );
+    ));
     expect(badResp.status).toBe(400);
 
     const nowSec = Math.floor(Date.now() / 1000);
     const exp = nowSec + 3600;
-    const okResp = room.fetch(
+    const okResp = (await room.fetch(
       new Request(
         `https://user-room${GUEST_SESSION_PATH}?jti=jti-persist&owner_uid=${OWNER_A}&exp=${exp}`,
         { method: "POST" },
       ),
-    );
+    ));
     expect(okResp.status).toBe(200);
     expect(await okResp.json()).toEqual({ ok: true });
     await state.drainWrites();
@@ -795,14 +795,14 @@ describe("guest sessions record, expire, and close on logout", () => {
     });
 
     // Popping on logout returns guestRooms once, then omits it.
-    const logoutResp = reloaded.fetch(
+    const logoutResp = (await reloaded.fetch(
       new Request(`https://user-room${SESSION_LOGOUT_PATH}?jti=jti-persist`, { method: "POST" }),
-    );
+    ));
     expect(logoutResp.status).toBe(200);
     expect(await logoutResp.json()).toEqual({ closed: 0, guestRooms: [OWNER_A] });
-    const secondLogout = reloaded.fetch(
+    const secondLogout = (await reloaded.fetch(
       new Request(`https://user-room${SESSION_LOGOUT_PATH}?jti=jti-persist`, { method: "POST" }),
-    );
+    ));
     expect(await secondLogout.json()).toEqual({ closed: 0 });
 
     // Owner deduplication, owner cap (16, newest kept), and jti cap (64, lowest exp dropped).

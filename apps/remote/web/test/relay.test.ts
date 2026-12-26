@@ -254,3 +254,16 @@ describe("parseHostsList host state", () => {
     ]);
   });
 });
+
+describe("parseHostsList mcp flag", () => {
+  it("keeps mcp only when the relay sends exactly true", () => {
+    expect(parseHostsList({ t: "hosts", items: [{ host_id: "a", label: "A", mcp: true }] })).toEqual([
+      { host_id: "a", label: "A", mcp: true },
+    ]);
+    for (const mcp of [false, "true", 1, null]) {
+      expect(parseHostsList({ t: "hosts", items: [{ host_id: "a", label: "A", mcp }] })).toEqual([
+        { host_id: "a", label: "A" },
+      ]);
+    }
+  });
+});

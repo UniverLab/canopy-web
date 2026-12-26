@@ -15,6 +15,7 @@ same GitHub account, and forward opaque signaling messages between them.
 | `GET /ws/device` | upgrades a browser socket into the user's room (cookie) |
 | `GET /ws/host` | upgrades a host socket into the user's room (GitHub token issued to this app + id + label); a rejected token answers 401 and marks the host `needs_login` (with its registered label) only when tied to the host's credentials (its last verified token hash on a bare 401, or the owner's uid on a foreign-app/wrong-user check); ten rejections in ten minutes from one address answer 429 (`rate_limited`), and a GitHub outage answers 503 (`upstream`) |
 | `GET /turn` | `{iceServers, ttl}`: Cloudflare TURN credentials plus STUN, valid for four hours (`ttl`, in seconds) — a session cookie mints for its own room only when that room holds a connected host that passed token verification (`not_in_room` else; a device socket alone is not enough); a guest mints via `?owner=<owner_uid>` through the host's room when admitted there and that host is online (`not_in_room` else); a host bearer mints only while its own room holds a paired device and a connected host (`no_paired_device` else); at most 20 grants per uid per hour (`rate_limited`) on every path, and at most 200 credentials per UTC day in total and 40 per account (`daily_limited` / `per_account_limited`, each with `resetAt`, 429; 503 with the global limit when the count cannot be read — see Daily budget below). A refused request records and mints nothing. The bearer half mirrors the host door: rejected tokens count per address toward the same 429, a GitHub outage answers 503 (`upstream`) |
+| `POST /mcp`, `DELETE /mcp` | the Streamable HTTP MCP gateway for cloud AI clients: a scoped bearer `cnpy_<uid>_<hex>` (synced by the paired host, stored as its SHA-256 only) authenticates the call, and the owner's room relays the JSON-RPC body to that host as `mcp_req` and answers with its `mcp_res` (32 s, else 504 `host_timeout`); the relay itself answers a notification with an empty 202 and a `ping` with an empty result; a bad, expired or revoked bearer answers 401 with a `Bearer` challenge, no host online or a drop mid-call answers 503 (JSON-RPC `-32002`), 60 calls a minute per token and 10 in flight per host answer 429 (`-32029`), a body over 256 KiB answers 413, and `DELETE` with `Mcp-Session-Id` closes that session (204) |
 
 ## Daily budget
 
@@ -116,9 +117,10 @@ unknown well-known probes and file paths no built asset holds answer `404`.
 Worker code (`run_worker_first`) — `/` rides with the Worker so the document
 carries the Link header and answers markdown when asked. The discovery files
 (`/llms.txt`, `/sitemap.xml`, the API catalogue, the ARD manifest, the Agent
-Skills index and the skills) are static documents the Worker embeds; there is
-no MCP card (canopy mcp is a local stdio server, and a card needs a remote
-URL). Responses built by the Worker get the security headers from
+Skills index and the skills, plus `/.well-known/oauth-protected-resource`, the
+RFC 9728 metadata for the `/mcp` gateway) are static documents the Worker
+embeds; there is no MCP card (canopy mcp is a local stdio server, and a card
+needs a remote URL). Responses built by the Worker get the security headers from
 `src/protocol.ts`; asset responses get the identical headers from the
 `_headers` file in `apps/remote/web/public/`, which the deploy workflow keeps
 in sync by running `npm run build:remote-web` before `wrangler deploy`.
