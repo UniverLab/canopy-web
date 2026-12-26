@@ -603,6 +603,194 @@ describe("PushController turnOff", () => {
   });
 });
 
+/** A registration of this host that already holds a subscription. */
+function seedSubscription(): ScriptedRegistration {
+  const reg = scriptedRegistration({ active: fakeWorker("activated") });
+  reg.held = makeSubscription();
+  current?.regs.set(pushScope("h1"), reg);
+  return reg;
+}
+
+describe("PushController restore", () => {
+  it("sends the held subscription again: busy, then on, one push_subscribe with its endpoint", async () => {
+    seedSubscription();
+    const sent: string[] = [];
+    const ctrl = makeController(sent, []);
+    const done = ctrl.restore("h1");
+    await vi.waitFor(() => {
+      expect(ofType(sent, "push_subscribe")).toHaveLength(1);
+    });
+    expect(ctrl.state("h1").status).toBe("busy");
+    answerSubscribe(ctrl, sent);
+    await done;
+    expect(ctrl.state("h1")).toMatchObject({ status: "on", note: null });
+    const subs = ofType(sent, "push_subscribe");
+    expect(subs).toHaveLength(1);
+    expect(subs[0]).toMatchObject({
+      endpoint: "https://push.example/endpoint",
+      p256dh: "cDI1Ng",
+      auth: "YXV0aA",
+    });
+  });
+
+  it("never asks for permission, registers a worker or subscribes", async () => {
+    const reg = seedSubscription();
+    const ask = vi.mocked(Notification.requestPermission);
+    const sent: string[] = [];
+    const ctrl = makeController(sent, []);
+    const done = ctrl.restore("h1");
+    await vi.waitFor(() => {
+      expect(ofType(sent, "push_subscribe")).toHaveLength(1);
+    });
+    answerSubscribe(ctrl, sent);
+    await done;
+    expect(ask).not.toHaveBeenCalled();
+    expect(current?.worker.register).not.toHaveBeenCalled();
+    expect(reg.pushManager.subscribe).not.toHaveBeenCalled();
+  });
+
+  it("leaves the row untouched with no frame when the permission is default or denied", async () => {
+    for (const permission of ["default", "denied"] as const) {
+      seedSubscription();
+      stubNotification(permission, permission);
+      const sent: string[] = [];
+      const ctrl = makeController(sent, []);
+      await ctrl.restore("h1");
+      expect(ctrl.state("h1")).toMatchObject({ status: "off", note: null });
+      expect(ofType(sent, "push_subscribe")).toHaveLength(0);
+    }
+  });
+
+  it("leaves the row untouched with no frame when there is no registration", async () => {
+    const sent: string[] = [];
+    const ctrl = makeController(sent, []);
+    await ctrl.restore("h1");
+    expect(ctrl.state("h1")).toMatchObject({ status: "off", note: null });
+    expect(sent).toHaveLength(0);
+  });
+
+  it("leaves the row untouched with no frame when the registration holds no subscription", async () => {
+    const reg = scriptedRegistration({ active: fakeWorker("activated") });
+    current?.regs.set(pushScope("h1"), reg);
+    const sent: string[] = [];
+    const ctrl = makeController(sent, []);
+    await ctrl.restore("h1");
+    expect(ctrl.state("h1")).toMatchObject({ status: "off", note: null });
+    expect(sent).toHaveLength(0);
+  });
+
+  it("leaves a busy row untouched and sends no second frame", async () => {
+    seedSubscription();
+    const sent: string[] = [];
+    const ctrl = makeController(sent, []);
+    const done = ctrl.restore("h1");
+    await vi.waitFor(() => {
+      expect(ofType(sent, "push_subscribe")).toHaveLength(1);
+    });
+    await ctrl.restore("h1");
+    expect(ctrl.state("h1").status).toBe("busy");
+    expect(ofType(sent, "push_subscribe")).toHaveLength(1);
+    answerSubscribe(ctrl, sent);
+    await done;
+    expect(ctrl.state("h1").status).toBe("on");
+  });
+
+  it("sends an on row's subscription again: busy, then on", async () => {
+    seedSubscription();
+    const sent: string[] = [];
+    const ctrl = makeController(sent, []);
+    const first = ctrl.restore("h1");
+    await vi.waitFor(() => {
+      expect(ofType(sent, "push_subscribe")).toHaveLength(1);
+    });
+    answerSubscribe(ctrl, sent);
+    await first;
+    expect(ctrl.state("h1").status).toBe("on");
+    sent.length = 0;
+    const again = ctrl.restore("h1");
+    await vi.waitFor(() => {
+      expect(ofType(sent, "push_subscribe")).toHaveLength(1);
+    });
+    expect(ctrl.state("h1").status).toBe("busy");
+    answerSubscribe(ctrl, sent);
+    await again;
+    expect(ctrl.state("h1")).toMatchObject({ status: "on", note: null });
+  });
+
+  it("returns an off row to off with no note when the host answers with an error", async () => {
+    seedSubscription();
+    const sent: string[] = [];
+    const ctrl = makeController(sent, []);
+    const done = ctrl.restore("h1");
+    await vi.waitFor(() => {
+      expect(ofType(sent, "push_subscribe")).toHaveLength(1);
+    });
+    const req = ofType(sent, "push_subscribe")[0]?.req as string;
+    expect(ctrl.handleError(req, "busy")).toBe(true);
+    await done;
+    expect(ctrl.state("h1")).toMatchObject({ status: "off", note: null });
+  });
+
+  it("returns an on row to its previous note when the host answers with an error", async () => {
+    const sent: string[] = [];
+    const ctrl = makeController(sent, []);
+    await turnOnThrough(ctrl, sent, "h1");
+    sent.length = 0;
+    const off = ctrl.turnOff("h1");
+    await vi.waitFor(() => {
+      expect(ofType(sent, "push_unsubscribe")).toHaveLength(1);
+    });
+    ctrl.handleError(ofType(sent, "push_unsubscribe")[0]?.req as string, "busy");
+    await off;
+    expect(ctrl.state("h1")).toMatchObject({ status: "on", note: "busy" });
+    sent.length = 0;
+    const done = ctrl.restore("h1");
+    await vi.waitFor(() => {
+      expect(ofType(sent, "push_subscribe")).toHaveLength(1);
+    });
+    ctrl.handleError(ofType(sent, "push_subscribe")[0]?.req as string, "gone");
+    await done;
+    expect(ctrl.state("h1")).toMatchObject({ status: "on", note: "busy" });
+  });
+
+  it("returns the row when the channel closes during the restore", async () => {
+    seedSubscription();
+    const sent: string[] = [];
+    const ctrl = makeController(sent, []);
+    const done = ctrl.restore("h1");
+    await vi.waitFor(() => {
+      expect(ofType(sent, "push_subscribe")).toHaveLength(1);
+    });
+    ctrl.handleClosed();
+    await done;
+    expect(ctrl.state("h1")).toMatchObject({ status: "off", note: null });
+  });
+});
+
+describe("PushController restore reply limit", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("returns the row to off with no note after 15 seconds, and drops a late reply", async () => {
+    seedSubscription();
+    const sent: string[] = [];
+    const ctrl = makeController(sent, []);
+    const done = ctrl.restore("h1");
+    await flush();
+    const req = ofType(sent, "push_subscribe")[0]?.req as string;
+    await vi.advanceTimersByTimeAsync(15_000);
+    await done;
+    expect(ctrl.state("h1")).toMatchObject({ status: "off", note: null });
+    expect(ctrl.handleOk(req)).toBe(false);
+    expect(ctrl.state("h1").status).toBe("off");
+  });
+});
+
 describe("push routing", () => {
   it("settles a subscribe through the real router without touching a sheet", async () => {
     const sent: string[] = [];

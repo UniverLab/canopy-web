@@ -519,7 +519,6 @@ export function createShell(
     graphRoute.leave();
     settingsRoute.leave();
   };
-
   return {
     showSignIn(): void {
       leaveRoute();
@@ -723,6 +722,7 @@ export function createShell(
     },
     pushHello(features: string[]): void {
       deps?.push?.handleHello(features, login !== null);
+      void deps?.push?.restore(hostId);
     },
     ...filesNavigation({ sessionPane, goHome, graphRoute }),
     openGraph(id: string, name?: string): void {

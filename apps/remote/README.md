@@ -423,9 +423,13 @@ answer within 15 seconds, or the connection closes meanwhile, the row
 says so ("Notifications could not start in this browser. Try again.",
 "The host did not answer. Try again.", "The connection closed. Try
 again.") and the next tap starts again. Each host holds
-its own subscription, so one host never silences another. A tap on a
-graph notification opens the graph after sign-in and the connection; a
-notification the page cannot read appears as a generic Canopy notification.
+its own subscription, so one host never silences another. After a reload or
+a reconnection the row shows on again when the browser still holds the
+subscription and the permission is granted: the same subscription is sent to
+the host once more, with no prompt, and a host error or a 15-second silence
+leaves the row as it was, with no note. A tap on a graph notification opens
+the graph after sign-in and the connection; a notification the page cannot
+read appears as a generic Canopy notification.
 On an iPhone or iPad the row instead explains that notifications need
 the app on the home screen, with the steps. When the browser blocked the
 permission the row says so and how to allow it. Guests see no gear and no

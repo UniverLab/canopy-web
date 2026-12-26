@@ -321,6 +321,12 @@ const PUSH_BUDGET = 6_144;
  */
 const PUSH_WAIT_BUDGET = 1_536;
 /**
+ * Allowance for the restore of an existing push subscription after a reload
+ * or reconnection (PushController.restore in src/push.ts): the re-sent
+ * push_subscribe and the row's busy-then-on state.
+ */
+const PUSH_RESTORE_BUDGET = 512;
+/**
  * Allowance for the per-kind notification switches (the push_prefs and
  * push_prefs_set frames, the switches under the Notifications row, their
  * loading, failed and saving states, and the fake host's answers): measured
@@ -682,6 +688,7 @@ describe("the remote's bundle", () => {
         SHELF_INLINE_BUDGET +
         PUSH_BUDGET +
         PUSH_WAIT_BUDGET +
+        PUSH_RESTORE_BUDGET +
         PUSH_KINDS_BUDGET +
         HOST_STATUS_BUDGET +
         SHELF_UNION_BUDGET +

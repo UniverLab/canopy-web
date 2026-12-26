@@ -110,6 +110,19 @@ async function dropRegistration(reg: ServiceWorkerRegistration): Promise<void> {
   }
 }
 
+/** The subscription this browser holds for a host, or null; never creates one. */
+async function existingSubscription(hostId: string): Promise<PushSubscription | null> {
+  try {
+    const worker = serviceWorker();
+    const reg = worker?.getRegistration
+      ? await worker.getRegistration(pushScope(hostId))
+      : undefined;
+    return (await reg?.pushManager.getSubscription()) ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /** Sign-out cleanup: every host's subscription and registration goes. */
 export async function clearAllPushSubscriptions(): Promise<void> {
   for (const reg of await pushRegistrations()) {
@@ -366,6 +379,51 @@ export class PushController {
     } catch (err) {
       row.status = "on";
       row.note = err instanceof Error ? err.message : "Could not turn notifications off";
+    }
+    this.onChange();
+  }
+
+  /**
+   * After a reload or a reconnection: a subscription this browser already
+   * holds, with the permission granted, is sent to the host again so its
+   * record is refreshed and the row shows on. Never asks for permission,
+   * registers a worker or subscribes. A failure leaves the row as it was.
+   */
+  async restore(hostId: string): Promise<void> {
+    const row = this.host(hostId);
+    if (!row.supported || row.status === "busy" || !pushSupported()) {
+      return;
+    }
+    if (Notification.permission !== "granted") {
+      return;
+    }
+    const sub = await existingSubscription(hostId);
+    // A tap may have started a request during the await: re-read the row.
+    if (!sub || this.host(hostId).status === "busy") {
+      return;
+    }
+    const json = sub.toJSON();
+    const keys = json.keys ?? {};
+    if (!json.endpoint || !keys.p256dh || !keys.auth) {
+      return;
+    }
+    const prev = { status: row.status, note: row.note };
+    row.status = "busy";
+    row.note = null;
+    this.onChange();
+    try {
+      const req = newReqId();
+      await this.tellHost(
+        hostId,
+        "sub",
+        req,
+        buildPushSubscribe(req, json.endpoint, keys.p256dh, keys.auth),
+      );
+      row.status = "on";
+      row.note = null;
+    } catch {
+      row.status = prev.status;
+      row.note = prev.note;
     }
     this.onChange();
   }
