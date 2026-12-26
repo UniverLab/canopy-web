@@ -1,13 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 // The key bar under the terminal: the keys a phone keyboard lacks.
-// Esc, Tab, the arrows, Backspace and Enter send their bytes; Ctrl and
-// Shift are one-shot latching modifiers (see modifiers.ts) with no bytes
-// of their own. Esc, Ctrl and Shift stay words — a phone reader knows
-// them — while Tab, the arrows, Backspace and Enter wear their Lucide
-// icon. An armed latch is a filled teal button: no indicator, icon or
-// text marks it. Rendering is plain buttons; the bytes table is exported
-// so the session layer and the tests share one definition.
+// Esc, Tab, Home, End, the arrows, Backspace and Enter send their bytes;
+// Ctrl and Shift are one-shot latching modifiers (see modifiers.ts) with
+// no bytes of their own. Esc, Home, End, Ctrl and Shift stay words — a
+// phone reader knows them — while Tab, the arrows, Backspace and Enter wear
+// their Lucide icon. Left and Right are a tap, a repeat or a slide (see
+// keybar-arrows.ts), so they carry no click. An armed latch is a filled
+// teal button: no indicator, icon or text marks it. Rendering is plain
+// buttons; the bytes table is exported so the session layer and the tests
+// share one definition.
 
+import { type ArrowDir } from "./arrow-slide.js";
+import { attachArrowGesture, type ArrowSend } from "./keybar-arrows.js";
 import { icon, type RemoteIconName } from "./icons-dom.js";
 import type { ModifierState } from "./modifiers.js";
 
@@ -32,17 +36,21 @@ export const KEY_DEFS: readonly KeyDef[] = [
   { id: "right", label: "", ariaLabel: "Arrow right", bytes: [0x1b, 0x5b, 0x43], icon: "arrowRight" },
   { id: "backspace", label: "", ariaLabel: "Backspace", bytes: [0x7f], icon: "deleteLeft" },
   { id: "enter", label: "", ariaLabel: "Enter", bytes: [0x0d], icon: "cornerDownLeft" },
+  { id: "home", label: "Home", ariaLabel: "Home", bytes: [0x1b, 0x5b, 0x48] },
+  { id: "end", label: "End", ariaLabel: "End", bytes: [0x1b, 0x5b, 0x46] },
 ];
 
 export function isLatchKey(id: string): boolean {
   return id === "ctrl" || id === "shift";
 }
 
-/** First row of the key bar: Esc, Tab, Backspace, up, Enter. */
-export const ROW1_ORDER: readonly string[] = ["esc", "tab", "backspace", "up", "enter"];
+/** First row of the key bar: Esc, Tab, Home, Up, End, Backspace. */
+export const ROW1_ORDER: readonly string[] = ["esc", "tab", "home", "up", "end", "backspace"];
 
-/** Second row of the key bar: Shift, Ctrl, left, down, right. */
-export const ROW2_ORDER: readonly string[] = ["shift", "ctrl", "left", "down", "right"];
+/** Second row of the key bar: Shift, Ctrl, Left, Down, Right, Enter. */
+export const ROW2_ORDER: readonly string[] = ["shift", "ctrl", "left", "down", "right", "enter"];
+
+const ARROW_IDS: readonly string[] = ["left", "right"];
 
 /** Every key id in bar order: row 1 then row 2. */
 export const BAR_ORDER: readonly string[] = [...ROW1_ORDER, ...ROW2_ORDER];
@@ -64,7 +72,8 @@ function iconSlot(name: RemoteIconName): HTMLElement {
   return slot;
 }
 
-function keyButton(def: KeyDef, onKey: (def: KeyDef) => void): HTMLButtonElement {
+/** A key button; `onKey` null leaves it without a click (the arrows). */
+function keyButton(def: KeyDef, onKey: ((def: KeyDef) => void) | null): HTMLButtonElement {
   const button = document.createElement("button");
   button.type = "button";
   button.className = def.icon === undefined ? "key" : "key key-icon";
@@ -79,7 +88,9 @@ function keyButton(def: KeyDef, onKey: (def: KeyDef) => void): HTMLButtonElement
   if (isLatchKey(def.id)) {
     button.setAttribute("aria-pressed", "false");
   }
-  button.addEventListener("click", () => onKey(def));
+  if (onKey !== null) {
+    button.addEventListener("click", () => onKey(def));
+  }
   return button;
 }
 
@@ -91,8 +102,25 @@ function keyByIdOrThrow(id: string): KeyDef {
   return def;
 }
 
-export function renderKeyBar(bar: HTMLElement, onKey: (def: KeyDef) => void): void {
+/** One arrow key: its tap, repeat and slide go to `onArrow`. */
+function arrowButton(def: KeyDef, onArrow: ArrowSend, disposers: Array<() => void>): HTMLElement {
+  const button = keyButton(def, null);
+  disposers.push(attachArrowGesture(button, def.id as ArrowDir, onArrow));
+  return button;
+}
+
+/**
+ * Renders the two rows of six. Ordinary keys call `onKey`; Left and Right
+ * call `onArrow` from their gesture. Returns the disposer: it stops every
+ * arrow timer and listener, so call it before the bar is replaced.
+ */
+export function renderKeyBar(
+  bar: HTMLElement,
+  onKey: (def: KeyDef) => void,
+  onArrow: ArrowSend,
+): () => void {
   bar.replaceChildren();
+  const disposers: Array<() => void> = [];
   bar.setAttribute("role", "toolbar");
   bar.setAttribute("aria-label", "Terminal keys");
   // The bar must not steal xterm's focus: a mousedown default moves focus
@@ -112,9 +140,17 @@ export function renderKeyBar(bar: HTMLElement, onKey: (def: KeyDef) => void): vo
   row2.setAttribute("role", "group");
   row2.setAttribute("aria-label", "Modifiers and arrow keys");
   for (const id of ROW2_ORDER) {
-    row2.appendChild(keyButton(keyByIdOrThrow(id), onKey));
+    const def = keyByIdOrThrow(id);
+    row2.appendChild(
+      ARROW_IDS.includes(id) ? arrowButton(def, onArrow, disposers) : keyButton(def, onKey),
+    );
   }
   bar.append(row1, row2);
+  return () => {
+    for (const dispose of disposers) {
+      dispose();
+    }
+  };
 }
 
 // A latched modifier shows pressed until the next key (or a second tap)

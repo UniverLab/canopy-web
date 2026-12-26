@@ -472,6 +472,14 @@ const WEBGL_BUDGET = 31_528;
  * the shared list code rides the main bundle.
  */
 const GRAPHS_SYNC_BUDGET = 768;
+/**
+ * Allowance for the key bar's Home and End keys, the arrow slide and repeat,
+ * and the cursor-mode tracker (terminal application cursor keys): measured
+ * +850 B gzip over the allowed total (main 223 714 vs limit 222 864). Added
+ * in the feature commit like GRAPHS_SYNC_BUDGET: the shared key bar code
+ * rides the main bundle.
+ */
+const KEYBAR_BUDGET = 1_024;
 /** The one string only the WebGL renderer chunk ships. */
 const WEBGL_MARKER = "Webgl2 is only supported on Safari 16 and above";
 /** The one string only the PDF reader chunk ships. */
@@ -650,7 +658,8 @@ describe("the remote's bundle", () => {
         SHELF_CACHE_BUDGET +
         PHONE_CHROME_BUDGET +
         HIVE_STAGE_BUDGET +
-        GRAPHS_SYNC_BUDGET,
+        GRAPHS_SYNC_BUDGET +
+        KEYBAR_BUDGET,
     );
     expect(guestJs, JSON.stringify(report)).toBeLessThanOrEqual(
       GUEST_BUDGET + GUEST_INVITE_BUDGET + TAIL_PIN_BUDGET + FILES_TAB_GUEST_BUDGET + GUEST_HIVE_BUDGET,

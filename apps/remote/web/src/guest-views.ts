@@ -16,10 +16,10 @@ import { rememberGuestReturn } from "./entry-path.js";
 import { syncHeaderFondo } from "./fondo.js";
 import { REMOTE_FOOTER } from "./footer.js";
 import { icon } from "./icons-dom.js";
-import { renderKeyBar, updateKeyBarLatches } from "./keys.js";
+import { updateKeyBarLatches } from "./keys.js";
+import { bindKeyBar } from "./keybar-bind.js";
 import {
   isTerminalReport,
-  keyBytesWithModifiers,
   ModifierLatches,
   textBytesWithModifiers,
 } from "./modifiers.js";
@@ -115,6 +115,7 @@ export function createGuestView(
   let copyFloatDispose: (() => void) | null = null;
   let dropFocusDispose: (() => void) | null = null;
   let keyboardDispose: (() => void) | null = null;
+  let keyBarDispose: (() => void) | null = null;
   const termCopy = new TermCopySheet();
   const latches = new ModifierLatches();
 
@@ -173,6 +174,8 @@ export function createGuestView(
     dropStageHive();
     keyboardDispose?.();
     keyboardDispose = null;
+    keyBarDispose?.();
+    keyBarDispose = null;
     dropFocusDispose?.();
     dropFocusDispose = null;
     copyFloatDispose?.();
@@ -442,33 +445,16 @@ export function createGuestView(
     });
     const bar = root.querySelector<HTMLElement>("#keybar");
     if (bar) {
-      renderKeyBar(bar, (def) => {
-        if (readOnly) {
-          return;
-        }
-        if (def.id === "ctrl") {
-          const armed = latches.toggleCtrl();
-          updateKeyBarLatches(bar, latches.snapshot());
-          if (armed) {
-            focusTerminalForLatch();
-          }
-          return;
-        }
-        if (def.id === "shift") {
-          const armed = latches.toggleShift();
-          updateKeyBarLatches(bar, latches.snapshot());
-          if (armed) {
-            focusTerminalForLatch();
-          }
-          return;
-        }
-        const bytes = keyBytesWithModifiers(def.id, latches.snapshot());
-        latches.release();
-        updateKeyBarLatches(bar, latches.snapshot());
-        if (terminalView) {
-          dropIdleFocus(terminalView);
-        }
-        callbacks.onInput(bytes);
+      keyBarDispose?.();
+      keyBarDispose = bindKeyBar({
+        bar,
+        latches,
+        send: (bytes) => callbacks.onInput(bytes),
+        terminal: () => terminalView,
+        focusForLatch: () => focusTerminalForLatch(),
+        appCursorOn: () => terminalView?.appCursorOn() ?? false,
+        // A guest's read-only view sends nothing.
+        admit: () => !readOnly,
       });
     }
     // As the owner's: the phone keyboard pins the session view to the

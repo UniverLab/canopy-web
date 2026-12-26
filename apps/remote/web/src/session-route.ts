@@ -6,7 +6,8 @@
 // provides. Split out of app.ts to keep the shell a readable size.
 
 import { icon } from "./icons-dom.js";
-import { renderKeyBar, updateKeyBarLatches } from "./keys.js";
+import { updateKeyBarLatches } from "./keys.js";
+import { bindKeyBar } from "./keybar-bind.js";
 import {
   confirmPasteLines,
   insertPaste,
@@ -15,7 +16,6 @@ import {
 } from "./paste-text.js";
 import {
   isTerminalReport,
-  keyBytesWithModifiers,
   ModifierLatches,
   textBytesWithModifiers,
 } from "./modifiers.js";
@@ -129,6 +129,7 @@ export class SessionRoute {
   private copyFloatDispose: (() => void) | null = null;
   private dropFocusDispose: (() => void) | null = null;
   private keyboardDispose: (() => void) | null = null;
+  private keyBarDispose: (() => void) | null = null;
   private termControls: TermControls | null = null;
   private readonly dictate: SessionDictation;
   // The open session has exited: its text is held in the bar, not typed in.
@@ -402,38 +403,20 @@ export class SessionRoute {
       : null;
     const bar = this.root.querySelector<HTMLElement>("#keybar");
     if (bar) {
-      renderKeyBar(bar, (def) => {
+      this.keyBarDispose?.();
+      this.keyBarDispose = bindKeyBar({
+        bar,
+        latches: this.latches,
+        send: (bytes) => this.callbacks.onKeyPress(bytes),
+        terminal: () => this.terminalView,
+        focusForLatch: () => this.focusTerminalForLatch(),
+        appCursorOn: () => this.terminalView?.appCursorOn() ?? false,
         // A key re-asserts this device's size after a foreign one (and is
         // a no-op otherwise) before it goes out.
-        this.termControls?.assertNow();
-        // A latch toggles and shows pressed; a second tap releases it
-        // without sending. Arming also focuses the terminal, in the same
-        // tap, so the phone keyboard opens. Any other key goes out with
-        // the latch applied, then the latch releases.
-        if (def.id === "ctrl") {
-          const armed = this.latches.toggleCtrl();
-          updateKeyBarLatches(bar, this.latches.snapshot());
-          if (armed) {
-            this.focusTerminalForLatch();
-          }
-          return;
-        }
-        if (def.id === "shift") {
-          const armed = this.latches.toggleShift();
-          updateKeyBarLatches(bar, this.latches.snapshot());
-          if (armed) {
-            this.focusTerminalForLatch();
-          }
-          return;
-        }
-        const bytes = keyBytesWithModifiers(def.id, this.latches.snapshot());
-        this.latches.release();
-        updateKeyBarLatches(bar, this.latches.snapshot());
-        const view = this.terminalView;
-        if (view) {
-          dropIdleFocus(view);
-        }
-        this.callbacks.onKeyPress(bytes);
+        admit: () => {
+          this.termControls?.assertNow();
+          return true;
+        },
       });
     }
     // The phone keyboard pins the session view to the visual viewport:
@@ -473,6 +456,8 @@ export class SessionRoute {
     // and nothing is sent.
     this.keyboardDispose?.();
     this.keyboardDispose = null;
+    this.keyBarDispose?.();
+    this.keyBarDispose = null;
     this.dictate.unbind();
     this.termControls?.dispose();
     this.termControls = null;

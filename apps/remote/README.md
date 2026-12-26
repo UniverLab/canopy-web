@@ -77,15 +77,21 @@ after Settings → "Show the swipe tip again". Escape or the back button
 returns straight to the session.
 
 The key bar under the terminal carries what a phone keyboard lacks in two
-rows of five keys: Esc, Tab, Backspace, up, and Enter on the first row;
-Shift, Ctrl, left, down, and right on the second. Every key keeps a 44 px
+rows of six keys: Esc, Tab, Home, up, End, and Backspace on the first row;
+Shift, Ctrl, left, down, right, and Enter on the second. Home sends the start
+of the line and End the end of it (application cursor keys, when a program
+turns them on, change their bytes). Left and right are a tap, a repeat or a
+slide: a tap sends one arrow, holding for 400 ms repeats it every 60 ms, and
+sliding a finger sideways sends one arrow for each 10 px, following the
+finger's direction. Every key keeps a 44 px
 touch target inside the screen from 360 px wide without sideways scrolling,
 freeing the third row's height for the terminal. Ctrl and Shift are
 one-shot modifiers: a tap arms the key and opens the keyboard, the
-next key goes out with it, and a second tap disarms it. On a phone, only
-Ctrl, Shift, and a tap on the terminal pane open the keyboard; other bar keys
-keep a dismissed keyboard closed, and you can always reopen it with Ctrl,
-Shift, or a pane tap. While the keyboard is up the session view follows it:
+next key goes out with it (for a repeated or slid arrow, only its first
+arrow), and a second tap disarms it. On a phone, only Ctrl, Shift, and a tap
+on the terminal pane open the keyboard; other bar keys, including Home, End,
+a repeat and a slide, keep a dismissed keyboard closed, and you can always
+reopen it with Ctrl, Shift, or a pane tap. While the keyboard is up the session view follows it:
 the terminal and the key bar stay above it and the pane keeps its last rows in
 view, with the header row and terminal controls stepping aside.
 

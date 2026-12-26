@@ -1202,14 +1202,14 @@ label > textarea {
   display: none;
 }
 
-/* Ten keys, all visible: the bar is one info block and the keys inside
+/* Twelve keys, all visible: the bar is one info block and the keys inside
  * stay flat so the tint reads once. The two-row layout lives in
  * keybar-clusters.css, which loads after this sheet and owns
  * grid-template-columns; the columns below are only the pre-cluster
  * fallback. */
 .keybar {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: var(--gap);
   background: var(--tint-info);
   border: 1px solid var(--tint-line);

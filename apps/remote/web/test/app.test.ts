@@ -401,7 +401,7 @@ describe("createShell", () => {
     shell.showSession("s1", "build");
     const main = query("main.session-view");
     expect(main.querySelector("#term-pane")).not.toBeNull();
-    expect(main.querySelectorAll("#keybar .key").length).toBe(10);
+    expect(main.querySelectorAll("#keybar .key").length).toBe(12);
     expect(main.querySelector("#term-builder")).not.toBeNull();
     // The quick input is gone: the terminal is the input, no text field above the keybar.
     expect(main.querySelector("#quick-input-text")).toBeNull();
@@ -525,7 +525,7 @@ describe("createShell", () => {
     shell.showSession("s1", "build");
     expect(query(".session-title").textContent).toBe("build");
     const keys = [...root.querySelectorAll<HTMLButtonElement>("#keybar .key")];
-    expect(keys).toHaveLength(10);
+    expect(keys).toHaveLength(12);
     keys[0]?.click();
     expect(calls.keys.map((bytes) => [...bytes])).toEqual([[0x1b]]);
 
