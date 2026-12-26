@@ -3439,6 +3439,11 @@ main.sessions #offline-hive.home-stage > .hive-loading {
   min-height: 320px;
 }
 
+/* The offline Files tab hides the hive in place: hidden must beat the stage's flex. */
+main.sessions #offline-hive.home-stage[hidden] {
+  display: none;
+}
+
 /* The home's Graphs section: the hive runs to the bottom of the viewport. */
 main.sessions .graphs-loading {
   flex: none;

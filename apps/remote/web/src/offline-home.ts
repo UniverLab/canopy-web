@@ -21,6 +21,8 @@ export interface OfflineHomeDeps {
   mountHive?: typeof mountHiveLoading;
   onOnline?: () => void;
   onOffline?: () => void;
+  /** Called after every reconcile with the offline state (the Files tab follows it). */
+  onSync?: (offline: boolean) => void;
 }
 
 /** Whether a ConnectionManager / shell state means the network is unreachable. */
@@ -56,6 +58,7 @@ export class OfflineHome {
   private readonly mountHive: typeof mountHiveLoading;
   private readonly onOnlineCb?: () => void;
   private readonly onOfflineCb?: () => void;
+  private readonly onSyncCb?: (offline: boolean) => void;
 
   constructor(deps: OfflineHomeDeps = {}) {
     this.isOnline = deps.isOnline ?? (() => globalThis.navigator?.onLine !== false);
@@ -64,6 +67,7 @@ export class OfflineHome {
     this.mountHive = deps.mountHive ?? mountHiveLoading;
     this.onOnlineCb = deps.onOnline;
     this.onOfflineCb = deps.onOffline;
+    this.onSyncCb = deps.onSync;
   }
 
   /** Attach to the shell root and listen for browser online/offline events. */
@@ -97,11 +101,20 @@ export class OfflineHome {
 
   /** Reconcile the hive DOM mount with current online/unreachable state. */
   sync(): void {
+    this.reconcile();
+    this.onSyncCb?.(this.isOffline());
+  }
+
+  private isOffline(): boolean {
+    return !this.isOnline() || this.unreachable;
+  }
+
+  private reconcile(): void {
     if (!this.root || !this.active) {
       this.drop();
       return;
     }
-    const offline = !this.isOnline() || this.unreachable;
+    const offline = this.isOffline();
     if (!offline && !this.isConnecting()) {
       this.drop();
       return;
@@ -152,6 +165,7 @@ export class OfflineHome {
   private readonly handleOnline = (): void => {
     this.unreachable = false;
     this.drop();
+    this.onSyncCb?.(this.isOffline());
     this.onOnlineCb?.();
   };
 

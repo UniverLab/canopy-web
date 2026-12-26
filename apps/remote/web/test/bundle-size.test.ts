@@ -480,6 +480,14 @@ const GRAPHS_SYNC_BUDGET = 768;
  * rides the main bundle.
  */
 const KEYBAR_BUDGET = 1_024;
+/**
+ * Allowance for the offline Files tab on the connecting stage (offline-files.ts):
+ * the cached shelf opens from the home while no session list has arrived. Added
+ * in the feature commit like KEYBAR_BUDGET: the shared shelf page code rides the
+ * main bundle. Measured need is about 382 B gzip for the offline Files tab, its
+ * section and the refresh path.
+ */
+const OFFLINE_FILES_BUDGET = 512;
 /** The one string only the WebGL renderer chunk ships. */
 const WEBGL_MARKER = "Webgl2 is only supported on Safari 16 and above";
 /** The one string only the PDF reader chunk ships. */
@@ -659,7 +667,8 @@ describe("the remote's bundle", () => {
         PHONE_CHROME_BUDGET +
         HIVE_STAGE_BUDGET +
         GRAPHS_SYNC_BUDGET +
-        KEYBAR_BUDGET,
+        KEYBAR_BUDGET +
+        OFFLINE_FILES_BUDGET,
     );
     expect(guestJs, JSON.stringify(report)).toBeLessThanOrEqual(
       GUEST_BUDGET + GUEST_INVITE_BUDGET + TAIL_PIN_BUDGET + FILES_TAB_GUEST_BUDGET + GUEST_HIVE_BUDGET,

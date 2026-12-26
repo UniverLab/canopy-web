@@ -56,8 +56,7 @@ export function createShell(
     navigator.serviceWorker.register("/offline-sw.js", { scope: "/" }).catch(() => {});
   }
   const awaitingList = sessionListAwaited(store);
-  const offlineHome = new OfflineHome({ isConnecting: awaitingList });
-  offlineHome.attach(root);
+  const offlineHome = new OfflineHome({ isConnecting: awaitingList, onSync: (offline) => graphRoute.syncOffline(offline) });
   let route: Route = "signin";
   let login: string | null = null;
   let hostLabel = "";
@@ -398,6 +397,7 @@ export function createShell(
       ...hostStatusHooks(root, () => ({ login, hostId, hostLabel, online })),
     },
   );
+  offlineHome.attach(root); // after graphRoute: attach reconciles at once
   const settingsRoute = new SettingsRoute(root, deps?.push ?? null, {
     header: () => header(),
     banner: () => connBanner(),

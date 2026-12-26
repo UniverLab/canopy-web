@@ -28,6 +28,7 @@ import type { SessionItem } from "./protocol.js";
 import { renderSessions } from "./sessions.js";
 import type { SessionNotify } from "./sessions.js";
 import type { ShelfHandle } from "./shelf-controller.js";
+import { OfflineFiles } from "./offline-files.js";
 import { mountUploads } from "./upload-view.js";
 import type { UploadView } from "./upload-view.js";
 
@@ -147,6 +148,8 @@ export class GraphRoute {
   private disposeHomeSwipe: (() => void) | null = null;
   /** The page scroll each home tab left at, restored when the tab returns. */
   private readonly tabScroll = new Map<HomeTab, number>();
+  /** The stage's Files tab: the cached shelf while offline, before any list. */
+  private readonly offlineFiles: OfflineFiles;
 
   constructor(
     root: HTMLElement,
@@ -160,6 +163,16 @@ export class GraphRoute {
     this.shelf = shelf;
     this.callbacks = callbacks;
     this.hooks = hooks;
+    this.offlineFiles = new OfflineFiles({
+      root,
+      shelf,
+      connecting: () => this.hooks.connecting?.() === true,
+    });
+  }
+
+  /** The connection went offline or back online: the stage's Files tab follows. */
+  syncOffline(offline: boolean): void {
+    this.offlineFiles.sync(offline);
   }
 
   /** The tab the home shows: Files needs the shelf, the rest always show. */
@@ -293,11 +306,14 @@ export class GraphRoute {
       ${this.hooks.banner()}
       ${flash === null ? "" : `<p class="flash-ok" role="status">${icon("check")}<span>${esc(flash)}</span></p>`}
       ${this.hooks.expiredHtml?.() ?? ""}
+      <div id="offline-files-tabs"></div>
       <div id="offline-hive" class="home-stage"></div>
+      <section id="home-pane-files-offline" aria-label="Files" hidden><div id="offline-files-host"></div></section>
     </main>
     ${REMOTE_FOOTER}`;
       this.hooks.wireBanner();
       this.hooks.wireExpired?.();
+      this.offlineFiles.refresh();
       return;
     }
     this.root.innerHTML = `
@@ -355,6 +371,10 @@ export class GraphRoute {
     if (this.stageShown && this.hooks.connecting?.() !== true) {
       // The first list arrived: the stage fades out and the tabs come in.
       this.stageShown = false;
+      if (this.offlineFiles.takeSelected()) {
+        // Files was up on the stage: the full home lands on it when it can show.
+        this.homeTab = "files";
+      }
       this.hooks.leaveStage?.();
       return;
     }

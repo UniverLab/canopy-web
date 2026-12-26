@@ -362,7 +362,7 @@ and says "This page could not be run.".
 
 ## Watching graphs
 
-Every wait shows the same living honeycomb. It is already moving when it first paints and keeps moving while it is on screen; a tap or a drag adds its ripple to the motion without restarting it. On the home, while the first session list has not arrived, the honeycomb fills the area below the header with "Connecting to the host…" as its line, and the tabs and the New session button appear in one step when the list comes. An offline or retrying home keeps that one honeycomb and changes only its line. A Graphs list that is still loading fills the height below its heading down to the bottom of the screen. A shelf with no files shows the honeycomb in the file grid's place, with "No files on this shelf yet." as its line and the upload controls above it; it leaves when the first file or upload appears and returns when the last file is deleted. With reduced motion the honeycomb is a still scatter of softly lit cells, with no continuous animation. Each honeycomb is removed when its place is left, and none animates while the page is hidden.
+Every wait shows the same living honeycomb. It is already moving when it first paints and keeps moving while it is on screen; a tap or a drag adds its ripple to the motion without restarting it. On the home, while the first session list has not arrived, the honeycomb fills the area below the header with "Connecting to the host…" as its line, and Sessions, Graphs and the New session button appear in one step when the first session list arrives. An offline or retrying home keeps that one honeycomb and changes only its line; offline with cached shelf files, it also shows one Files tab that opens the cached shelf. A Graphs list that is still loading fills the height below its heading down to the bottom of the screen. A shelf with no files shows the honeycomb in the file grid's place, with "No files on this shelf yet." as its line and the upload controls above it; it leaves when the first file or upload appears and returns when the last file is deleted. With reduced motion the honeycomb is a still scatter of softly lit cells, with no continuous animation. Each honeycomb is removed when its place is left, and none animates while the page is hidden.
 
 The home screen switches between three tabs — **Sessions**, **Graphs** and **Files** — and remembers the open one on the device across reloads. The Files tab shows the files page described below and carries the unseen-files count; when the host offers no files (guests never get any) the tab is hidden. Graphs lists
 every graph running on the machine — name, status, `done/total` with a
@@ -489,7 +489,11 @@ hides the feature) answers the same frames.
 When the browser is offline or the relay cannot be reached, the home
 screen mounts the same dark honeycomb with a quiet monospace line
 (`offline · cached shelf available` or `offline · waiting for network`)
-and drops it cleanly once the browser returns online. A minimal Service
+and drops it cleanly once the browser returns online. Offline with cached
+shelf files, the home shows the honeycomb and one Files tab that opens the
+cached shelf. Offline with no cached files, it shows only the honeycomb.
+While connecting, it shows only the honeycomb. Sessions, Graphs and New
+session appear when the first session list arrives. A minimal Service
 Worker (`offline-sw.js`) caches the app shell, self-hosted fonts, hive
 assets, and manifest/icons while keeping `/api/*`, `/auth/*`, `/ws/*`,
 `/mcp`, and marketing `/home/*.webp` scenes out of precache.
