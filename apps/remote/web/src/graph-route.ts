@@ -2,7 +2,7 @@
 // The home screen and the graph route: the Sessions | Graphs tabs, the
 // sessions route that carries them (either list painted into its slot),
 // the graph route's view args, and the watch lifecycle — ask `graphs`
-// when the tab shows and every 10 s while it is visible, watch on open,
+// when the tab shows (the sync in graphs-sync.ts keeps it current), watch on open,
 // unwatch on back or hide, and rewatch on show. The shell owns render()
 // and the route; this module owns everything else the home screen needs,
 // through hooks the shell provides. The graph view also pauses and
@@ -20,6 +20,8 @@ import { attachHomeSwipe } from "./home-swipe.js";
 import { disposeGraphView, renderGraphView, updateGraphView } from "./graph-view.js";
 import type { GraphViewArgs } from "./graph-view.js";
 import { renderGraphsList } from "./graphs-list.js";
+import { IDLE_SYNC_VIEW } from "./graphs-sync.js";
+import type { SyncView } from "./graphs-sync.js";
 import type { GraphControlAction } from "./protocol.js";
 import { newReqId } from "./protocol.js";
 import type { SessionItem } from "./protocol.js";
@@ -62,7 +64,7 @@ function setPageScrollTop(top: number): void {
 }
 
 export interface GraphRouteCallbacks {
-  /** Ask the host for the graphs list (the Graphs tab shows and polls it). */
+  /** Ask the host for the graphs list now (the Graphs tab shows it live). */
   onGraphsRequest: () => void;
   /** Start watching a graph: the host pushes graph_state until unwatched. */
   onWatchGraph: (id: string) => void;
@@ -105,6 +107,8 @@ export interface GraphRouteHooks {
   connectionState: () => string;
   /** The shell's current route name ("sessions", "graph", …). */
   route: () => string;
+  /** The Graphs list's sync dot state (shell-owned); idle without it. */
+  graphsView?: () => SyncView | undefined;
   /** The expired-sign-in notice slot above the session list. */
   expiredHtml?: () => string;
   /** Wire the expired notice's copy button after the home paints. */
@@ -123,7 +127,6 @@ export class GraphRoute {
   private readonly callbacks: GraphRouteCallbacks;
   private readonly hooks: GraphRouteHooks;
   private stopStore: (() => void) | null = null;
-  private ticker: ReturnType<typeof globalThis.setInterval> | null = null;
   // A one-shot confirmation the next sessions render shows once, like
   // the session view's spawn flash: set by the shell, consumed by paint.
   private listFlash: string | null = null;
@@ -239,8 +242,18 @@ export class GraphRoute {
     this.paintHome();
     setPageScrollTop(this.tabScroll.get(tab) ?? 0);
     if (tab === "graphs") {
-      this.callbacks.onGraphsRequest();
+      this.graphsTabShown();
     }
+  }
+
+  /** The Graphs list came on screen: ask the host for it at once. */
+  graphsTabShown(): void {
+    this.callbacks.onGraphsRequest();
+  }
+
+  /** Whether the home's Graphs tab is the visible pane on a visible route. */
+  graphsOnScreen(): boolean {
+    return this.hooks.route() === "sessions" && this.homeTab === "graphs";
   }
 
   /** Flip the visible section, the row's pane name and the tab selection. */
@@ -305,9 +318,9 @@ export class GraphRoute {
     this.hooks.wireExpired?.();
     // Showing the Graphs tab asks the host for the list — on a tab click,
     // on the way back from a graph, or on landing here with the tab
-    // already up; the 10 s poll keeps it while it stays visible.
+    // already up; the sync keeps it current while it stays on screen.
     if (this.homeTab === "graphs") {
-      this.callbacks.onGraphsRequest();
+      this.graphsTabShown();
     }
   }
 
@@ -361,8 +374,7 @@ export class GraphRoute {
     if (tab === "graphs") {
       renderGraphsList(slot, this.graphs?.list() ?? [], {
         onOpen: (id, name) => this.hooks.openGraph(id, name),
-        onReload: () => this.callbacks.onGraphsRequest(),
-      }, this.graphs?.hasListed() ?? false);
+      }, this.graphs?.hasListed() ?? false, this.hooks.graphsView?.() ?? IDLE_SYNC_VIEW);
       this.syncHomeFilesBadge();
       return;
     }
@@ -594,7 +606,7 @@ export class GraphRoute {
     this.hive = null;
   }
 
-  /** The store subscription, the 10 s poll, and the hide hook. */
+  /** The store subscription and the hide hook. */
   start(): void {
     // The graph store feeds both the tab's list and the open graph view;
     // the view repaints in place, so pushes never disturb the view.
@@ -613,17 +625,6 @@ export class GraphRoute {
         document.title = graphTitle(this.displayName());
       }
     }) ?? null;
-    // The Graphs tab asks for the list when it shows and every 10 s while
-    // it is the visible view on a visible page.
-    this.ticker = globalThis.setInterval(() => {
-      if (
-        this.hooks.route() === "sessions" &&
-        this.homeTab === "graphs" &&
-        globalThis.document.hidden !== true
-      ) {
-        this.callbacks.onGraphsRequest();
-      }
-    }, 10000);
     globalThis.document.addEventListener("visibilitychange", this.onVisibility);
   }
 
@@ -642,10 +643,6 @@ export class GraphRoute {
 
   dispose(): void {
     this.dropHive();
-    if (this.ticker !== null) {
-      globalThis.clearInterval(this.ticker);
-      this.ticker = null;
-    }
     globalThis.document.removeEventListener("visibilitychange", this.onVisibility);
     this.stopStore?.();
     this.stopStore = null;

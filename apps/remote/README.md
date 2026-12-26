@@ -361,9 +361,14 @@ Every wait shows the same living honeycomb. It is already moving when it first p
 The home screen switches between three tabs — **Sessions**, **Graphs** and **Files** — and remembers the open one on the device across reloads. The Files tab shows the files page described below and carries the unseen-files count; when the host offers no files (guests never get any) the tab is hidden. Graphs lists
 every graph running on the machine — name, status, `done/total` with a
 progress bar that follows the running spec through the graph's nodes,
-the current spec and the workdir — refreshed when shown and
-every 10 seconds while visible. Running graphs sort first, the rest by
-name; a row moves as its status changes, with no reload.
+the current spec and the workdir. It keeps itself current while it is on
+screen and the page is visible: asked again 10 seconds after each reply,
+and when the tab opens, the page returns or the connection comes back.
+A small dot in the heading shows the sync: pulsing while a request is in
+progress, and the warning colour after a request that got no reply in 15
+seconds, until the next good reply. The dot is not a button, and there
+is no reload. Running graphs sort first, the rest by name; a row moves as
+its status changes.
 
 Tapping a row opens the graph: the same plate the catalogue draws, with
 the running node lit, the passed and failed nodes badged, and the queue

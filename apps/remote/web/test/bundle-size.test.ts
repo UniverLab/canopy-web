@@ -464,6 +464,14 @@ const HIVE_STAGE_BUDGET = 1_536;
  * main-bundle sum (the xterm 6 allowance is removed, not kept at 0).
  */
 const WEBGL_BUDGET = 31_528;
+/**
+ * Allowance for the graphs-sync spec (the list asks again on its own rhythm,
+ * the sync dot, the unchanged-reply skip and the press deferral): measured
+ * main 222 716 against 222 096 before this allowance, +620 B gzip over the
+ * sum of the budgets above. Added in the feature commit like HIVE_STAGE_BUDGET:
+ * the shared list code rides the main bundle.
+ */
+const GRAPHS_SYNC_BUDGET = 768;
 /** The one string only the WebGL renderer chunk ships. */
 const WEBGL_MARKER = "Webgl2 is only supported on Safari 16 and above";
 /** The one string only the PDF reader chunk ships. */
@@ -641,7 +649,8 @@ describe("the remote's bundle", () => {
         NOTIFICATION_BUDGET +
         SHELF_CACHE_BUDGET +
         PHONE_CHROME_BUDGET +
-        HIVE_STAGE_BUDGET,
+        HIVE_STAGE_BUDGET +
+        GRAPHS_SYNC_BUDGET,
     );
     expect(guestJs, JSON.stringify(report)).toBeLessThanOrEqual(
       GUEST_BUDGET + GUEST_INVITE_BUDGET + TAIL_PIN_BUDGET + FILES_TAB_GUEST_BUDGET + GUEST_HIVE_BUDGET,

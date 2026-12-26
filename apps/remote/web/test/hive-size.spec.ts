@@ -26,7 +26,7 @@ test("the Graphs loading hive fills the screen below its heading", async ({ page
       renderGraphsList(
         root: HTMLElement,
         items: unknown[],
-        callbacks: { onOpen(): void; onReload(): void },
+        callbacks: { onOpen(): void },
         loaded: boolean,
       ): void;
     };
@@ -34,7 +34,7 @@ test("the Graphs loading hive fills the screen below its heading", async ({ page
     if (!host) {
       throw new Error("no Graphs host");
     }
-    renderGraphsList(host, [], { onOpen: () => {}, onReload: () => {} }, false);
+    renderGraphsList(host, [], { onOpen: () => {} }, false);
   });
 
   const hive = page.locator("#home-graphs-host .graphs-loading .hive-loading");

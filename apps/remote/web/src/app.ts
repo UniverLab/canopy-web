@@ -115,6 +115,7 @@ export function createShell(
       sessionRoute.setPaneVisible(pane === "session");
       if (pane === "graphs") {
         paintPaneGraphs();
+        callbacks.onGraphsRequest();
       }
       if (shelf) {
         shelf.setPageVisible(pane === "files");
@@ -131,13 +132,10 @@ export function createShell(
   // The Files pane's upload tray: progress rows for uploads started from
   // the page, targeting the open session like the session pane's own.
   let pageUploads: UploadView | null = null;
-  // The graphs half of the session view's swipe panes, painted in place
-  // (a full render would tear the terminal down with it).
+  // The graphs half of the swipe panes, painted in place: a full render would tear the terminal down.
   const paintPaneGraphs = (host?: HTMLElement | null): void =>
-    paintSessionGraphs(host ?? root.querySelector<HTMLElement>("#pane-graphs-list"), graphsStore, {
-      onOpen: (id, name) => openGraph(id, name),
-      onReload: () => callbacks.onGraphsRequest(),
-    });
+    paintSessionGraphs(host ?? root.querySelector<HTMLElement>("#pane-graphs-list"), graphsStore,
+      { onOpen: (id, name) => openGraph(id, name) }, deps?.graphsSync?.view());
   // The New dialog opens from the sessions home and from the session
   // menu alike: no route guard, so it works while a session is open.
   const openNew = () => {
@@ -386,6 +384,7 @@ export function createShell(
       newSession: () => openNew(),
       render: () => render(),
       openGraph: (id, name) => openGraph(id, name),
+      graphsView: () => deps?.graphsSync?.view(),
       leaveToSessions: () => {
         route = "sessions";
         beginRoute();
@@ -729,6 +728,7 @@ export function createShell(
     openGraph(id: string, name?: string): void {
       openGraph(id, name ?? id);
     },
+    isGraphsOnScreen: () => graphRoute.graphsOnScreen() || (route === "session" && sessionPane.pane === "graphs"),
     repaintSessionsHome(): void {
       if (route === "sessions" || route === "settings") {
         render();

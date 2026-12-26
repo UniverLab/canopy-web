@@ -9,6 +9,7 @@ import type { CatalogStore } from "./catalog.js";
 import type { QuickPrompt } from "./protocol-quick.js";
 import type { DirList } from "./dir-protocol.js";
 import type { GraphStore } from "./graph-store.js";
+import type { SyncView } from "./graphs-sync.js";
 import type { MetricsStore } from "./metrics-store.js";
 import type {
   GraphControlAction,
@@ -98,6 +99,8 @@ export interface ShellCallbacks {
 }
 
 export interface Shell {
+  /** Whether the Graphs list is on the screen (home tab or session pane). */
+  isGraphsOnScreen: () => boolean;
   showSignIn: () => void;
   showPair: (prefillCode?: string) => void;
   showHosts: () => void;
@@ -167,6 +170,8 @@ export interface ShellDeps {
   shelf?: ShelfHandle;
   /** The watched graphs; without it the Graphs tab stays empty. */
   graphs?: GraphStore;
+  /** The Graphs list's sync: the dot's state; without it the dot stays idle. */
+  graphsSync?: { view: () => SyncView };
   /** The host metrics; without it no strip and no SysInfo view. */
   metrics?: MetricsStore | null;
   /** The push control; without it (or the feature) no notification row. */

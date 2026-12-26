@@ -666,8 +666,36 @@ label > textarea {
   margin-left: auto;
 }
 
-.sessions-head #graphs-reload {
+/* The Graphs list's sync dot: dim and still at rest, the accent while a
+ * request is in progress, the warning colour after a failed one. The
+ * failure colour wins over the accent, so a retry pulses in warning. */
+.sessions-head .sync-dot {
   margin-left: auto;
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 50%;
+  background: var(--dot-unknown);
+}
+
+.sessions-head .sync-dot.is-pulsing {
+  background: var(--accent);
+  animation: sync-pulse 1.2s ease-in-out infinite;
+}
+
+.sessions-head .sync-dot.is-failed {
+  background: var(--dot-idle);
+}
+
+@keyframes sync-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sessions-head .sync-dot.is-pulsing {
+    animation: none;
+  }
 }
 
 /* The Agents / Terminals group headings: the h3 scale, one step down

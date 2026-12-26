@@ -20,6 +20,8 @@ import { generateDeviceKey } from "./crypto.js";
 import type { DeviceKey } from "./crypto.js";
 import { redirectUnknownRoute, resumeGuestReturn } from "./entry-path.js";
 import { GraphStore } from "./graph-store.js";
+import { GraphsSync } from "./graphs-sync.js";
+import { patchSyncDot } from "./graphs-sync-dot.js";
 import { buildDirList } from "./dir-protocol.js";
 import { MetricsStore } from "./metrics-store.js";
 import {
@@ -146,9 +148,18 @@ async function main(): Promise<void> {
     send: (data) => manager?.send(data) ?? false,
     sessions: store,
   });
-  // The watched graphs: the list the Graphs tab polls and the one open
-  // graph's state, through the same connection.
-  const graphs = new GraphStore({ send: (data) => manager?.send(data) ?? false });
+  // The watched graphs: the list the Graphs tab keeps current and the one
+  // open graph's state, through the same connection.
+  const graphsSync: GraphsSync = new GraphsSync({
+    send: () => graphs.requestList(),
+    onScreen: () => shell.isGraphsOnScreen(),
+    onChange: () => patchSyncDot(root, graphsSync.view()),
+  });
+  const graphs = new GraphStore({
+    send: (data) => manager?.send(data) ?? false,
+    onListReply: () => graphsSync.reply(),
+    onReset: () => graphsSync.reset(),
+  });
   // The host's system metrics behind the strip and the SysInfo view.
   const metrics = new MetricsStore({ send: (data) => manager?.send(data) ?? false });
 
@@ -248,7 +259,7 @@ async function main(): Promise<void> {
       onQuickList: (req) => controller.sendQuickPromptsList(req),
       onQuickPrompt: (name, req) => controller.sendQuickPrompt(name, req),
       onGraphsRequest: () => {
-        graphs.requestList();
+        graphsSync.refresh();
       },
       onWatchGraph: (id) => {
         graphs.watch(id);
@@ -266,7 +277,7 @@ async function main(): Promise<void> {
         metrics.unwatch();
       },
     },
-    { catalog, shelf, graphs, metrics, push, notifications },
+    { catalog, shelf, graphs, graphsSync, metrics, push, notifications },
   );
   shellRef = shell;
 
@@ -306,6 +317,7 @@ async function main(): Promise<void> {
     manager = next;
     next.onState((state) => {
       shell.setConnectionState(state);
+      graphsSync.setLinked(state === "connected");
       if (state !== "connected") {
         // A viewer delete still waiting for its answer fails at once.
         shelf.connectionDropped();
