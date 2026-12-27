@@ -177,8 +177,12 @@ export class PushController {
    */
   kindsFor(id: string): KindsModel | null {
     const row = this.host(id);
-    if (!this.kindsFeature || !row.supported || row.status !== "on") {
+    if (!this.kindsFeature || !row.supported) {
       this.kinds.hide();
+      return null;
+    }
+    // Off keeps the model: turning on again in this page shows the same choices.
+    if (row.status !== "on") {
       return null;
     }
     this.kinds.show(id);

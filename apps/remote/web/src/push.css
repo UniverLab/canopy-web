@@ -1,8 +1,12 @@
 /* The sessions home's notification row: the host's toggle, its note and
    the install button read as one block between the tabs and the list. */
 .push-row {
-  border-bottom: 1px solid var(--line, #1e3a38);
   padding: 0.5rem 0;
+}
+
+/* The divider sits under the whole row only when the per-kind switches follow it. */
+.push-row:has(+ .pk) {
+  border-bottom: 1px solid var(--line, #1e3a38);
 }
 
 .push-row h3 {
@@ -24,11 +28,11 @@
 }
 
 .pk{display:grid;gap:6px;padding:8px 0}
-.pk [role=switch]{display:flex;align-items:center;gap:12px;min-height:44px;padding:8px 12px;border:1px solid;border-radius:8px;background:none;color:inherit;font:inherit;text-align:left}
-.pk [role=switch]:disabled{opacity:.6}
-.pk em{flex:1;text-align:right;font-style:normal}
-.pk i{position:relative;width:40px;height:24px;border:2px solid;border-radius:99px}
-.pk i::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:currentColor}
-.pk [aria-checked=true] i::after{transform:translateX(16px)}
-.pk [role=switch]:not([aria-checked]) i::after{transform:translateX(8px);opacity:.5}
+.pk-switch{display:flex;align-items:center;gap:12px;min-height:44px;padding:8px 12px;border:1px solid;border-radius:8px;background:none;color:inherit;font:inherit;text-align:left}
+.pk-switch:disabled{opacity:.6}
+.pk-switch em{flex:1;text-align:right;font-style:normal}
+.pk-switch i{position:relative;width:40px;height:24px;border:2px solid;border-radius:99px}
+.pk-switch i::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:currentColor}
+.pk-switch[aria-checked=true] i::after{transform:translateX(16px)}
+.pk-switch:not([aria-checked]) i::after{transform:translateX(8px);opacity:.5}
 .pk p{margin:4px 0}

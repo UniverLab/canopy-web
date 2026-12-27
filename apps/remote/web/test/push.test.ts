@@ -876,11 +876,11 @@ describe("renderPushRow", () => {
 
   it("paints the toggle with the real state and escapes its text", () => {
     const off = renderPushRow(model);
-    expect(off).toContain("Turn on");
+    expect(off).toContain('aria-checked="false"');
     expect(off).toContain("Off for this host");
     expect(off).toContain("demo host");
     const on = renderPushRow({ ...model, status: "on" });
-    expect(on).toContain("Turn off");
+    expect(on).toContain('aria-checked="true"');
     expect(on).toContain("On for this host");
     const busy = renderPushRow({ ...model, status: "busy" });
     expect(busy).toContain("disabled");

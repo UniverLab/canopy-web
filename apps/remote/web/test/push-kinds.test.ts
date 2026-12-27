@@ -268,4 +268,22 @@ describe("PushController kinds gate", () => {
     expect(controller.kindsFor("host-a")).toBeNull();
     expect(sent).toHaveLength(0);
   });
+
+  it("keeps the shown choices when push goes off, so turning on again shows them", () => {
+    const sent: string[] = [];
+    const controller = new PushController({
+      send: (data) => {
+        sent.push(data);
+        return true;
+      },
+      onChange: () => {},
+    });
+    controller.handleHello(["push", "push_kinds"], true);
+    controller.kinds.show("host-a");
+    const before = controller.kinds.model();
+    expect(controller.kindsFor("host-a")).toBeNull();
+    expect(controller.kinds.model()).toBe(before);
+    expect(sent).toHaveLength(1);
+    expect(JSON.parse(sent[0] ?? "{}")).toMatchObject({ t: "push_prefs" });
+  });
 });

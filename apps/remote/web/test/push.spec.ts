@@ -95,7 +95,7 @@ test("the settings view toggles notifications and sends the push frames", async 
   await expect(page.locator("#settings-view")).toBeVisible();
   const toggle = page.locator("#push-toggle");
   await expect(toggle).toBeVisible();
-  await expect(toggle).toHaveText("Turn on");
+  await expect(toggle).toHaveAttribute("aria-checked", "false");
   await toggle.click();
   await expect.poll(() => sentTypes(page)).toContain("push_subscribe");
   const sent = (await page.evaluate(
@@ -111,10 +111,10 @@ test("the settings view toggles notifications and sends the push frames", async 
     auth: "YXV0aA",
   });
   // The control shows the answered state: off until the host's ok lands.
-  await expect(toggle).toHaveText("Turn off");
+  await expect(toggle).toHaveAttribute("aria-checked", "true");
   await toggle.click();
   await expect.poll(() => sentTypes(page)).toContain("push_unsubscribe");
-  await expect(toggle).toHaveText("Turn on");
+  await expect(toggle).toHaveAttribute("aria-checked", "false");
 });
 
 // After a reload the browser still holds the subscription: the reconnect's
@@ -133,9 +133,9 @@ test("a reload restores notifications as on and re-sends the same subscription",
     await expect(page.locator("main.sessions")).toBeVisible();
     await page.locator("#settings-open").click();
     const toggle = page.locator("#push-toggle");
-    await expect(toggle).toHaveText("Turn on");
+    await expect(toggle).toHaveAttribute("aria-checked", "false");
     await toggle.click();
-    await expect(toggle).toHaveText("Turn off");
+    await expect(toggle).toHaveAttribute("aria-checked", "true");
     const first = (await page.evaluate(
       () => window.__fake.sent() as Record<string, unknown>[],
     )).find((frame) => frame.t === "push_subscribe");
@@ -145,7 +145,7 @@ test("a reload restores notifications as on and re-sends the same subscription",
     await expect(page.locator("main.sessions")).toBeVisible();
     await expect.poll(() => sentTypes(page)).toContain("push_subscribe");
     await page.locator("#settings-open").click();
-    await expect(page.locator("#push-toggle")).toHaveText("Turn off");
+    await expect(page.locator("#push-toggle")).toHaveAttribute("aria-checked", "true");
     const again = (await page.evaluate(
       () => window.__fake.sent() as Record<string, unknown>[],
     )).filter((frame) => frame.t === "push_subscribe");

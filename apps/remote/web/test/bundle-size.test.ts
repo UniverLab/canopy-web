@@ -351,6 +351,13 @@ const PUSH_RESTORE_BUDGET = 512;
  */
 const PUSH_KINDS_BUDGET = 1_280;
 /**
+ * Allowance for the general "Notifications" switch that replaces the
+ * Turn on / Turn off button: its markup and the exported switchButton that
+ * the per-kind switches share. Approved by the orchestrator as a loosening,
+ * the same as the other allowance constants above; about 200 B of markup.
+ */
+const GENERAL_SWITCH_BUDGET = 256;
+/**
  * Allowance for the home status/config section (the status card, its copy
  * wiring and its styles ride the main bundle). Added in the feature commit
  * like PUSH_BUDGET — the deterministic gate measures the true delta.
@@ -706,6 +713,7 @@ describe("the remote's bundle", () => {
         PUSH_WAIT_BUDGET +
         PUSH_RESTORE_BUDGET +
         PUSH_KINDS_BUDGET +
+        GENERAL_SWITCH_BUDGET +
         HOST_STATUS_BUDGET +
         SHELF_UNION_BUDGET +
         HOME_STORY_BUDGET +

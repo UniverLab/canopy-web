@@ -413,7 +413,10 @@ at its own address, so the phone's back button closes it. The view holds the
 **Notifications** row for a host that speaks `push`, which says that it
 covers graphs, files sent by agents and messages from agents, the connected
 computer's name and state, how long the sign-in lasts, the app version and,
-while the app is not installed, an **Install app** button. On a phone browser
+while the app is not installed, an **Install app** button. The row's one
+switch is named **Notifications**: it turns notifications on and off, and
+with notifications off it is the only control in the row, with no divider and
+no kinds below it. On a phone browser
 that offers no install prompt (an embedded tab in another app, say) the
 Install section shows no button; after 5 seconds it shows the steps: open
 this page in the full browser from its menu, then tap Install app or Add to
@@ -452,7 +455,9 @@ page asks the host with `push_prefs{req}`, which answers
 switch sends `push_prefs_set{req, kinds}` with that kind alone, and the
 host's full `push_prefs` answer settles it. A failed load offers a retry; a
 failed save reverts the switch and says so. Kinds turned off still appear in
-the notification list.
+the notification list. Turning notifications off hides the switches; turning
+them on again in the same page shows the same choices without asking the host,
+and a reload asks the host again.
 
 Until settings is opened once, and while notifications are off or blocked
 for the host, the gear carries a small mark. The sessions home

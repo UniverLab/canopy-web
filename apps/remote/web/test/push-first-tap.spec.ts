@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-// The first tap on "Turn on" in a fresh browser context: the real Chromium
+// The first tap on the Notifications switch in a fresh browser context: the real Chromium
 // registers the push worker for the host's scope, and pushManager.subscribe
 // must run once, only once the registration has an active worker. The
 // subscribe call is replaced by a fake that records whether the registration
-// it runs for was active at the call; the row must end on "Turn off" (on).
+// it runs for was active at the call; the switch must end on aria-checked "true" (on).
 
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
@@ -55,9 +55,9 @@ test("the first tap turns notifications on: subscribe runs once, with an active 
     await expect(page.locator("main.sessions")).toBeVisible();
     await page.locator("#settings-open").click();
     const toggle = page.locator("#push-toggle");
-    await expect(toggle).toHaveText("Turn on");
+    await expect(toggle).toHaveAttribute("aria-checked", "false");
     await toggle.click();
-    await expect(toggle).toHaveText("Turn off");
+    await expect(toggle).toHaveAttribute("aria-checked", "true");
     const calls = await page.evaluate(
       () => (globalThis as unknown as { __subscribeCalls: boolean[] }).__subscribeCalls,
     );
