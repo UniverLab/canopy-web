@@ -38,6 +38,7 @@ export class InstallPromptStore {
   take(): InstallPrompt | null {
     const kept = this.kept;
     this.kept = null;
+    this.notify();
     return kept;
   }
 

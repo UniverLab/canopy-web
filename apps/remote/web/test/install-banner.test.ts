@@ -4,6 +4,7 @@
 // where it offers none), never when installed, on another route, or after
 // two dismisses — and never gated on the host's push feature, so old hosts
 // show it too.
+import "../src/install-early.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createShell } from "../src/app.js";
 import type { ShellCallbacks } from "../src/app.js";
@@ -468,6 +469,9 @@ describe("account menu install entry", () => {
     shell?.dispose();
     shell = null;
     fireInstallPrompt();
-    expect(sharedInstallPromptStore.installable).toBe(false);
+    // install-early.ts keeps the prompt for the page's lifetime, so the
+    // store holds it after dispose; the disposed shell no longer reacts.
+    expect(sharedInstallPromptStore.installable).toBe(true);
+    expect(entry()).toBeNull();
   });
 });

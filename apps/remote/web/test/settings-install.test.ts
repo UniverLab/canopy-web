@@ -4,6 +4,7 @@
 // (at any moment while Settings is shown), the installed line for an installed
 // app or an `appinstalled` event, a fresh timer per showing, and nothing new
 // on a desktop. A fake clock drives the 5 s timer; matchMedia is stubbed.
+import "../src/install-early.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createShell } from "../src/app.js";
 import type { Shell, ShellCallbacks } from "../src/app.js";

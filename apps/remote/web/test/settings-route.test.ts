@@ -4,6 +4,7 @@
 // row, the install banner or the computer card, and the gear's mark that
 // stays until settings was opened once. No relay: the shell is driven by its
 // own setters and the push controller is a plain fake.
+import "../src/install-early.js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createShell } from "../src/app.js";
 import type { Shell, ShellCallbacks } from "../src/app.js";

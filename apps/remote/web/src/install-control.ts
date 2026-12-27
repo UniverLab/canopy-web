@@ -10,7 +10,6 @@ import { renderInstallMenuButton } from "./chrome.js";
 import { sharedInstallPromptStore } from "./install-banner.js";
 import type { InstallPromptStore } from "./install-banner.js";
 import { isInstalledApp, isIOSBrowser } from "./push-view.js";
-import type { InstallPrompt } from "./push-view.js";
 import { Sheet } from "./sheet.js";
 
 /** The shell state the control reads; every getter stays lazy. */
@@ -22,17 +21,6 @@ export interface InstallControlState {
 }
 
 export class InstallControl {
-  private readonly onBeforeInstall = (event: Event): void => {
-    event.preventDefault();
-    this.prompts.set(event as unknown as InstallPrompt);
-    this.sync();
-  };
-
-  private readonly onInstalled = (): void => {
-    this.prompts.clear();
-    this.sync();
-  };
-
   private readonly onStandaloneChange = (): void => {
     if (this.standaloneQuery?.matches === true || isInstalledApp()) {
       this.prompts.clear();
@@ -41,16 +29,13 @@ export class InstallControl {
   };
 
   private standaloneQuery: MediaQueryList | null = null;
+  private unsubscribe: (() => void) | null = null;
 
   constructor(
     private readonly root: HTMLElement,
     private readonly state: InstallControlState,
     private readonly prompts: InstallPromptStore = sharedInstallPromptStore,
   ) {
-    if (typeof globalThis.window !== "undefined") {
-      globalThis.window.addEventListener("beforeinstallprompt", this.onBeforeInstall);
-      globalThis.window.addEventListener("appinstalled", this.onInstalled);
-    }
     try {
       const query = globalThis.matchMedia?.("(display-mode: standalone)");
       if (typeof query?.addEventListener === "function") {
@@ -60,6 +45,9 @@ export class InstallControl {
     } catch {
       // A page that cannot query the display mode still installs by event.
     }
+    // The prompt may have been kept before this control existed; the
+    // header paints from showMenu() when it renders, so no sync here.
+    this.unsubscribe = this.prompts.subscribe(() => this.sync());
   }
 
   /** True while the owner may install: signed in, not installed, with a
@@ -79,8 +67,8 @@ export class InstallControl {
 
   /** Run the kept browser prompt, or the hand steps on iPhone and iPad. */
   install(): void {
-    // The take already hides the banner and the menu entry; the repaint
-    // lands once the browser dialog settles.
+    // The take notifies the store, so the banner and the menu entry hide
+    // at once; the sync after the browser dialog settles repaints again.
     const kept = this.prompts.take();
     if (kept === null) {
       if (!isIOSBrowser()) {
@@ -146,10 +134,8 @@ export class InstallControl {
 
   /** Drop the install listeners; the shell calls this on dispose. */
   dispose(): void {
-    if (typeof globalThis.window !== "undefined") {
-      globalThis.window.removeEventListener("beforeinstallprompt", this.onBeforeInstall);
-      globalThis.window.removeEventListener("appinstalled", this.onInstalled);
-    }
+    this.unsubscribe?.();
+    this.unsubscribe = null;
     try {
       this.standaloneQuery?.removeEventListener("change", this.onStandaloneChange);
     } catch {

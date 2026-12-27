@@ -53,6 +53,13 @@ const FEATURE_BUDGET = 1_024;
  */
 const AGENT_MESSAGE_BUDGET = 512;
 /**
+ * Allowance for the early-install spec (install-early.ts registers the
+ * beforeinstallprompt and appinstalled listeners before the identity wait,
+ * and the store gains subscribe): an explicit loosening approved by the
+ * orchestrator. The implementer does not measure it.
+ */
+const EARLY_INSTALL_BUDGET = 256;
+/**
  * Allowance for the host-metrics spec (metrics parser, store, strip and
  * SysInfo view with sparklines): measured +3 027 B gzip over the pre-change
  * main. Added in the feature commit like FEATURE_BUDGET: the 97-byte
@@ -728,7 +735,8 @@ describe("the remote's bundle", () => {
         HIVE_STAGE_BUDGET +
         GRAPHS_SYNC_BUDGET +
         KEYBAR_BUDGET +
-        OFFLINE_FILES_BUDGET,
+        OFFLINE_FILES_BUDGET +
+        EARLY_INSTALL_BUDGET,
     );
     expect(guestJs, JSON.stringify(report)).toBeLessThanOrEqual(
       GUEST_BUDGET + GUEST_INVITE_BUDGET + TAIL_PIN_BUDGET + FILES_TAB_GUEST_BUDGET + GUEST_HIVE_BUDGET,

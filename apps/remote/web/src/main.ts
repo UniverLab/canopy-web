@@ -4,6 +4,7 @@
 // snapshots feed the open session; every other protocol frame is routed
 // to the session store, the catalog cache, or a sheet.
 
+import "./install-early.js";
 import { createShell } from "./app.js";
 import type { Shell } from "./app.js";
 import {
