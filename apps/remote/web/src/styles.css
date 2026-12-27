@@ -1172,6 +1172,36 @@ label > textarea {
   min-width: 0;
 }
 
+.term-dictate-level {
+  display: block;
+  position: relative;
+  flex: 0 0 auto;
+  width: 48px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.term-dictate-level[hidden] {
+  display: none;
+}
+
+.term-dictate-level-fill {
+  position: absolute;
+  inset: 0;
+  background: #fff;
+  transform-origin: left;
+  transform: scaleX(0);
+  transition: transform 60ms linear;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .term-dictate-level-fill {
+    transition: none;
+  }
+}
+
 .term-dictate button {
   min-height: 2.75rem;
   padding-inline: 0.75rem;

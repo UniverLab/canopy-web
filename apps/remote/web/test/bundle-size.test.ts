@@ -553,6 +553,12 @@ const HOLD_REPEAT_BUDGET = 256;
  * section and the refresh path.
  */
 const OFFLINE_FILES_BUDGET = 512;
+/**
+ * The live microphone level in the session dictation bar: the MicLevel
+ * module (one AudioContext analyser, no library) rides the main bundle beside
+ * OFFLINE_FILES_BUDGET.
+ */
+const MIC_LEVEL_BUDGET = 512;
 /** The one string only the WebGL renderer chunk ships. */
 const WEBGL_MARKER = "Webgl2 is only supported on Safari 16 and above";
 /** The one string only the PDF reader chunk ships. */
@@ -742,6 +748,7 @@ describe("the remote's bundle", () => {
         KEYBAR_BUDGET +
         HOLD_REPEAT_BUDGET +
         OFFLINE_FILES_BUDGET +
+        MIC_LEVEL_BUDGET +
         EARLY_INSTALL_BUDGET,
     );
     expect(guestJs, JSON.stringify(report)).toBeLessThanOrEqual(
