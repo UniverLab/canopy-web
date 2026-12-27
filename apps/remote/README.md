@@ -412,8 +412,7 @@ The signed-in header carries a gear: **Settings** opens the settings view
 at its own address, so the phone's back button closes it. The view holds the
 **Notifications** row for a host that speaks `push`, which says that it
 covers graphs, files sent by agents and messages from agents, the connected
-computer's name and
-state, how long the sign-in lasts, the app version and,
+computer's name and state, how long the sign-in lasts, the app version and,
 while the app is not installed, an **Install app** button. Turning
 notifications on asks the browser's permission, fetches the host's
 key, subscribes, and hands the subscription to the host; turning it off
@@ -441,8 +440,8 @@ switch under the row per kind its list carries: **Needs your approval**
 (`graph_approval`), **Graph blocked** (`graph_blocked`), **Graph failed**
 (`graph_failed`), **Graph finished** (`graph_completed`), **File from an
 agent** (`file_received`) and **Messages from agents** (`agent_message`). The
-page asks the host with `push_prefs{req}`,
-which answers `push_prefs{req, kinds}` with one boolean per kind; moving a
+page asks the host with `push_prefs{req}`, which answers
+`push_prefs{req, kinds}` with one boolean per kind; moving a
 switch sends `push_prefs_set{req, kinds}` with that kind alone, and the
 host's full `push_prefs` answer settles it. A failed load offers a retry; a
 failed save reverts the switch and says so. Kinds turned off still appear in
