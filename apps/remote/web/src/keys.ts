@@ -12,6 +12,7 @@
 
 import { type ArrowDir } from "./arrow-slide.js";
 import { attachArrowGesture, type ArrowSend } from "./keybar-arrows.js";
+import { attachHoldRepeat } from "./keybar-hold.js";
 import { icon, type RemoteIconName } from "./icons-dom.js";
 import type { ModifierState } from "./modifiers.js";
 
@@ -111,10 +112,23 @@ function arrowButton(def: KeyDef, onArrow: ArrowSend, disposers: Array<() => voi
   return button;
 }
 
+/** Backspace: a tap sends one, holding it keeps deleting. */
+function backspaceButton(
+  def: KeyDef,
+  onKey: (def: KeyDef) => void,
+  disposers: Array<() => void>,
+): HTMLElement {
+  const button = keyButton(def, onKey);
+  // A held finger drifts: the panes under it must not follow.
+  button.dataset.noswipe = "";
+  disposers.push(attachHoldRepeat(button, () => onKey(def)));
+  return button;
+}
+
 /**
  * Renders the two rows of six. Ordinary keys call `onKey`; Left and Right
  * call `onArrow` from their gesture. Returns the disposer: it stops every
- * arrow timer and listener, so call it before the bar is replaced.
+ * key timer and listener, so call it before the bar is replaced.
  */
 export function renderKeyBar(
   bar: HTMLElement,
@@ -135,7 +149,10 @@ export function renderKeyBar(
   row1.setAttribute("role", "group");
   row1.setAttribute("aria-label", "Editing and primary keys");
   for (const id of ROW1_ORDER) {
-    row1.appendChild(keyButton(keyByIdOrThrow(id), onKey));
+    const def = keyByIdOrThrow(id);
+    row1.appendChild(
+      id === "backspace" ? backspaceButton(def, onKey, disposers) : keyButton(def, onKey),
+    );
   }
   const row2 = document.createElement("div");
   row2.className = "kc-row2";
