@@ -293,6 +293,13 @@ const TYPED_PASTE_BUDGET = 2_048;
  */
 const SESSION_VISIBILITY_BUDGET = 64;
 /**
+ * Allowance for the Graphs step bar and the stored graphs: the step bar's
+ * layout and label, the IndexedDB copy of the list and the graphs, and the
+ * store's paint-from-cache path. Added beside the other allowances; the
+ * main bundle carries all of it.
+ */
+const GRAPH_PROGRESS_BUDGET = 6144;
+/**
  * Allowance for the session-expiry sign-out path (relay 4401 handling, the
  * one-time sign-in notice and the keepalive stop): measured +179 B gzip
  * over the previous allowance. Added in the fix commit like
@@ -723,6 +730,7 @@ describe("the remote's bundle", () => {
         CHANNEL_OFFSET_BUDGET +
         TYPED_PASTE_BUDGET +
         SESSION_VISIBILITY_BUDGET +
+        GRAPH_PROGRESS_BUDGET +
         SESSION_EXPIRY_BUDGET +
         SESSION_MENU_BUDGET +
         SIGNIN_BUTTON_BUDGET +

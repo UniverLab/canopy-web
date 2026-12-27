@@ -784,6 +784,7 @@ export type {
   GraphState,
   GraphSummary,
   GraphWatchReply,
+  NodeStateWord,
   NodeStatus,
   SpecStatus,
 } from "./graphs-protocol.js";

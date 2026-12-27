@@ -391,7 +391,7 @@ export class GraphRoute {
     if (tab === "graphs") {
       renderGraphsList(slot, this.graphs?.list() ?? [], {
         onOpen: (id, name) => this.hooks.openGraph(id, name),
-      }, this.graphs?.hasListed() ?? false, this.hooks.graphsView?.() ?? IDLE_SYNC_VIEW);
+      }, (this.graphs?.hasListed() || this.graphs?.hasCachedList()) === true, this.hooks.graphsView?.() ?? IDLE_SYNC_VIEW);
       this.syncHomeFilesBadge();
       return;
     }
@@ -553,6 +553,9 @@ export class GraphRoute {
 
   args(): GraphViewArgs {
     const summary = this.graphs?.currentSummary() ?? null;
+    // Until the watch's reply, the held drawing is last visit's: its live
+    // node colours stay out, and the view says it is updating.
+    const confirmed = this.graphs?.isConfirmed() ?? true;
     return {
       header: this.hooks.header(),
       banner: this.hooks.banner(),
@@ -560,7 +563,8 @@ export class GraphRoute {
       name: this.displayName(),
       summary,
       doc: this.graphs?.currentDoc() ?? null,
-      state: this.graphs?.currentState() ?? null,
+      state: confirmed ? (this.graphs?.currentState() ?? null) : null,
+      updating: !confirmed,
       receivedAt: this.graphs?.lastReceivedAt() ?? null,
       watchError: this.graphs?.watchError() ?? null,
       connected: this.hooks.connectionState() === "connected",

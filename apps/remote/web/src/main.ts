@@ -20,6 +20,7 @@ import { createChannelHandler } from "./channel.js";
 import { generateDeviceKey } from "./crypto.js";
 import type { DeviceKey } from "./crypto.js";
 import { redirectUnknownRoute, resumeGuestReturn } from "./entry-path.js";
+import { graphCache } from "./graph-cache.js";
 import { GraphStore } from "./graph-store.js";
 import { GraphsSync } from "./graphs-sync.js";
 import { patchSyncDot } from "./graphs-sync-dot.js";
@@ -165,6 +166,7 @@ async function main(): Promise<void> {
     send: (data) => manager?.send(data) ?? false,
     onListReply: () => graphsSync.reply(),
     onReset: () => graphsSync.reset(),
+    cache: graphCache,
   });
   // The host's system metrics behind the strip and the SysInfo view.
   const metrics = new MetricsStore({ send: (data) => manager?.send(data) ?? false });
@@ -332,6 +334,7 @@ async function main(): Promise<void> {
     shell.setHostId(host.host_id);
     shell.showSessions();
     shelf.setScope(ownerUid === null ? null : { uid: ownerUid, host: host.host_id });
+    graphs.setScope(ownerUid === null ? null : { uid: ownerUid, host: host.host_id });
     const frames = createChannelHandler({
       onSnapshot: router.handleSnapshot,
       onFrame: router.handleFrame,
@@ -478,6 +481,11 @@ async function main(): Promise<void> {
     }
     // Leave the view before closing the controller so an owned session
     // sends its fitted resize while the session and connection are open.
+    // The stored graphs go with the stored files, before the sign-in
+    // screen is reached: the user's copies on every host.
+    if (ownerUid !== null) {
+      await graphCache.clearUser(ownerUid);
+    }
     shell.setLogin(null);
     shell.showSignIn();
     // The server session is gone: drop everything that only made sense
@@ -492,6 +500,7 @@ async function main(): Promise<void> {
     manager = null;
     catalog.clear();
     shelf.reset();
+    graphs.setScope(null);
     graphs.reset();
     metrics.reset();
     keepalive.stop();
@@ -570,6 +579,7 @@ async function main(): Promise<void> {
         shell.showSessions();
         ownerUid = await shelf.lastOwnerUid();
         shelf.setScope(ownerUid === null ? null : { uid: ownerUid, host: offlineHost.host_id });
+        graphs.setScope(ownerUid === null ? null : { uid: ownerUid, host: offlineHost.host_id });
         globalThis.window?.addEventListener(
           "online",
           () => {

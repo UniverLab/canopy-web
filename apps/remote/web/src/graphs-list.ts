@@ -13,7 +13,8 @@ import type { RemoteIconName } from "./icons-dom.js";
 import { IDLE_SYNC_VIEW } from "./graphs-sync.js";
 import type { SyncView } from "./graphs-sync.js";
 import { patchSyncDot, syncDotHtml } from "./graphs-sync-dot.js";
-import type { GraphSummary, SpecStatus } from "./protocol.js";
+import type { GraphSummary, NodeStateWord, SpecStatus } from "./protocol.js";
+import { layoutSteps, stepBarLabel } from "./graph-steps.js";
 
 /** The word the chip shows: a blocked graph reads blocked, not paused. */
 export function graphStatusWord(summary: Pick<GraphSummary, "status" | "blocked">): string {
@@ -80,11 +81,24 @@ function esc(text: string): string {
     .replace(/"/g, "&quot;");
 }
 
+/** The step bar: one segment per step (merged when the path is long), named
+ * from the full list of states, drawn in place of the percent fill. */
+function stepBar(states: NodeStateWord[]): string {
+  const segments = layoutSteps(states)
+    .map((segment) => `<span class="step-seg" data-state="${segment.state}"></span>`)
+    .join("");
+  return `<span class="progress step-bar" role="img" aria-label="${esc(stepBarLabel(states))}">${segments}</span>`;
+}
+
 /** The done/total fraction and the bar behind it, as one fragment. The
  * text always counts specs; the bar fills from the running spec's node
  * progress when the host sends it, falling back to done/total. */
 function progress(summary: GraphSummary): string {
   const count = `<span class="graph-count">${summary.done}/${summary.total}</span>`;
+  const steps = summary.node_states;
+  if (steps !== undefined && summary.node_total !== undefined && summary.node_total > 0 && steps.length === summary.node_total) {
+    return count + stepBar(steps);
+  }
   // Invalid counters read as absent, exactly like the parser treats them:
   // only non-negative integers steer the bar.
   const nodeDone = summary.node_done;

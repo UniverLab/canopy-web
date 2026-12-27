@@ -4,6 +4,7 @@
 
 import { b64decode, idFromSpki } from "./crypto.js";
 import type { DeviceKey } from "./crypto.js";
+import { graphCache } from "./graph-cache.js";
 
 export const DB_NAME = "canopy-remote";
 export const KEYS_STORE = "keys";
@@ -136,6 +137,8 @@ export async function deleteHost(hostId: string): Promise<void> {
   await withStore(HOSTS_STORE, "readwrite", (s) => {
     s.delete(hostId);
   });
+  // The host's stored graphs go with its record.
+  await graphCache.clearHost(hostId);
 }
 
 // Forget this device: drop the device key and every paired host, so the

@@ -372,8 +372,12 @@ Every wait shows the same living honeycomb. It is already moving when it first p
 
 The home screen switches between three tabs — **Files**, **Sessions** and **Graphs**, in that order — and remembers the open one on the device across reloads. The Files tab shows the files page described below and carries the unseen-files count; when the host offers no files (guests never get any) the tab is hidden. Graphs lists
 every graph running on the machine — name, status, `done/total` with a
-progress bar that follows the running spec through the graph's nodes,
-the current spec and the workdir. It keeps itself current while it is on
+step bar that draws one segment per node of the running spec (passed
+nodes filled, the running node taller, a node waiting for approval
+hatched, pending nodes outlined; a spec of more than 16 nodes merges its
+passed and pending runs to fit), the current spec and the workdir. The
+bar's accessible name gives the count and the running or waiting step.
+A row whose host sends no node states keeps the percent bar. It keeps itself current while it is on
 screen and the page is visible: asked again 10 seconds after each reply,
 and when the tab opens, the page returns or the connection comes back.
 A small dot in the heading shows the sync: pulsing while a request is in
@@ -382,6 +386,14 @@ seconds, until the next good reply. With reduced motion the dot changes
 colour without pulsing. The dot is not a button, and there is no reload.
 Running graphs sort first, the rest by name; a row moves as its status
 changes.
+
+The Graphs list and each graph's last drawing are also kept on the device
+in IndexedDB (`canopy-remote-graphs`), per signed-in user and host: the
+20 graphs whose watch started most recently. A reopened tab paints the
+stored list at once while the host answers, and an opened graph paints
+its stored row and drawing with "Updating…" under the header until its
+reply arrives. Sign-out and Forget drop the user's stored graphs, and
+removing a paired host drops that host's. A guest stores nothing.
 
 Tapping a row opens the graph: the same plate the catalogue draws, with
 the running node lit, the passed and failed nodes badged, and the queue
