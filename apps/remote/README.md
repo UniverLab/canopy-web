@@ -155,7 +155,7 @@ button re-arms.
 shows fewer columns so the text is larger, and `−` shows more columns so
 the text is smaller. Each press steps the width by 10 columns inside the
 40-to-120 range on a phone (or up to the columns that fit the panel on a
-wide screen when those exceed 120), starting at 40 by default on a phone
+wide screen when those exceed 120), starting at 60 by default on a phone
 and the fitted columns on a wide screen, while rows stay fitted to the
 panel. At either end the button that can do nothing more is disabled.
 For screen readers each button is named by what it does to the text:
