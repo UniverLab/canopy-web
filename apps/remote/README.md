@@ -475,7 +475,8 @@ the settings view's install prompt, so there is only one prompt to accept,
 and it disappears without a reload once the app is installed or detected
 as installed. It
 never appears on the sign-in screen, in the guest view, or over an open
-session.
+session. A prompt the browser offers while the page is still loading is kept,
+so the entry appears as soon as the signed-in screen does.
 
 The connected host's badge in the header names its state. From 360 px the
 header's controls (settings, account, bell, host and Disconnect) share one
