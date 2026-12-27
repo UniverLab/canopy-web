@@ -568,6 +568,13 @@ const OFFLINE_FILES_BUDGET = 512;
 const MIC_LEVEL_BUDGET = 512;
 /** The one string only the WebGL renderer chunk ships. */
 const WEBGL_MARKER = "Webgl2 is only supported on Safari 16 and above";
+/**
+ * Allowance for the session-attach spec (AttachPending, the attach wiring,
+ * the origin on uploads and the Files chip's attach path): a cap of 1 024 B
+ * gzip, the designer's ceiling for this spec. The deterministic gate
+ * measures the true delta.
+ */
+const SESSION_ATTACH_BUDGET = 1_024;
 /** The one string only the PDF reader chunk ships. */
 const PDF_MARKER = "canopy-pdf-reader";
 /** The one class only the PDF reader's stylesheet carries. */
@@ -757,6 +764,7 @@ describe("the remote's bundle", () => {
         HOLD_REPEAT_BUDGET +
         OFFLINE_FILES_BUDGET +
         MIC_LEVEL_BUDGET +
+        SESSION_ATTACH_BUDGET +
         EARLY_INSTALL_BUDGET,
     );
     expect(guestJs, JSON.stringify(report)).toBeLessThanOrEqual(

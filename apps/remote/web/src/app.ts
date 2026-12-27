@@ -34,8 +34,7 @@ import { SessionRoute } from "./session-route.js";
 import { SettingsRoute } from "./settings-route.js";
 import { createXtermHandle } from "./terminal.js";
 import { TermCopySheet } from "./term-copy.js";
-import { sessionAttach } from "./session-attach.js";
-import { mountUploads } from "./upload-view.js";
+import { createAttachments, mountFilesPage } from "./attach-wiring.js";
 import type { UploadView } from "./upload-view.js";
 import { shellTitle } from "./titles.js";
 import type { Shell, ShellCallbacks, ShellDeps } from "./shell-types.js";
@@ -326,10 +325,8 @@ export function createShell(
         }
         paintPaneGraphs(hosts.graphsHost);
         if (shelf) {
-          const typeText = (text: string): void => callbacks.onKeyPress(new TextEncoder().encode(text));
-          const attach = sessionAttach({ route: sessionRoute, store, typeText, showSession: () => sessionPane.setPane("session") });
-          shelf.mountPage(hosts.filesHost, () => sessionRoute.openId, attach);
-          pageUploads = mountUploads({ root: hosts.filesHost, shelf, sessionId: () => sessionRoute.openId, typeText });
+          const showSession = (): void => sessionPane.setPane("session");
+          pageUploads = mountFilesPage({ host: hosts.filesHost, route: sessionRoute, shelf, attachments, showSession, typeText: sendText });
           syncSessionFilesTab();
         }
         sessionMenu.attach(root, sessionRoute.openId);
@@ -430,9 +427,11 @@ export function createShell(
       route: () => route,
     },
   );
+  const sendText = (text: string): void => callbacks.onKeyPress(new TextEncoder().encode(text));
+  const attachments = createAttachments({ route: () => sessionRoute, store, shelf, typeText: sendText, repaintFiles: () => pageUploads?.render() });
   const sessionRoute = new SessionRoute(
     root,
-    { terminalFactory, shelf, store, catalog },
+    { terminalFactory, shelf, store, catalog, attachments },
     {
       onKeyPress: (bytes) => callbacks.onKeyPress(bytes),
       onTerminalInput: (bytes) => callbacks.onTerminalInput(bytes),

@@ -4,6 +4,7 @@
 // session. It is absent on the home, for a guest, and once the session has
 // ended or gone. The session side's rule is tested on its own too.
 import { afterEach, describe, expect, it } from "vitest";
+import { AttachPending } from "../src/attach-pending.js";
 import { createShell } from "../src/app.js";
 import type { Shell, ShellCallbacks } from "../src/app.js";
 import { HOME_TAB_KEY } from "../src/graph-route.js";
@@ -132,7 +133,7 @@ describe("Attach to session in a session's Files viewer", () => {
     await tick();
 
     expect(document.querySelector("#shelf-viewer")).toBeNull();
-    expect(h.typed).toEqual(["Attachment: gradient.png"]);
+    expect(h.typed).toEqual(["Attachment: gradient.png "]);
     expect(h.sent.some((frame) => frame.includes("shelf_put"))).toBe(false);
     expect(h.root.querySelector<HTMLElement>("#session-pane")?.hidden).toBe(false);
     h.shell.dispose();
@@ -156,15 +157,29 @@ describe("Attach to session in a session's Files viewer", () => {
 describe("sessionAttach, the session side of the button", () => {
   const item = shelfItem({ path: "/home/u/shelf/gradient.png" });
 
+  /**
+   * The route's attach event is modelled by `showSession`: the session
+   * pane shows, the terminal attaches, and only then may text be written.
+   */
   function attachFor(openId: string | null, isGuest: boolean, store: SessionStore) {
     const typed: string[] = [];
     const shown = { count: 0 };
+    let attached = false;
+    const attachments = new AttachPending({
+      target: () => ({
+        openId,
+        isGuest,
+        attached,
+        status: (id) => store.get(id)?.status ?? null,
+      }),
+      write: (text) => typed.push(text),
+    });
     const attach = sessionAttach({
-      route: { openId, isGuest },
-      store,
-      typeText: (text) => typed.push(text),
+      route: { openId },
+      attachments,
       showSession: () => {
         shown.count += 1;
+        attached = true;
       },
     });
     return { canAttach: attach.canAttach, onAttach: attach.onAttach, typed, shown };
@@ -191,13 +206,12 @@ describe("sessionAttach, the session side of the button", () => {
     expect(attachFor("s1", false, store).canAttach()).toBe(false);
   });
 
-  it("types the path when the file has one, then shows the session", async () => {
+  it("shows the session, then writes the path once with a trailing space", () => {
     const store = new SessionStore();
     store.replace([session("s1", "build")]);
     const probe = attachFor("s1", false, store);
     probe.onAttach(item);
-    await tick();
-    expect(probe.typed).toEqual(["Attachment: /home/u/shelf/gradient.png"]);
     expect(probe.shown.count).toBe(1);
+    expect(probe.typed).toEqual(["Attachment: /home/u/shelf/gradient.png "]);
   });
 });

@@ -119,7 +119,7 @@ describe("upload queue", () => {
     const { queue, frames } = harness();
     const bytes = bytesOf(10 * UPLOAD_CHUNK_BYTES + 500);
     const parts = Math.ceil(bytes.length / UPLOAD_CHUNK_BYTES);
-    queue.add([fileOf(bytes, "data.bin", "application/octet-stream")], "s1");
+    queue.add([fileOf(bytes, "data.bin", "application/octet-stream")], "s1", "files");
     await settle();
 
     const begin = frames[0];
@@ -160,6 +160,7 @@ describe("upload queue", () => {
         fileOf(bytesOf(100), "d.txt", "text/plain"),
       ],
       null,
+      "files",
     );
     await settle();
     expect(frames.filter((frame) => frame.t === "shelf_put_begin")).toHaveLength(3);
@@ -178,6 +179,7 @@ describe("upload queue", () => {
         fileOf(bytesOf(10), "README", "text/plain"),
       ],
       null,
+      "files",
     );
     await settle();
     expect(queue.views().map((view) => view.name)).toEqual([
@@ -193,7 +195,7 @@ describe("upload queue", () => {
 
   it("retries a dropped upload with the same sha without reselecting", async () => {
     const { queue, frames } = harness();
-    queue.add([fileOf(bytesOf(100), "a.txt", "text/plain")], "s1");
+    queue.add([fileOf(bytesOf(100), "a.txt", "text/plain")], "s1", "files");
     await settle();
     const begin = frames[0];
     expect(begin?.t).toBe("shelf_put_begin");
@@ -220,7 +222,7 @@ describe("upload queue", () => {
 
   it("aborts a begun upload and honours refusals", async () => {
     const { queue, frames } = harness();
-    queue.add([fileOf(bytesOf(100), "a.txt", "text/plain")], null);
+    queue.add([fileOf(bytesOf(100), "a.txt", "text/plain")], null, "files");
     await settle();
     const begin = frames[0];
     queue.handleReady({ req: begin?.req ?? "", file_id: "u1" });
@@ -230,7 +232,7 @@ describe("upload queue", () => {
     expect(queue.views()).toHaveLength(0);
 
     // A begin refusal lands on its task, not on another request.
-    queue.add([fileOf(bytesOf(100), "b.txt", "text/plain")], null);
+    queue.add([fileOf(bytesOf(100), "b.txt", "text/plain")], null, "files");
     await settle();
     const second = frames[frames.length - 1];
     expect(queue.handleError({ req: second?.req ?? "", code: "too_large", message: "big" })).toBe(true);

@@ -39,6 +39,7 @@ import {
 import type { TermControls } from "./term-controls.js";
 import { pointerIsFine } from "./terminal-prefs.js";
 import { termCopyFloatHtml, wireCopyFloat } from "./term-copy.js";
+import type { AttachPending } from "./attach-pending.js";
 import { mountUploads } from "./upload-view.js";
 import type { UploadView } from "./upload-view.js";
 
@@ -97,6 +98,8 @@ export interface SessionRouteDeps {
   catalog?: CatalogStore | null;
   /** Guests never see the mic; the owner shell leaves this unset. */
   guest?: boolean;
+  /** The one attachment path: finished uploads and attach taps queue here. */
+  attachments?: AttachPending;
 }
 
 export class SessionRoute {
@@ -111,6 +114,7 @@ export class SessionRoute {
   private embedded = false;
   private readonly terminalFactory: TerminalFactory;
   private readonly shelf: ShelfHandle | null;
+  private readonly attachments: AttachPending | null;
   private readonly store: SessionStore | undefined;
   private readonly catalog: CatalogStore | null;
   private readonly guest: boolean;
@@ -160,6 +164,7 @@ export class SessionRoute {
     this.home = root;
     this.terminalFactory = deps.terminalFactory;
     this.shelf = deps.shelf;
+    this.attachments = deps.attachments ?? null;
     this.store = deps.store;
     // The Quick tool shows only when the host offers quick prompts and this
     // person may write; a catalog that lands later re-syncs the button.
@@ -189,6 +194,11 @@ export class SessionRoute {
   /** The open session's id, if the route holds one. */
   get openId(): string | null {
     return this.sessionId;
+  }
+
+  /** True while the open session's terminal is attached (it can take text). */
+  get isAttached(): boolean {
+    return this.attached;
   }
 
   /** The open session's display name. */
@@ -289,6 +299,11 @@ export class SessionRoute {
     this.cancelAttach();
     this.attached = true;
     this.callbacks.onAttach(id);
+    // The attach event is the moment queued text may be typed: finished
+    // uploads queue first, then every waiting attachment of this session goes.
+    this.uploadView?.render();
+    this.attachments?.flush(id);
+    this.uploadView?.render();
   }
 
   private detachNow(): void {
@@ -390,15 +405,18 @@ export class SessionRoute {
     // In fullscreen the latest button follows the pane's own scroll (see
     // latestHidden); the pane outlives terminal remounts on this route.
     this.root.querySelector("#term-pane")?.addEventListener("scroll", () => this.syncLatest(), { passive: true });
-    this.uploadView = this.shelf
-      ? mountUploads({
-          root: this.root,
-          shelf: this.shelf,
-          sessionId: () => this.sessionId,
-          typeText: (text) => this.callbacks.onKeyPress(new TextEncoder().encode(text)),
-          bracketedPasteOn: () => this.terminalView?.bracketedPasteOn() ?? false,
-        })
-      : null;
+    this.uploadView =
+      this.shelf && this.attachments
+        ? mountUploads({
+            root: this.root,
+            shelf: this.shelf,
+            sessionId: () => this.sessionId,
+            origin: "session",
+            attachments: this.attachments,
+            typeText: (text) => this.callbacks.onKeyPress(new TextEncoder().encode(text)),
+            bracketedPasteOn: () => this.terminalView?.bracketedPasteOn() ?? false,
+          })
+        : null;
     const bar = this.root.querySelector<HTMLElement>("#keybar");
     if (bar) {
       this.keyBarDispose?.();

@@ -5,19 +5,28 @@
 // image paste, one cancelable progress row per file, the inline error a
 // refused upload leaves (naming the file), and the Attach chip a finished
 // upload shows. The state itself lives in the controller's UploadQueue.
+// A session pane's finished upload is queued on AttachPending and written
+// by it; a Files pane's finished upload waits on the shelf behind a chip.
 
 import { icon } from "./icons-dom.js";
 import { confirmPasteLines, insertPaste, readClipboardText } from "./paste-text.js";
 import type { ShelfHandle } from "./shelf-controller.js";
+import type { AttachPending, PendingAttachment } from "./attach-pending.js";
 import { attachmentText } from "./upload.js";
-import type { UploadTaskView } from "./upload.js";
+import type { UploadOrigin, UploadTaskView } from "./upload.js";
 
 export interface UploadViewOptions {
   root: HTMLElement;
   shelf: ShelfHandle;
   /** The shelf an upload targets: the open session, or the host shelf. */
   sessionId: () => string | null;
-  /** Type text into the terminal through the key-byte path. */
+  /** Where the upload was started: the session pane or the Files pane. */
+  origin: UploadOrigin;
+  /** The one attachment path. Absent where no session can take text (home). */
+  attachments?: AttachPending;
+  /** Files pane only: a finished file's chip was tapped; attach it to the session. */
+  attachFile?: (id: string, path: string) => void;
+  /** Type text into the terminal through the key-byte path (pastes). */
   typeText: (text: string) => void;
   /** True while the session has bracketed paste on; read at paste time. */
   bracketedPasteOn?: () => boolean;
@@ -87,20 +96,15 @@ function progressRow(task: UploadTaskView, shelf: ShelfHandle, render: () => voi
   return row;
 }
 
-function attachChip(task: UploadTaskView, opts: UploadViewOptions, render: () => void): HTMLElement {
+/** The Attach chip: its tap runs `onTap`, the one attachment path. */
+function attachChip(id: string, path: string, onTap: () => void): HTMLElement {
   const chip = document.createElement("button");
   chip.type = "button";
   chip.className = "upload-attach";
-  chip.dataset.uploadId = task.id;
-  chip.textContent = `Attach ${task.path ?? task.name}`;
-  chip.title = `Type “${attachmentText(task.path ?? task.name)}”`;
-  chip.addEventListener("click", () => {
-    const attachment = opts.shelf.takeAttachment(task.id);
-    if (attachment !== null) {
-      opts.typeText(attachmentText(attachment.path));
-    }
-    render();
-  });
+  chip.dataset.uploadId = id;
+  chip.textContent = `Attach ${path}`;
+  chip.title = `Type “${attachmentText(path)}”`;
+  chip.addEventListener("click", onTap);
   return chip;
 }
 
@@ -112,26 +116,63 @@ export function mountUploads(opts: UploadViewOptions): UploadView {
   const filesFrom = (list: FileList | null | undefined): File[] =>
     list === undefined || list === null ? [] : Array.from(list);
 
+  /** A finished session-pane upload waits in its own session's queue. */
+  const queueFinished = (attachments: AttachPending): void => {
+    for (const task of shelf.uploads()) {
+      if (task.status === "done" && !task.taken && task.origin === "session" && task.sessionId !== null) {
+        attachments.queue(task.sessionId, task.id, task.path ?? task.name);
+      }
+    }
+  };
+
+  const filesChip = (task: UploadTaskView): HTMLElement =>
+    attachChip(task.id, task.path ?? task.name, () => {
+      opts.attachFile?.(task.id, task.path ?? task.name);
+      render();
+    });
+
+  const pendingChip = (entry: PendingAttachment): HTMLElement =>
+    attachChip(entry.id, entry.path, () => {
+      const open = opts.sessionId();
+      if (open !== null) {
+        opts.attachments?.flush(open);
+      }
+      render();
+    });
+
   const render = (): void => {
     syncControls();
     if (!tray) {
       return;
     }
-    const tasks = shelf.uploads().filter((task) => task.status !== "done" || !task.taken);
+    const open = opts.sessionId();
+    const attachments = opts.attachments;
+    if (opts.origin === "session" && attachments !== undefined) {
+      queueFinished(attachments);
+      if (open !== null) {
+        attachments.flush(open);
+      }
+    }
+    const offered = open !== null && attachments?.offers(open) === true;
     tray.replaceChildren();
-    for (const task of tasks) {
-      tray.append(
-        task.status === "done"
-          ? attachChip(task, opts, render)
-          : progressRow(task, shelf, render),
-      );
+    for (const task of shelf.uploads()) {
+      if (task.status !== "done") {
+        tray.append(progressRow(task, shelf, render));
+      } else if (opts.origin === "files" && !task.taken && task.origin === "files" && offered) {
+        tray.append(filesChip(task));
+      }
+    }
+    if (opts.origin === "session" && open !== null && offered && attachments !== undefined) {
+      for (const entry of attachments.list(open)) {
+        tray.append(pendingChip(entry));
+      }
     }
     tray.hidden = tray.childElementCount === 0;
   };
 
   const start = (files: File[]): void => {
     if (files.length > 0 && shelf.uploadEnabled()) {
-      shelf.startUploads(files, opts.sessionId());
+      shelf.startUploads(files, opts.sessionId(), opts.origin);
     }
   };
 
