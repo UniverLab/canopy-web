@@ -500,6 +500,11 @@ const GRAPHS_SYNC_BUDGET = 768;
  */
 const KEYBAR_BUDGET = 1_024;
 /**
+ * Allowance for the held Backspace (press timer, repeat and the swallowed
+ * click of the lift): 125 bytes over the headroom main had left.
+ */
+const HOLD_REPEAT_BUDGET = 256;
+/**
  * Allowance for the offline Files tab on the connecting stage (offline-files.ts):
  * the cached shelf opens from the home while no session list has arrived. Added
  * in the feature commit like KEYBAR_BUDGET: the shared shelf page code rides the
@@ -689,6 +694,7 @@ describe("the remote's bundle", () => {
         HIVE_STAGE_BUDGET +
         GRAPHS_SYNC_BUDGET +
         KEYBAR_BUDGET +
+        HOLD_REPEAT_BUDGET +
         OFFLINE_FILES_BUDGET,
     );
     expect(guestJs, JSON.stringify(report)).toBeLessThanOrEqual(
