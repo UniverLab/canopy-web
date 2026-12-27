@@ -52,20 +52,18 @@ test("uploads txt, pdf and zip and downloads the same bytes", async ({ page }) =
       ),
     )
     .toBe(fixtures.length);
-  // The session pane paints its own tray; the hidden Files pane keeps
-  // none behind it, so the visible tray holds one chip per upload.
-  await expect(page.locator("#session-pane .upload-attach")).toHaveCount(fixtures.length);
-
-  // The Attach chip types the host's path as input bytes, then goes.
-  const chip = page.locator("#session-pane .upload-attach", { hasText: "notes.txt" });
-  await chip.click();
-  const typed = await page.evaluate(() => {
-    const frames = window.__fake.sent() as { t?: string; data?: string }[];
-    const input = [...frames].reverse().find((frame) => frame.t === "input");
-    return input?.data === undefined ? "" : atob(input.data);
+  // A session-pane upload writes itself into the open session: no chip,
+  // one text per file, in the order chosen, with a trailing space.
+  await expect(page.locator("#session-pane .upload-attach")).toHaveCount(0);
+  const written = async (): Promise<string[]> => (await typedInputs(page)).filter((text) => text.startsWith("Attachment: "));
+  await expect.poll(written).toHaveLength(fixtures.length);
+  // A second write would land after the first count matched: let it arrive, then check the exact list.
+  await page.waitForTimeout(300);
+  const texts = await written();
+  expect(texts).toHaveLength(fixtures.length);
+  fixtures.forEach((fixture, index) => {
+    expect(texts[index]).toMatch(new RegExp(`^Attachment: \\S*${fixture.name.replace(".", "\\.")} $`));
   });
-  expect(typed).toBe("Attachment: /home/u/demo/notes.txt");
-  await expect(chip).toHaveCount(0);
 
   await page.locator("#pane-tab-files").click();
   await expect(page.locator("#files-pane .shelf-section-title").first()).toHaveText("From agent");
@@ -119,9 +117,9 @@ test("attaches a shelved file from its Files viewer and types its Attachment chi
   // with no newline: nothing is submitted and no upload starts.
   await expect(page.locator("#shelf-viewer")).toHaveCount(0);
   await expect(page.locator("#session-pane")).toBeVisible();
-  await expect.poll(() => typedInputs(page)).toContain("Attachment: /home/u/shelf/host-mark.png");
-  // Typed once, with no newline: nothing is submitted.
-  expect(await typedInputs(page)).toEqual(["Attachment: /home/u/shelf/host-mark.png"]);
+  await expect.poll(() => typedInputs(page)).toContain("Attachment: /home/u/shelf/host-mark.png ");
+  // Typed once, with one trailing space and no newline: nothing is submitted.
+  expect(await typedInputs(page)).toEqual(["Attachment: /home/u/shelf/host-mark.png "]);
   expect((await frameTypes(page)).filter((type) => type.startsWith("shelf_put"))).toEqual([]);
 });
 
@@ -156,4 +154,69 @@ test("a hello without shelf_upload renders no paperclip and no shelf entry", asy
   await expect(page.locator("#term-attach")).toHaveCount(0);
   await expect(page.locator("#term-attach-shelf")).toHaveCount(0);
   await expect(page.locator("#upload-input")).toHaveCount(0);
+});
+
+/** Every typed attachment text the page sent, in order. */
+async function typedAttachments(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const frames = window.__fake.sent() as { t?: string; data?: string }[];
+    return frames
+      .filter((frame) => frame.t === "input" && frame.data !== undefined)
+      .map((frame) => atob(frame.data ?? ""))
+      .filter((text) => text.startsWith("Attachment: "));
+  });
+}
+
+test("a session-pane upload writes itself into the session once, with no chip", async ({ page }) => {
+  await openSession(page);
+  await page.locator("#upload-input").setInputFiles([textFixture()]);
+  await expect.poll(() => typedAttachments(page)).toHaveLength(1);
+  await page.waitForTimeout(300);
+  expect(await typedAttachments(page)).toEqual(["Attachment: /home/u/demo/notes.txt "]);
+  await expect(page.locator("#session-pane .upload-attach")).toHaveCount(0);
+});
+
+test("a Files-pane upload shows a chip; tapping it shows the session and writes once", async ({ page }) => {
+  await openSession(page);
+  await page.locator("#pane-tab-files").click();
+  await page.locator('#files-pane input[aria-label="Choose files to upload"]').setInputFiles([textFixture()]);
+  const chip = page.locator("#files-pane .upload-attach", { hasText: "notes.txt" });
+  await expect(chip).toBeVisible();
+  // Nothing is written until the chip is tapped: the Files pane only stores.
+  expect(await typedAttachments(page)).toEqual([]);
+
+  await chip.click();
+  await expect(page.locator("#session-pane")).toBeVisible();
+  await expect.poll(() => typedAttachments(page)).toHaveLength(1);
+  await page.waitForTimeout(300);
+  expect(await typedAttachments(page)).toEqual(["Attachment: /home/u/demo/notes.txt "]);
+  await expect(page.locator("#files-pane .upload-attach")).toHaveCount(0);
+});
+
+test("an upload that finishes while the person is in the Files pane writes nothing until the session shows", async ({
+  page,
+}) => {
+  await openSession(page, "?upload=hold");
+  await page.locator("#upload-input").setInputFiles([textFixture()]);
+  // The upload is fully sent; the host holds its completion back.
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => (window.__fake.sent() as { t?: string }[]).filter((frame) => frame.t === "shelf_put_end").length,
+      ),
+    )
+    .toBe(1);
+  await page.locator("#pane-tab-files").click();
+  await page.evaluate(() => window.__fakeUploadRelease?.());
+  // The file reaches the shelf while the Files pane is showing: nothing is typed.
+  await expect(page.locator('#files-pane .shelf-cell[title="notes.txt"]')).toBeVisible();
+  expect(await typedAttachments(page)).toEqual([]);
+
+  // Back in the session, the waiting text is written once, with no chip.
+  await page.locator("#pane-tab-session").click();
+  await expect(page.locator("#session-pane")).toBeVisible();
+  await expect.poll(() => typedAttachments(page)).toHaveLength(1);
+  await page.waitForTimeout(300);
+  expect(await typedAttachments(page)).toEqual(["Attachment: /home/u/demo/notes.txt "]);
+  await expect(page.locator("#session-pane .upload-attach")).toHaveCount(0);
 });

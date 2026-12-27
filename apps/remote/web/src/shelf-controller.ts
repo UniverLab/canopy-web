@@ -32,7 +32,7 @@ import type { ShelfPageOwner } from "./shelf-page.js";
 import type { ShelfAttach } from "./shelf-viewer-attach.js";
 import type { SessionStore } from "./sessions.js";
 import { UploadQueue } from "./upload.js";
-import type { ShelfPutAck, ShelfPutReady, UploadAttachment, UploadTaskView } from "./upload.js";
+import type { ShelfPutAck, ShelfPutReady, UploadAttachment, UploadOrigin, UploadTaskView } from "./upload.js";
 
 /** What the shell needs to render the badge and open the union sheet. */
 export interface ShelfHandle {
@@ -58,7 +58,7 @@ export interface ShelfHandle {
   /** hello.features carried shelf_upload: the attach UI may exist. */
   uploadEnabled: () => boolean;
   uploads: () => UploadTaskView[];
-  startUploads: (files: File[], target: string | null) => void;
+  startUploads: (files: File[], target: string | null, origin: UploadOrigin) => void;
   cancelUpload: (id: string) => void;
   /** Re-send a dropped upload's begin with its own sha and parts. */
   retryUpload: (id: string) => void;
@@ -236,9 +236,9 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
     return this.uploadEnabled() ? this.queue.views() : [];
   }
 
-  startUploads(files: File[], target: string | null): void {
+  startUploads(files: File[], target: string | null, origin: UploadOrigin): void {
     if (this.uploadEnabled()) {
-      this.queue.add(files, target);
+      this.queue.add(files, target, origin);
     }
   }
 
@@ -288,7 +288,7 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
     const page = new ShelfPage({
       ...this.pageOwner(),
       uploadEnabled: () => this.uploadEnabled(),
-      startUploads: (files, target) => this.startUploads(files, target),
+      startUploads: (files, target) => this.startUploads(files, target, "files"),
       uploadTarget,
       attach,
     });

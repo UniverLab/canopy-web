@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { AttachPending } from "../src/attach-pending.js";
 import type { ShelfHandle } from "../src/shelf-controller.js";
 import { mountUploads } from "../src/upload-view.js";
 
@@ -39,6 +40,11 @@ function mount(typed: string[], shelf = stubShelf(), bracketed = false): HTMLEle
     root,
     shelf,
     sessionId: () => "s1",
+    origin: "session",
+    attachments: new AttachPending({
+      target: () => ({ openId: "s1", isGuest: false, attached: true, status: () => "running" }),
+      write: (text) => typed.push(text),
+    }),
     typeText: (text) => typed.push(text),
     bracketedPasteOn: () => bracketed,
   });
@@ -125,6 +131,70 @@ describe("terminal pane text paste", () => {
     expect(typed).toEqual([]);
   });
 
+  it("writes several finished session uploads once each when taking one repaints", () => {
+    // The real takeAttachment notifies the shelf, which repaints this tray
+    // synchronously; the repaint must not re-queue the uploads still waiting
+    // or the flush types them a second time.
+    const typed: string[] = [];
+    const taken = new Set<string>();
+    let finished = false;
+    const tasks = [
+      { id: "u1", name: "a.txt", path: "/s/a.txt" },
+      { id: "u2", name: "b.txt", path: "/s/b.txt" },
+    ];
+    let view: { render: () => void } | null = null;
+    const shelf = stubShelf({
+      uploads: () =>
+        tasks.map((task) => ({
+          id: task.id,
+          name: task.name,
+          size: 1,
+          status: finished ? ("done" as const) : ("uploading" as const),
+          progress: finished ? 1 : 0.5,
+          error: null,
+          fileId: "f",
+          path: task.path,
+          taken: taken.has(task.id),
+          origin: "session" as const,
+          sessionId: "s1",
+        })),
+      takeAttachment: (id: string) => {
+        if (taken.has(id)) {
+          return null;
+        }
+        taken.add(id);
+        view?.render();
+        return null;
+      },
+    });
+    const root = document.createElement("div");
+    root.className = "session-view";
+    const tray = document.createElement("div");
+    tray.id = "upload-tray";
+    root.append(tray);
+    document.body.appendChild(root);
+    const attachments = new AttachPending({
+      target: () => ({ openId: "s1", isGuest: false, attached: true, status: () => "running" }),
+      write: (text, id) => {
+        typed.push(text);
+        shelf.takeAttachment(id);
+      },
+    });
+    view = mountUploads({
+      root,
+      shelf,
+      sessionId: () => "s1",
+      origin: "session",
+      attachments,
+      typeText: (text) => typed.push(text),
+      bracketedPasteOn: () => false,
+    });
+    finished = true;
+    view.render();
+    view.render();
+    expect(typed).toEqual(["Attachment: /s/a.txt ", "Attachment: /s/b.txt "]);
+  });
+
   it("retries a failed upload from the tray without reselecting", () => {
     const typed: string[] = [];
     const retried: string[] = [];
@@ -140,6 +210,8 @@ describe("terminal pane text paste", () => {
           fileId: null,
           path: null,
           taken: false,
+      origin: "files",
+      sessionId: null,
         },
       ],
       retryUpload: (id: string) => {
@@ -157,6 +229,7 @@ describe("terminal pane text paste", () => {
       root,
       shelf,
       sessionId: () => "s1",
+      origin: "files",
       typeText: (text) => typed.push(text),
       bracketedPasteOn: () => false,
     });

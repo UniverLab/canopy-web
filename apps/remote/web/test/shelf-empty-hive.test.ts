@@ -34,7 +34,7 @@ describe("empty shelf comb", () => {
     document.body.innerHTML = "";
   });
 
-  it("leaves at the first upload row and returns when the tray empties", async () => {
+  it("keeps the comb under an upload row and returns it to a bare shelf", async () => {
     const host = document.createElement("div");
     document.body.append(host);
     page = new ShelfPage(owner());
@@ -46,7 +46,10 @@ describe("empty shelf comb", () => {
 
     tray?.append(document.createElement("div"));
     await settle();
-    expect(comb()).toBeNull();
+    // The row sits above the comb, and the comb stays mounted under it.
+    const mounted = comb();
+    expect(mounted).not.toBeNull();
+    expect(tray?.compareDocumentPosition(mounted as Node) ?? 0).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
 
     tray?.replaceChildren();
     await settle();

@@ -3,7 +3,8 @@
 // built): the daemon's shelf_put half — begin/part/end/abort over the
 // session wire, stored on the target shelf with the mime the host sniffs.
 // ?upload=off advertises no shelf_upload, ?upload=denied refuses every
-// begin with forbidden. Split out of fake-host.ts, which sits at the
+// begin with forbidden, ?upload=hold keeps each finished upload back until
+// the page calls window.__fakeUploadRelease(). Split out of fake-host.ts, which sits at the
 // gate's size limit.
 
 import { b64decode, sha256Hex } from "./crypto.js";
@@ -63,12 +64,25 @@ const sniffMime = (name: string, provided: string | undefined): string => {
   return MIME_BY_EXT[ext] ?? (provided !== undefined && provided !== "" ? provided : "application/octet-stream");
 };
 
+declare global {
+  interface Window {
+    /** ?upload=hold only: finish every held upload now. */
+    __fakeUploadRelease?: () => void;
+  }
+}
+
 export function createFakeUploads(deps: FakeUploadDeps): {
   handle: (frame: UploadFrame) => boolean;
 } {
   const uploadMode = new URLSearchParams(globalThis.location.search).get("upload");
   const uploads = new Map<string, FakeUpload>();
+  const held: FakeUpload[] = [];
   let uploadCounter = 0;
+  window.__fakeUploadRelease = (): void => {
+    for (const upload of held.splice(0)) {
+      void finishUpload(upload);
+    }
+  };
 
   const finishUpload = async (upload: FakeUpload): Promise<void> => {
     const ordered = [...upload.parts.entries()].sort((a, b) => a[0] - b[0]);
@@ -142,7 +156,9 @@ export function createFakeUploads(deps: FakeUploadDeps): {
       }
     } else if (frame.t === "shelf_put_end" && typeof frame.file_id === "string") {
       const upload = uploads.get(frame.file_id);
-      if (upload) {
+      if (upload && uploadMode === "hold") {
+        held.push(upload);
+      } else if (upload) {
         void finishUpload(upload);
       } else {
         deps.deliver({ t: "error", code: "not_found", message: "no such upload", file_id: frame.file_id });

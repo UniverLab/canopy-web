@@ -427,6 +427,7 @@ export class GraphRoute {
           root: slot,
           shelf,
           sessionId: () => null,
+          origin: "files",
           typeText: () => {},
         });
       shelf.setPageVisible(true);

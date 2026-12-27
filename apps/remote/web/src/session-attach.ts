@@ -1,43 +1,45 @@
 // SPDX-License-Identifier: Apache-2.0
-// The session side of the Files viewer's "Attach to session" button. It
-// types the same reference the paperclip's chip types, submits nothing,
-// and shows the session. The button is offered only while a session is
-// open, the viewer is not a guest's, and the session is still running.
+// The session side of the Files viewer's "Attach to session" button and of
+// a Files chip. Both queue the file on AttachPending, show the session, and
+// let the terminal's attach write the text once. The button is offered only
+// while a session is open, the viewer is not a guest's, and the session is
+// still running.
 
+import type { AttachPending } from "./attach-pending.js";
 import type { ShelfItem } from "./protocol.js";
-import type { SessionStore } from "./sessions.js";
-import { attachmentText } from "./upload.js";
 import type { ShelfAttach } from "./shelf-viewer-attach.js";
 
 export interface SessionAttachDeps {
-  route: { readonly openId: string | null; readonly isGuest: boolean };
-  store: SessionStore;
-  /** Type text into the open session's terminal, without a newline. */
-  typeText: (text: string) => void;
-  /** Show the session pane the attachment landed in. */
+  route: { readonly openId: string | null };
+  attachments: AttachPending;
+  /** Show the session pane the attachment lands in. */
   showSession: () => void;
+}
+
+/**
+ * Attach one file to the open session: queue it, show the session, and
+ * write now if the terminal is already attached (the attach writes it
+ * otherwise). Nothing happens while no session is open.
+ */
+export function attachToSession(deps: SessionAttachDeps, id: string, path: string): void {
+  const openId = deps.route.openId;
+  if (openId === null) {
+    return;
+  }
+  deps.attachments.queue(openId, id, path);
+  deps.showSession();
+  deps.attachments.flush(openId);
 }
 
 /** The attach rule and the attach itself, for the Files page's viewer. */
 export function sessionAttach(deps: SessionAttachDeps): ShelfAttach {
-  const canAttach = (): boolean => {
-    const id = deps.route.openId;
-    if (id === null || deps.route.isGuest) {
-      return false;
-    }
-    const session = deps.store.get(id);
-    return session !== null && session.status !== "exited";
-  };
   return {
-    canAttach,
+    canAttach: () => {
+      const id = deps.route.openId;
+      return id !== null && deps.attachments.offers(id);
+    },
     onAttach: (item: ShelfItem) => {
-      // Leaving Files detaches the terminal, and showing the session only
-      // schedules its re-attach on a zero-delay timer. The text is typed on
-      // a timer queued after that one, so it lands once the session is open.
-      deps.showSession();
-      globalThis.setTimeout(() => {
-        deps.typeText(attachmentText(item.path ?? item.name));
-      }, 0);
+      attachToSession(deps, item.file_id, item.path ?? item.name);
     },
   };
 }

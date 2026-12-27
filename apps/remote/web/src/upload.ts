@@ -23,6 +23,9 @@ export function attachmentText(path: string): string {
   return `Attachment: ${path}`;
 }
 
+/** Where an upload was started: the session pane writes itself, Files never does. */
+export type UploadOrigin = "session" | "files";
+
 export type UploadStatus = "queued" | "hashing" | "waiting" | "uploading" | "done" | "error";
 
 /** One upload as the tray and the attach chips read it. */
@@ -36,6 +39,9 @@ export interface UploadTaskView {
   fileId: string | null;
   path: string | null;
   taken: boolean;
+  origin: UploadOrigin;
+  /** The session the upload was started in, or null. */
+  sessionId: string | null;
 }
 
 export interface UploadAttachment {
@@ -68,6 +74,7 @@ interface UploadTask {
   id: string;
   file: File;
   sessionId: string | null;
+  origin: UploadOrigin;
   name: string;
   size: number;
   mime: string;
@@ -181,13 +188,14 @@ export class UploadQueue {
     this.maxActive = deps.maxActive ?? MAX_ACTIVE_UPLOADS;
   }
 
-  add(files: File[], sessionId: string | null): void {
+  add(files: File[], sessionId: string | null, origin: UploadOrigin): void {
     const used = new Set<string>(this.tasks.map((task) => task.name.toLowerCase()));
     for (const file of files) {
       this.tasks.push({
         id: uploadId(),
         file,
         sessionId,
+        origin,
         name: uniqueUploadName(file.name, used),
         size: file.size,
         mime: file.type,
@@ -220,6 +228,8 @@ export class UploadQueue {
       fileId: task.fileId,
       path: task.path,
       taken: task.taken,
+      origin: task.origin,
+      sessionId: task.sessionId,
     }));
   }
 
