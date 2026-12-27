@@ -374,11 +374,12 @@ The home screen switches between three tabs — **Files**, **Sessions** and **Gr
 every graph running on the machine — name, status, `done/total` with a
 step bar that draws one segment per node of the running spec (passed
 nodes filled, the running node taller, a node waiting for approval
-hatched, pending nodes outlined; a spec of more than 16 nodes merges its
-passed and pending runs to fit), the current spec and the workdir. The
-bar's accessible name gives the count and the running or waiting step.
-A row whose host sends no node states keeps the percent bar. It keeps itself current while it is on
-screen and the page is visible: asked again 10 seconds after each reply,
+hatched, pending nodes outlined; a spec of more than 16 nodes merges runs
+of passed or pending nodes to fit, and if that is not enough it shows one
+segment per state), the current spec and the workdir. The bar's accessible
+name gives the count and the running or waiting step. A row whose host
+sends no node states keeps the percent bar. It keeps itself current while
+it is on screen and the page is visible: asked again 10 seconds after each reply,
 and when the tab opens, the page returns or the connection comes back.
 A small dot in the heading shows the sync: pulsing while a request is in
 progress, and the warning colour after a request that got no reply in 15
@@ -571,7 +572,9 @@ and size match the file the shelf lists. Copies are kept apart per
 signed-in user and host; a removed file or an ended session removes its
 copies, and a sign-out (or Forget, which signs out) removes the signed-in
 user's copies on every host. A browser that refuses storage keeps working
-from the network as before.
+from the network as before. The Graphs tab's stored list and graph
+drawings (see Graphs above) follow the same rules: per user and host,
+dropped on sign-out and Forget, and never kept for a guest.
 
 ## Guests
 
