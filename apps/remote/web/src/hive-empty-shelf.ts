@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // The empty shelf's comb, shared by the shelf page and the Files sheet: it
-// mounts while the shelf has nothing, and dissolves the moment one file or
-// one upload row lands.
+// mounts while the shelf has no file, and dissolves the moment one lands.
+// Upload rows sit above it and do not dissolve it.
 import { mountHiveLoading } from "./hive-loading.js";
 import type { HiveLoadingHandle } from "./hive-loading.js";
 

@@ -2270,21 +2270,6 @@ label > textarea {
   padding: 0.25rem 0 0.75rem;
 }
 
-/* The empty shelf's comb: it fills the grid's place, above the footer. */
-.shelf-hive {
-  position: relative;
-  height: max(320px, 50dvh);
-}
-
-.shelf-hive:empty {
-  display: none;
-}
-
-.shelf-hive > .hive-loading {
-  height: 100%;
-  min-height: 0;
-}
-
 .shelf-section-title {
   margin: 0.5rem 0 0;
   font-family: var(--font-mono);

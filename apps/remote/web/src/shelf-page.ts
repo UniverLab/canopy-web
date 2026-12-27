@@ -357,10 +357,9 @@ export class ShelfPage {
     if (!host) {
       return;
     }
-    // The comb leaves at the first file or the first upload row, and
-    // returns when the last file is gone and no row remains.
-    const rows = this.tray?.childElementCount ?? 0;
-    const none = this.items.length === 0 && rows === 0;
+    // The comb leaves at the first file, and returns when the last file is
+    // gone. Upload rows sit above it in the tray and never dissolve it.
+    const none = this.items.length === 0;
     this.emptyHive = syncEmptyShelfHive(this.emptyHive, host, none);
   }
 

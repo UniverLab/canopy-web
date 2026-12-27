@@ -107,6 +107,21 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+/* The Files page fills the pane, so an empty shelf's comb takes the space
+ * left under the toolbar and any upload rows. It never shrinks below its
+ * content, so a full shelf still scrolls inside the pane. */
+#pane-files-list > .shelf-page {
+  flex: 1 0 auto;
+}
+
+/* The session view's bottom padding would lift the empty comb off the
+ * bottom edge, so it goes while the Files tab shows the comb. */
+.session-view:has(#files-pane:not([hidden]) .shelf-hive:not(:empty)) {
+  padding-bottom: 0;
 }
 
 /* The order button and the layout switch share one row at the right. */
@@ -158,4 +173,76 @@
 .shelf-delete-notice[hidden],
 .viewer-delete-error[hidden] {
   display: none;
+}
+
+/* The empty shelf's comb: a flex child that takes the space left under the
+ * controls and any upload rows, never less than 320 px. */
+.shelf-hive {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 320px;
+}
+
+.shelf-hive:empty {
+  display: none;
+}
+
+.shelf-hive > .hive-loading {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
+}
+
+/* While the comb is up the file grid has nothing to show, and its padding
+ * would lift the comb off the bottom edge. */
+.shelf-hive:not(:empty) ~ .shelf-sections {
+  display: none;
+}
+
+/* The Files sheet while its shelf is empty: the sheet covers the screen, its
+ * body is a column, and the comb runs to the bottom edge. */
+.sheet-overlay:has(.shelf-hive:not(:empty)) {
+  padding: 0;
+}
+
+.sheet:has(> .sheet-body > .shelf-hive:not(:empty)) {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  max-height: 100dvh;
+  padding-bottom: 0;
+  border-radius: 0;
+  overflow: hidden;
+}
+
+.sheet:has(> .sheet-body > .shelf-hive:not(:empty)) > .sheet-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* The home's Files section while its shelf is empty: the page runs to the
+ * bottom of the viewport and the footer starts below the fold, as the
+ * connecting stage does. Only the visible Files pane counts, so the
+ * Sessions and Graphs sections keep their own spacing. */
+main.sessions:has(.swipe-pane:not([hidden]) .shelf-hive:not(:empty)) {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100dvh - var(--topbar-h, 4rem));
+  padding-bottom: 0;
+}
+
+main.sessions .swipe-pane:not([hidden]):has(.shelf-hive:not(:empty)) {
+  display: flex;
+  flex-direction: column;
+}
+
+main.sessions .swipe-pane:not([hidden]):has(.shelf-hive:not(:empty)) > #home-files-host {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
 }
