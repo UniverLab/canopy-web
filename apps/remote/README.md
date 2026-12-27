@@ -413,7 +413,13 @@ at its own address, so the phone's back button closes it. The view holds the
 **Notifications** row for a host that speaks `push`, which says that it
 covers graphs, files sent by agents and messages from agents, the connected
 computer's name and state, how long the sign-in lasts, the app version and,
-while the app is not installed, an **Install app** button. Turning
+while the app is not installed, an **Install app** button. On a phone browser
+that offers no install prompt (an embedded tab in another app, say) the
+Install section shows, after 5 seconds, the steps: open this page in the
+full browser from its menu, then tap Install app or Add to Home screen. A
+prompt that arrives at any moment while settings is shown replaces the steps
+with the button; a person who already installed the app sees "Canopy is
+installed. Open it from its icon on your home screen." Turning
 notifications on asks the browser's permission, fetches the host's
 key, subscribes, and hands the subscription to the host; turning it off
 unsubscribes and tells the host to forget this browser. The first tap is

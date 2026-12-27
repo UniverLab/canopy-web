@@ -185,6 +185,13 @@ const FLOW_AXIS_BUDGET = 512;
  */
 const SETTINGS_BUDGET = 1_024;
 /**
+ * Allowance for the settings install section (the steps paragraph for a
+ * phone browser with no install prompt, the installed line, and the install
+ * watch in settings-install.ts). A cap, not a measurement: the section rides
+ * the main bundle beside SETTINGS_BUDGET.
+ */
+const INSTALL_STEPS_BUDGET = 512;
+/**
  * Allowance for the unit-glow spec (the lit unit twins behind the
  * catalogue's walk, the static twin under a running unit's ring, and their
  * stylesheet rules): measured +464 B gzip over the pre-change main
@@ -679,6 +686,7 @@ describe("the remote's bundle", () => {
         GUEST_RETURN_BUDGET +
         FLOW_AXIS_BUDGET +
         SETTINGS_BUDGET +
+        INSTALL_STEPS_BUDGET +
         UNIT_GLOW_BUDGET +
         SWITCH_WIDTH_BUDGET +
         SESSION_CLOSE_BUDGET +
