@@ -122,8 +122,9 @@ session. Guests never see the Mic.
 into the open session. The button shows when the host transcribes browser
 audio, you are not a guest and the browser can record. One tap starts a
 recording and a bar over the terminal's bottom edge shows the elapsed time
-and Cancel; a second tap stops and sends the audio, peer to peer, to the
-host's own transcription. While it transcribes the bar says so, and Cancel
+and Cancel, with a short level band beside the time that follows the
+microphone's volume and stays flat when no sound comes in; a second tap stops
+and sends the audio, peer to peer, to the host's own transcription. While it transcribes the bar says so, and Cancel
 still works. The text is typed into the session where the recording
 started, with nothing submitted. If you have moved to another session, or
 that one has ended, the text stays in the bar with Copy and Discard and is
