@@ -21,7 +21,7 @@ export interface FakePushFrame {
 }
 
 function allKindsOn(): PushPrefs {
-  return { graph_approval: true, graph_blocked: true, graph_failed: true, graph_completed: true, file_received: true };
+  return { graph_approval: true, graph_blocked: true, graph_failed: true, graph_completed: true, file_received: true, agent_message: true };
 }
 
 /** The `kinds` object of a push_prefs_set: every value a boolean, known keys only. */

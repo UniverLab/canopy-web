@@ -96,7 +96,8 @@ export class ViewerDownload {
   }
 
   private mount(): void {
-    if (!this.host || !this.item) {
+    // A view already off the page never mounts: its timer may fire after close.
+    if (!this.host || !this.item || !this.host.isConnected) {
       return;
     }
     this.hive = mountHiveLoading(this.host, { initialStatus: "", mode: "download" });

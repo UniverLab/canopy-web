@@ -46,6 +46,20 @@ const BUDGET = 25_600;
  */
 const FEATURE_BUDGET = 1_024;
 /**
+ * Allowance for the agent message kind (the agent_message notification row,
+ * its bot icon and push switch, and opening its session, with the gone-session
+ * note): one constant, added to the main total beside FEATURE_BUDGET. The
+ * removal of the retired `notify` frame may lower the total.
+ */
+const AGENT_MESSAGE_BUDGET = 512;
+/**
+ * Allowance for the early-install spec (install-early.ts registers the
+ * beforeinstallprompt and appinstalled listeners before the identity wait,
+ * and the store gains subscribe): an explicit loosening approved by the
+ * orchestrator. The implementer does not measure it.
+ */
+const EARLY_INSTALL_BUDGET = 256;
+/**
  * Allowance for the host-metrics spec (metrics parser, store, strip and
  * SysInfo view with sparklines): measured +3 027 B gzip over the pre-change
  * main. Added in the feature commit like FEATURE_BUDGET: the 97-byte
@@ -178,6 +192,13 @@ const FLOW_AXIS_BUDGET = 512;
  */
 const SETTINGS_BUDGET = 1_024;
 /**
+ * Allowance for the settings install section (the steps paragraph for a
+ * phone browser with no install prompt, the installed line, and the install
+ * watch in settings-install.ts). A cap, not a measurement: the section rides
+ * the main bundle beside SETTINGS_BUDGET.
+ */
+const INSTALL_STEPS_BUDGET = 512;
+/**
  * Allowance for the unit-glow spec (the lit unit twins behind the
  * catalogue's walk, the static twin under a running unit's ring, and their
  * stylesheet rules): measured +464 B gzip over the pre-change main
@@ -272,6 +293,13 @@ const TYPED_PASTE_BUDGET = 2_048;
  */
 const SESSION_VISIBILITY_BUDGET = 64;
 /**
+ * Allowance for the Graphs step bar and the stored graphs: the step bar's
+ * layout and label, the IndexedDB copy of the list and the graphs, and the
+ * store's paint-from-cache path. Added beside the other allowances; the
+ * main bundle carries all of it.
+ */
+const GRAPH_PROGRESS_BUDGET = 6144;
+/**
  * Allowance for the session-expiry sign-out path (relay 4401 handling, the
  * one-time sign-in notice and the keepalive stop): measured +179 B gzip
  * over the previous allowance. Added in the fix commit like
@@ -314,6 +342,19 @@ const SHELF_INLINE_BUDGET = 3_072;
  */
 const PUSH_BUDGET = 6_144;
 /**
+ * Allowance for the notification control's first-tap activation wait and
+ * the host reply limits (src/push-wait.ts: the wait for the new push
+ * worker to activate, the 15 s reply limit and the closed-channel
+ * failures). Added in the feature commit like PUSH_BUDGET.
+ */
+const PUSH_WAIT_BUDGET = 1_536;
+/**
+ * Allowance for the restore of an existing push subscription after a reload
+ * or reconnection (PushController.restore in src/push.ts): the re-sent
+ * push_subscribe and the row's busy-then-on state.
+ */
+const PUSH_RESTORE_BUDGET = 512;
+/**
  * Allowance for the per-kind notification switches (the push_prefs and
  * push_prefs_set frames, the switches under the Notifications row, their
  * loading, failed and saving states, and the fake host's answers): measured
@@ -323,6 +364,13 @@ const PUSH_BUDGET = 6_144;
  * PUSH_BUDGET.
  */
 const PUSH_KINDS_BUDGET = 1_280;
+/**
+ * Allowance for the general "Notifications" switch that replaces the
+ * Turn on / Turn off button: its markup and the exported switchButton that
+ * the per-kind switches share. Approved by the orchestrator as a loosening,
+ * the same as the other allowance constants above; about 200 B of markup.
+ */
+const GENERAL_SWITCH_BUDGET = 256;
 /**
  * Allowance for the home status/config section (the status card, its copy
  * wiring and its styles ride the main bundle). Added in the feature commit
@@ -512,6 +560,12 @@ const HOLD_REPEAT_BUDGET = 256;
  * section and the refresh path.
  */
 const OFFLINE_FILES_BUDGET = 512;
+/**
+ * The live microphone level in the session dictation bar: the MicLevel
+ * module (one AudioContext analyser, no library) rides the main bundle beside
+ * OFFLINE_FILES_BUDGET.
+ */
+const MIC_LEVEL_BUDGET = 512;
 /** The one string only the WebGL renderer chunk ships. */
 const WEBGL_MARKER = "Webgl2 is only supported on Safari 16 and above";
 /** The one string only the PDF reader chunk ships. */
@@ -646,6 +700,7 @@ describe("the remote's bundle", () => {
       BASELINE +
         BUDGET +
         FEATURE_BUDGET +
+        AGENT_MESSAGE_BUDGET +
         METRICS_BUDGET +
         KEEPALIVE_BUDGET +
         TURN_FALLBACK_BUDGET +
@@ -663,6 +718,7 @@ describe("the remote's bundle", () => {
         GUEST_RETURN_BUDGET +
         FLOW_AXIS_BUDGET +
         SETTINGS_BUDGET +
+        INSTALL_STEPS_BUDGET +
         UNIT_GLOW_BUDGET +
         SWITCH_WIDTH_BUDGET +
         SESSION_CLOSE_BUDGET +
@@ -674,12 +730,16 @@ describe("the remote's bundle", () => {
         CHANNEL_OFFSET_BUDGET +
         TYPED_PASTE_BUDGET +
         SESSION_VISIBILITY_BUDGET +
+        GRAPH_PROGRESS_BUDGET +
         SESSION_EXPIRY_BUDGET +
         SESSION_MENU_BUDGET +
         SIGNIN_BUTTON_BUDGET +
         SHELF_INLINE_BUDGET +
         PUSH_BUDGET +
+        PUSH_WAIT_BUDGET +
+        PUSH_RESTORE_BUDGET +
         PUSH_KINDS_BUDGET +
+        GENERAL_SWITCH_BUDGET +
         HOST_STATUS_BUDGET +
         SHELF_UNION_BUDGET +
         HOME_STORY_BUDGET +
@@ -695,7 +755,9 @@ describe("the remote's bundle", () => {
         GRAPHS_SYNC_BUDGET +
         KEYBAR_BUDGET +
         HOLD_REPEAT_BUDGET +
-        OFFLINE_FILES_BUDGET,
+        OFFLINE_FILES_BUDGET +
+        MIC_LEVEL_BUDGET +
+        EARLY_INSTALL_BUDGET,
     );
     expect(guestJs, JSON.stringify(report)).toBeLessThanOrEqual(
       GUEST_BUDGET + GUEST_INVITE_BUDGET + TAIL_PIN_BUDGET + FILES_TAB_GUEST_BUDGET + GUEST_HIVE_BUDGET,

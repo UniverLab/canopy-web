@@ -3,6 +3,7 @@
 // Graphs tab and graph view speak over the session wire, and the in-memory
 // channel handler that answers their frames. Split out of fake-host.ts to
 // keep the fake entry a readable size.
+import type { NodeStateWord } from "./graphs-protocol.js";
 import type { GraphState, GraphSummary, NodeStatus } from "./protocol.js";
 import builderGraph from "../test/fixtures/builder-graph.json" with { type: "json" };
 
@@ -233,14 +234,61 @@ function loopOverlay(step: number): { current: string; nodes: Record<string, Nod
   return { current, nodes };
 }
 
-interface FakeGraphs {
+export interface FakeGraphs {
   handle: (frame: Record<string, unknown>) => boolean;
   tick: () => void;
   watchedId: () => string | null;
+  /** Hold back a reply kind (the list or a graph), or let it flow again. */
+  hold: (kind: HeldKind, on: boolean) => void;
+  /** Deliver every reply held back so far, in order. */
+  release: () => void;
 }
 
-export function createFakeGraphs(deliver: (frame: unknown) => void): FakeGraphs {
+export type HeldKind = "list" | "graph";
+
+export interface FakeGraphsOptions {
+  /** Serve the step-bar rows (`node_states`) besides the five fixtures. */
+  steps?: boolean;
+}
+
+/** Per-node states of the two step-bar rows: all four states, once each. */
+const STEPS_STATES: NodeStateWord[] = ["passed", "passed", "passed", "current", "pending", "pending"];
+const GATE_STATES: NodeStateWord[] = ["passed", "passed", "approval", "pending", "pending", "pending"];
+
+function stepsSummary(id: string, name: string, states: NodeStateWord[], nowMs: number): GraphSummary {
+  const done = states.filter((state) => state === "passed").length;
+  return {
+    id,
+    name,
+    status: "running",
+    workdir: "/home/u/steps",
+    current_spec: "Draw the lane",
+    current_node: "Lock repo",
+    done,
+    total: 3,
+    node_done: done,
+    node_total: states.length,
+    node_states: states,
+    blocked: false,
+    updated_at: nowMs,
+  };
+}
+
+export function createFakeGraphs(
+  deliver: (frame: unknown) => void,
+  options: FakeGraphsOptions = {},
+): FakeGraphs {
   const startedAt = Date.now();
+  // Replies held back by hold(): the list and graph frames wait here.
+  const holds: Record<HeldKind, boolean> = { list: false, graph: false };
+  const heldFrames: unknown[] = [];
+  const emit = (kind: HeldKind, frame: unknown): void => {
+    if (holds[kind]) {
+      heldFrames.push(frame);
+    } else {
+      deliver(frame);
+    }
+  };
   // The completed fixture settled a month ago: the mix covers an old,
   // finished run next to the live ones.
   const settledAt = startedAt - 30 * 24 * 3600 * 1000;
@@ -397,6 +445,9 @@ export function createFakeGraphs(deliver: (frame: unknown) => void): FakeGraphs 
         state: { ...failedState(nowMs), status: statuses.get("g-failed") ?? "failed" },
       };
     }
+    if (options.steps === true && (id === "g-steps" || id === "g-gate")) {
+      return { document: BUILDER_DOC, state: { ...BUILDER_STATE, updated_at: nowMs } };
+    }
     return null;
   };
 
@@ -409,16 +460,21 @@ export function createFakeGraphs(deliver: (frame: unknown) => void): FakeGraphs 
           ...row,
           status: statuses.get(row.id) ?? row.status,
         });
-        deliver({
+        const rows = [
+          live(loopSummary(startedAt, loopState())),
+          live(pausedSummary(startedAt)),
+          live(failedSummary(startedAt)),
+          live(doneSummary),
+          live(builderSummary(startedAt)),
+        ];
+        if (options.steps === true) {
+          rows.push(stepsSummary("g-steps", "step-bar-sketch", STEPS_STATES, startedAt));
+          rows.push(stepsSummary("g-gate", "gate-sketch", GATE_STATES, startedAt));
+        }
+        emit("list", {
           t: "graphs",
           req: typeof frame.req === "string" ? frame.req : null,
-          graphs: [
-            live(loopSummary(startedAt, loopState())),
-            live(pausedSummary(startedAt)),
-            live(failedSummary(startedAt)),
-            live(doneSummary),
-            live(builderSummary(startedAt)),
-          ].map(wireSummary),
+          graphs: rows.map(wireSummary),
         });
         return true;
       }
@@ -438,7 +494,7 @@ export function createFakeGraphs(deliver: (frame: unknown) => void): FakeGraphs 
         }
         watched = frame.id;
         // graphs.rs:106-116: {"t": "graph", "req", "id", "document", "state"}.
-        deliver({
+        emit("graph", {
           t: "graph",
           req: typeof frame.req === "string" ? frame.req : null,
           id: frame.id,
@@ -507,5 +563,13 @@ export function createFakeGraphs(deliver: (frame: unknown) => void): FakeGraphs 
     },
     tick,
     watchedId: () => watched,
+    hold: (kind: HeldKind, on: boolean) => {
+      holds[kind] = on;
+    },
+    release: () => {
+      for (const frame of heldFrames.splice(0)) {
+        deliver(frame);
+      }
+    },
   };
 }

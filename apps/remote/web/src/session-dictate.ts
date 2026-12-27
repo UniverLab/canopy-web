@@ -7,6 +7,7 @@
 // carries the recording timer, Cancel while busy, and the error line.
 
 import { DICTATION_MAX_SECONDS, Dictation } from "./dictation.js";
+import { MicLevel } from "./mic-level.js";
 import { newReqId } from "./protocol.js";
 
 export interface SessionDictateCallbacks {
@@ -34,6 +35,7 @@ export function termDictateHtml(): string {
   return `
         <div class="term-dictate" id="term-dictate-bar" role="status" hidden>
           <span class="term-dictate-status" id="term-dictate-status"></span>
+          <span class="term-dictate-level" id="term-dictate-level" aria-hidden="true" hidden><span class="term-dictate-level-fill"></span></span>
           <button type="button" id="term-dictate-stop" aria-label="Stop and transcribe" hidden>Stop</button>
           <button type="button" id="term-dictate-cancel" hidden>Cancel</button>
           <button type="button" id="term-dictate-copy" hidden>Copy</button>
@@ -60,6 +62,8 @@ export class SessionDictation {
   private error: string | null = null;
   private root: HTMLElement | null = null;
   private unbindBar: (() => void) | null = null;
+  // The live level meter for the stream being recorded; null when idle.
+  private level: MicLevel | null = null;
 
   constructor(callbacks: SessionDictateCallbacks) {
     this.callbacks = callbacks;
@@ -67,6 +71,7 @@ export class SessionDictation {
       onState: () => this.onDictationState(),
       onData: (mime, dataB64) => this.sendAudio(mime, dataB64),
       onError: (message) => this.fail(message),
+      onStream: (stream) => this.onStream(stream),
     });
   }
 
@@ -205,6 +210,42 @@ export class SessionDictation {
   private fail(message: string): void {
     this.error = message;
     this.paint();
+  }
+
+  // Meter the recording's own stream; null (every exit) stops and hides it.
+  private onStream(stream: MediaStream | null): void {
+    if (stream === null) {
+      this.level?.stop();
+      this.level = null;
+      this.resetLevel();
+      return;
+    }
+    this.level?.stop();
+    this.level = new MicLevel(stream, (value) => this.onLevel(value));
+  }
+
+  private onLevel(value: number): void {
+    const parts = this.levelParts();
+    if (parts === null) {
+      return;
+    }
+    parts.band.hidden = false;
+    parts.fill.style.transform = `scaleX(${value})`;
+  }
+
+  private resetLevel(): void {
+    const parts = this.levelParts();
+    if (parts === null) {
+      return;
+    }
+    parts.band.hidden = true;
+    parts.fill.style.transform = "scaleX(0)";
+  }
+
+  private levelParts(): { band: HTMLElement; fill: HTMLElement } | null {
+    const band = this.root?.querySelector<HTMLElement>("#term-dictate-level") ?? null;
+    const fill = band?.querySelector<HTMLElement>(".term-dictate-level-fill") ?? null;
+    return band && fill ? { band, fill } : null;
   }
 
   private onBarClick(ev: Event): void {

@@ -25,6 +25,11 @@ export interface NotificationTargets {
   openGraph: (graphId: string) => void;
   /** Opens a file in its session, or in the home's Files when the session is null. */
   openFile: (sessionId: string | null, fileId: string) => boolean;
+  /**
+   * Opens a message's session; a session no longer listed opens the sessions
+   * home with the "That session is gone." note instead. Always true once called.
+   */
+  openSession: (sessionId: string) => boolean;
 }
 
 /** Opens what a row is about; false when the graph or file is gone, and nothing opens then. */
@@ -34,6 +39,9 @@ export function openNotificationItem(
 ): boolean {
   if (item.kind === "file_received") {
     return item.file_id !== null && targets.openFile(item.session_id, item.file_id);
+  }
+  if (item.kind === "agent_message") {
+    return item.session_id !== null && targets.openSession(item.session_id);
   }
   if (item.graph_id === null || !targets.graphKnown(item.graph_id)) {
     return false;

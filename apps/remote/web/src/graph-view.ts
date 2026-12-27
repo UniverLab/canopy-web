@@ -30,6 +30,8 @@ export interface GraphViewArgs {
   state: GraphState | null;
   /** When the last state arrived locally (epoch ms), or null. */
   receivedAt: number | null;
+  /** The drawing is the last visit's, held until the watch's reply. */
+  updating?: boolean;
   /** The failed watch's message, shown until the drawing arrives. */
   watchError?: string | null;
   connected: boolean;
@@ -215,6 +217,13 @@ function paintStage(stage: HTMLElement, args: GraphViewArgs): void {
   viewer = figure === null ? null : mountPlateViewer(figure, PLATE_LABELS);
 }
 
+/** The current spec's name: the live state's, else the row's, "" when none. */
+function currentSpecName(args: GraphViewArgs): string {
+  const state = args.state;
+  const live = state === null ? undefined : state.specs.find((spec) => spec.id === state.current_spec_id);
+  return live?.name ?? args.summary?.current_spec ?? "";
+}
+
 function paint(main: HTMLElement, args: GraphViewArgs): void {
   const summary = args.summary;
   const title = main.querySelector<HTMLElement>(".graph-title");
@@ -228,6 +237,12 @@ function paint(main: HTMLElement, args: GraphViewArgs): void {
   if (chip) {
     const source = live ?? summary;
     chip.innerHTML = source === null ? "" : statusChip(source);
+  }
+  const spec = main.querySelector<HTMLElement>("#graph-spec");
+  if (spec) {
+    const name = currentSpecName(args);
+    spec.hidden = name === "";
+    spec.textContent = name;
   }
   const count = main.querySelector<HTMLElement>("#graph-count");
   if (count) {
@@ -245,6 +260,10 @@ function paint(main: HTMLElement, args: GraphViewArgs): void {
     const text = args.state?.blocker ?? "";
     blocker.hidden = !blocked;
     blocker.textContent = blocked && text === "" ? "blocked" : text;
+  }
+  const updating = main.querySelector<HTMLElement>("#graph-updating");
+  if (updating) {
+    updating.hidden = args.updating !== true;
   }
   const note = main.querySelector<HTMLElement>("#graph-note");
   if (note) {
@@ -307,10 +326,12 @@ function viewHtml(args: GraphViewArgs): string {
     `<span class="graph-title">${esc(args.name)}</span>` +
     `<span id="graph-chip"></span>` +
     `<span class="graph-count" id="graph-count" hidden></span>` +
+    `<span class="graph-spec" id="graph-spec" hidden></span>` +
     `<button type="button" id="graph-action" hidden></button>` +
     `</div>` +
     `<p class="graph-blocker" id="graph-blocker" hidden></p>` +
     `<p class="graph-note" id="graph-note" hidden></p>` +
+    `<p class="graph-updating" id="graph-updating" hidden>Updating…</p>` +
     `<label class="graph-error-toggle"><input type="checkbox" id="graph-error-edges"` +
     `${readErrorEdges() ? " checked" : ""}>Show error edges</label>` +
     `<div class="graph-stage" id="graph-stage"></div>` +

@@ -9,13 +9,14 @@
 // id is its decimal text and a time is unix milliseconds.
 // Pure module: no DOM, no network. Malformed frames parse to null.
 
-/** The kinds a notification may carry: the graph ones and a file sent. */
+/** The kinds a notification may carry: the graph ones, a file sent, and a message from an agent. */
 export type NotificationKind =
   | "graph_completed"
   | "graph_failed"
   | "graph_blocked"
   | "graph_approval"
-  | "file_received";
+  | "file_received"
+  | "agent_message";
 
 const NOTIFICATION_KINDS: ReadonlySet<string> = new Set<string>([
   "graph_completed",
@@ -23,6 +24,7 @@ const NOTIFICATION_KINDS: ReadonlySet<string> = new Set<string>([
   "graph_blocked",
   "graph_approval",
   "file_received",
+  "agent_message",
 ]);
 
 /** One kept notification: the host's row, with its id as text and its times in milliseconds. */

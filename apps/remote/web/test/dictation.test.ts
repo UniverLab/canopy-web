@@ -2,7 +2,7 @@
 // The E2E dictation button: catalog stt parsing, the transcribe/transcribed
 // frames, the mic visibility gate, and transcribed text landing in the
 // Prompt Builder's textarea for review without ever auto-sending to the PTY.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { Builder } from "../src/builder.js";
 import { CatalogStore, emptyCatalog } from "../src/catalog.js";
 import {
@@ -174,7 +174,7 @@ describe("dictation capture", () => {
   it("stops every track on stop and sends the audio", async () => {
     const { stops } = installAudio();
     const onData = vi.fn();
-    const dictation = new Dictation({ onState: () => {}, onData, onError: () => {} });
+    const dictation = new Dictation({ onState: () => {}, onData, onError: () => {}, onStream: () => {} });
     await dictation.start();
     expect(dictation.recording).toBe(true);
     dictation.stopAndSend();
@@ -189,7 +189,7 @@ describe("dictation capture", () => {
   it("stops every track on cancel and sends nothing", async () => {
     const { stops } = installAudio();
     const onData = vi.fn();
-    const dictation = new Dictation({ onState: () => {}, onData, onError: () => {} });
+    const dictation = new Dictation({ onState: () => {}, onData, onError: () => {}, onStream: () => {} });
     await dictation.start();
     dictation.cancel();
     await tick();
@@ -202,7 +202,7 @@ describe("dictation capture", () => {
     vi.useFakeTimers();
     installAudio();
     const onData = vi.fn();
-    const dictation = new Dictation({ onState: () => {}, onData, onError: () => {} });
+    const dictation = new Dictation({ onState: () => {}, onData, onError: () => {}, onStream: () => {} });
     await dictation.start();
     await vi.advanceTimersByTimeAsync(121_000);
     expect(onData).toHaveBeenCalledTimes(1);
@@ -213,7 +213,7 @@ describe("dictation capture", () => {
   it("dispose releases the mic and sends nothing", async () => {
     const { stops } = installAudio();
     const onData = vi.fn();
-    const dictation = new Dictation({ onState: () => {}, onData, onError: () => {} });
+    const dictation = new Dictation({ onState: () => {}, onData, onError: () => {}, onStream: () => {} });
     await dictation.start();
     dictation.dispose();
     await tick();
@@ -234,7 +234,7 @@ describe("dictation capture", () => {
       value: { getUserMedia },
     });
     const onData = vi.fn();
-    const dictation = new Dictation({ onState: () => {}, onData, onError: () => {} });
+    const dictation = new Dictation({ onState: () => {}, onData, onError: () => {}, onStream: () => {} });
     const first = dictation.start();
     // Double-tap while permission prompt is pending must not open a second stream.
     const second = dictation.start();
@@ -265,7 +265,7 @@ describe("dictation capture", () => {
       origStop.call(this);
     };
     try {
-      const dictation = new Dictation({ onState: () => {}, onData: () => {}, onError: () => {} });
+      const dictation = new Dictation({ onState: () => {}, onData: () => {}, onError: () => {}, onStream: () => {} });
       await dictation.start();
       dictation.stopAndSend();
       await tick();
@@ -273,6 +273,76 @@ describe("dictation capture", () => {
     } finally {
       FakeMediaRecorder.prototype.stop = origStop;
     }
+  });
+});
+
+/** A capture whose every event lands in one ordered log, with the stream it hands out. */
+function streamLog(): { stream: MediaStream; order: string[]; onStream: Mock<(s: MediaStream | null) => void> } {
+  installAudio();
+  const order: string[] = [];
+  const stream = {
+    getTracks: () => [{ stop: () => order.push("track.stop") }],
+  } as unknown as MediaStream;
+  Object.defineProperty(globalThis.navigator, "mediaDevices", {
+    configurable: true,
+    writable: true,
+    value: { getUserMedia: vi.fn().mockResolvedValue(stream) },
+  });
+  const onStream = vi.fn((s: MediaStream | null) => {
+    order.push(s === null ? "stream:null" : "stream:live");
+  });
+  return { stream, order, onStream };
+}
+
+describe("dictation stream events", () => {
+  afterEach(() => {
+    restoreAudio();
+    vi.useRealTimers();
+  });
+
+  it("hands the recording stream to onStream on start", async () => {
+    const { stream, onStream } = streamLog();
+    const dictation = new Dictation({ onState: () => {}, onData: () => {}, onError: () => {}, onStream });
+    await dictation.start();
+    expect(onStream).toHaveBeenCalledWith(stream);
+    dictation.dispose();
+  });
+
+  it("reports null before the tracks stop on stop", async () => {
+    const { order, onStream } = streamLog();
+    const dictation = new Dictation({ onState: () => {}, onData: () => {}, onError: () => {}, onStream });
+    await dictation.start();
+    dictation.stopAndSend();
+    await tick();
+    expect(order).toEqual(["stream:live", "stream:null", "track.stop"]);
+  });
+
+  it("reports null before the tracks stop on cancel", async () => {
+    const { order, onStream } = streamLog();
+    const dictation = new Dictation({ onState: () => {}, onData: () => {}, onError: () => {}, onStream });
+    await dictation.start();
+    dictation.cancel();
+    await tick();
+    expect(order).toEqual(["stream:live", "stream:null", "track.stop"]);
+  });
+
+  it("reports null before the tracks stop at the 120 s cap", async () => {
+    vi.useFakeTimers();
+    const { order, onStream } = streamLog();
+    const dictation = new Dictation({ onState: () => {}, onData: () => {}, onError: () => {}, onStream });
+    await dictation.start();
+    await vi.advanceTimersByTimeAsync(121_000);
+    expect(order).toEqual(["stream:live", "stream:null", "track.stop"]);
+    dictation.dispose();
+  });
+
+  it("reports null before the tracks stop on dispose", async () => {
+    const { order, onStream } = streamLog();
+    const dictation = new Dictation({ onState: () => {}, onData: () => {}, onError: () => {}, onStream });
+    await dictation.start();
+    dictation.dispose();
+    await tick();
+    expect(order).toEqual(["stream:live", "stream:null", "track.stop"]);
   });
 });
 

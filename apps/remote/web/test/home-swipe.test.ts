@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// The home's swipe between Sessions, Graphs and Files: a swipe moves to
+// The home's swipe between Files, Sessions and Graphs: a swipe moves to
 // the neighbouring tab and remembers it like a tap does, the ends do not
 // wrap, a vertical drag and a drag from a session card never switch or
 // open, and each tab keeps the page scroll it left.
@@ -141,14 +141,31 @@ describe("home swipe", () => {
     const home = homeHarness(true);
     shell = home.shell;
     const { root } = home;
+    // Sessions sits in the middle: a right swipe reveals Files, a left one Graphs.
     swipe(root, 100, 300);
-    expect(shownPane(root)).toBe("sessions");
+    expect(shownPane(root)).toBe("files");
+    swipe(root, 100, 300);
+    expect(shownPane(root)).toBe("files");
 
     swipe(root, 300, 100);
+    expect(shownPane(root)).toBe("sessions");
     swipe(root, 300, 100);
-    expect(shownPane(root)).toBe("files");
+    expect(shownPane(root)).toBe("graphs");
     swipe(root, 300, 100);
-    expect(shownPane(root)).toBe("files");
+    expect(shownPane(root)).toBe("graphs");
+  });
+
+  it("lays the tabs out Files, Sessions, Graphs, and without Files Sessions, Graphs", () => {
+    const withFiles = homeHarness(true);
+    shell = withFiles.shell;
+    const tabs = (root: HTMLElement): (string | null)[] =>
+      [...root.querySelectorAll(".tab-switch [data-tab]")].map((tab) => tab.getAttribute("data-tab"));
+    expect(tabs(withFiles.root)).toEqual(["files", "sessions", "graphs"]);
+    shell.dispose();
+
+    const withoutFiles = homeHarness(false);
+    shell = withoutFiles.shell;
+    expect(tabs(withoutFiles.root)).toEqual(["sessions", "graphs"]);
   });
 
   it("does not switch on a vertical drag", () => {

@@ -24,6 +24,7 @@ const KIND_ICON: Record<NotificationKind, RemoteIconName> = {
   graph_blocked: "pause",
   graph_approval: "circleDot",
   file_received: "paperclip",
+  agent_message: "bot",
 };
 
 export const GONE_MESSAGE = "No longer available";

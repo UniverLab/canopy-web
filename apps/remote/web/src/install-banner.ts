@@ -28,19 +28,37 @@ export const INSTALL_DISMISS_LIMIT = 2;
  */
 export class InstallPromptStore {
   private kept: InstallPrompt | null = null;
+  private readonly listeners = new Set<() => void>();
 
   set(prompt: InstallPrompt): void {
     this.kept = prompt;
+    this.notify();
   }
 
   take(): InstallPrompt | null {
     const kept = this.kept;
     this.kept = null;
+    this.notify();
     return kept;
   }
 
   clear(): void {
     this.kept = null;
+    this.notify();
+  }
+
+  /** Call `fn` whenever the kept prompt is set or cleared; returns the unsubscribe. */
+  subscribe(fn: () => void): () => void {
+    this.listeners.add(fn);
+    return () => {
+      this.listeners.delete(fn);
+    };
+  }
+
+  private notify(): void {
+    for (const fn of [...this.listeners]) {
+      fn();
+    }
   }
 
   /** True while the browser has offered installation. */

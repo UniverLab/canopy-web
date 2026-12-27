@@ -58,16 +58,22 @@ export function resetOnboarding(storage?: Storage): void {
 export type SwipeDirection = "left" | "right";
 
 /** The session's panes in swipe order, left to right. */
-const SESSION_PANE_ORDER = ["session", "graphs", "files"];
+const SESSION_PANE_ORDER = ["files", "session", "graphs"];
 
 export interface AttachSwipeOptions {
   /** The terminal's drag selection: a swipe never steals a selection. */
   hasSelection?: () => boolean;
   /**
    * The panes in swipe order, left to right, as their `data-pane` names.
-   * Defaults to the session's Session, Graphs, Files.
+   * Defaults to the session's Files, Session, Graphs.
    */
   panes?: () => string[];
+  /**
+   * A drag that returns to the pane it started on has settled: the drag
+   * visuals are cleared first. A committed swipe does not call it (the
+   * owner's pane change settles instead).
+   */
+  onReturn?: () => void;
 }
 
 interface TouchPoint {
@@ -258,6 +264,7 @@ export function attachSwipe(
       matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (reduce) {
       clearDragVisuals();
+      options?.onReturn?.();
       return;
     }
     const offset = baseFor(paneWidth());
@@ -277,6 +284,7 @@ export function attachSwipe(
         first.removeEventListener("transitionend", finish);
       }
       clearDragVisuals();
+      options?.onReturn?.();
     };
     panes[0]?.addEventListener("transitionend", finish);
     clearSettleTimer();

@@ -75,8 +75,8 @@ describe("control width prefs", () => {
     expect(readControlWidth("other")).toBeNull();
   });
 
-  it("defaults to 40 columns", () => {
-    expect(PHONE_DEFAULT_COLS).toBe(40);
+  it("defaults to 60 columns", () => {
+    expect(PHONE_DEFAULT_COLS).toBe(60);
   });
 
   it("clamps a stored width into the owned range and snaps it to the step", () => {

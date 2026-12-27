@@ -30,9 +30,14 @@ export interface GraphSummary {
   /** Nodes passed in the running spec over nodes in it; absent on old hosts. */
   node_done?: number;
   node_total?: number;
+  /** Per-node state of the running spec, in path order; absent on old hosts. */
+  node_states?: NodeStateWord[];
   blocked: boolean;
   updated_at: number;
 }
+
+/** One node's state in the running spec's path, in the host's own words. */
+export type NodeStateWord = "passed" | "current" | "approval" | "pending";
 
 /** One queue row of the spec checklist. */
 export interface GraphSpecRow {
@@ -133,6 +138,17 @@ function asNodeCount(value: unknown): number | undefined {
   return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : undefined;
 }
 
+const NODE_STATE_WORDS: readonly string[] = ["passed", "current", "approval", "pending"];
+
+// node_states is kept only when it is an array of exactly the four words;
+// anything else reads as absent, never as an error.
+function asNodeStates(value: unknown): NodeStateWord[] | undefined {
+  if (!Array.isArray(value) || !value.every((item) => typeof item === "string" && NODE_STATE_WORDS.includes(item))) {
+    return undefined;
+  }
+  return value as NodeStateWord[];
+}
+
 // One list row (graphs.rs:48-67): id, name, status, workdir, optional
 // current_spec/current_node, done/total, blocked, RFC3339 updated_at.
 export function parseGraphSummary(value: unknown): GraphSummary | null {
@@ -153,6 +169,7 @@ export function parseGraphSummary(value: unknown): GraphSummary | null {
     total: asCount(value.total),
     node_done: asNodeCount(value.node_done),
     node_total: asNodeCount(value.node_total),
+    node_states: asNodeStates(value.node_states),
     blocked: value.blocked === true,
     updated_at: parseEpochMs(value.updated_at) ?? 0,
   };

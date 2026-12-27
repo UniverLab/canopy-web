@@ -182,17 +182,38 @@ for (const viewport of [
 
 test("shell_output_still_follows_bottom", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 844 });
+  // Wait for the width fit to settle before writing: a late resize would
+  // reflow the buffer and add an empty row after the tail was followed.
+  let lastFit = "";
+  let stablePolls = 0;
+  await expect
+    .poll(async () => {
+      const key = await page.evaluate(() => {
+        const fit = document.querySelector<HTMLElement>(".term-fit");
+        const rows = window.__fake.bufferState?.()?.rows.length ?? 0;
+        return `${fit?.dataset.rowHeight ?? ""}/${fit?.dataset.scale ?? ""}/${rows}`;
+      });
+      stablePolls = key === lastFit && Number(key.split("/")[0]) > 0 ? stablePolls + 1 : 0;
+      lastFit = key;
+      return stablePolls >= 2;
+    })
+    .toBe(true);
+  // Enough lines to overflow the settled viewport, however many rows the
+  // phone's width shows: a fixed 40 could fall short of scrolling. The last
+  // line is written without its newline so it sits on the viewport's own
+  // last row when the tail is followed.
+  const shownRows = await page.evaluate(() => window.__fake.bufferState?.()?.rows.length ?? 0);
+  const count = Math.max(40, shownRows + 10);
+  const tail = `shell-${String(count).padStart(2, "0")}`;
   const lines = Array.from(
-    { length: 40 },
+    { length: count },
     (_, i) => `shell-${String(i + 1).padStart(2, "0")} · tail ${i + 1}`,
   );
-  // Forty shell lines, the last without its newline so it sits on the
-  // viewport's own last row when the tail is followed.
   await page.evaluate((rows: string[]) => {
     rows.slice(0, -1).forEach((row) => window.__fake.pushOut(`${row}\r\n`));
     window.__fake.pushOut(rows[rows.length - 1] ?? "");
   }, lines);
-  await expect.poll(() => terminalText(page)).toContain("shell-40");
+  await expect.poll(() => terminalText(page)).toContain(tail);
   // Null-safe while xterm is still behind the font gate: a throw here
   // would fail the poll instead of retrying it.
   await expect
@@ -200,7 +221,7 @@ test("shell_output_still_follows_bottom", async ({ page }, testInfo) => {
       const state = await page.evaluate(() => window.__fake.bufferState?.() ?? null);
       return state?.rows[state.rows.length - 1] ?? "";
     })
-    .toContain("shell-40");
+    .toContain(tail);
   // Normal buffer, still following: no latest button, the viewport pinned
   // to the bottom, the last line on the last row — no shell regression.
   await expect.poll(async () => (await fitDataset(page)).buffer).toBe("normal");
@@ -208,7 +229,7 @@ test("shell_output_still_follows_bottom", async ({ page }, testInfo) => {
   const state = await bufferState(page);
   expect(state.type).toBe("normal");
   expect(state.viewportY).toBe(state.baseY);
-  expect(state.rows[state.rows.length - 1]).toContain("shell-40");
+  expect(state.rows[state.rows.length - 1]).toContain(tail);
   // The width fit is unchanged: scale is pane over screen width.
   const widthFit = await page.evaluate(() => {
     const fit = document.querySelector(".term-fit") as HTMLElement;

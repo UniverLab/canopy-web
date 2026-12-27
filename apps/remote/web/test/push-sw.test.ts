@@ -94,3 +94,37 @@ describe("push worker file_received", () => {
     expect(h.openWindow).not.toHaveBeenCalled();
   });
 });
+
+describe("push worker agent_message", () => {
+  it("accepts an agent_message payload and tags it by its session", async () => {
+    const h = load();
+    push(h, { v: 1, kind: "agent_message", title: "Build bot", body: "Repo · Build bot: done", session_id: "s1" });
+    await Promise.all(h.waits);
+    expect(h.showNotification).toHaveBeenCalledTimes(1);
+    const [title, options] = h.showNotification.mock.calls[0] as unknown as [string, { tag: string; data: Record<string, unknown> }];
+    expect(title).toBe("Build bot");
+    expect(options.tag).toBe("agent_message:s1");
+    expect(options.data).toMatchObject({ kind: "agent_message", session_id: "s1" });
+  });
+
+  it("a tap on an agent_message with a session opens that session", async () => {
+    const h = load();
+    await tap(h, { kind: "agent_message", graph_id: null, session_id: "s 1&x", file_id: null });
+    expect(h.openWindow).toHaveBeenCalledWith("/?session=s%201%26x");
+  });
+
+  it("a tap on an agent_message with no session opens the Remote's root", async () => {
+    const h = load();
+    await tap(h, { kind: "agent_message", graph_id: null, session_id: null, file_id: null });
+    expect(h.openWindow).toHaveBeenCalledWith("/");
+  });
+
+  it("an open Remote on the same origin takes an agent_message tap and navigates to its session", async () => {
+    const navigate = vi.fn(async () => undefined);
+    const focus = vi.fn(async () => undefined);
+    const h = load([{ url: `${ORIGIN}/`, navigate, focus }]);
+    await tap(h, { kind: "agent_message", graph_id: null, session_id: "s7", file_id: null });
+    expect(navigate).toHaveBeenCalledWith("/?session=s7");
+    expect(focus).toHaveBeenCalled();
+  });
+});

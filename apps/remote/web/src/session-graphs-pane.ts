@@ -8,13 +8,14 @@
 
 import { icon } from "./icons-dom.js";
 import { attachSwipe, isOnboarded, setOnboarded } from "./swipe-pane.js";
+import { dispatchSwipeSettled } from "./swipe-lock.js";
 import { isTouchScreen, mountTutorial } from "./swipe-tutorial.js";
 
 /** Which half of the session view shows: the terminal, graphs or files. */
 export type SessionPane = "session" | "graphs" | "files";
 
 /** The panes in swipe order: neighbours switch left and right. */
-export const SESSION_PANES: SessionPane[] = ["session", "graphs", "files"];
+export const SESSION_PANES: SessionPane[] = ["files", "session", "graphs"];
 
 export interface SessionGraphsPaneCallbacks {
   /** The graphs pane needs its rows: ask the host for the list. */
@@ -54,6 +55,13 @@ export class SessionGraphsPane {
     return this.current;
   }
 
+  /** The panes in swipe order: Files drops out while the host has no shelf. */
+  private swipeOrder(): SessionPane[] {
+    return this.callbacks.isFilesAvailable?.() === false
+      ? SESSION_PANES.filter((pane) => pane !== "files")
+      : SESSION_PANES;
+  }
+
   /** Switch panes; a repeat, an unknown name, or Files with no shelf is a no-op. */
   setPane(pane: SessionPane): void {
     if (pane !== "session" && pane !== "graphs" && pane !== "files") {
@@ -67,6 +75,15 @@ export class SessionGraphsPane {
     }
     this.current = pane;
     this.callbacks.onPaneChange(pane);
+    this.settled();
+  }
+
+  /** The shown pane settled: tell the terminal (SWIPE_SETTLED on the panes). */
+  private settled(): void {
+    const panes = this.chrome?.querySelector<HTMLElement>(".swipe-panes");
+    if (panes) {
+      dispatchSwipeSettled(panes);
+    }
   }
 
   /**
@@ -139,22 +156,22 @@ export class SessionGraphsPane {
       `<button type="button" id="session-back" aria-label="Back to sessions">${icon("chevronLeft")}</button>` +
       `<span class="session-title"></span>` +
       `<div class="pane-tabs" role="tablist" aria-label="Session, graphs and files">` +
+      tab("files", "Files", "folder") +
       tab("session", "Session", "squareTerminal") +
       tab("graphs", "Graphs", "blocks") +
-      tab("files", "Files", "folder") +
       `</div>` +
       `<button type="button" id="session-close" aria-label="Close session">${icon("x")}</button>` +
       `</div>` +
       `<div class="swipe-panes" data-pane="${this.current}">` +
+      `<section class="swipe-pane" id="files-pane" aria-labelledby="files-pane-h"${this.current === "files" ? "" : " hidden"}>` +
+      `<h2 class="pane-h" id="files-pane-h" tabindex="-1">Files</h2>` +
+      `<div id="pane-files-list"></div></section>` +
       `<section class="swipe-pane" id="session-pane" aria-labelledby="session-pane-h"${this.current === "session" ? "" : " hidden"}>` +
       `<h2 class="pane-h" id="session-pane-h" tabindex="-1">Session</h2>` +
       `<div id="session-pane-host"></div></section>` +
       `<section class="swipe-pane" id="graphs-pane" aria-labelledby="graphs-pane-h"${this.current === "graphs" ? "" : " hidden"}>` +
       `<h2 class="pane-h" id="graphs-pane-h" tabindex="-1">Graphs</h2>` +
       `<div id="pane-graphs-list"></div></section>` +
-      `<section class="swipe-pane" id="files-pane" aria-labelledby="files-pane-h"${this.current === "files" ? "" : " hidden"}>` +
-      `<h2 class="pane-h" id="files-pane-h" tabindex="-1">Files</h2>` +
-      `<div id="pane-files-list"></div></section>` +
       `</div></main>`;
 
     this.chrome = root.querySelector<HTMLElement>("#swipe-session-view");
@@ -177,14 +194,19 @@ export class SessionGraphsPane {
       this.disposeSwipe = attachSwipe(
         panes,
         (direction) => {
-          const at = SESSION_PANES.indexOf(this.current);
-          const next = direction === "left" ? SESSION_PANES[at + 1] : SESSION_PANES[at - 1];
+          const order = this.swipeOrder();
+          const at = order.indexOf(this.current);
+          const next = direction === "left" ? order[at + 1] : order[at - 1];
           if (next !== undefined) {
             this.setPane(next);
           }
           this.dismissTutorial();
         },
-        hasSelection ? { hasSelection } : undefined,
+        {
+          hasSelection,
+          panes: () => this.swipeOrder(),
+          onReturn: () => this.settled(),
+        },
       );
     }
 

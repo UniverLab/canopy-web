@@ -8,10 +8,12 @@
 
 import { hostHasMcp, wireAiChats } from "./ai-chats-section.js";
 import { REMOTE_FOOTER } from "./footer.js";
+import { sharedInstallPromptStore } from "./install-banner.js";
 import { hostPresence } from "./host-status.js";
 import type { OnlineHost } from "./relay.js";
 import type { PushController } from "./push.js";
 import { PushSection } from "./push-section.js";
+import { InstallWatch } from "./settings-install.js";
 import { renderSettings } from "./settings-view.js";
 import type { SettingsModel } from "./settings-view.js";
 import { resetOnboarding } from "./swipe-pane.js";
@@ -66,11 +68,18 @@ export class SettingsRoute {
   private readonly push: PushController | null;
   private readonly root: HTMLElement;
   private readonly hooks: SettingsRouteHooks;
+  // The install section follows the kept prompt and the install event while shown.
+  private readonly install = new InstallWatch(sharedInstallPromptStore, () => {
+    if (this.active) {
+      this.mount();
+    }
+  });
 
   // Back (or forward) past the settings entry closes the view.
   private readonly onPop = (): void => {
     if (this.active && !isSettingsUrl()) {
       this.active = false;
+      this.install.stop();
       this.hooks.closed();
     }
   };
@@ -110,6 +119,8 @@ export class SettingsRoute {
     if (!isSettingsUrl()) {
       globalThis.history.pushState({ canopySettings: true }, "", `${location.pathname}?${SETTINGS_QUERY}`);
     }
+    // The watch starts first so the first paint reads this showing's flags.
+    this.install.start();
     // The shell tears the previous route down first, so the flag goes up after.
     this.hooks.show();
     this.active = true;
@@ -123,6 +134,7 @@ export class SettingsRoute {
     }
     this.active = false;
     this.pushSection.leave();
+    this.install.stop();
     if (isSettingsUrl()) {
       globalThis.history.replaceState(null, "", location.pathname);
     }
@@ -135,6 +147,7 @@ export class SettingsRoute {
     }
     this.active = false;
     this.pushSection.leave();
+    this.install.stop();
     if (globalThis.history.state?.canopySettings === true) {
       globalThis.history.back();
     } else {
@@ -184,11 +197,13 @@ export class SettingsRoute {
       presence: hostId === "" ? "offline" : hostPresence(hostId, this.hooks.online()),
       push: this.pushSection.model(),
       canInstall: this.hooks.canInstall(),
+      installMode: this.install.mode(this.hooks.canInstall()),
       aiChats: hostId !== "" && hostHasMcp(hostId, this.hooks.online()),
     };
   }
 
   dispose(): void {
+    this.install.stop();
     globalThis.removeEventListener("popstate", this.onPop);
   }
 }

@@ -60,6 +60,9 @@ export class PushSection {
           return;
         }
         const row = this.push.state(this.state.hostId());
+        if (row.status === "busy") {
+          return;
+        }
         void (row.status === "on" ? this.push.turnOff(this.state.hostId()) : this.push.turnOn(this.state.hostId()));
       },
     });

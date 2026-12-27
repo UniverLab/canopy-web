@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderSessions, SessionStore } from "../src/sessions.js";
-import type { SessionNotify } from "../src/sessions.js";
 import type { SessionItem } from "../src/protocol.js";
 
 const NOW = 1793100000_000;
@@ -47,46 +46,6 @@ describe("SessionStore", () => {
     store.markExited("ghost");
     expect(notify).not.toHaveBeenCalled();
   });
-
-  it("sets, reads and clears one notification per session", () => {
-    const store = new SessionStore();
-    const seen: number[] = [];
-    store.subscribe(() => seen.push(store.notifies.size));
-    expect(store.getNotify("s1")).toBeNull();
-    store.setNotify("s1", {
-      title: "Needs your approval",
-      body: "Board ready",
-      kind: "approval_needed",
-      at: NOW,
-    });
-    expect(store.getNotify("s1")).toEqual({
-      title: "Needs your approval",
-      body: "Board ready",
-      kind: "approval_needed",
-      at: NOW,
-    });
-    // The latest notification wins, like the latest frame.
-    store.setNotify("s1", { title: "Render finished", body: "done", kind: "finished", at: NOW });
-    expect(store.getNotify("s1")?.kind).toBe("finished");
-    expect(store.notifies.size).toBe(1);
-    store.clearNotify("s1");
-    expect(store.getNotify("s1")).toBeNull();
-    // Clearing what is not there notifies nobody.
-    store.clearNotify("ghost");
-    expect(seen).toEqual([1, 1, 0]);
-  });
-
-  it("drops the notification when its session is removed", () => {
-    const store = new SessionStore();
-    const seen: number[] = [];
-    store.subscribe(() => seen.push(store.notifies.size));
-    store.replace([item(), item({ id: "s2", name: "plain" })]);
-    store.setNotify("s2", { title: "Render finished", body: "done", kind: "finished", at: NOW });
-    store.remove("s2");
-    expect(store.getNotify("s2")).toBeNull();
-    expect(store.getNotify("s1")).toBeNull();
-    expect(seen).toEqual([0, 1, 0]);
-  });
 });
 
 describe("renderSessions", () => {
@@ -94,7 +53,7 @@ describe("renderSessions", () => {
     document.body.innerHTML = "";
   });
 
-  function render(items: SessionItem[], notify?: ReadonlyMap<string, SessionNotify>) {
+  function render(items: SessionItem[]) {
     const root = document.createElement("div");
     document.body.appendChild(root);
     const opened: string[] = [];
@@ -112,7 +71,6 @@ describe("renderSessions", () => {
       undefined,
       true,
       false,
-      notify,
     );
     return { root, opened, news: () => news };
   }
@@ -335,53 +293,5 @@ describe("renderSessions", () => {
     expect(root.querySelector("p.empty")?.textContent).toBe("No sessions shared with you.");
     renderSessions(root, [], NOW, callbacks, undefined, false, true);
     expect(root.querySelector("p.empty")?.textContent).toBe("Connecting to the host…");
-  });
-
-  it("shows the badge dot and the one-line entry for each kind", () => {
-    const cases = {
-      approval_needed: "Needs your approval",
-      review_ready: "Board ready",
-      finished: "Render finished",
-    } as const;
-    for (const [kind, title] of Object.entries(cases)) {
-      const notified = new Map<string, SessionNotify>([
-        ["s1", { title, body: "Board ready", kind: kind as SessionNotify["kind"], at: NOW }],
-      ]);
-      const { root } = render([item(), item({ id: "s2", name: "plain" })], notified);
-      const row = root.querySelector('[data-session="s1"]');
-      expect(row?.querySelector(".notify-dot")).not.toBeNull();
-      expect(row?.querySelector(".session-notify")?.textContent).toBe(`${title} — Board ready`);
-      const plain = root.querySelector('[data-session="s2"]');
-      expect(plain?.querySelector(".notify-dot")).toBeNull();
-      expect(plain?.querySelector(".session-notify")).toBeNull();
-    }
-  });
-
-  it("clears the badge when the session is opened", () => {
-    const store = new SessionStore();
-    store.replace([item()]);
-    store.setNotify("s1", {
-      title: "Render finished",
-      body: "done",
-      kind: "finished",
-      at: NOW,
-    });
-    const root = document.createElement("div");
-    document.body.appendChild(root);
-    renderSessions(root, store.list(), NOW, { onOpen: () => {}, onNew: () => {} }, undefined, true, false, store.notifies);
-    expect(root.querySelector(".notify-dot")).not.toBeNull();
-    // Opening the session is what clears it: the next paint has no badge.
-    store.clearNotify("s1");
-    renderSessions(root, store.list(), NOW, { onOpen: () => {}, onNew: () => {} }, undefined, true, false, store.notifies);
-    expect(root.querySelector(".notify-dot")).toBeNull();
-    expect(root.querySelector(".session-notify")).toBeNull();
-  });
-
-  it("never badges a guest row: guests pass no notify map", () => {
-    const root = document.createElement("div");
-    document.body.appendChild(root);
-    renderSessions(root, [item()], NOW, { onOpen: () => {}, onNew: () => {} }, undefined, true, true);
-    expect(root.querySelector(".notify-dot")).toBeNull();
-    expect(root.querySelector(".session-notify")).toBeNull();
   });
 });

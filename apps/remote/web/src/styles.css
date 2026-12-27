@@ -745,23 +745,6 @@ label > textarea {
   white-space: nowrap;
 }
 
-/* An owner notification on the row: the dot badge plus the one-line
- * `title — body` entry under the name. One line always, like the sub. */
-.notify-dot {
-  width: 0.65rem;
-  height: 0.65rem;
-  border-radius: 50%;
-  flex-shrink: 0;
-  background: var(--accent);
-}
-
-.session-notify {
-  font-size: 0.85rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .session-age {
   font-size: 0.8rem;
   color: var(--muted);
@@ -1187,6 +1170,36 @@ label > textarea {
 .term-dictate-status {
   flex: 1 1 auto;
   min-width: 0;
+}
+
+.term-dictate-level {
+  display: block;
+  position: relative;
+  flex: 0 0 auto;
+  width: 48px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.term-dictate-level[hidden] {
+  display: none;
+}
+
+.term-dictate-level-fill {
+  position: absolute;
+  inset: 0;
+  background: #fff;
+  transform-origin: left;
+  transform: scaleX(0);
+  transition: transform 60ms linear;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .term-dictate-level-fill {
+    transition: none;
+  }
 }
 
 .term-dictate button {
@@ -2779,6 +2792,19 @@ label > textarea {
   color: var(--muted);
 }
 
+.graph-spec {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.graph-spec[hidden] {
+  display: none;
+}
+
 .progress {
   display: block;
   width: 6.5rem;
@@ -2793,6 +2819,63 @@ label > textarea {
   display: block;
   height: 100%;
   background: var(--accent);
+}
+
+/* The step bar: one segment per step of the running spec, in place of the
+ * percent fill. Shapes carry the state, colour only backs it up. */
+.step-bar {
+  display: flex;
+  gap: 1px;
+  align-items: center;
+  height: 8px;
+  border: 0;
+  background: none;
+  overflow: visible;
+}
+
+.step-seg {
+  flex: 1 1 0;
+  min-width: 4px;
+  height: 4px;
+  border-radius: 1px;
+}
+
+.step-seg[data-state="passed"] {
+  background: var(--accent);
+}
+
+.step-seg[data-state="pending"] {
+  background: none;
+  border: 1px solid var(--tint-line);
+  box-sizing: border-box;
+}
+
+.step-seg[data-state="current"] {
+  height: 8px;
+  background: var(--accent);
+  animation: step-pulse 1.2s ease-in-out infinite alternate;
+}
+
+.step-seg[data-state="approval"] {
+  height: 8px;
+  background:
+    repeating-linear-gradient(45deg, transparent 0 2px, var(--bg-deep) 2px 4px),
+    var(--accent);
+}
+
+@keyframes step-pulse {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.5;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .step-seg[data-state="current"] {
+    animation: none;
+  }
 }
 
 /* The graph view: bar, blocker, disconnect note, the black stage with
@@ -2865,6 +2948,18 @@ label > textarea {
 }
 
 .graph-note[hidden] {
+  display: none;
+}
+
+/* The stored drawing held until the watch's reply: a quiet line, no alarm. */
+.graph-updating {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.graph-updating[hidden] {
   display: none;
 }
 

@@ -303,3 +303,82 @@ describe("the Dictate button's visibility", () => {
     expect(shown).not.toMatch(/id="term-dictate"[^>]*hidden/);
   });
 });
+
+/** The analyser's constant sample: 144 reads as a level of 0.5 (see mic-level). */
+let levelSample = 144;
+
+describe("the dictation bar's level band", () => {
+  beforeEach(() => {
+    FakeMediaRecorder.instances = [];
+    levelSample = 144;
+    vi.stubGlobal("MediaRecorder", FakeMediaRecorder);
+    vi.stubGlobal("AudioContext", class {
+      createMediaStreamSource() {
+        return { connect: () => undefined, disconnect: () => undefined };
+      }
+      createAnalyser() {
+        return {
+          fftSize: 2048,
+          getByteTimeDomainData: (buf: Uint8Array) => buf.fill(levelSample),
+        };
+      }
+      close() {
+        return Promise.resolve();
+      }
+    });
+    vi.stubGlobal("requestAnimationFrame", () => 0);
+    vi.stubGlobal("cancelAnimationFrame", () => undefined);
+    Object.defineProperty(globalThis.navigator, "mediaDevices", {
+      configurable: true,
+      writable: true,
+      value: {
+        getUserMedia: vi.fn().mockResolvedValue({
+          getTracks: () => [{ stop: vi.fn() }],
+        }),
+      },
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    Reflect.deleteProperty(globalThis.navigator, "mediaDevices");
+    document.body.innerHTML = "";
+  });
+
+  function fillTransform(root: HTMLElement): string {
+    return root.querySelector<HTMLElement>(".term-dictate-level-fill")?.style.transform ?? "";
+  }
+
+  it("is hidden before recording", () => {
+    const h = harness();
+    expect(h.root.querySelector("#term-dictate-level")?.hasAttribute("hidden")).toBe(true);
+    expect(visible(h.root, "#term-dictate-level")).toBe(false);
+  });
+
+  it("shows while recording and the fill follows the reported level", async () => {
+    const h = harness();
+    h.dictation.tap();
+    await settle(() => h.dictation.recording);
+    expect(visible(h.root, "#term-dictate-level")).toBe(true);
+    expect(fillTransform(h.root)).toBe("scaleX(0.5)");
+    h.dictation.discardRecording();
+  });
+
+  it("is hidden again with the fill at scaleX(0) after stop", async () => {
+    const h = harness();
+    await recordAndSend(h);
+    expect(visible(h.root, "#term-dictate-level")).toBe(false);
+    expect(fillTransform(h.root)).toBe("scaleX(0)");
+  });
+
+  it("is hidden again with the fill at scaleX(0) after cancel", async () => {
+    const h = harness();
+    h.dictation.tap();
+    await settle(() => h.dictation.recording);
+    expect(visible(h.root, "#term-dictate-level")).toBe(true);
+    h.root.querySelector<HTMLButtonElement>("#term-dictate-cancel")?.click();
+    await settle(() => !h.dictation.recording);
+    expect(visible(h.root, "#term-dictate-level")).toBe(false);
+    expect(fillTransform(h.root)).toBe("scaleX(0)");
+  });
+});

@@ -69,3 +69,24 @@ describe("notification frames", () => {
     expect(JSON.parse(buildNotificationsReadAll("r4"))).toEqual({ t: "notifications_read", req: "r4", all: true });
   });
 });
+
+describe("agent_message", () => {
+  it("parses an agent_message row with its session, and ignores an unknown kind", () => {
+    const row = {
+      id: 4,
+      kind: "agent_message",
+      title: "Build bot",
+      body: "Repo · Build bot: done",
+      graph_id: null,
+      session_id: "s9",
+      file_id: null,
+      created_at: "2026-12-26T06:10:44Z",
+      read_at: null,
+    };
+    expect(parseNotificationPage({ t: "notifications", req: "r1", items: [row], unread: 1, more: false })?.items).toEqual([
+      expect.objectContaining({ id: "4", kind: "agent_message", session_id: "s9", title: "Build bot" }),
+    ]);
+    const unknown = { ...row, kind: "agent_gossip" };
+    expect(parseNotificationPage({ t: "notifications", req: "r1", items: [unknown], unread: 0, more: false })?.items).toEqual([]);
+  });
+});

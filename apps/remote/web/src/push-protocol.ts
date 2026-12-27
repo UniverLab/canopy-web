@@ -6,13 +6,14 @@
 // sends `push_unsubscribe`. The host answers each with `ok{req}` or an
 // error. Without "push" in hello.features the browser sends nothing.
 
-/** The six notification kinds a push payload may carry. */
+/** The seven notification kinds a push payload may carry. */
 export type PushKind =
   | "graph_completed"
   | "graph_failed"
   | "graph_blocked"
   | "graph_approval"
   | "file_received"
+  | "agent_message"
   | "push_enabled";
 
 const PUSH_KINDS: ReadonlySet<string> = new Set([
@@ -21,6 +22,7 @@ const PUSH_KINDS: ReadonlySet<string> = new Set([
   "graph_blocked",
   "graph_approval",
   "file_received",
+  "agent_message",
   "push_enabled",
 ]);
 
@@ -116,7 +118,7 @@ export function parsePushPayload(value: unknown): PushPayload | null {
   };
 }
 
-/** The five kinds a user may switch on or off: every kind but push_enabled. */
+/** The six kinds a user may switch on or off: every kind but push_enabled. */
 export type PrefKind = Exclude<PushKind, "push_enabled">;
 
 /** The switches' order on the page, as the Notifications section lists them. */
@@ -126,11 +128,12 @@ export const PUSH_KIND_LABELS: Readonly<Record<PrefKind, string>> = {
   graph_failed: "Graph failed",
   graph_completed: "Graph finished",
   file_received: "File from an agent",
+  agent_message: "Messages from agents",
 };
 export const PREF_KINDS = Object.keys(PUSH_KIND_LABELS) as PrefKind[];
 
-/** One boolean per kind: whether that kind is pushed to this device. */
-export type PushPrefs = Record<PrefKind, boolean>;
+/** One boolean per kind the host lists: whether that kind is pushed to this device. */
+export type PushPrefs = Partial<Record<PrefKind, boolean>>;
 
 /** `push_prefs{req}`: ask the host which kinds this device receives. */
 export function buildPushPrefs(req: string): string {
@@ -148,10 +151,23 @@ export interface PushPrefsReply {
   kinds: PushPrefs | null;
 }
 
-// Every kind must answer a boolean; a partial or odd answer parses as
-// null kinds and the page treats it as a failed request.
+// Every kind but agent_message must answer a boolean; a partial or odd
+// answer parses as null kinds and the page treats it as a failed request.
+// agent_message is optional: a host whose list lacks it shows no switch for it.
+const REQUIRED_PREF_KINDS = PREF_KINDS.filter((kind) => kind !== "agent_message");
+
 function parsePrefKinds(value: unknown): PushPrefs | null {
-  return isRecord(value) && PREF_KINDS.every((kind) => typeof value[kind] === "boolean") ? (value as PushPrefs) : null;
+  if (!isRecord(value) || !REQUIRED_PREF_KINDS.every((kind) => typeof value[kind] === "boolean")) {
+    return null;
+  }
+  const kinds: PushPrefs = {};
+  for (const kind of PREF_KINDS) {
+    const on = value[kind];
+    if (typeof on === "boolean") {
+      kinds[kind] = on;
+    }
+  }
+  return kinds;
 }
 
 /** A `push_prefs` frame: null unless it is one, with a string req. */

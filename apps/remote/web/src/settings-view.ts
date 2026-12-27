@@ -16,6 +16,9 @@ import { renderPushRow } from "./push-view.js";
 import type { PushRowModel } from "./push-view.js";
 import { esc } from "./sheet.js";
 
+/** What the install section shows: nothing, the button, the steps, or the installed line. */
+export type InstallMode = "none" | "button" | "steps" | "installed";
+
 /** What the settings view paints, decided by the settings route. */
 export interface SettingsModel {
   login: string | null;
@@ -26,6 +29,8 @@ export interface SettingsModel {
   push: PushRowModel | null;
   /** True while the browser can install the app and it is not installed. */
   canInstall: boolean;
+  /** The install section's mode; defaults to the button when canInstall, else none. */
+  installMode?: InstallMode;
   /** The app version shown at the foot. */
   version?: string;
   /** True when the connected computer announced its MCP tokens: shows the AI-chats section. */
@@ -43,16 +48,20 @@ function accountLine(login: string | null): string {
   return login === null ? "Signed out" : "Signed in · sign-in lasts 30 days";
 }
 
-function installHtml(canInstall: boolean): string {
-  if (!canInstall) {
+const INSTALL_STEPS_TEXT =
+  "Open this page in your full browser from its menu, then tap Install app or Add to Home screen.";
+const INSTALLED_TEXT = "Canopy is installed. Open it from its icon on your home screen.";
+
+function installHtml(mode: InstallMode): string {
+  if (mode === "none") {
     return "";
   }
-  return (
-    `<section class="settings-section settings-install" aria-label="Install">` +
-    `<h3>Install</h3>` +
-    `<p><button type="button" id="settings-install">Install app</button></p>` +
-    `</section>`
-  );
+  const open = `<section class="settings-section settings-install" aria-label="Install"><h3>Install</h3>`;
+  if (mode === "button") {
+    return `${open}<p><button type="button" id="settings-install">Install app</button></p></section>`;
+  }
+  const text = mode === "steps" ? INSTALL_STEPS_TEXT : INSTALLED_TEXT;
+  return `${open}<p>${esc(text)}</p></section>`;
 }
 
 /** The row that shows the swipe tutorial again on the next session open. */
@@ -87,7 +96,7 @@ export function renderSettings(model: SettingsModel): string {
     `<section class="settings-section settings-account" aria-label="Account">` +
     `<p class="settings-signin">${esc(accountLine(model.login))}</p>` +
     `</section>` +
-    installHtml(model.canInstall) +
+    installHtml(model.installMode ?? (model.canInstall ? "button" : "none")) +
     `<p class="settings-version">Remote app v${esc(model.version ?? REMOTE_APP_VERSION)}</p>` +
     `</section>`
   );

@@ -350,13 +350,13 @@ describe("owned size", () => {
     controls.reassert();
     // The panel's own size, never the host's: the local terminal takes it
     // too, so it fills the panel at the fitted scale.
-    expect(sent).toEqual([{ cols: 40, rows: 19 }]);
-    expect(local).toEqual([{ cols: 40, rows: 19 }]);
+    expect(sent).toEqual([{ cols: 60, rows: 19 }]);
+    expect(local).toEqual([{ cols: 60, rows: 19 }]);
     // A remount (reconnect) may face a host at any size: send it again.
     controls.reassert();
     expect(sent).toEqual([
-      { cols: 40, rows: 19 },
-      { cols: 40, rows: 19 },
+      { cols: 60, rows: 19 },
+      { cols: 60, rows: 19 },
     ]);
   });
 
@@ -372,15 +372,15 @@ describe("owned size", () => {
     vi.advanceTimersByTime(SIZE_DEBOUNCE_MS);
     // The phone width stays; the rows follow the taller panel.
     expect(sent).toEqual([
-      { cols: 40, rows: 19 },
-      { cols: 40, rows: 30 },
+      { cols: 60, rows: 19 },
+      { cols: 60, rows: 30 },
     ]);
     expect(local).toEqual(sent);
     // A later panel change reaches the same debounce through the shell.
     view!.fits = { cols: 72, rows: 24 };
     controls.schedule();
     vi.advanceTimersByTime(SIZE_DEBOUNCE_MS);
-    expect(sent.at(-1)).toEqual({ cols: 40, rows: 24 });
+    expect(sent.at(-1)).toEqual({ cols: 60, rows: 24 });
   });
 
   it("never re-sends a size that did not change", () => {
@@ -403,7 +403,7 @@ describe("owned size", () => {
     gated.open();
     await Promise.resolve();
     await Promise.resolve();
-    expect(sent).toEqual([{ cols: 40, rows: 20 }]);
+    expect(sent).toEqual([{ cols: 60, rows: 20 }]);
   });
 
   it("retries a panel that is not measured yet", () => {
@@ -413,7 +413,7 @@ describe("owned size", () => {
     vi.advanceTimersByTime(SIZE_DEBOUNCE_MS);
     view!.fits = { cols: 60, rows: 22 };
     vi.advanceTimersByTime(SIZE_DEBOUNCE_MS);
-    expect(sent).toEqual([{ cols: 40, rows: 22 }]);
+    expect(sent).toEqual([{ cols: 60, rows: 22 }]);
   });
 
   it("asserts nothing without a terminal, until the mount re-asserts", () => {
@@ -422,7 +422,7 @@ describe("owned size", () => {
     expect(sent).toEqual([]);
     view = new StubView({ cols: 44, rows: 19 });
     controls.reassert();
-    expect(sent).toEqual([{ cols: 40, rows: 19 }]);
+    expect(sent).toEqual([{ cols: 60, rows: 19 }]);
   });
 
   it("releases on dispose after asserting, then stops watching", () => {
@@ -431,9 +431,9 @@ describe("owned size", () => {
     zoomOut().click();
     zoomOut().click();
     expect(sent).toEqual([
-      { cols: 40, rows: 19 },
-      { cols: 50, rows: 19 },
       { cols: 60, rows: 19 },
+      { cols: 70, rows: 19 },
+      { cols: 80, rows: 19 },
     ]);
     controls.dispose();
     // Leaving after asserting releases the size; nothing else goes out.
@@ -460,17 +460,17 @@ describe("owned size", () => {
     expect(released).toBe(0);
     // The next tap, key or button press takes this device's size back.
     controls.assertNow();
-    expect(sent).toEqual([{ cols: 40, rows: 19 }]);
+    expect(sent).toEqual([{ cols: 60, rows: 19 }]);
     expect(local).toEqual([
       { cols: 120, rows: 40 },
-      { cols: 40, rows: 19 },
+      { cols: 60, rows: 19 },
     ]);
   });
 
   it("ignores the echo of this device's own size", () => {
     controls.reassert();
-    controls.handleResized(40, 19);
-    expect(local).toEqual([{ cols: 40, rows: 19 }]);
+    controls.handleResized(60, 19);
+    expect(local).toEqual([{ cols: 60, rows: 19 }]);
     expect(sent).toHaveLength(1);
     // Nothing to take back: the next tap sends nothing new.
     controls.assertNow();
@@ -484,8 +484,8 @@ describe("owned size", () => {
     vi.advanceTimersByTime(SIZE_DEBOUNCE_MS);
     expect(sent).toHaveLength(2);
     // The host answers both, the older one first.
-    controls.handleResized(40, 19);
-    controls.handleResized(40, 30);
+    controls.handleResized(60, 19);
+    controls.handleResized(60, 30);
     expect(local).toHaveLength(2);
     expect(sent).toHaveLength(2);
   });
@@ -501,7 +501,7 @@ describe("owned size", () => {
     gated.open();
     await Promise.resolve();
     await Promise.resolve();
-    expect(sent).toEqual([{ cols: 40, rows: 20 }]);
+    expect(sent).toEqual([{ cols: 60, rows: 20 }]);
   });
 
   it("starts_a_remembered_mount_at_the_stored_width", () => {
@@ -532,10 +532,10 @@ describe("owned size", () => {
   });
 
   it("disables the spent button at each end of the range", () => {
-    // Fresh storage: the narrowest width, so + can do nothing more.
+    // Fresh storage: the phone default (60), both buttons have room.
     controls.reassert();
-    expect(sent).toEqual([{ cols: 40, rows: 19 }]);
-    expect(zoomIn().disabled).toBe(true);
+    expect(sent).toEqual([{ cols: 60, rows: 19 }]);
+    expect(zoomIn().disabled).toBe(false);
     expect(zoomOut().disabled).toBe(false);
     // Walk to the widest width: − is spent there instead.
     for (let i = 0; i < 10; i += 1) {
@@ -556,8 +556,8 @@ describe("owned size", () => {
     controls.reassert();
     zoomOut().click();
     zoomOut().click();
-    expect(readControlWidth("s1")).toBe(60);
-    expect(sent.at(-1)).toEqual({ cols: 60, rows: 19 });
+    expect(readControlWidth("s1")).toBe(80);
+    expect(sent.at(-1)).toEqual({ cols: 80, rows: 19 });
     controls.dispose();
     expect(released).toBe(1);
     document.body.innerHTML = "";
@@ -565,9 +565,40 @@ describe("owned size", () => {
     // Another session starts at the phone default with its own width.
     expect(readControlWidth("s2")).toBeNull();
     controls.reassert();
-    expect(sent.at(-1)).toEqual({ cols: 40, rows: 19 });
+    expect(sent.at(-1)).toEqual({ cols: 60, rows: 19 });
     // The first session kept its own width.
-    expect(readControlWidth("s1")).toBe(60);
+    expect(readControlWidth("s1")).toBe(80);
+  });
+
+  it("starts a phone with nothing remembered at 60 columns", () => {
+    expect(readControlWidth("s1")).toBeNull();
+    controls.reassert();
+    expect(sent).toEqual([{ cols: 60, rows: 19 }]);
+  });
+
+  it("keeps a remembered width over the phone default", () => {
+    controls.dispose();
+    document.body.innerHTML = "";
+    // A remembered width (on the 5-column step) wins over the phone default.
+    writeControlWidth("s1", 50);
+    mount("s1");
+    controls.reassert();
+    expect(sent).toEqual([{ cols: 50, rows: 19 }]);
+  });
+
+  it("reaches the 40-column floor from 60 in two taps and no further", () => {
+    controls.reassert();
+    // − is "smaller text" (widens the PTY); + is "bigger text" (narrows it).
+    zoomIn().click();
+    expect(sent.at(-1)).toEqual({ cols: 50, rows: 19 });
+    zoomIn().click();
+    expect(sent.at(-1)).toEqual({ cols: 40, rows: 19 });
+    expect(zoomIn().disabled).toBe(true);
+    // A third press at the floor is quiet: nothing goes out.
+    const frames = sent.length;
+    zoomIn().click();
+    expect(sent).toHaveLength(frames);
+    expect(readControlWidth("s1")).toBe(40);
   });
 
   it("keeps the same +/− ids, named for the text they show", () => {
@@ -581,34 +612,34 @@ describe("owned size", () => {
 
   it("steps the PTY width with the +/− buttons and sends resize frames", () => {
     controls.reassert();
-    // Fresh storage: the phone default (40 columns) goes out on open.
-    expect(sent).toEqual([{ cols: 40, rows: 19 }]);
+    // Fresh storage: the phone default (60 columns) goes out on open.
+    expect(sent).toEqual([{ cols: 60, rows: 19 }]);
     // − widens the PTY by a step (smaller text): a resize frame goes out
     // at once.
     zoomOut().click();
     expect(sent).toEqual([
-      { cols: 40, rows: 19 },
-      { cols: 40 + RESIZE_STEP_COLS, rows: 19 },
+      { cols: 60, rows: 19 },
+      { cols: 60 + RESIZE_STEP_COLS, rows: 19 },
     ]);
-    expect(local.at(-1)).toEqual({ cols: 50, rows: 19 });
-    expect(readControlWidth("s1")).toBe(50);
+    expect(local.at(-1)).toEqual({ cols: 70, rows: 19 });
+    expect(readControlWidth("s1")).toBe(70);
     // Rows come from rowsFor at the new width, not the old grid.
-    expect(view!.rowQueries.at(-1)).toBe(50);
-    // …and + narrows it back (bigger text).
+    expect(view!.rowQueries.at(-1)).toBe(70);
+    // …and − widens again, then + narrows it back (bigger text).
     zoomOut().click();
-    expect(sent.at(-1)).toEqual({ cols: 60, rows: 19 });
+    expect(sent.at(-1)).toEqual({ cols: 80, rows: 19 });
     zoomIn().click();
-    expect(sent.at(-1)).toEqual({ cols: 50, rows: 19 });
-    expect(readControlWidth("s1")).toBe(50);
+    expect(sent.at(-1)).toEqual({ cols: 70, rows: 19 });
+    expect(readControlWidth("s1")).toBe(70);
   });
 
   it("takes the rows from rowsFor at the stepped width", () => {
     view!.rowsForValue = 25;
     controls.reassert();
-    expect(sent).toEqual([{ cols: 40, rows: 25 }]);
+    expect(sent).toEqual([{ cols: 60, rows: 25 }]);
     zoomOut().click();
-    expect(sent.at(-1)).toEqual({ cols: 50, rows: 25 });
-    expect(view!.rowQueries).toEqual([40, 50]);
+    expect(sent.at(-1)).toEqual({ cols: 70, rows: 25 });
+    expect(view!.rowQueries).toEqual([60, 70]);
   });
 
   it("clamps the stepped width to the owned bounds and stays quiet there", () => {

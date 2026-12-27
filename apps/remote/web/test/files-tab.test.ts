@@ -108,13 +108,13 @@ function swipe(root: HTMLElement, fromX: number, toX: number): void {
 }
 
 describe("home files tab", () => {
-  it("shows Sessions, Graphs and Files with the badge on Files", () => {
+  it("shows Files, Sessions and Graphs with the badge on Files", () => {
     const { root, sessions, shelf, shell } = filesHarness();
     sessions.replace([session("s1", "build")]);
     shelf.handleHello(["shelf"]);
     shell.showSessions();
     const tabs = [...root.querySelectorAll('[role="tab"]')].map((tab) => tab.getAttribute("data-tab"));
-    expect(tabs).toEqual(["sessions", "graphs", "files"]);
+    expect(tabs).toEqual(["files", "sessions", "graphs"]);
     expect(root.querySelector('[role="tablist"]')?.getAttribute("aria-label")).toBe("Home");
     expect(root.querySelector<HTMLElement>("#home-files-badge")?.hidden).toBe(true);
 
@@ -220,7 +220,7 @@ describe("home files tab", () => {
 });
 
 describe("session files pane", () => {
-  it("orders the panes Session, Graphs, Files and swipes between neighbours", () => {
+  it("orders the panes Files, Session, Graphs and swipes between neighbours", () => {
     const { root, sessions, shelf, shell } = filesHarness();
     sessions.replace([session("s1", "build")]);
     shelf.handleHello(["shelf"]);
@@ -229,19 +229,21 @@ describe("session files pane", () => {
       const tabs = [...root.querySelectorAll('.pane-tabs [role="tab"]')].map(
         (tab) => tab.textContent?.replace(/[0-9]/g, "") ?? "",
       );
-      expect(tabs).toEqual(["Session", "Graphs", "Files"]);
+      expect(tabs).toEqual(["Files", "Session", "Graphs"]);
 
+      // Session is the middle pane: a left swipe reaches Graphs.
       swipe(root, 300, 100);
       expect(root.querySelector(".swipe-panes")?.getAttribute("data-pane")).toBe("graphs");
-      swipe(root, 300, 100);
-      expect(root.querySelector(".swipe-panes")?.getAttribute("data-pane")).toBe("files");
       // The last pane goes no further left.
       swipe(root, 300, 100);
-      expect(root.querySelector(".swipe-panes")?.getAttribute("data-pane")).toBe("files");
-      swipe(root, 100, 300);
       expect(root.querySelector(".swipe-panes")?.getAttribute("data-pane")).toBe("graphs");
       swipe(root, 100, 300);
       expect(root.querySelector(".swipe-panes")?.getAttribute("data-pane")).toBe("session");
+      swipe(root, 100, 300);
+      expect(root.querySelector(".swipe-panes")?.getAttribute("data-pane")).toBe("files");
+      // The first pane goes no further right.
+      swipe(root, 100, 300);
+      expect(root.querySelector(".swipe-panes")?.getAttribute("data-pane")).toBe("files");
     } finally {
       shell.dispose();
     }

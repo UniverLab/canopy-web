@@ -777,8 +777,6 @@ export {
   parsePushPayload,
   parsePushPrefs,
 } from "./push-protocol.js";
-export { parseNotify } from "./notify-protocol.js";
-export type { NotifyEvent, NotifyKind } from "./notify-protocol.js";
 export type { PrefKind, PushKind, PushPayload, PushPrefs, PushPrefsReply } from "./push-protocol.js";
 export type {
   GraphControlAction,
@@ -786,6 +784,7 @@ export type {
   GraphState,
   GraphSummary,
   GraphWatchReply,
+  NodeStateWord,
   NodeStatus,
   SpecStatus,
 } from "./graphs-protocol.js";

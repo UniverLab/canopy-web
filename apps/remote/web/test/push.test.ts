@@ -18,9 +18,22 @@ interface StubSubscription {
   unsubscribe: () => Promise<boolean>;
 }
 
+/** A service worker as the test sees it: its state and its own events. */
+interface FakeWorker {
+  state: string;
+  addEventListener: (type: string, listener: () => void) => void;
+  removeEventListener: (type: string, listener: () => void) => void;
+  become: (next: string) => void;
+}
+
 interface StubRegistration {
   scope: string;
   held: StubSubscription | null;
+  active: FakeWorker | null;
+  installing: FakeWorker | null;
+  waiting: FakeWorker | null;
+  addEventListener: (type: string, listener: () => void) => void;
+  removeEventListener: (type: string, listener: () => void) => void;
   pushManager: {
     getSubscription: () => Promise<StubSubscription | null>;
     subscribe: (options: unknown) => Promise<StubSubscription>;
@@ -48,6 +61,27 @@ function makeSubscription(): StubSubscription {
   };
 }
 
+/** A worker in the given state whose state change can be driven by the test. */
+function fakeWorker(state: string): FakeWorker {
+  const listeners = new Set<() => void>();
+  const worker: FakeWorker = {
+    state,
+    addEventListener: (_type, listener) => {
+      listeners.add(listener);
+    },
+    removeEventListener: (_type, listener) => {
+      listeners.delete(listener);
+    },
+    become: (next) => {
+      worker.state = next;
+      for (const listener of [...listeners]) {
+        listener();
+      }
+    },
+  };
+  return worker;
+}
+
 function stubWorker(): StubWorker {
   const regs = new Map<string, StubRegistration>();
   const worker = {
@@ -59,6 +93,11 @@ function stubWorker(): StubWorker {
         const full: StubRegistration = {
           scope,
           held: null,
+          active: fakeWorker("activated"),
+          installing: null,
+          waiting: null,
+          addEventListener: () => undefined,
+          removeEventListener: () => undefined,
           pushManager: {
             getSubscription: vi.fn(async () => full.held),
             subscribe: vi.fn(async () => {
@@ -253,6 +292,264 @@ describe("PushController turnOn", () => {
   });
 });
 
+/** A registration whose workers the test places; updatefound is driven by fireUpdatefound. */
+interface ScriptedRegistration extends StubRegistration {
+  fireUpdatefound: () => void;
+}
+
+function scriptedRegistration(workers: {
+  active?: FakeWorker;
+  installing?: FakeWorker;
+  waiting?: FakeWorker;
+}): ScriptedRegistration {
+  const updates = new Set<() => void>();
+  const sub = makeSubscription();
+  const reg: ScriptedRegistration = {
+    scope: pushScope("h1"),
+    held: null,
+    active: workers.active ?? null,
+    installing: workers.installing ?? null,
+    waiting: workers.waiting ?? null,
+    addEventListener: (_type, listener) => {
+      updates.add(listener);
+    },
+    removeEventListener: (_type, listener) => {
+      updates.delete(listener);
+    },
+    pushManager: {
+      getSubscription: vi.fn(async () => reg.held),
+      subscribe: vi.fn(async () => {
+        reg.held = sub;
+        return sub;
+      }),
+    },
+    unregister: vi.fn(async () => true),
+    fireUpdatefound: () => {
+      for (const listener of [...updates]) {
+        listener();
+      }
+    },
+  };
+  return reg;
+}
+
+/** Makes the next register call return this registration. */
+function registerReturns(reg: StubRegistration): void {
+  if (!current) {
+    throw new Error("no stub worker");
+  }
+  current.worker.register = vi.fn(async () => reg);
+}
+
+/** Lets pending timers and microtasks run. */
+const flush = () => vi.advanceTimersByTimeAsync(0);
+
+/** The key reply of the newest key request, then a flush: the register runs next. */
+async function answerKey(ctrl: PushController, sent: string[]): Promise<void> {
+  await flush();
+  const keys = ofType(sent, "push_key");
+  ctrl.handleKey({ req: keys[keys.length - 1]?.req as string, key: TEST_KEY });
+  await flush();
+}
+
+/** The newest subscribe frame's req, answered as ok. */
+function answerSubscribe(ctrl: PushController, sent: string[]): void {
+  const subs = ofType(sent, "push_subscribe");
+  ctrl.handleOk(subs[subs.length - 1]?.req as string);
+}
+
+describe("PushController first-tap activation and reply limits", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("subscribes at once when the new registration has an active worker", async () => {
+    const reg = scriptedRegistration({ active: fakeWorker("activated") });
+    registerReturns(reg);
+    const sent: string[] = [];
+    const ctrl = makeController(sent, []);
+    const done = ctrl.turnOn("h1");
+    await answerKey(ctrl, sent);
+    expect(reg.pushManager.subscribe).toHaveBeenCalledTimes(1);
+    answerSubscribe(ctrl, sent);
+    await done;
+    expect(ctrl.state("h1")).toMatchObject({ status: "on", note: null });
+  });
+
+  it("waits for an installing worker and subscribes only once it activates", async () => {
+    const worker = fakeWorker("installing");
+    const reg = scriptedRegistration({ installing: worker });
+    registerReturns(reg);
+    const sent: string[] = [];
+    const ctrl = makeController(sent, []);
+    const done = ctrl.turnOn("h1");
+    await answerKey(ctrl, sent);
+    expect(reg.pushManager.subscribe).not.toHaveBeenCalled();
+    worker.become("activated");
+    await flush();
+    expect(reg.pushManager.subscribe).toHaveBeenCalledTimes(1);
+    answerSubscribe(ctrl, sent);
+    await done;
+    expect(ctrl.state("h1")).toMatchObject({ status: "on" });
+  });
+
+  it("waits for a waiting worker that activates later", async () => {
+    const worker = fakeWorker("installed");
+    const reg = scriptedRegistration({ waiting: worker });
+    registerReturns(reg);
+    const sent: string[] = [];
+    const ctrl = makeController(sent, []);
+    const done = ctrl.turnOn("h1");
+    await answerKey(ctrl, sent);
+    expect(reg.pushManager.subscribe).not.toHaveBeenCalled();
+    worker.become("activated");
+    await flush();
+    expect(reg.pushManager.subscribe).toHaveBeenCalledTimes(1);
+    answerSubscribe(ctrl, sent);
+    await done;
+    expect(ctrl.state("h1")).toMatchObject({ status: "on" });
+  });
+
+  it("fails at once when the worker is already redundant", async () => {
+    const reg = scriptedRegistration({ installing: fakeWorker("redundant") });
+    registerReturns(reg);
+    const sent: string[] = [];
+    const ctrl = makeController(sent, []);
+    const done = ctrl.turnOn("h1");
+    await answerKey(ctrl, sent);
+    await done;
+    expect(reg.pushManager.subscribe).not.toHaveBeenCalled();
+    expect(ctrl.state("h1")).toMatchObject({
+      status: "off",
+      note: "Notifications could not start in this browser. Try again.",
+    });
+  });
+
+  it("waits for updatefound when the registration has no worker, then for activation", async () => {
+    const reg = scriptedRegistration({});
+    registerReturns(reg);
+    const sent: string[] = [];
+    const ctrl = makeController(sent, []);
+    const done = ctrl.turnOn("h1");
+    await answerKey(ctrl, sent);
+    expect(reg.pushManager.subscribe).not.toHaveBeenCalled();
+    const worker = fakeWorker("installing");
+    reg.installing = worker;
+    reg.fireUpdatefound();
+    worker.become("activated");
+    await flush();
+    expect(reg.pushManager.subscribe).toHaveBeenCalledTimes(1);
+    answerSubscribe(ctrl, sent);
+    await done;
+    expect(ctrl.state("h1")).toMatchObject({ status: "on" });
+  });
+
+  it("fails after 10 seconds when no worker activates, and sends no subscription", async () => {
+    const reg = scriptedRegistration({ installing: fakeWorker("installing") });
+    registerReturns(reg);
+    const sent: string[] = [];
+    const ctrl = makeController(sent, []);
+    const done = ctrl.turnOn("h1");
+    await answerKey(ctrl, sent);
+    await vi.advanceTimersByTimeAsync(10_000);
+    await done;
+    expect(reg.pushManager.subscribe).not.toHaveBeenCalled();
+    expect(ofType(sent, "push_subscribe")).toEqual([]);
+    expect(ctrl.state("h1")).toMatchObject({
+      status: "off",
+      note: "Notifications could not start in this browser. Try again.",
+    });
+  });
+
+  it("fails an installing worker that activates only after 11 seconds", async () => {
+    const worker = fakeWorker("installing");
+    const reg = scriptedRegistration({ installing: worker });
+    registerReturns(reg);
+    const sent: string[] = [];
+    const ctrl = makeController(sent, []);
+    const done = ctrl.turnOn("h1");
+    await answerKey(ctrl, sent);
+    await vi.advanceTimersByTimeAsync(10_000);
+    await done;
+    await vi.advanceTimersByTimeAsync(1_000);
+    worker.become("activated");
+    await flush();
+    expect(reg.pushManager.subscribe).not.toHaveBeenCalled();
+    expect(ctrl.state("h1")).toMatchObject({ status: "off" });
+  });
+
+  it("retries after an activation failure and succeeds once a worker is active", async () => {
+    const reg = scriptedRegistration({ installing: fakeWorker("installing") });
+    registerReturns(reg);
+    const sent: string[] = [];
+    const ctrl = makeController(sent, []);
+    const first = ctrl.turnOn("h1");
+    await answerKey(ctrl, sent);
+    await vi.advanceTimersByTimeAsync(10_000);
+    await first;
+    expect(ctrl.state("h1").status).toBe("off");
+    reg.active = fakeWorker("activated");
+    reg.installing = null;
+    const second = ctrl.turnOn("h1");
+    await answerKey(ctrl, sent);
+    expect(reg.pushManager.subscribe).toHaveBeenCalledTimes(1);
+    answerSubscribe(ctrl, sent);
+    await second;
+    expect(ctrl.state("h1")).toMatchObject({ status: "on", note: null });
+  });
+
+  it("fails a host reply that comes after 15 seconds, drops it, and the next attempt works", async () => {
+    const reg = scriptedRegistration({ active: fakeWorker("activated") });
+    registerReturns(reg);
+    const sent: string[] = [];
+    const ctrl = makeController(sent, []);
+    const first = ctrl.turnOn("h1");
+    await answerKey(ctrl, sent);
+    const lateReq = ofType(sent, "push_subscribe")[0]?.req as string;
+    await vi.advanceTimersByTimeAsync(15_000);
+    await first;
+    expect(ctrl.state("h1")).toMatchObject({
+      status: "off",
+      note: "The host did not answer. Try again.",
+    });
+    expect(ctrl.handleOk(lateReq)).toBe(false);
+    expect(ctrl.state("h1").status).toBe("off");
+    const second = ctrl.turnOn("h1");
+    await answerKey(ctrl, sent);
+    const subs = ofType(sent, "push_subscribe");
+    expect(subs[subs.length - 1]?.req).not.toBe(lateReq);
+    answerSubscribe(ctrl, sent);
+    await second;
+    expect(ctrl.state("h1")).toMatchObject({ status: "on", note: null });
+  });
+
+  it("fails every pending request when the channel closes, and a retry succeeds", async () => {
+    const reg = scriptedRegistration({ active: fakeWorker("activated") });
+    registerReturns(reg);
+    const sent: string[] = [];
+    const ctrl = makeController(sent, []);
+    const first = ctrl.turnOn("h1");
+    await flush();
+    const oldKey = ofType(sent, "push_key")[0]?.req as string;
+    ctrl.handleClosed();
+    await first;
+    expect(ctrl.state("h1")).toMatchObject({
+      status: "off",
+      note: "The connection closed. Try again.",
+    });
+    expect(ctrl.handleKey({ req: oldKey, key: TEST_KEY })).toBe(false);
+    const second = ctrl.turnOn("h1");
+    await answerKey(ctrl, sent);
+    answerSubscribe(ctrl, sent);
+    await second;
+    expect(ctrl.state("h1")).toMatchObject({ status: "on", note: null });
+  });
+});
+
 describe("PushController turnOff", () => {
   it("unsubscribes, tells the host and drops only its own scope", async () => {
     const sent: string[] = [];
@@ -303,6 +600,194 @@ describe("PushController turnOff", () => {
     expect(ctrl.state("h1").status).toBe("off");
     expect(ctrl.state("h2").status).toBe("on");
     expect([...(current?.regs.keys() ?? [])]).toEqual(["/push/h2/"]);
+  });
+});
+
+/** A registration of this host that already holds a subscription. */
+function seedSubscription(): ScriptedRegistration {
+  const reg = scriptedRegistration({ active: fakeWorker("activated") });
+  reg.held = makeSubscription();
+  current?.regs.set(pushScope("h1"), reg);
+  return reg;
+}
+
+describe("PushController restore", () => {
+  it("sends the held subscription again: busy, then on, one push_subscribe with its endpoint", async () => {
+    seedSubscription();
+    const sent: string[] = [];
+    const ctrl = makeController(sent, []);
+    const done = ctrl.restore("h1");
+    await vi.waitFor(() => {
+      expect(ofType(sent, "push_subscribe")).toHaveLength(1);
+    });
+    expect(ctrl.state("h1").status).toBe("busy");
+    answerSubscribe(ctrl, sent);
+    await done;
+    expect(ctrl.state("h1")).toMatchObject({ status: "on", note: null });
+    const subs = ofType(sent, "push_subscribe");
+    expect(subs).toHaveLength(1);
+    expect(subs[0]).toMatchObject({
+      endpoint: "https://push.example/endpoint",
+      p256dh: "cDI1Ng",
+      auth: "YXV0aA",
+    });
+  });
+
+  it("never asks for permission, registers a worker or subscribes", async () => {
+    const reg = seedSubscription();
+    const ask = vi.mocked(Notification.requestPermission);
+    const sent: string[] = [];
+    const ctrl = makeController(sent, []);
+    const done = ctrl.restore("h1");
+    await vi.waitFor(() => {
+      expect(ofType(sent, "push_subscribe")).toHaveLength(1);
+    });
+    answerSubscribe(ctrl, sent);
+    await done;
+    expect(ask).not.toHaveBeenCalled();
+    expect(current?.worker.register).not.toHaveBeenCalled();
+    expect(reg.pushManager.subscribe).not.toHaveBeenCalled();
+  });
+
+  it("leaves the row untouched with no frame when the permission is default or denied", async () => {
+    for (const permission of ["default", "denied"] as const) {
+      seedSubscription();
+      stubNotification(permission, permission);
+      const sent: string[] = [];
+      const ctrl = makeController(sent, []);
+      await ctrl.restore("h1");
+      expect(ctrl.state("h1")).toMatchObject({ status: "off", note: null });
+      expect(ofType(sent, "push_subscribe")).toHaveLength(0);
+    }
+  });
+
+  it("leaves the row untouched with no frame when there is no registration", async () => {
+    const sent: string[] = [];
+    const ctrl = makeController(sent, []);
+    await ctrl.restore("h1");
+    expect(ctrl.state("h1")).toMatchObject({ status: "off", note: null });
+    expect(sent).toHaveLength(0);
+  });
+
+  it("leaves the row untouched with no frame when the registration holds no subscription", async () => {
+    const reg = scriptedRegistration({ active: fakeWorker("activated") });
+    current?.regs.set(pushScope("h1"), reg);
+    const sent: string[] = [];
+    const ctrl = makeController(sent, []);
+    await ctrl.restore("h1");
+    expect(ctrl.state("h1")).toMatchObject({ status: "off", note: null });
+    expect(sent).toHaveLength(0);
+  });
+
+  it("leaves a busy row untouched and sends no second frame", async () => {
+    seedSubscription();
+    const sent: string[] = [];
+    const ctrl = makeController(sent, []);
+    const done = ctrl.restore("h1");
+    await vi.waitFor(() => {
+      expect(ofType(sent, "push_subscribe")).toHaveLength(1);
+    });
+    await ctrl.restore("h1");
+    expect(ctrl.state("h1").status).toBe("busy");
+    expect(ofType(sent, "push_subscribe")).toHaveLength(1);
+    answerSubscribe(ctrl, sent);
+    await done;
+    expect(ctrl.state("h1").status).toBe("on");
+  });
+
+  it("sends an on row's subscription again: busy, then on", async () => {
+    seedSubscription();
+    const sent: string[] = [];
+    const ctrl = makeController(sent, []);
+    const first = ctrl.restore("h1");
+    await vi.waitFor(() => {
+      expect(ofType(sent, "push_subscribe")).toHaveLength(1);
+    });
+    answerSubscribe(ctrl, sent);
+    await first;
+    expect(ctrl.state("h1").status).toBe("on");
+    sent.length = 0;
+    const again = ctrl.restore("h1");
+    await vi.waitFor(() => {
+      expect(ofType(sent, "push_subscribe")).toHaveLength(1);
+    });
+    expect(ctrl.state("h1").status).toBe("busy");
+    answerSubscribe(ctrl, sent);
+    await again;
+    expect(ctrl.state("h1")).toMatchObject({ status: "on", note: null });
+  });
+
+  it("returns an off row to off with no note when the host answers with an error", async () => {
+    seedSubscription();
+    const sent: string[] = [];
+    const ctrl = makeController(sent, []);
+    const done = ctrl.restore("h1");
+    await vi.waitFor(() => {
+      expect(ofType(sent, "push_subscribe")).toHaveLength(1);
+    });
+    const req = ofType(sent, "push_subscribe")[0]?.req as string;
+    expect(ctrl.handleError(req, "busy")).toBe(true);
+    await done;
+    expect(ctrl.state("h1")).toMatchObject({ status: "off", note: null });
+  });
+
+  it("returns an on row to its previous note when the host answers with an error", async () => {
+    const sent: string[] = [];
+    const ctrl = makeController(sent, []);
+    await turnOnThrough(ctrl, sent, "h1");
+    sent.length = 0;
+    const off = ctrl.turnOff("h1");
+    await vi.waitFor(() => {
+      expect(ofType(sent, "push_unsubscribe")).toHaveLength(1);
+    });
+    ctrl.handleError(ofType(sent, "push_unsubscribe")[0]?.req as string, "busy");
+    await off;
+    expect(ctrl.state("h1")).toMatchObject({ status: "on", note: "busy" });
+    sent.length = 0;
+    const done = ctrl.restore("h1");
+    await vi.waitFor(() => {
+      expect(ofType(sent, "push_subscribe")).toHaveLength(1);
+    });
+    ctrl.handleError(ofType(sent, "push_subscribe")[0]?.req as string, "gone");
+    await done;
+    expect(ctrl.state("h1")).toMatchObject({ status: "on", note: "busy" });
+  });
+
+  it("returns the row when the channel closes during the restore", async () => {
+    seedSubscription();
+    const sent: string[] = [];
+    const ctrl = makeController(sent, []);
+    const done = ctrl.restore("h1");
+    await vi.waitFor(() => {
+      expect(ofType(sent, "push_subscribe")).toHaveLength(1);
+    });
+    ctrl.handleClosed();
+    await done;
+    expect(ctrl.state("h1")).toMatchObject({ status: "off", note: null });
+  });
+});
+
+describe("PushController restore reply limit", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("returns the row to off with no note after 15 seconds, and drops a late reply", async () => {
+    seedSubscription();
+    const sent: string[] = [];
+    const ctrl = makeController(sent, []);
+    const done = ctrl.restore("h1");
+    await flush();
+    const req = ofType(sent, "push_subscribe")[0]?.req as string;
+    await vi.advanceTimersByTimeAsync(15_000);
+    await done;
+    expect(ctrl.state("h1")).toMatchObject({ status: "off", note: null });
+    expect(ctrl.handleOk(req)).toBe(false);
+    expect(ctrl.state("h1").status).toBe("off");
   });
 });
 
@@ -391,11 +876,11 @@ describe("renderPushRow", () => {
 
   it("paints the toggle with the real state and escapes its text", () => {
     const off = renderPushRow(model);
-    expect(off).toContain("Turn on");
+    expect(off).toContain('aria-checked="false"');
     expect(off).toContain("Off for this host");
     expect(off).toContain("demo host");
     const on = renderPushRow({ ...model, status: "on" });
-    expect(on).toContain("Turn off");
+    expect(on).toContain('aria-checked="true"');
     expect(on).toContain("On for this host");
     const busy = renderPushRow({ ...model, status: "busy" });
     expect(busy).toContain("disabled");

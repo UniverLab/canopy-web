@@ -9,6 +9,7 @@ import type { KindsModel } from "./push-kinds.js";
 import type { PushStatus } from "./push.js";
 import "./push.css";
 import { esc } from "./sheet.js";
+import { switchButton } from "./push-kinds-view.js";
 
 /**
  * A deferred install prompt the browser fired and the page kept. The
@@ -62,14 +63,11 @@ export function isInstalledApp(): boolean {
   }
 }
 
-function toggleLabel(status: PushStatus): string {
-  if (status === "on") {
-    return "Turn off";
-  }
-  if (status === "busy") {
-    return "Working…";
-  }
-  return "Turn on";
+/** The general switch: on when the host has push for this device, busy while a request is in flight. */
+function generalSwitch(status: PushStatus): string {
+  const on = status === "on";
+  const state = status === "busy" ? "Working…" : on ? "On" : "Off";
+  return switchButton({ label: "Notifications", id: "push-toggle", checked: on, disabled: status === "busy", state });
 }
 
 // The row paints the controller's exact state: a working toggle disables
@@ -91,14 +89,12 @@ export function renderPushRow(model: PushRowModel): string {
     model.iosNeedsInstall
       ? `<p class="push-note">Notifications on iPhone and iPad need Canopy on the home screen: ` +
         `open this page in Safari, tap Share, then Add to Home Screen, and open the app from there.</p>`
-      : `<p><button type="button" id="push-toggle"${
-          model.status === "busy" ? " disabled" : ""
-        }>${toggleLabel(model.status)}</button></p>`;
+      : generalSwitch(model.status);
   const note = model.note === null ? "" : `<p class="push-note" role="status">${esc(model.note)}</p>`;
   return (
     `<section class="push-row" aria-label="Notifications">` +
     `<h3>Notifications</h3>` +
-    `<p class="push-about">Covers graphs and files sent by agents.</p>` +
+    `<p class="push-about">Covers graphs, files sent by agents and messages from agents.</p>` +
     `<p class="push-state">${esc(stateText)} · ${esc(model.hostLabel)}</p>` +
     toggle +
     note +

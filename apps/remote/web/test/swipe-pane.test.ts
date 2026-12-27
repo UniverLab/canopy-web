@@ -187,6 +187,9 @@ function pointerMove(el: HTMLElement, x: number, y: number): void {
   el.dispatchEvent(event);
 }
 
+/** The swipe over the two panes `twoPanes` mounts: Session and Graphs. */
+const TWO_PANES = { panes: () => ["session", "graphs"] };
+
 /** Two panes in a row, like the session view mounts them. */
 function twoPanes(root: HTMLElement, pane: string): HTMLElement[] {
   root.setAttribute("data-pane", pane);
@@ -275,7 +278,7 @@ describe("follow-the-finger drags", () => {
   });
 
   it("moves both panes with the finger and commits on release", () => {
-    dispose = attachSwipe(root, (direction) => seen.push(direction));
+    dispose = attachSwipe(root, (direction) => seen.push(direction), TWO_PANES);
     const [session, graphs] = twoPanes(root, "session");
     touchStart(root, 200, 100);
     touchMove(root, 150, 100);
@@ -289,7 +292,7 @@ describe("follow-the-finger drags", () => {
   });
 
   it("springs back when an undecided-then-small swipe is abandoned", () => {
-    dispose = attachSwipe(root, (direction) => seen.push(direction));
+    dispose = attachSwipe(root, (direction) => seen.push(direction), TWO_PANES);
     const [session] = twoPanes(root, "session");
     touchStart(root, 200, 100);
     touchMove(root, 150, 100);
@@ -304,7 +307,9 @@ describe("follow-the-finger drags", () => {
   });
 
   it("clamps the drag to one pane width each way", () => {
-    dispose = attachSwipe(root, (direction) => seen.push(direction));
+    dispose = attachSwipe(root, (direction) => seen.push(direction), {
+      panes: () => ["session", "graphs"],
+    });
     const [, graphs] = twoPanes(root, "session");
     touchStart(root, 200, 100);
     touchMove(root, -300, 100);
@@ -316,8 +321,33 @@ describe("follow-the-finger drags", () => {
     expect(seen).toEqual([]);
   });
 
-  it("starts the graphs pane one width over and drags it back", () => {
+  it("orders the default session panes Files, Session, Graphs", () => {
+    root.setAttribute("data-pane", "session");
+    const files = document.createElement("section");
+    const session = document.createElement("section");
+    const graphs = document.createElement("section");
+    for (const pane of [files, session, graphs]) {
+      pane.className = "swipe-pane";
+    }
+    root.append(files, session, graphs);
+    Object.defineProperty(root, "clientWidth", { value: 300, configurable: true });
     dispose = attachSwipe(root, (direction) => seen.push(direction));
+    // Session sits second: its resting offset is one width back, so a
+    // left drag of 100 px lands at -400 and a right drag at -200 (every
+    // pane shares the offset). A Session-first order would give -100 and 0.
+    touchStart(root, 200, 100);
+    touchMove(root, 100, 100);
+    expect(graphs.style.transform).toBe("translate3d(-400px, 0, 0)");
+    touchEnd(root, 100, 100);
+    touchStart(root, 100, 100);
+    touchMove(root, 200, 100);
+    expect(files.style.transform).toBe("translate3d(-200px, 0, 0)");
+    touchEnd(root, 200, 100);
+    expect(seen).toEqual(["left", "right"]);
+  });
+
+  it("starts the graphs pane one width over and drags it back", () => {
+    dispose = attachSwipe(root, (direction) => seen.push(direction), TWO_PANES);
     const [session] = twoPanes(root, "graphs");
     touchStart(root, 100, 100);
     touchMove(root, 150, 100);
@@ -327,7 +357,7 @@ describe("follow-the-finger drags", () => {
   });
 
   it("follows the mouse past the lock and commits on release", () => {
-    dispose = attachSwipe(root, (direction) => seen.push(direction));
+    dispose = attachSwipe(root, (direction) => seen.push(direction), TWO_PANES);
     const [session] = twoPanes(root, "session");
     pointerDown(root, 200, 100);
     pointerMove(root, 150, 100);
@@ -337,7 +367,7 @@ describe("follow-the-finger drags", () => {
   });
 
   it("a vertical-first gesture locks out the swipe", () => {
-    dispose = attachSwipe(root, (direction) => seen.push(direction));
+    dispose = attachSwipe(root, (direction) => seen.push(direction), TWO_PANES);
     twoPanes(root, "session");
     touchStart(root, 200, 100);
     touchMove(root, 202, 130);
@@ -349,7 +379,7 @@ describe("follow-the-finger drags", () => {
   it("ignores a touch pointercancel mid-drag and still commits", () => {
     // The browser cancels the touch's pointer events when it claims the
     // scroll, but the touch sequence continues: the swipe must survive it.
-    dispose = attachSwipe(root, (direction) => seen.push(direction));
+    dispose = attachSwipe(root, (direction) => seen.push(direction), TWO_PANES);
     twoPanes(root, "session");
     touchStart(root, 200, 100);
     touchMove(root, 150, 100);
@@ -364,7 +394,7 @@ describe("follow-the-finger drags", () => {
   });
 
   it("a mouse pointercancel abandons the drag", () => {
-    dispose = attachSwipe(root, (direction) => seen.push(direction));
+    dispose = attachSwipe(root, (direction) => seen.push(direction), TWO_PANES);
     const [session] = twoPanes(root, "session");
     pointerDown(root, 200, 100);
     pointerMove(root, 150, 100);
@@ -520,7 +550,7 @@ describe("onboarded flag", () => {
 });
 
 describe("swipe over a custom pane order", () => {
-  const HOME_WITH_FILES = ["sessions", "graphs", "files"];
+  const HOME_WITH_FILES = ["files", "sessions", "graphs"];
   let root: HTMLElement;
   let seen: SwipeDirection[];
 
@@ -541,13 +571,13 @@ describe("swipe over a custom pane order", () => {
   });
 
   it("reports a left swipe from the first pane and a right swipe from the middle one", () => {
-    const dispose = attach("sessions", HOME_WITH_FILES);
+    const dispose = attach("files", HOME_WITH_FILES);
     pointerDown(root, 300, 100);
     pointerUp(root, 100, 100);
     expect(seen).toEqual(["left"]);
     dispose();
 
-    const middle = attach("graphs", HOME_WITH_FILES);
+    const middle = attach("sessions", HOME_WITH_FILES);
     pointerDown(root, 100, 100);
     pointerUp(root, 300, 100);
     expect(seen).toEqual(["left", "right"]);
@@ -555,7 +585,7 @@ describe("swipe over a custom pane order", () => {
   });
 
   it("never moves past the first pane to the right", () => {
-    const dispose = attach("sessions", HOME_WITH_FILES);
+    const dispose = attach("files", HOME_WITH_FILES);
     pointerDown(root, 100, 100);
     pointerUp(root, 300, 100);
     expect(seen).toEqual([]);
@@ -563,7 +593,7 @@ describe("swipe over a custom pane order", () => {
   });
 
   it("never moves past the last pane to the left", () => {
-    const dispose = attach("files", HOME_WITH_FILES);
+    const dispose = attach("graphs", HOME_WITH_FILES);
     pointerDown(root, 300, 100);
     pointerUp(root, 100, 100);
     expect(seen).toEqual([]);

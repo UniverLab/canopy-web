@@ -6,6 +6,7 @@
 
 import { NotificationCentre } from "./notification-centre.js";
 import { FileOpen, openNotificationItem } from "./notification-open.js";
+import { openMessageSession } from "./session-open.js";
 import { newReqId } from "./protocol.js";
 import type { GraphStore } from "./graph-store.js";
 import type { ShelfController } from "./shelf-controller.js";
@@ -14,7 +15,7 @@ const PAGE = 50;
 
 interface FakeNotification {
   id: number;
-  kind: "file_received" | "graph_completed";
+  kind: "file_received" | "graph_completed" | "agent_message";
   title: string;
   body: string;
   graph_id: string | null;
@@ -111,6 +112,7 @@ export function createFakeNotifications(deliver: (frame: unknown) => void, guest
 /** What the simulated centre opens on a tap: the same shell calls main.ts makes. */
 export interface FakeCentreShell {
   showSession: (id: string, name: string) => void;
+  showSessions: () => void;
   showHomeFiles: () => void;
   openGraph: (id: string, name?: string) => void;
   showFilesPane: () => void;
@@ -146,6 +148,13 @@ export function createFakeCentre(deps: FakeCentreDeps): NotificationCentre {
       shell.showSession(id, id);
     }
   };
+  // The same rule as main.ts: a session the host no longer lists opens the home with the note.
+  const openSessionOrGone = (id: string): boolean =>
+    openMessageSession(id, {
+      isKnown: deps.sessionKnown,
+      showSession: (sessionId) => deps.shell().showSession(sessionId, sessionId),
+      showSessions: () => deps.shell().showSessions(),
+    });
   return new NotificationCentre({
     send: deps.send,
     reqId: () => newReqId(),
@@ -154,6 +163,7 @@ export function createFakeCentre(deps: FakeCentreDeps): NotificationCentre {
         graphKnown: (graphId) => !graphs.hasListed() || graphs.list().some((graph) => graph.id === graphId),
         openGraph: (graphId) => deps.shell().openGraph(graphId, graphId),
         openFile: (sessionId, fileId) => fileOpen.open(sessionId, fileId, showSession),
+        openSession: (sessionId) => openSessionOrGone(sessionId),
       }),
   });
 }

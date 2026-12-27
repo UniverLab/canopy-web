@@ -16,6 +16,7 @@ import { createFakeDirs } from "./fake-dirs.js";
 import { createFakeCentre, createFakeNotifications } from "./fake-host-notifications.js";
 import { createFakeShelfDeleter } from "./fake-delete.js";
 import { createFakeGraphs } from "./fake-graphs.js";
+import { createFakeGraphStores, fakeGraphHooks } from "./fake-graph-wiring.js";
 import { mountFakeGuest } from "./fake-guest.js";
 import { createFakeKiller } from "./fake-kill.js";
 import { createFakeMetrics } from "./fake-metrics.js";
@@ -24,7 +25,6 @@ import { createFakeScheduler } from "./fake-schedule.js";
 import { FAKE_CATALOG } from "./fake-catalog.js";
 import { createFakeQuickPrompts } from "./fake-quick-prompts.js";
 import { createFakeUploads } from "./fake-upload.js";
-import { GraphStore } from "./graph-store.js";
 import { MetricsStore } from "./metrics-store.js";
 import { PushController } from "./push.js";
 import { createFakePush } from "./fake-push-kinds.js";
@@ -240,7 +240,9 @@ function main(): void {
       last_output_at: item.lastOutputAt === null ? null : Math.floor(item.lastOutputAt / 1000),
     }));
 
-  const fakeGraphs = createFakeGraphs(deliver);
+  const fakeGraphs = createFakeGraphs(deliver, {
+    steps: new URLSearchParams(globalThis.location.search).get("steps") === "on",
+  });
 
   const fakeMetrics = createFakeMetrics({ deliver });
 
@@ -500,7 +502,11 @@ function main(): void {
 
   // The shelf and graph stores, wired as the real entry point wires them.
   const shelf = new ShelfController({ send, sessions: store });
-  const graphs = new GraphStore({ send });
+  const { graphs, graphsSync } = createFakeGraphStores({
+    send,
+    root,
+    onScreen: () => shell.isGraphsOnScreen(),
+  });
   const metrics = new MetricsStore({ send });
   const notifications = createFakeCentre({ send, shelf, graphs, sessionKnown: (id) => store.get(id) !== null, shell: () => shell });
   // The push control, wired like production: the row repaints in place.
@@ -561,7 +567,7 @@ function main(): void {
       onQuickList: (req) => controller.sendQuickPromptsList(req),
       onQuickPrompt: (name, req) => controller.sendQuickPrompt(name, req),
       onGraphsRequest: () => {
-        graphs.requestList();
+        graphsSync.refresh();
       },
       onWatchGraph: (id) => {
         graphs.watch(id);
@@ -577,7 +583,7 @@ function main(): void {
         metrics.unwatch();
       },
     },
-    { catalog, shelf, graphs, metrics, push, notifications },
+    { catalog, shelf, graphs, graphsSync, metrics, push, notifications },
   );
   repaintHome = () => shell.repaintSessionsHome();
 
@@ -605,6 +611,7 @@ function main(): void {
     onFrame: router.handleFrame,
   });
   deliverInto = (raw: string) => frames.push(raw);
+  graphsSync.setLinked(true);
 
   // The real sign-out POST, so Playwright can stub or refuse /auth/logout
   // and watch the shell land on the sign-in screen or hold its error.
@@ -734,6 +741,7 @@ function main(): void {
     graphTick: () => {
       fakeGraphs.tick();
     },
+    ...fakeGraphHooks(fakeGraphs),
     /** Send graph_control for the watched graph, straight at the host. */
     graphControl: createFakeControl(send, () => fakeGraphs.watchedId()),
     pushMetrics: (patch?: Record<string, unknown>) => {
@@ -742,9 +750,6 @@ function main(): void {
     raiseNotification: (patch: Record<string, unknown>) => fakeNotifications.raise(patch),
     resizeFromElsewhere: (cols: number, rows: number, id = "smoke") => {
       setPtySize(id, cols, rows);
-    },
-    notify: (id, title, body, kind) => {
-      deliver({ t: "notify", id, title, body, kind, at: Date.now() });
     },
     notifyBad: (payload) => {
       deliver(payload);
@@ -770,10 +775,11 @@ declare global {
       /** The bottom-most non-blank line in the active buffer, or null. */
       bufferLastLine?: () => string | null;
       failNextPrompt: (code: string, message: string) => void;
-    notify: (id: string, title: string, body: string, kind: string) => void;
     notifyBad: (payload: unknown) => void;
       /** Advance the running graph fixture one step and push its state. */
       graphTick: () => void;
+      graphHold?: (kind: "list" | "graph", on: boolean) => void;
+      graphRelease?: () => void;
       /** Send graph_control for the watched graph, straight at the host. */
       graphControl?: (action: GraphControlAction) => void;
       /** Push one metrics frame, with the patch merged over the fixture. */

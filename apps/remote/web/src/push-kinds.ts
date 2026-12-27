@@ -90,7 +90,7 @@ export class PushKinds {
     if (this.shown === null || model.kinds === null || model.saving) {
       return;
     }
-    const prev = model.kinds[kind];
+    const prev = model.kinds[kind] === true;
     model.kinds = { ...model.kinds, [kind]: on };
     model.saving = true;
     model.note = null;

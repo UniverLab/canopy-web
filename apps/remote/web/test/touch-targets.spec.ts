@@ -142,6 +142,20 @@ for (const viewport of [
         latest.hidden = false;
       }
     });
+    // Wait for the terminal fit to report its row height and scale; until
+    // then the data attributes are missing and the measurement is NaN.
+    await expect
+      .poll(
+        () =>
+          page.evaluate(() => {
+            const fit = document.querySelector<HTMLElement>(".term-fit");
+            const row = Number(fit?.dataset.rowHeight);
+            const scale = Number(fit?.dataset.scale);
+            return Number.isFinite(row) && row > 0 && Number.isFinite(scale) && scale > 0;
+          }),
+        { timeout: 10_000, message: "terminal fit never reported its row height" },
+      )
+      .toBe(true);
     const report = await page.evaluate(() => {
       const doc = document.scrollingElement ?? document.documentElement;
       const controls = document.querySelector(".term-controls") as HTMLElement;

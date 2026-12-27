@@ -51,7 +51,7 @@ at the bottom-left only after five seconds of waiting, and at once while a
 retry is under way. With reduced motion the honeycomb stays still and the
 change is a plain fade.
 
-On the home screen the same swipe moves between Sessions, Graphs and Files
+On the home screen the same swipe moves between Files, Sessions and Graphs
 (Files only when the shelf is on), stopping at either end rather than
 wrapping. The choice is remembered like a tap, and each tab keeps the page
 scroll it left. A swipe that starts on a session, graph or file row never
@@ -61,10 +61,12 @@ A sideways swipe (at least 60 px, quick and mostly horizontal) moves
 between the session, its host's graphs list and the files page without
 reloading; the pane follows the finger past a short lock and springs
 back when the swipe is abandoned (or returns at once with reduced
-motion). The Session/Graphs/Files tabs in the shared header row offer
+motion). The Files/Session/Graphs tabs in the shared header row offer
 the same switch, and only the visible session stays attached. Returning
 to the session keeps its terminal mounted, showing the last screen at
-once until the fresh state replaces it. Touch swipes may start on the
+once until the fresh state replaces it. The terminal keeps its size for
+the whole swipe; if the screen changed size while you were on Graphs or
+Files, the terminal refits once when you come back. Touch swipes may start on the
 terminal, while mouse drags there stay text selection and swipes
 starting in a text field are ignored. Vertical scrolls, text selection,
 multi-touch gestures, pinch-zoom, and sideways pans of a wide terminal
@@ -120,8 +122,9 @@ session. Guests never see the Mic.
 into the open session. The button shows when the host transcribes browser
 audio, you are not a guest and the browser can record. One tap starts a
 recording and a bar over the terminal's bottom edge shows the elapsed time
-and Cancel; a second tap stops and sends the audio, peer to peer, to the
-host's own transcription. While it transcribes the bar says so, and Cancel
+and Cancel, with a short level band beside the time that follows the
+microphone's volume and stays flat when no sound comes in; a second tap stops
+and sends the audio, peer to peer, to the host's own transcription. While it transcribes the bar says so, and Cancel
 still works. The text is typed into the session where the recording
 started, with nothing submitted. If you have moved to another session, or
 that one has ended, the text stays in the bar with Copy and Discard and is
@@ -153,7 +156,7 @@ button re-arms.
 shows fewer columns so the text is larger, and `−` shows more columns so
 the text is smaller. Each press steps the width by 10 columns inside the
 40-to-120 range on a phone (or up to the columns that fit the panel on a
-wide screen when those exceed 120), starting at 40 by default on a phone
+wide screen when those exceed 120), starting at 60 by default on a phone
 and the fitted columns on a wide screen, while rows stay fitted to the
 panel. At either end the button that can do nothing more is disabled.
 For screen readers each button is named by what it does to the text:
@@ -270,7 +273,7 @@ and `?resume=error` refuses the request.
 
 The **Files** tab lists the host's and every session's files as one
 union, newest first by default — on the home screen beside Sessions
-and Graphs, and inside a session as the third pane. Terminal sessions
+and Graphs, and inside a session as the first pane, before Session. Terminal sessions
 contribute none of their files to the union. New arrivals badge the
 Files tab until it is shown, which clears the badge. A List/Mosaic switch above the grid
 changes the layout and the choice is remembered on the device. A **Newest first** / **Oldest first** button beside it shows the order in use and switches it; switching goes back to the top of the list without downloading anything again. The order is remembered on the device, and a file that arrives keeps the place you are reading. An **Upload** button above the grid sends files (on a phone it shares a row with the order and view buttons, with the same gap the home's tabs use) to the host — or to the open session from its Files pane — on hosts that speak `shelf_upload`. To give the open session a file that is already on the shelf, open it from the session's Files pane and tap **Attach to session** beside Download: the viewer closes, the session shows, and the file's reference is typed into the input without being submitted. Small
@@ -367,11 +370,16 @@ and says "This page could not be run.".
 
 Every wait shows the same living honeycomb. It is already moving when it first paints and keeps moving while it is on screen; a tap or a drag adds its ripple to the motion without restarting it. On the home, while the first session list has not arrived, the honeycomb fills the area below the header with "Connecting to the host…" as its line, and Sessions, Graphs and the New session button appear in one step when the first session list arrives. An offline or retrying home keeps that one honeycomb and changes only its line; offline with cached shelf files, it also shows one Files tab that opens the cached shelf. A Graphs list that is still loading fills the height below its heading down to the bottom of the screen. A shelf with no files shows the honeycomb in the file grid's place, with "No files on this shelf yet." as its line and the upload controls above it; it leaves when the first file or upload appears and returns when the last file is deleted. With reduced motion the honeycomb is a still scatter of softly lit cells, with no continuous animation. Each honeycomb is removed when its place is left, and none animates while the page is hidden.
 
-The home screen switches between three tabs — **Sessions**, **Graphs** and **Files** — and remembers the open one on the device across reloads. The Files tab shows the files page described below and carries the unseen-files count; when the host offers no files (guests never get any) the tab is hidden. Graphs lists
+The home screen switches between three tabs — **Files**, **Sessions** and **Graphs**, in that order — and remembers the open one on the device across reloads. The Files tab shows the files page described below and carries the unseen-files count; when the host offers no files (guests never get any) the tab is hidden. Graphs lists
 every graph running on the machine — name, status, `done/total` with a
-progress bar that follows the running spec through the graph's nodes,
-the current spec and the workdir. It keeps itself current while it is on
-screen and the page is visible: asked again 10 seconds after each reply,
+step bar that draws one segment per node of the running spec (passed
+nodes filled, the running node taller, a node waiting for approval
+hatched, pending nodes outlined; a spec of more than 16 nodes merges runs
+of passed or pending nodes to fit, and if that is not enough it shows one
+segment per state), the current spec and the workdir. The bar's accessible
+name gives the count and the running or waiting step. A row whose host
+sends no node states keeps the percent bar. It keeps itself current while
+it is on screen and the page is visible: asked again 10 seconds after each reply,
 and when the tab opens, the page returns or the connection comes back.
 A small dot in the heading shows the sync: pulsing while a request is in
 progress, and the warning colour after a request that got no reply in 15
@@ -379,6 +387,14 @@ seconds, until the next good reply. With reduced motion the dot changes
 colour without pulsing. The dot is not a button, and there is no reload.
 Running graphs sort first, the rest by name; a row moves as its status
 changes.
+
+The Graphs list and each graph's last drawing are also kept on the device
+in IndexedDB (`canopy-remote-graphs`), per signed-in user and host: the
+20 graphs whose watch started most recently. A reopened tab paints the
+stored list at once while the host answers, and an opened graph paints
+its stored row and drawing with "Updating…" under the header until its
+reply arrives. Sign-out and Forget drop the user's stored graphs, and
+removing a paired host drops that host's. A guest stores nothing.
 
 Tapping a row opens the graph: the same plate the catalogue draws, with
 the running node lit, the passed and failed nodes badged, and the queue
@@ -409,30 +425,53 @@ view, the running one advancing every 2 seconds.
 The signed-in header carries a gear: **Settings** opens the settings view
 at its own address, so the phone's back button closes it. The view holds the
 **Notifications** row for a host that speaks `push`, which says that it
-covers graphs and files sent by agents, the connected computer's name and
-state, how long the sign-in lasts, the app version and,
-while the app is not installed, an **Install app** button. Turning
+covers graphs, files sent by agents and messages from agents, the connected
+computer's name and state, how long the sign-in lasts, the app version and,
+while the app is not installed, an **Install app** button. The row's one
+switch is named **Notifications**: it turns notifications on and off, and
+with notifications off it is the only control in the row, with no divider and
+no kinds below it. On a phone browser
+that offers no install prompt (an embedded tab in another app, say) the
+Install section shows no button; after 5 seconds it shows the steps: open
+this page in the full browser from its menu, then tap Install app or Add to
+Home screen. A
+prompt that arrives at any moment while settings is shown replaces the steps
+with the button; a person who already installed the app sees "Canopy is
+installed. Open it from its icon on your home screen." Turning
 notifications on asks the browser's permission, fetches the host's
 key, subscribes, and hands the subscription to the host; turning it off
-unsubscribes and tells the host to forget this browser. Each host holds
-its own subscription, so one host never silences another. A tap on a
-graph notification opens the graph after sign-in and the connection; a
-notification the page cannot read appears as a generic Canopy notification.
+unsubscribes and tells the host to forget this browser. The first tap is
+enough: the browser finishes registering the notification worker before
+it subscribes. If that takes more than 10 seconds, or the host does not
+answer within 15 seconds, or the connection closes meanwhile, the row
+says so ("Notifications could not start in this browser. Try again.",
+"The host did not answer. Try again.", "The connection closed. Try
+again.") and the next tap starts again. Each host holds
+its own subscription, so one host never silences another. After a reload or
+a reconnection the row shows on again when the browser still holds the
+subscription and the permission is granted: the same subscription is sent to
+the host once more, with no prompt, and a host error or a 15-second silence
+leaves the row as it was, with no note. A tap on a graph notification opens
+the graph after sign-in and the connection; a notification the page cannot
+read appears as a generic Canopy notification.
 On an iPhone or iPad the row instead explains that notifications need
 the app on the home screen, with the steps. When the browser blocked the
 permission the row says so and how to allow it. Guests see no gear and no
 row. Signing out removes every push subscription of the browser.
 
-With notifications on, a host that announces `push_kinds` also shows five
-switches under the row, one per kind: **Needs your approval**
+With notifications on, a host that announces `push_kinds` also shows one
+switch under the row per kind its list carries: **Needs your approval**
 (`graph_approval`), **Graph blocked** (`graph_blocked`), **Graph failed**
-(`graph_failed`), **Graph finished** (`graph_completed`) and **File from an
-agent** (`file_received`). The page asks the host with `push_prefs{req}`,
-which answers `push_prefs{req, kinds}` with one boolean per kind; moving a
+(`graph_failed`), **Graph finished** (`graph_completed`), **File from an
+agent** (`file_received`) and **Messages from agents** (`agent_message`). The
+page asks the host with `push_prefs{req}`, which answers
+`push_prefs{req, kinds}` with one boolean per kind; moving a
 switch sends `push_prefs_set{req, kinds}` with that kind alone, and the
 host's full `push_prefs` answer settles it. A failed load offers a retry; a
 failed save reverts the switch and says so. Kinds turned off still appear in
-the notification list.
+the notification list. Turning notifications off hides the switches; turning
+them on again in the same page shows the same choices without asking the host,
+and a reload asks the host again.
 
 Until settings is opened once, and while notifications are off or blocked
 for the host, the gear carries a small mark. The sessions home
@@ -450,7 +489,8 @@ the settings view's install prompt, so there is only one prompt to accept,
 and it disappears without a reload once the app is installed or detected
 as installed. It
 never appears on the sign-in screen, in the guest view, or over an open
-session.
+session. A prompt the browser offers while the page is still loading is kept,
+so the entry appears as soon as the signed-in screen does.
 
 The connected host's badge in the header names its state. From 360 px the
 header's controls (settings, account, bell, host and Disconnect) share one
@@ -488,6 +528,11 @@ A file_received push (an agent sent a file) tapped on the phone opens the
 Remote on that file, also when the Remote was closed, and marks its row read.
 Each file keeps its own phone notification: notifications of different
 sessions, and of different files, do not replace each other.
+
+An agent_message row (a message an agent sent with its `notify` action) opens
+its session when tapped, in the centre or on the phone's push; a session the
+host no longer lists opens the sessions home with "That session is gone."
+instead.
 
 The frames, all additive to v1: the browser sends `notifications_list{req,
 before?}` (page one has no `before`; `before` is the id of the last item
@@ -527,7 +572,9 @@ and size match the file the shelf lists. Copies are kept apart per
 signed-in user and host; a removed file or an ended session removes its
 copies, and a sign-out (or Forget, which signs out) removes the signed-in
 user's copies on every host. A browser that refuses storage keeps working
-from the network as before.
+from the network as before. The Graphs tab's stored list and graph
+drawings (see Graphs above) follow the same rules: per user and host,
+dropped on sign-out and Forget, and never kept for a guest.
 
 ## Guests
 

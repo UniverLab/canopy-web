@@ -95,6 +95,8 @@ export interface DictationEvents {
   /** Stop won: the audio, ready to send as one transcribe frame. */
   onData: (mime: string, dataB64: string) => void;
   onError: (message: string) => void;
+  /** The recording's stream once capture starts; null on every exit, before its tracks stop. */
+  onStream(stream: MediaStream | null): void;
 }
 
 /**
@@ -195,6 +197,7 @@ export class Dictation {
       this.events.onError("Recording is not supported in this browser; use the keyboard instead.");
       return;
     }
+    this.events.onStream(stream);
     this.events.onState();
   }
 
@@ -237,6 +240,7 @@ export class Dictation {
     if (!shouldSend) {
       this.chunks = [];
     }
+    this.events.onStream(null);
     this.events.onState();
     try {
       if (recorder !== null && recorder.state !== "inactive") {
@@ -285,6 +289,7 @@ export class Dictation {
   private release(): void {
     this.clearTimer();
     this.state = false;
+    this.events.onStream(null);
     stopStream(this.stream);
     this.stream = null;
     this.recorder = null;
@@ -333,6 +338,7 @@ export class MicControl {
         this.paint();
       },
       onError: (message) => this.fail(message),
+      onStream: () => undefined,
     });
   }
 

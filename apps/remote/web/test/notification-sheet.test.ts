@@ -94,6 +94,29 @@ describe("notification sheet clicks", () => {
     t.sheet.close();
   });
 
+  it("an unread agent message tap marks it read and opens its session", () => {
+    const opened: string[] = [];
+    const t = setup(() => {
+      opened.push("session");
+      return true;
+    });
+    const message: NotificationItem = {
+      ...item("7", false),
+      kind: "agent_message",
+      title: "Build bot",
+      body: "Repo · Build bot: done",
+      graph_id: null,
+      session_id: "s1",
+    };
+    t.store.setPage({ req: "r1", items: [message], unread: 1, more: false });
+    t.sent.length = 0;
+    t.q<HTMLButtonElement>('[data-notif-id="7"]')?.click();
+    expect(t.sent).toEqual([JSON.stringify({ t: "notifications_read", req: "r2", id: 7 })]);
+    expect(opened).toEqual(["session"]);
+    expect(t.sheet.isOpen).toBe(false);
+    t.sheet.close();
+  });
+
   it("a row whose target opens closes the sheet", () => {
     const t = setup(() => true);
     t.store.setPage({ req: "r1", items: [item("1", true)], unread: 0, more: false });

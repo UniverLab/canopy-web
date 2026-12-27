@@ -26,7 +26,6 @@ import type { GraphControlAction } from "./protocol.js";
 import { newReqId } from "./protocol.js";
 import type { SessionItem } from "./protocol.js";
 import { renderSessions } from "./sessions.js";
-import type { SessionNotify } from "./sessions.js";
 import type { ShelfHandle } from "./shelf-controller.js";
 import { OfflineFiles } from "./offline-files.js";
 import { mountUploads } from "./upload-view.js";
@@ -90,8 +89,6 @@ export interface GraphRouteHooks {
   connecting?: () => boolean;
   /** The stage's hive fades out and the tabs come in (shell-owned). */
   leaveStage?: () => void;
-  /** The latest owner notification per session; without it no row badges. */
-  notifies?: () => ReadonlyMap<string, SessionNotify>;
   /** Open a session from the Sessions tab (shell-owned). */
   openSession: (id: string) => void;
   /** Open the New dialog from the Sessions tab (shell-owned). */
@@ -206,13 +203,13 @@ export class GraphRoute {
     const unseen = this.shelf?.unseenTotal() ?? 0;
     return (
       `<div class="tab-switch" role="tablist" aria-label="Home">` +
-      `<button type="button" role="tab" data-tab="sessions" aria-selected="${tab === "sessions"}">Sessions</button>` +
-      `<button type="button" role="tab" data-tab="graphs" aria-selected="${tab === "graphs"}">Graphs</button>` +
       (this.filesTabVisible()
         ? `<button type="button" role="tab" data-tab="files" id="home-files-tab" aria-selected="${tab === "files"}">Files` +
           `<span class="files-badge" id="home-files-badge"${unseen === 0 ? " hidden" : ""}>` +
           `${unseen === 0 ? "" : unseen}</span></button>`
         : "") +
+      `<button type="button" role="tab" data-tab="sessions" aria-selected="${tab === "sessions"}">Sessions</button>` +
+      `<button type="button" role="tab" data-tab="graphs" aria-selected="${tab === "graphs"}">Graphs</button>` +
       `</div>`
     );
   }
@@ -272,7 +269,7 @@ export class GraphRoute {
   /** Flip the visible section, the row's pane name and the tab selection. */
   private showHomePane(tab: HomeTab): void {
     this.root.querySelector(".swipe-panes")?.setAttribute("data-pane", tab);
-    for (const pane of ["sessions", "graphs", "files"] as const) {
+    for (const pane of ["files", "sessions", "graphs"] as const) {
       const section = this.root.querySelector<HTMLElement>(`#${HOME_PANE_IDS[pane]}`);
       if (section) {
         section.hidden = pane !== tab;
@@ -351,9 +348,9 @@ export class GraphRoute {
       `<div id="${HOME_HOST_IDS[pane]}"></div></section>`;
     return (
       `<div class="swipe-panes" data-pane="${tab}">` +
+      (this.filesTabVisible() ? section("files") : "") +
       section("sessions") +
       section("graphs") +
-      (this.filesTabVisible() ? section("files") : "") +
       `</div>`
     );
   }
@@ -394,7 +391,7 @@ export class GraphRoute {
     if (tab === "graphs") {
       renderGraphsList(slot, this.graphs?.list() ?? [], {
         onOpen: (id, name) => this.hooks.openGraph(id, name),
-      }, this.graphs?.hasListed() ?? false, this.hooks.graphsView?.() ?? IDLE_SYNC_VIEW);
+      }, (this.graphs?.hasListed() || this.graphs?.hasCachedList()) === true, this.hooks.graphsView?.() ?? IDLE_SYNC_VIEW);
       this.syncHomeFilesBadge();
       return;
     }
@@ -413,7 +410,6 @@ export class GraphRoute {
       undefined,
       this.hooks.sessionsLoaded(),
       false,
-      this.hooks.notifies?.(),
     );
   }
 
@@ -557,6 +553,9 @@ export class GraphRoute {
 
   args(): GraphViewArgs {
     const summary = this.graphs?.currentSummary() ?? null;
+    // Until the watch's reply, the held drawing is last visit's: its live
+    // node colours stay out, and the view says it is updating.
+    const confirmed = this.graphs?.isConfirmed() ?? true;
     return {
       header: this.hooks.header(),
       banner: this.hooks.banner(),
@@ -564,7 +563,8 @@ export class GraphRoute {
       name: this.displayName(),
       summary,
       doc: this.graphs?.currentDoc() ?? null,
-      state: this.graphs?.currentState() ?? null,
+      state: confirmed ? (this.graphs?.currentState() ?? null) : null,
+      updating: !confirmed,
       receivedAt: this.graphs?.lastReceivedAt() ?? null,
       watchError: this.graphs?.watchError() ?? null,
       connected: this.hooks.connectionState() === "connected",

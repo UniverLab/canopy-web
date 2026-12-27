@@ -42,6 +42,7 @@ import {
 } from "./terminal-geometry.js";
 import { Fling } from "./terminal-fling.js";
 import type { FlingSample, TermSize, TouchGestureKind } from "./terminal-geometry.js";
+import { swipeHoldsSize } from "./swipe-lock.js";
 
 // Re-exported from the split modules so the terminal keeps one import.
 export {
@@ -401,6 +402,11 @@ export class TerminalView {
   }
 
   refit(): void {
+    // Mid-swipe, or with the Session pane hidden, the size holds: the
+    // settled layout refits once (SWIPE_SETTLED), never the drag's box.
+    if (swipeHoldsSize(this.pane)) {
+      return;
+    }
     const fit = this.fit;
     const scaler = this.scaler;
     const host = this.host;
