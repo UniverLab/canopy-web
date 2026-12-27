@@ -61,9 +61,7 @@ test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 640 });
   await stubVisualViewport(page, 340);
   // A fine pointer hides the key bar by default; pin it visible through
-  // the stored preference. The Keys switch that toggles it lives inside
-  // .term-controls, which the open keyboard hides, so it cannot be used
-  // here.
+  // the stored preference.
   await page.addInitScript(() => {
     localStorage.setItem("canopy.remote.term.keybar", "1");
   });
@@ -113,4 +111,45 @@ test("restoring the visual viewport height drops data-keyboard", async ({ page }
     return main?.style.getPropertyValue("--vv-height") ?? "";
   });
   expect(height).toBe("");
+});
+
+test("the control row never hides, and only the Keys switch hides the key bar", async ({ page }, testInfo) => {
+  const controls = page.locator(".term-controls");
+  const bar = page.locator("#keybar");
+  // The first session view opens under the swipe tutorial; a tap closes it.
+  await page.locator("#swipe-tutorial").click({ position: { x: 100, y: 100 } });
+  await expect(page.locator("#swipe-tutorial")).toHaveCount(0);
+  const setHeight = (height: number): Promise<void> =>
+    page.evaluate((h) => {
+      (window as unknown as { __setVVHeight(height: number): void }).__setVVHeight(h);
+    }, height);
+  // Keyboard open with the keys shown: both rows, above the keyboard.
+  await expect(controls).toBeInViewport({ ratio: 1 });
+  await expect(bar).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: testInfo.outputPath("both.png") });
+  await setHeight(640);
+  await expect(controls).toBeVisible();
+  await expect(bar).toBeVisible();
+  // Keys hidden, then the keyboard opens: the controls must stay.
+  await page.locator("#term-keys").click();
+  await expect(bar).toBeHidden();
+  await setHeight(340);
+  await expect(page.locator("main.session-view")).toHaveAttribute("data-keyboard", "");
+  await expect(controls).toBeInViewport({ ratio: 1 });
+  const bottom = await controls.evaluate((el) => el.getBoundingClientRect().bottom);
+  expect(bottom).toBeLessThanOrEqual(340);
+  await page.screenshot({ path: testInfo.outputPath("keyboard-open.png") });
+  await page.locator("#term-keys").click();
+  await expect(bar).toBeVisible();
+  await setHeight(640);
+  await expect(controls).toBeVisible();
+  await expect(bar).toBeVisible();
+});
+
+test("a layout height that settles after the visual viewport releases the view", async ({ page }) => {
+  // The window grows or shrinks with no visual viewport event, as when
+  // fullscreen ends its transition late.
+  await page.setViewportSize({ width: 360, height: 400 });
+  await expect(page.locator("main.session-view")).not.toHaveAttribute("data-keyboard", "");
+  await expect(page.locator(".term-controls")).toBeVisible();
 });

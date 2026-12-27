@@ -435,6 +435,9 @@ export class TerminalView {
     // One scale, applied once: the host is natural-size and carries the
     // transform; the scaler is the visual box (natural × scale) that
     // clips it, so the terminal never renders at scale².
+    // xterm hangs its scrollbar from its wrapper, which fills the host: at the
+    // panel's width instead of the grid's, the bar would float over the text.
+    host.style.width = `${naturalWidth}px`;
     host.style.transform = `scale(${scale})`;
     scaler.style.width = `${naturalWidth * scale}px`;
     scaler.style.height = `${naturalHeight * scale}px`;

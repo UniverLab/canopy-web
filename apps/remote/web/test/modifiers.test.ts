@@ -66,11 +66,18 @@ describe("keyBytesWithModifiers", () => {
     expect([...keyBytesWithModifiers("left", NONE)]).toEqual([0x1b, 0x5b, 0x44]);
   });
 
-  it("leaves Esc and Enter alone under any latch", () => {
+  it("leaves Esc alone under any latch", () => {
     for (const mods of [CTRL, SHIFT, BOTH]) {
       expect([...keyBytesWithModifiers("esc", mods)]).toEqual([0x1b]);
-      expect([...keyBytesWithModifiers("enter", mods)]).toEqual([0x0d]);
     }
+  });
+
+  it("starts a new line for Enter under any latch, from the bar and the phone keyboard", () => {
+    for (const mods of [CTRL, SHIFT, BOTH]) {
+      expect([...keyBytesWithModifiers("enter", mods)]).toEqual([0x1b, 0x0d]);
+      expect([...textBytesWithModifiers("\r", mods)]).toEqual([0x1b, 0x0d]);
+    }
+    expect([...textBytesWithModifiers("\r", NONE)]).toEqual([0x0d]);
   });
 
   it("sends BS for Ctrl+Backspace and ignores Shift", () => {

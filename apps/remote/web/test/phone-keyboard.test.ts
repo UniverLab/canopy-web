@@ -43,6 +43,11 @@ describe("keyboardOpen", () => {
     expect(keyboardOpen({ height: 640 }, 640)).toBe(false);
   });
 
+  it("does not take a pinch zoom for a keyboard", () => {
+    expect(keyboardOpen({ height: 320, scale: 2 }, 640)).toBe(false);
+    expect(keyboardOpen({ height: 170, scale: 2 }, 640)).toBe(true);
+  });
+
   it("is false when visualViewport is missing", () => {
     expect(keyboardOpen(null, 640)).toBe(false);
     expect(keyboardOpen(undefined, 640)).toBe(false);

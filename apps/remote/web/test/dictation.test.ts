@@ -182,7 +182,7 @@ describe("dictation capture", () => {
     expect(stops[0]).toHaveBeenCalledTimes(1);
     expect(stops[1]).toHaveBeenCalledTimes(1);
     expect(onData).toHaveBeenCalledTimes(1);
-    expect(onData.mock.calls[0]?.[0]).toBe("audio/webm;codecs=opus");
+    expect(onData.mock.calls[0]?.[0]).toBe("audio/webm");
     expect(onData.mock.calls[0]?.[1]).not.toBe("");
   });
 
