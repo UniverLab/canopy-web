@@ -44,7 +44,7 @@
     "@types/node": "^22.10.0",
     "@vitest/mocker": "4.1.12",
     "commonmark": "0.31.2",
-    "cross-spawn": "7.1.2",
+    "cross-spawn": "8.0.0",
     "esbuild": "0.28.2",
     "eslint": "^9.18.0",
     "fake-indexeddb": "6.2.9",
