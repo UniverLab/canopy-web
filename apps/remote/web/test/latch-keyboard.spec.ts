@@ -140,3 +140,20 @@ test("an arrow keeps the terminal focused when the phone keyboard is open", asyn
   await page.locator('#keybar .key[data-key="up"]').tap();
   await expect.poll(() => xtermTextareaIsFocused(page)).toBe(true);
 });
+
+test("holding Backspace keeps deleting until the finger lifts", async ({ page }) => {
+  const box = (await page.locator('#keybar .key[data-key="backspace"]').boundingBox())!;
+  const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  const deletes = async (): Promise<number> =>
+    (await inputBytes(page)).flat().filter((byte) => byte === 0x7f).length;
+  await page.touchscreen.tap(point.x, point.y);
+  await expect.poll(deletes).toBe(1);
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
+  await expect.poll(deletes).toBeGreaterThan(6);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await page.waitForTimeout(150);
+  const after = await deletes();
+  await page.waitForTimeout(400);
+  expect(await deletes()).toBe(after);
+});
