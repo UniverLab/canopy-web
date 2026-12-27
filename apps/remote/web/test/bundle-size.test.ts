@@ -46,6 +46,13 @@ const BUDGET = 25_600;
  */
 const FEATURE_BUDGET = 1_024;
 /**
+ * Allowance for the agent message kind (the agent_message notification row,
+ * its bot icon and push switch, and opening its session, with the gone-session
+ * note): one constant, added to the main total beside FEATURE_BUDGET. The
+ * removal of the retired `notify` frame may lower the total.
+ */
+const AGENT_MESSAGE_BUDGET = 512;
+/**
  * Allowance for the host-metrics spec (metrics parser, store, strip and
  * SysInfo view with sparklines): measured +3 027 B gzip over the pre-change
  * main. Added in the feature commit like FEATURE_BUDGET: the 97-byte
@@ -654,6 +661,7 @@ describe("the remote's bundle", () => {
       BASELINE +
         BUDGET +
         FEATURE_BUDGET +
+        AGENT_MESSAGE_BUDGET +
         METRICS_BUDGET +
         KEEPALIVE_BUDGET +
         TURN_FALLBACK_BUDGET +

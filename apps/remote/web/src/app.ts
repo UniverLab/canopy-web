@@ -378,7 +378,6 @@ export function createShell(
         offlineHome.release();
         render();
       },
-      notifies: () => store.notifies,
       openSession: (id) => callbacks.onOpenSession(id),
       newSession: () => openNew(),
       render: () => render(),
@@ -556,7 +555,6 @@ export function createShell(
     showSession(id: string, name: string): void {
       closeSheets();
       graphRoute.leave();
-      store.clearNotify(id);
       sessionPane.reset();
       // A fresh showSession replaces the mounted session view (switching
       // sessions or clearing a one-shot spawn flash); pane switches never

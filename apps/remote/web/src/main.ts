@@ -33,7 +33,6 @@ import {
   buildSessionResume,
   buildSpawn,
   newReqId,
-  parseNotify,
 } from "./protocol.js";
 import { runPairing } from "./pairing.js";
 import { PushController } from "./push.js";
@@ -47,6 +46,7 @@ import type { OnlineHost } from "./relay.js";
 import { SessionController } from "./session.js";
 import { ShelfController } from "./shelf-controller.js";
 import { openSessionName, SessionStore } from "./sessions.js";
+import { openMessageSession } from "./session-open.js";
 import { clearDevice, getHost, listHosts, loadDeviceKey, saveDeviceKey, saveHost } from "./store.js";
 import type { HostRecord } from "./store.js";
 import { consumePairFragment } from "./ui.js";
@@ -107,6 +107,8 @@ async function main(): Promise<void> {
   // A file_received tap lands on /?file=<id>&session=<id> the same way.
   let pendingGraph: string | null = null;
   let pendingFile: { file: string; session: string | null } | null = null;
+  // An agent message tap lands on /?session=<id>: open that session.
+  let pendingSession: string | null = null;
   try {
     const params = new URLSearchParams(globalThis.location?.search ?? "");
     const graph = params.get("graph");
@@ -115,12 +117,15 @@ async function main(): Promise<void> {
       pendingFile = { file, session: params.get("session") || null };
       params.delete("file");
       params.delete("session");
+    } else if (params.get("session")) {
+      pendingSession = params.get("session");
+      params.delete("session");
     }
     if (graph !== null && graph !== "") {
       pendingGraph = graph;
       params.delete("graph");
     }
-    if (pendingGraph !== null || pendingFile !== null) {
+    if (pendingGraph !== null || pendingFile !== null || pendingSession !== null) {
       const query = params.toString();
       globalThis.history?.replaceState(null, "", `${globalThis.location.pathname}${query === "" ? "" : `?${query}`}`);
     }
@@ -181,6 +186,22 @@ async function main(): Promise<void> {
       shellRef?.showSession(id, id);
     }
   };
+  // A message's session opens; one the host no longer lists opens the
+  // sessions home with the "That session is gone." note.
+  const openSessionOrGone = (id: string): boolean =>
+    openMessageSession(id, {
+      isKnown: (sessionId) => store.isKnown(sessionId),
+      showSession: (sessionId) => shellRef?.showSession(sessionId, sessionId),
+      showSessions: () => shellRef?.showSessions(),
+    });
+  // A ?session= tap waits for the host's session list, then opens once.
+  store.subscribe(() => {
+    if (pendingSession !== null && store.loaded()) {
+      const id = pendingSession;
+      pendingSession = null;
+      openSessionOrGone(id);
+    }
+  });
   // A row opens what it is about; false when the graph or file is gone.
   const notifications: NotificationCentre = new NotificationCentre({
     send: (data) => manager?.send(data) ?? false,
@@ -190,6 +211,7 @@ async function main(): Promise<void> {
         graphKnown: (graphId) => !graphs.hasListed() || graphs.list().some((graph) => graph.id === graphId),
         openGraph: (graphId) => shellRef?.openGraph(graphId, graphId),
         openFile: (sessionId, fileId) => fileOpen.open(sessionId, fileId, showSession),
+        openSession: (sessionId) => openSessionOrGone(sessionId),
       }),
   });
 
@@ -512,19 +534,6 @@ async function main(): Promise<void> {
       onlineHosts = hosts;
       shell.setOnlineHosts(hosts);
       return;
-    }
-    const notify = parseNotify(frame.body);
-    if (notify !== null) {
-      try {
-        if (
-          typeof globalThis.Notification === "function" &&
-          globalThis.Notification.permission === "granted"
-        ) {
-          new globalThis.Notification(notify.title, { body: notify.body, tag: notify.id });
-        }
-      } catch {
-        // Notification display is best effort in restricted environments.
-      }
     }
   });
 

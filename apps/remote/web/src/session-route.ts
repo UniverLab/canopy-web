@@ -203,9 +203,6 @@ export class SessionRoute {
 
   /** Enter the route for one session; the shell paints after. */
   open(id: string, name: string): void {
-    // Opening clears the owner's badge: the user has seen it. The shell
-    // clears it too; both are idempotent.
-    this.store?.clearNotify(id);
     // Switching sessions detaches the old one first. The first attach
     // waits for render(): the snapshot must not arrive before the
     // terminal exists. Hidden pages wait for the show instead.

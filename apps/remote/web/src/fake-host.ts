@@ -743,9 +743,6 @@ function main(): void {
     resizeFromElsewhere: (cols: number, rows: number, id = "smoke") => {
       setPtySize(id, cols, rows);
     },
-    notify: (id, title, body, kind) => {
-      deliver({ t: "notify", id, title, body, kind, at: Date.now() });
-    },
     notifyBad: (payload) => {
       deliver(payload);
     },
@@ -770,7 +767,6 @@ declare global {
       /** The bottom-most non-blank line in the active buffer, or null. */
       bufferLastLine?: () => string | null;
       failNextPrompt: (code: string, message: string) => void;
-    notify: (id: string, title: string, body: string, kind: string) => void;
     notifyBad: (payload: unknown) => void;
       /** Advance the running graph fixture one step and push its state. */
       graphTick: () => void;

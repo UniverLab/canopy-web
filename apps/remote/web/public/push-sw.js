@@ -14,6 +14,7 @@ const KINDS = new Set([
   "graph_blocked",
   "graph_approval",
   "file_received",
+  "agent_message",
   "push_enabled",
 ]);
 
@@ -70,7 +71,7 @@ self.addEventListener("push", (event) => {
     self.registration.showNotification(title, {
       body,
       tag: payload ? `${payload.kind}:${subject}` : "canopy",
-      data: { graph_id: graphId, session_id: sessionId, file_id: fileId },
+      data: { kind: payload ? payload.kind : null, graph_id: graphId, session_id: sessionId, file_id: fileId },
     }),
   );
 });
@@ -84,11 +85,14 @@ self.addEventListener("notificationclick", (event) => {
   const data = event.notification.data ?? {};
   const sessionId = typeof data.session_id === "string" ? data.session_id : null;
   const fileId = typeof data.file_id === "string" ? data.file_id : null;
-  // A file_received tap lands on that file in its session's Files.
+  // A file_received tap lands on that file in its session's Files; an
+  // agent message lands on its session.
   let target = graphId ? `/?graph=${encodeURIComponent(graphId)}` : "/";
   if (fileId !== null) {
     const session = sessionId === null ? "" : `&session=${encodeURIComponent(sessionId)}`;
     target = `/?file=${encodeURIComponent(fileId)}${session}`;
+  } else if (data.kind === "agent_message" && sessionId !== null) {
+    target = `/?session=${encodeURIComponent(sessionId)}`;
   }
   event.waitUntil(
     (async () => {

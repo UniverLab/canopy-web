@@ -98,7 +98,7 @@ export function renderPushRow(model: PushRowModel): string {
   return (
     `<section class="push-row" aria-label="Notifications">` +
     `<h3>Notifications</h3>` +
-    `<p class="push-about">Covers graphs and files sent by agents.</p>` +
+    `<p class="push-about">Covers graphs, files sent by agents and messages from agents.</p>` +
     `<p class="push-state">${esc(stateText)} · ${esc(model.hostLabel)}</p>` +
     toggle +
     note +

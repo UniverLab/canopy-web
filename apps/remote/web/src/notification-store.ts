@@ -70,7 +70,7 @@ export class NotificationStore {
       const at = this.items.findIndex(
         (item) =>
           item.created_at < push.item.created_at ||
-          (item.created_at === push.item.created_at && item.id < push.item.id),
+          (item.created_at === push.item.created_at && Number(item.id) < Number(push.item.id)),
       );
       if (at === -1) {
         this.items.push(push.item);

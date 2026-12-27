@@ -411,7 +411,8 @@ view, the running one advancing every 2 seconds.
 The signed-in header carries a gear: **Settings** opens the settings view
 at its own address, so the phone's back button closes it. The view holds the
 **Notifications** row for a host that speaks `push`, which says that it
-covers graphs and files sent by agents, the connected computer's name and
+covers graphs, files sent by agents and messages from agents, the connected
+computer's name and
 state, how long the sign-in lasts, the app version and,
 while the app is not installed, an **Install app** button. Turning
 notifications on asks the browser's permission, fetches the host's
@@ -435,11 +436,12 @@ the app on the home screen, with the steps. When the browser blocked the
 permission the row says so and how to allow it. Guests see no gear and no
 row. Signing out removes every push subscription of the browser.
 
-With notifications on, a host that announces `push_kinds` also shows five
-switches under the row, one per kind: **Needs your approval**
+With notifications on, a host that announces `push_kinds` also shows one
+switch under the row per kind its list carries: **Needs your approval**
 (`graph_approval`), **Graph blocked** (`graph_blocked`), **Graph failed**
-(`graph_failed`), **Graph finished** (`graph_completed`) and **File from an
-agent** (`file_received`). The page asks the host with `push_prefs{req}`,
+(`graph_failed`), **Graph finished** (`graph_completed`), **File from an
+agent** (`file_received`) and **Messages from agents** (`agent_message`). The
+page asks the host with `push_prefs{req}`,
 which answers `push_prefs{req, kinds}` with one boolean per kind; moving a
 switch sends `push_prefs_set{req, kinds}` with that kind alone, and the
 host's full `push_prefs` answer settles it. A failed load offers a retry; a
@@ -500,6 +502,11 @@ A file_received push (an agent sent a file) tapped on the phone opens the
 Remote on that file, also when the Remote was closed, and marks its row read.
 Each file keeps its own phone notification: notifications of different
 sessions, and of different files, do not replace each other.
+
+An agent_message row (a message an agent sent with its `notify` action) opens
+its session when tapped, in the centre or on the phone's push; a session the
+host no longer lists opens the sessions home with "That session is gone."
+instead.
 
 The frames, all additive to v1: the browser sends `notifications_list{req,
 before?}` (page one has no `before`; `before` is the id of the last item

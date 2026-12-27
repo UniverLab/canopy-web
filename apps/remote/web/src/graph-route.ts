@@ -26,7 +26,6 @@ import type { GraphControlAction } from "./protocol.js";
 import { newReqId } from "./protocol.js";
 import type { SessionItem } from "./protocol.js";
 import { renderSessions } from "./sessions.js";
-import type { SessionNotify } from "./sessions.js";
 import type { ShelfHandle } from "./shelf-controller.js";
 import { OfflineFiles } from "./offline-files.js";
 import { mountUploads } from "./upload-view.js";
@@ -90,8 +89,6 @@ export interface GraphRouteHooks {
   connecting?: () => boolean;
   /** The stage's hive fades out and the tabs come in (shell-owned). */
   leaveStage?: () => void;
-  /** The latest owner notification per session; without it no row badges. */
-  notifies?: () => ReadonlyMap<string, SessionNotify>;
   /** Open a session from the Sessions tab (shell-owned). */
   openSession: (id: string) => void;
   /** Open the New dialog from the Sessions tab (shell-owned). */
@@ -413,7 +410,6 @@ export class GraphRoute {
       undefined,
       this.hooks.sessionsLoaded(),
       false,
-      this.hooks.notifies?.(),
     );
   }
 

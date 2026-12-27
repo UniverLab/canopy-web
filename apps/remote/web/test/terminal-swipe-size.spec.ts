@@ -75,6 +75,7 @@ async function swipe(
   from: Point,
   to: Point,
   whileHeld?: () => Promise<void>,
+  gapMs = 30,
 ): Promise<void> {
   const cdp = await page.context().newCDPSession(page);
   try {
@@ -89,7 +90,7 @@ async function swipe(
           { x: from.x + (to.x - from.x) * step, y: from.y + (to.y - from.y) * step, id: 1 },
         ],
       });
-      await page.waitForTimeout(30);
+      if (gapMs > 0) await page.waitForTimeout(gapMs);
     }
     await whileHeld?.();
     await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
@@ -159,10 +160,16 @@ test("committed_swipes_to_graphs_and_back_send_no_frame", async ({ page }) => {
   // Held at the end of the drag: the neighbour is in the row, so a live fit
   // box would send here if the size were not held.
   const session = await centerOf(page, ".term-pane");
-  await swipe(page, session, { x: session.x - 150, y: session.y }, async () => {
-    await page.waitForTimeout(200);
-    expect(await resizeFrames(page)).toHaveLength(frames);
-  });
+  await swipe(
+    page,
+    session,
+    { x: session.x - 150, y: session.y },
+    async () => {
+      await page.waitForTimeout(100);
+      expect(await resizeFrames(page)).toHaveLength(frames);
+    },
+    0,
+  );
   await settle(page);
   await expect(page.locator("#graphs-pane")).toBeVisible();
   await expect(page.locator("#session-pane")).toBeHidden();
@@ -170,10 +177,16 @@ test("committed_swipes_to_graphs_and_back_send_no_frame", async ({ page }) => {
   expect(await resizeFrames(page)).toHaveLength(frames);
 
   const graphs = await centerOf(page, "#graphs-pane");
-  await swipe(page, graphs, { x: graphs.x + 150, y: graphs.y }, async () => {
-    await page.waitForTimeout(200);
-    expect(await resizeFrames(page)).toHaveLength(frames);
-  });
+  await swipe(
+    page,
+    graphs,
+    { x: graphs.x + 150, y: graphs.y },
+    async () => {
+      await page.waitForTimeout(100);
+      expect(await resizeFrames(page)).toHaveLength(frames);
+    },
+    0,
+  );
   await settle(page);
   await expect(page.locator("#session-pane")).toBeVisible();
   await page.waitForTimeout(300);

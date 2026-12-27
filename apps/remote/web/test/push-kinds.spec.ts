@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // The per-kind notification switches against the fake host: with pushes on
-// for this device the Notifications section lists five switches, each a
+// for this device the Notifications section lists six switches, each a
 // full-width control at least 44 px tall, with nothing cut or scrolling
 // sideways at 320 px or 390 px, in both colour schemes. Moving one sends
 // push_prefs_set with that kind alone; without the push_kinds feature the
@@ -75,13 +75,13 @@ const WIDTHS = [320, 390] as const;
 
 for (const width of WIDTHS) {
   for (const colorScheme of SCHEMES) {
-    test(`the five switches fit at ${width} px in ${colorScheme} mode`, async ({ page }) => {
+    test(`the six switches fit at ${width} px in ${colorScheme} mode`, async ({ page }) => {
       await page.setViewportSize({ width, height: 640 });
       await page.emulateMedia({ colorScheme });
       await openWithPushOn(page, "/fake.html");
       const switches = page.locator('[role="switch"]');
-      await expect(switches).toHaveCount(5);
-      for (let i = 0; i < 5; i += 1) {
+      await expect(switches).toHaveCount(6);
+      for (let i = 0; i < 6; i += 1) {
         const box = await switches.nth(i).boundingBox();
         expect(box, `switch ${i}`).not.toBeNull();
         expect(box!.height, `switch ${i} height`).toBeGreaterThanOrEqual(44);

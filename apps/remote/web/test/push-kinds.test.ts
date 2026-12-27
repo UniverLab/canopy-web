@@ -11,6 +11,7 @@ const ALL_ON: PushPrefs = {
   graph_failed: true,
   graph_completed: true,
   file_received: true,
+  agent_message: true,
 };
 
 interface Sent {
@@ -66,13 +67,20 @@ describe("parsePushPrefs", () => {
     expect(parsePushPrefs({ t: "push_prefs", req: "r1" })?.kinds).toBeNull();
   });
 
+  it("shows no kind the host's list lacks: agent_message is optional, the rest stay required", () => {
+    const hostWithout: PushPrefs = { ...ALL_ON };
+    delete hostWithout.agent_message;
+    expect(parsePushPrefs({ t: "push_prefs", req: "r1", kinds: hostWithout })).toEqual({ req: "r1", kinds: hostWithout });
+    expect(parsePushPrefs({ t: "push_prefs", req: "r1", kinds: { ...hostWithout, file_received: 1 } })?.kinds).toBeNull();
+  });
+
   it("is null for other frames and for a frame without a req", () => {
     expect(parsePushPrefs({ t: "push_key", req: "r1", kinds: ALL_ON })).toBeNull();
     expect(parsePushPrefs({ t: "push_prefs", kinds: ALL_ON })).toBeNull();
     expect(parsePushPrefs(null)).toBeNull();
   });
 
-  it("lists the five switchable kinds, never push_enabled", () => {
+  it("lists the six switchable kinds, never push_enabled", () => {
     expect([...PREF_KINDS].sort()).toEqual(Object.keys(ALL_ON).sort());
     expect(PREF_KINDS).not.toContain("push_enabled");
   });

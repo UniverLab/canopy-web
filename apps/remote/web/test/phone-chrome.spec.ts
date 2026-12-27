@@ -37,7 +37,7 @@ test.describe("the notification centre on a phone", () => {
   test("the bell opens the unread row, the file opens, the row is read and the count leaves the bell", async ({ page }) => {
     await page.goto("/fake.html");
     await page.locator("#notif-bell").click();
-    const row = page.locator('.notif-row.is-unread[data-notif-id="n1"]');
+    const row = page.locator('.notif-row.is-unread[data-notif-id="1"]');
     await expect(row).toBeVisible();
     await expect(row.locator(".sr-only")).toHaveText("unread");
     const clip = await row.locator(".sr-only").evaluate((el) => getComputedStyle(el).clipPath);
@@ -47,7 +47,7 @@ test.describe("the notification centre on a phone", () => {
     await page.locator("#shelf-viewer-close").click();
     await page.locator("#session-back").click();
     await page.locator("#notif-bell").click();
-    await expect(page.locator('.notif-row[data-notif-id="n1"]')).not.toHaveClass(/is-unread/);
+    await expect(page.locator('.notif-row[data-notif-id="1"]')).not.toHaveClass(/is-unread/);
     await expect(page.locator("#notif-bell .notif-count")).toHaveCount(0);
   });
 });

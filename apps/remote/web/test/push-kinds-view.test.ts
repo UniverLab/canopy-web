@@ -16,6 +16,7 @@ const ALL_ON: PushPrefs = {
   graph_failed: true,
   graph_completed: true,
   file_received: true,
+  agent_message: true,
 };
 
 function model(patch: Partial<KindsModel> = {}): KindsModel {
@@ -30,7 +31,16 @@ function mount(html: string): HTMLElement {
 }
 
 describe("renderPushKinds", () => {
-  it("paints five role=switch controls in the spec's order, named by their label", () => {
+  it("paints no switch for a kind the host's list lacks", () => {
+    const hostWithout: PushPrefs = { ...ALL_ON };
+    delete hostWithout.agent_message;
+    const root = mount(renderPushKinds(model({ kinds: hostWithout })));
+    expect([...root.querySelectorAll('[role="switch"]')].map((button) => button.getAttribute("data-kind"))).not.toContain(
+      "agent_message",
+    );
+  });
+
+  it("paints six role=switch controls in the spec's order, named by their label", () => {
     const root = mount(renderPushKinds(model({ kinds: { ...ALL_ON, graph_failed: false } })));
     const switches = [...root.querySelectorAll<HTMLButtonElement>('[role="switch"]')];
     expect(switches.map((button) => button.dataset.kind)).toEqual([
@@ -39,6 +49,7 @@ describe("renderPushKinds", () => {
       "graph_failed",
       "graph_completed",
       "file_received",
+      "agent_message",
     ]);
     expect(PREF_KINDS.map((kind) => PUSH_KIND_LABELS[kind])).toEqual([
       "Needs your approval",
@@ -46,6 +57,7 @@ describe("renderPushKinds", () => {
       "Graph failed",
       "Graph finished",
       "File from an agent",
+      "Messages from agents",
     ]);
     for (const button of switches) {
       const name = PUSH_KIND_LABELS[button.dataset.kind as keyof typeof PUSH_KIND_LABELS];
@@ -76,7 +88,7 @@ describe("renderPushKinds", () => {
   it("disables every switch while one save is in flight", () => {
     const root = mount(renderPushKinds(model({ saving: true })));
     const switches = root.querySelectorAll<HTMLButtonElement>('[role="switch"]');
-    expect(switches).toHaveLength(5);
+    expect(switches).toHaveLength(6);
     for (const button of switches) {
       expect(button.disabled).toBe(true);
     }

@@ -5,9 +5,10 @@
 // dot until the host removes it.
 
 import { formatLastOutput, statusDot, workdirBasename } from "./protocol.js";
-import type { NotifyKind, SessionItem } from "./protocol.js";
+import type { SessionItem } from "./protocol.js";
 import { icon } from "./icons-dom.js";
 import { sessionTitle } from "./titles.js";
+import { takeSessionGoneNote } from "./session-gone.js";
 
 // Whether the page is visible: a session attaches only while its route
 // is mounted on a visible page, so a hidden tab streams nothing. True
@@ -20,17 +21,8 @@ export function pageVisible(doc?: Document): boolean {
   return seen.visibilityState === "visible";
 }
 
-/** The latest owner notification per session, cleared when it is opened. */
-export interface SessionNotify {
-  title: string;
-  body: string;
-  kind: NotifyKind;
-  at: number;
-}
-
 export class SessionStore {
   private readonly items = new Map<string, SessionItem>();
-  private readonly notifications = new Map<string, SessionNotify>();
   private readonly listeners = new Set<() => void>();
   // False until the host's first sessions frame: an empty map before it
   // means "not heard yet", not "no sessions".
@@ -64,9 +56,7 @@ export class SessionStore {
   }
 
   remove(id: string): void {
-    const hadItem = this.items.delete(id);
-    const hadNotify = this.notifications.delete(id);
-    if (hadItem || hadNotify) {
+    if (this.items.delete(id)) {
       this.notify();
     }
   }
@@ -79,32 +69,17 @@ export class SessionStore {
     }
   }
 
-  setNotify(id: string, notify: SessionNotify): void {
-    this.notifications.set(id, notify);
-    this.notify();
-  }
-
-  getNotify(id: string): SessionNotify | null {
-    return this.notifications.get(id) ?? null;
-  }
-
-  clearNotify(id: string): void {
-    if (this.notifications.delete(id)) {
-      this.notify();
-    }
-  }
-
-  /** The latest owner notification per session, for the sessions list. */
-  get notifies(): ReadonlyMap<string, SessionNotify> {
-    return this.notifications;
-  }
-
   loaded(): boolean {
     return this.listed;
   }
 
   get(id: string): SessionItem | null {
     return this.items.get(id) ?? null;
+  }
+
+  /** True when the session is on the host's list, or the list is not read yet. */
+  isKnown(id: string): boolean {
+    return !this.listed || this.items.has(id);
   }
 
   list(): SessionItem[] {
@@ -180,10 +155,7 @@ function esc(text: string): string {
 // nowMs is injected so tests pin the relative times. The shelf argument
 // stays for one release so old callers keep compiling, but the Files tab
 // replaced the row and it is ignored. The guest list is the same rows with
-// no New button: a guest joins what the owner granted, never spawns. The
-// notify map is optional too: with it a notified row carries a dot badge
-// plus the one-line `title — body` entry; guests never pass it, so they
-// never render notifications.
+// no New button: a guest joins what the owner granted, never spawns.
 export function renderSessions(
   root: HTMLElement,
   items: SessionItem[],
@@ -192,7 +164,6 @@ export function renderSessions(
   _shelf?: SessionListShelf,
   loaded = true,
   guest = false,
-  notify?: ReadonlyMap<string, SessionNotify>,
 ): void {
   const row = (item: SessionItem): string => {
     const cliModel = [item.cli, item.model].filter((part) => part !== "").join(" · ");
@@ -204,19 +175,12 @@ export function renderSessions(
     // that is not a terminal reads as an agent, like the TUI's hub.
     const mark =
       statusDot(item.status) === "dead" ? "square" : item.kind === "terminal" ? "squareTerminal" : "bot";
-    const note = notify?.get(item.id);
     return (
       `<li><button type="button" class="session-row" data-session="${esc(item.id)}">` +
       `<span class="session-kind" data-kind="${mark}" aria-hidden="true">${icon(mark)}</span>` +
       `<span class="dot dot-${esc(statusDot(item.status))}" title="${esc(item.status)}" aria-hidden="true"></span>` +
-      (note === undefined
-        ? ""
-        : `<span class="notify-dot" title="${esc(note.title)}" aria-hidden="true"></span>`) +
       `<span class="session-main"><span class="session-name">${esc(item.name || item.id)}</span>` +
       (sub === "" ? "" : `<span class="session-sub">${esc(sub)}</span>`) +
-      (note === undefined
-        ? ""
-        : `<span class="session-notify">${esc(note.title)} — ${esc(note.body)}</span>`) +
       `</span>` +
       `<span class="session-age">${esc(formatLastOutput(nowMs, item.lastOutputAt))}</span>` +
       `</button></li>`
@@ -243,6 +207,7 @@ export function renderSessions(
     : `<button type="button" id="session-new">${icon("plus")}<span>New session</span></button>`;
   root.innerHTML =
     `<div class="sessions-head">${heading}${newButton}</div>` +
+    takeSessionGoneNote() +
     (items.length === 0
       ? `<p class="empty">${empty}</p>`
       : `${group("Agents", agents)}${group("Terminals", terminals)}`);

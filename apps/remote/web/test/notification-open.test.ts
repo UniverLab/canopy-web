@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from "vitest";
 import { FileOpen, openNotificationItem } from "../src/notification-open.js";
-import { dayHeading, renderNotificationGroups, GONE_MESSAGE } from "../src/notification-sheet.js";
+import { dayHeading, renderNotificationGroups, renderNotificationRow, GONE_MESSAGE } from "../src/notification-sheet.js";
+import { icon } from "../src/icons-dom.js";
 import type { NotificationItem } from "../src/notification-protocol.js";
 import { renderPushRow } from "../src/push-view.js";
 
@@ -106,9 +107,23 @@ describe("openNotificationItem", () => {
           calls.push(`file:${session}:${file}`);
           return over.fileOpens ?? true;
         },
+        openSession: (session: string) => {
+          calls.push(`session:${session}`);
+          return true;
+        },
       },
     };
   };
+
+  it("opens an agent message's session, and nothing without a session", () => {
+    const message = { kind: "agent_message", graph_id: null, session_id: "s1", file_id: null } as const;
+    const { calls, targets: t } = targets({});
+    expect(openNotificationItem(message, t)).toBe(true);
+    expect(calls).toEqual(["session:s1"]);
+    const none = targets({});
+    expect(openNotificationItem({ ...message, session_id: null }, none.targets)).toBe(false);
+    expect(none.calls).toEqual([]);
+  });
 
   it("opens the graph when it is still on the list", () => {
     const t = targets({});
@@ -170,7 +185,7 @@ describe("notification sheet rendering", () => {
 });
 
 describe("settings copy", () => {
-  it("says the notifications cover graphs and files sent by agents", () => {
+  it("says the notifications cover graphs, files and messages from agents", () => {
     const html = renderPushRow({
       supported: true,
       status: "off",
@@ -178,6 +193,28 @@ describe("settings copy", () => {
       iosNeedsInstall: false,
       hostLabel: "Host",
     });
-    expect(html).toContain("Covers graphs and files sent by agents.");
+    expect(html).toContain("Covers graphs, files sent by agents and messages from agents.");
+  });
+});
+
+describe("agent_message rows", () => {
+  it("paints the bot icon, the title and the body of the row", () => {
+    const html = renderNotificationRow(
+      {
+        id: "9",
+        kind: "agent_message",
+        title: "Build bot",
+        body: "Repo · Build bot: done",
+        graph_id: null,
+        session_id: "s1",
+        file_id: null,
+        created_at: 1793100000_000,
+        read_at: null,
+      } satisfies NotificationItem,
+      false,
+    );
+    expect(html).toContain(icon("bot"));
+    expect(html).toContain("Build bot");
+    expect(html).toContain("Repo · Build bot: done");
   });
 });
