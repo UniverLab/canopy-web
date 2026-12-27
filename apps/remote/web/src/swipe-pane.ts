@@ -58,14 +58,14 @@ export function resetOnboarding(storage?: Storage): void {
 export type SwipeDirection = "left" | "right";
 
 /** The session's panes in swipe order, left to right. */
-const SESSION_PANE_ORDER = ["session", "graphs", "files"];
+const SESSION_PANE_ORDER = ["files", "session", "graphs"];
 
 export interface AttachSwipeOptions {
   /** The terminal's drag selection: a swipe never steals a selection. */
   hasSelection?: () => boolean;
   /**
    * The panes in swipe order, left to right, as their `data-pane` names.
-   * Defaults to the session's Session, Graphs, Files.
+   * Defaults to the session's Files, Session, Graphs.
    */
   panes?: () => string[];
   /**

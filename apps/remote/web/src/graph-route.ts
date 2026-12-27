@@ -203,13 +203,13 @@ export class GraphRoute {
     const unseen = this.shelf?.unseenTotal() ?? 0;
     return (
       `<div class="tab-switch" role="tablist" aria-label="Home">` +
-      `<button type="button" role="tab" data-tab="sessions" aria-selected="${tab === "sessions"}">Sessions</button>` +
-      `<button type="button" role="tab" data-tab="graphs" aria-selected="${tab === "graphs"}">Graphs</button>` +
       (this.filesTabVisible()
         ? `<button type="button" role="tab" data-tab="files" id="home-files-tab" aria-selected="${tab === "files"}">Files` +
           `<span class="files-badge" id="home-files-badge"${unseen === 0 ? " hidden" : ""}>` +
           `${unseen === 0 ? "" : unseen}</span></button>`
         : "") +
+      `<button type="button" role="tab" data-tab="sessions" aria-selected="${tab === "sessions"}">Sessions</button>` +
+      `<button type="button" role="tab" data-tab="graphs" aria-selected="${tab === "graphs"}">Graphs</button>` +
       `</div>`
     );
   }
@@ -269,7 +269,7 @@ export class GraphRoute {
   /** Flip the visible section, the row's pane name and the tab selection. */
   private showHomePane(tab: HomeTab): void {
     this.root.querySelector(".swipe-panes")?.setAttribute("data-pane", tab);
-    for (const pane of ["sessions", "graphs", "files"] as const) {
+    for (const pane of ["files", "sessions", "graphs"] as const) {
       const section = this.root.querySelector<HTMLElement>(`#${HOME_PANE_IDS[pane]}`);
       if (section) {
         section.hidden = pane !== tab;
@@ -348,9 +348,9 @@ export class GraphRoute {
       `<div id="${HOME_HOST_IDS[pane]}"></div></section>`;
     return (
       `<div class="swipe-panes" data-pane="${tab}">` +
+      (this.filesTabVisible() ? section("files") : "") +
       section("sessions") +
       section("graphs") +
-      (this.filesTabVisible() ? section("files") : "") +
       `</div>`
     );
   }

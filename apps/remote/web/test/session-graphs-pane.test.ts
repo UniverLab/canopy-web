@@ -104,7 +104,7 @@ describe("session graphs pane", () => {
       const tabs = [...(chrome?.querySelectorAll('[role="tab"]') ?? [])].map((tab) =>
         tab.getAttribute("id"),
       );
-      expect(tabs).toEqual(["pane-tab-session", "pane-tab-graphs", "pane-tab-files"]);
+      expect(tabs).toEqual(["pane-tab-files", "pane-tab-session", "pane-tab-graphs"]);
       // Every tab names itself for screen readers, icons or not.
       for (const tab of chrome?.querySelectorAll('[role="tab"]') ?? []) {
         expect(tab.getAttribute("aria-label")).toMatch(/Session|Graphs|Files/);
@@ -128,6 +128,47 @@ describe("session graphs pane", () => {
       expect(pane.pane).toBe("files");
       root.querySelector<HTMLElement>("#pane-tab-session")?.click();
       expect(changes).toEqual(["graphs", "files", "session"]);
+    } finally {
+      pane.teardown();
+    }
+  });
+
+  it("swipes from Session to Files on the right and to Graphs on the left, never wrapping", () => {
+    const pane = mountPane();
+    try {
+      const row = root.querySelector<HTMLElement>(".swipe-panes");
+      swipeAt(row, 100, 300);
+      expect(pane.pane).toBe("files");
+      swipeAt(row, 100, 300);
+      expect(pane.pane).toBe("files");
+      swipeAt(row, 300, 100);
+      expect(pane.pane).toBe("session");
+      swipeAt(row, 300, 100);
+      expect(pane.pane).toBe("graphs");
+      swipeAt(row, 300, 100);
+      expect(pane.pane).toBe("graphs");
+    } finally {
+      pane.teardown();
+    }
+  });
+
+  it("without a shelf the swipe from Session goes to Graphs only", () => {
+    const pane = new SessionGraphsPane({
+      onGraphsRequest: () => {
+        requests += 1;
+      },
+      onPaneChange: (next) => changes.push(next),
+      onBack: () => {},
+      onClose: () => {},
+      isFilesAvailable: () => false,
+    });
+    pane.mount(root);
+    try {
+      const row = root.querySelector<HTMLElement>(".swipe-panes");
+      swipeAt(row, 100, 300);
+      expect(pane.pane).toBe("session");
+      swipeAt(row, 300, 100);
+      expect(pane.pane).toBe("graphs");
     } finally {
       pane.teardown();
     }

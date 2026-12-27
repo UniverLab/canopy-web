@@ -51,7 +51,7 @@ at the bottom-left only after five seconds of waiting, and at once while a
 retry is under way. With reduced motion the honeycomb stays still and the
 change is a plain fade.
 
-On the home screen the same swipe moves between Sessions, Graphs and Files
+On the home screen the same swipe moves between Files, Sessions and Graphs
 (Files only when the shelf is on), stopping at either end rather than
 wrapping. The choice is remembered like a tap, and each tab keeps the page
 scroll it left. A swipe that starts on a session, graph or file row never
@@ -61,7 +61,7 @@ A sideways swipe (at least 60 px, quick and mostly horizontal) moves
 between the session, its host's graphs list and the files page without
 reloading; the pane follows the finger past a short lock and springs
 back when the swipe is abandoned (or returns at once with reduced
-motion). The Session/Graphs/Files tabs in the shared header row offer
+motion). The Files/Session/Graphs tabs in the shared header row offer
 the same switch, and only the visible session stays attached. Returning
 to the session keeps its terminal mounted, showing the last screen at
 once until the fresh state replaces it. The terminal keeps its size for
@@ -272,7 +272,7 @@ and `?resume=error` refuses the request.
 
 The **Files** tab lists the host's and every session's files as one
 union, newest first by default — on the home screen beside Sessions
-and Graphs, and inside a session as the third pane. Terminal sessions
+and Graphs, and inside a session as the first pane, before Session. Terminal sessions
 contribute none of their files to the union. New arrivals badge the
 Files tab until it is shown, which clears the badge. A List/Mosaic switch above the grid
 changes the layout and the choice is remembered on the device. A **Newest first** / **Oldest first** button beside it shows the order in use and switches it; switching goes back to the top of the list without downloading anything again. The order is remembered on the device, and a file that arrives keeps the place you are reading. An **Upload** button above the grid sends files (on a phone it shares a row with the order and view buttons, with the same gap the home's tabs use) to the host — or to the open session from its Files pane — on hosts that speak `shelf_upload`. To give the open session a file that is already on the shelf, open it from the session's Files pane and tap **Attach to session** beside Download: the viewer closes, the session shows, and the file's reference is typed into the input without being submitted. Small
@@ -369,7 +369,7 @@ and says "This page could not be run.".
 
 Every wait shows the same living honeycomb. It is already moving when it first paints and keeps moving while it is on screen; a tap or a drag adds its ripple to the motion without restarting it. On the home, while the first session list has not arrived, the honeycomb fills the area below the header with "Connecting to the host…" as its line, and Sessions, Graphs and the New session button appear in one step when the first session list arrives. An offline or retrying home keeps that one honeycomb and changes only its line; offline with cached shelf files, it also shows one Files tab that opens the cached shelf. A Graphs list that is still loading fills the height below its heading down to the bottom of the screen. A shelf with no files shows the honeycomb in the file grid's place, with "No files on this shelf yet." as its line and the upload controls above it; it leaves when the first file or upload appears and returns when the last file is deleted. With reduced motion the honeycomb is a still scatter of softly lit cells, with no continuous animation. Each honeycomb is removed when its place is left, and none animates while the page is hidden.
 
-The home screen switches between three tabs — **Sessions**, **Graphs** and **Files** — and remembers the open one on the device across reloads. The Files tab shows the files page described below and carries the unseen-files count; when the host offers no files (guests never get any) the tab is hidden. Graphs lists
+The home screen switches between three tabs — **Files**, **Sessions** and **Graphs**, in that order — and remembers the open one on the device across reloads. The Files tab shows the files page described below and carries the unseen-files count; when the host offers no files (guests never get any) the tab is hidden. Graphs lists
 every graph running on the machine — name, status, `done/total` with a
 progress bar that follows the running spec through the graph's nodes,
 the current spec and the workdir. It keeps itself current while it is on

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// The home screen's swipe between Sessions, Graphs and Files: the same
+// The home screen's swipe between Files, Sessions and Graphs: the same
 // gesture the session's panes use (attachSwipe), with the home's own
 // pane order. The home defines no thresholds of its own. A swipe that
 // starts on a row never opens it: the click that a pointer drag can
@@ -9,7 +9,7 @@ import type { HomeTab } from "./graph-route.js";
 import { attachSwipe } from "./swipe-pane.js";
 
 /** The home's panes in swipe order, left to right. */
-const HOME_PANES_WITH_FILES: HomeTab[] = ["sessions", "graphs", "files"];
+const HOME_PANES_WITH_FILES: HomeTab[] = ["files", "sessions", "graphs"];
 const HOME_PANES_WITHOUT_FILES: HomeTab[] = ["sessions", "graphs"];
 
 /** A click within this long after a committed swipe is the drag's echo. */
