@@ -10,6 +10,11 @@ updates:
       # updates still arrive. Change this rule when the project's Node version changes.
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
+      # lucide stays on 0.x on purpose: 1.x removed the brand marks and the
+      # catalogue draws the github mark (see tests/icons.test.ts). Minor and
+      # patch updates still arrive.
+      - dependency-name: "lucide"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
