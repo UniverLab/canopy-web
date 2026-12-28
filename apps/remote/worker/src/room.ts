@@ -17,6 +17,7 @@
  * call, from the injected identity.
  */
 import { decodeLabel } from "./codec.js";
+import { echoCloseAndLog } from "./room-close.js";
 import {
   FRAME_MAX_BYTES,
   HOST_DIRECTORY_KEY,
@@ -346,6 +347,7 @@ export class UserRoom {
     const attachment: RoomAttachment = {
       role,
       conn: newConnId(),
+      opened_at: Date.now(),
     };
     if (role === "host") {
       attachment.host_id = hostId as string;
@@ -465,19 +467,15 @@ export class UserRoom {
     this.route(socket, to, body);
   }
 
-  webSocketClose(socket: RoomSocket, code?: number, reason?: string): void {
-    // Echo the client's close so the handshake completes, then run the
-    // same gone-notices as an error. The echo must never swallow the
-    // notices: a throw would leave a stale hosts list or a missing
-    // device_left.
-    try {
-      socket.close(code, reason);
-    } finally {
-      this.onSocketGone(socket);
-    }
+  webSocketClose(socket: RoomSocket, code?: number, reason?: string, wasClean?: boolean): void {
+    // Abrupt drops report unsendable codes; the echo never throws, the close
+    // is logged, and the gone-notices run on every path.
+    echoCloseAndLog(socket, socket.deserializeAttachment(), code, reason, wasClean ?? null, "close");
+    this.onSocketGone(socket);
   }
 
   webSocketError(socket: RoomSocket): void {
+    echoCloseAndLog(socket, socket.deserializeAttachment(), undefined, undefined, false, "error");
     this.onSocketGone(socket);
   }
 

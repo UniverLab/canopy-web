@@ -97,6 +97,8 @@ export interface RoomAttachment {
   host_id?: string;
   label?: string;
   conn: string;
+  /** Epoch milliseconds at which the socket was accepted; set beside `conn`. */
+  opened_at?: number;
   /** The browser's GitHub login and id; set on device and guest sockets. */
   login?: string;
   uid?: number;

@@ -365,7 +365,8 @@ describe("guest fetch", () => {
     const second = attachFake(state, "guest", { login: "second", uid: 333 });
     first.close(1000, "gone");
     room.webSocketClose(first);
-    second.close(1006, "lost");
+    // The runtime refuses to send 1006, so the fake drops the socket and throws like the runtime does.
+    expect(() => second.close(1006, "lost")).toThrow();
     room.webSocketError(second);
     expect(host.frames()).toEqual([
       {
