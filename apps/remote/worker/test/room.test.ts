@@ -567,7 +567,7 @@ describe("close handshake", () => {
       state.remove(host);
       throw new Error("echo failed");
     };
-    expect(() => room.webSocketClose(host, 1000, "gone")).toThrow("echo failed");
+    expect(() => room.webSocketClose(host, 1000, "gone")).not.toThrow();
     await room.alarm();
     expect(device.frames()).toEqual([{ from: "relay", body: { t: "hosts", items: [] } }]);
   });

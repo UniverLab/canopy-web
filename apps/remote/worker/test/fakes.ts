@@ -106,6 +106,11 @@ export class FakeRoomSocket implements RoomSocket {
   close(code?: number, reason?: string): void {
     this.closed.push({ code, reason });
     this.state?.remove(this);
+    // Like the runtime, which refuses to send these codes: the attempt is
+    // recorded above, then the close throws.
+    if (code === 1005 || code === 1006 || code === 1015) {
+      throw new Error(`cannot send close code ${code}`);
+    }
   }
 
   /** The parsed bodies of everything sent to this socket. */
