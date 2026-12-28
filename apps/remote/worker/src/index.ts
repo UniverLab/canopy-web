@@ -15,6 +15,7 @@ import {
   wantsMarkdown,
 } from "./agent-files.js";
 import { handleCallback, handleLogin, handleLogout, handleMe, type AuthEnv } from "./auth.js";
+import { handleProbeWs } from "./probe.js";
 import { handleDeviceWs, handleHostWs, type RoomNamespace } from "./ws.js";
 import { handleTurn, type TurnEnv } from "./turn.js";
 import { MCP_PATH, handleMcp } from "./mcp-gateway.js";
@@ -63,6 +64,7 @@ const ROUTE_METHODS: Record<string, string | readonly string[]> = {
   "/auth/me": "GET",
   "/ws/device": "GET",
   "/ws/host": "GET",
+  "/ws/probe": "GET",
   "/turn": "GET",
   [MCP_PATH]: ["POST", "DELETE"],
   "/oauth/register": "POST",
@@ -178,6 +180,8 @@ async function dispatch(pathname: string, req: Request, env: Env): Promise<Respo
         return await handleDeviceWs(req, env);
       case "/ws/host":
         return await handleHostWs(req, env);
+      case "/ws/probe":
+        return handleProbeWs(req);
       case "/turn":
         return await handleTurn(req, env);
       case MCP_PATH:
