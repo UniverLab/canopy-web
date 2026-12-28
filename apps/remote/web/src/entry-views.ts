@@ -65,10 +65,10 @@ export function renderSignIn(root: HTMLElement, hooks: EntryViewHooks): void {
 
 export function renderPair(root: HTMLElement, hooks: EntryViewHooks): void {
   const draft = hooks.draft();
-  // A host whose sign-in expired is never offered for pairing: the form
+  // A host with no live socket is never offered for pairing: the form
   // sees only connectable hosts, so it reads "No hosts online" like a
-  // quiet room instead of submitting against an expired host.
-  const online = hooks.online().filter((host) => host.state !== "needs_login");
+  // quiet room instead of submitting against an unreachable host.
+  const online = hooks.online().filter((host) => host.state === undefined);
   const busy = hooks.pairBusy();
   const error = hooks.pairError();
   root.innerHTML = `
@@ -112,8 +112,9 @@ export function renderPair(root: HTMLElement, hooks: EntryViewHooks): void {
 }
 
 export function renderHosts(root: HTMLElement, hooks: EntryViewHooks): void {
-  // Each paired host meets the live list by id: a `needs_login` host is
-  // not offered for connection — it names the fix instead.
+  // Each paired host meets the live list by id: only a host with a live
+  // socket is offered for connection — an expired one names the fix, a
+  // reconnecting one waits instead.
   const onlineById = new Map(hooks.online().map((host) => [host.host_id, host]));
   const rows = hooks
     .paired()
@@ -121,6 +122,10 @@ export function renderHosts(root: HTMLElement, hooks: EntryViewHooks): void {
       if (onlineById.get(host.host_id)?.state === "needs_login") {
         return `<li><span>${esc(host.label)}</span>
           <p class="host-expired">This host's sign-in expired. On the host, run: <code>canopy remote login</code> <button type="button" data-copy="canopy remote login"><span>Copy</span></button></p></li>`;
+      }
+      if (onlineById.get(host.host_id)?.state !== undefined) {
+        return `<li><span>${esc(host.label)}</span>
+          <span class="host-reconnecting">reconnecting</span></li>`;
       }
       return `<li><span>${esc(host.label)}</span>
           <button type="button" data-connect="${esc(host.host_id)}">Connect</button></li>`;

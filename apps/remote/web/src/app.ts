@@ -530,8 +530,8 @@ export function createShell(
       pairError = null;
       pairBusy = false;
       beginRoute();
-      // A host whose sign-in expired is never preselected for pairing.
-      const connectable = online.filter((host) => host.state !== "needs_login");
+      // A host with no live socket is never preselected for pairing.
+      const connectable = online.filter((host) => host.state === undefined);
       draft = {
         code: prefillCode ?? draft.code,
         hostId: connectable.length === 1 && connectable[0] ? connectable[0].host_id : draft.hostId,
@@ -625,7 +625,7 @@ export function createShell(
       online = hosts;
       if (route === "pair") {
         snapshotDraft();
-        const connectable = online.filter((host) => host.state !== "needs_login");
+        const connectable = online.filter((host) => host.state === undefined);
         if (connectable.length === 1 && connectable[0] && draft.hostId === "") {
           draft.hostId = connectable[0].host_id;
         }

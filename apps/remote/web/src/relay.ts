@@ -11,8 +11,10 @@ export interface OnlineHost {
   host_id: string;
   label: string;
   /**
-   * Present only when the host's sign-in expired: `needs_login`. Older
-   * relays never send it; anything else is dropped on parse.
+   * Present only for a host with no live socket: `needs_login` when its
+   * sign-in expired, `reconnecting` while a drop less than 60 seconds old
+   * still names it. Older relays never send it; anything else is dropped
+   * on parse.
    */
   state?: string;
   /** True when the computer announced its MCP tokens on its live connection; the AI-chats section shows. */
@@ -101,11 +103,12 @@ export function parseHostsList(body: unknown): OnlineHost[] | null {
     }
     const row = item as Record<string, unknown>;
     if (typeof row.host_id === "string" && typeof row.label === "string") {
-      // Unknown or older relays send no state; only `needs_login` is
-      // kept, so a future or bogus value never changes the page.
+      // Unknown or older relays send no state; only `needs_login` and
+      // `reconnecting` are kept, so a future or bogus value never changes
+      // the page.
       const host: OnlineHost = { host_id: row.host_id, label: row.label };
-      if (row.state === "needs_login") {
-        host.state = "needs_login";
+      if (row.state === "needs_login" || row.state === "reconnecting") {
+        host.state = row.state;
       }
       // `mcp` is true only when the computer synced its MCP tokens; older relays omit it.
       if (row.mcp === true) {

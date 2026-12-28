@@ -13,19 +13,28 @@ import { copyText, TERM_COPY_FAILURE } from "./term-copy.js";
 export const REMOTE_APP_VERSION = "0.3.0";
 
 /** The connected host's presence in the last `hosts` frame. */
-export type HostPresence = "online" | "offline" | "needs_login";
+export type HostPresence = "online" | "offline" | "needs_login" | "reconnecting";
 
 export function hostPresence(hostId: string, online: OnlineHost[]): HostPresence {
   const entry = online.find((host) => host.host_id === hostId);
   if (entry?.state === "needs_login") {
     return "needs_login";
   }
+  if (entry?.state === "reconnecting") {
+    return "reconnecting";
+  }
   return entry ? "online" : "offline";
 }
 
 /** The presence as the settings view words it. */
 export function presenceText(presence: HostPresence): string {
-  return presence === "online" ? "online" : presence === "needs_login" ? "sign-in expired" : "offline";
+  if (presence === "online") {
+    return "online";
+  }
+  if (presence === "needs_login") {
+    return "sign-in expired";
+  }
+  return presence === "reconnecting" ? "reconnecting" : "offline";
 }
 
 /** What the home's expired notice reads: the shell's state, nothing fetched. */

@@ -174,4 +174,10 @@ describe("renderHostOptions", () => {
       renderHostOptions([{ host_id: "h1", label: "demo host", state: "needs_login" }], ""),
     ).toBe(`<option value="" selected>No hosts online</option>`);
   });
+
+  it("reads No hosts online when only reconnecting hosts remain", () => {
+    expect(
+      renderHostOptions([{ host_id: "h1", label: "demo host", state: "reconnecting" }], ""),
+    ).toBe(`<option value="" selected>No hosts online</option>`);
+  });
 });

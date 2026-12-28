@@ -59,10 +59,17 @@ describe("hostPresence", () => {
     ).toBe("needs_login");
   });
 
+  it("is reconnecting for a host whose socket dropped", () => {
+    expect(
+      hostPresence("h1", [{ host_id: "h1", label: "demo host", state: "reconnecting" }]),
+    ).toBe("reconnecting");
+  });
+
   it("words each presence for the settings view", () => {
     expect(presenceText("online")).toBe("online");
     expect(presenceText("offline")).toBe("offline");
     expect(presenceText("needs_login")).toBe("sign-in expired");
+    expect(presenceText("reconnecting")).toBe("reconnecting");
   });
 });
 
@@ -89,6 +96,12 @@ describe("renderExpiredNotice", () => {
   it("is empty while the host is online or offline: nothing to act on", () => {
     expect(renderExpiredNotice(state([{ host_id: "h1", label: "demo host" }]))).toBe("");
     expect(renderExpiredNotice(state([]))).toBe("");
+  });
+
+  it("stays empty while the host is reconnecting: no sign-in to fix", () => {
+    expect(
+      renderExpiredNotice(state([{ host_id: "h1", label: "demo host", state: "reconnecting" }])),
+    ).toBe("");
   });
 
   it("names the fix and carries the copy button for an expired sign-in", () => {

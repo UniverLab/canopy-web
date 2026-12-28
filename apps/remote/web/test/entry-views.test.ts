@@ -150,6 +150,46 @@ describe("expired host sign-in", () => {
   });
 });
 
+describe("reconnecting host", () => {
+  let root: HTMLDivElement;
+
+  beforeEach(() => {
+    root = document.createElement("div");
+    document.body.appendChild(root);
+  });
+
+  afterEach(() => {
+    root.remove();
+    document.body.innerHTML = "";
+  });
+
+  it("waits instead of connecting, naming the drop", () => {
+    renderHosts(
+      root,
+      entryHooks({
+        paired: () => [{ host_id: "h1", label: "demo host" }],
+        online: () => [{ host_id: "h1", label: "demo host", state: "reconnecting" }],
+      }),
+    );
+    const row = root.querySelector("#host-list li");
+    expect(row?.querySelector("[data-connect]")).toBeNull();
+    expect(row?.textContent).toContain("reconnecting");
+  });
+
+  it("offers no pairing target when only reconnecting hosts remain", () => {
+    renderPair(
+      root,
+      entryHooks({
+        online: () => [{ host_id: "h1", label: "demo host", state: "reconnecting" }],
+        draft: () => ({ code: "", hostId: "", label: "" }),
+      }),
+    );
+    const select = root.querySelector<HTMLSelectElement>("#pair-host");
+    expect(select?.disabled).toBe(true);
+    expect(select?.querySelector("option")?.textContent).toBe("No hosts online");
+  });
+});
+
 describe("session-expiry sign-in notice", () => {
   let root: HTMLDivElement;
 

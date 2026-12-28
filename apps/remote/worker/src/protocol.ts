@@ -50,6 +50,12 @@ export const MAX_DEVICES = 8;
 /** Most distinct host ids a room holds; the next one is refused. */
 export const MAX_HOSTS = 8;
 
+/**
+ * How long a dropped host stays listed as `reconnecting`, in milliseconds:
+ * a host whose socket left less than this long ago is still named.
+ */
+export const RECONNECT_GRACE_MS = 60000;
+
 /** Coalescing window for the hosts broadcast, in milliseconds. */
 export const HOSTS_DELAY_MS = 250;
 
@@ -118,8 +124,10 @@ export interface HostItem {
   host_id: string;
   label: string;
   /**
-   * Present only when the host's sign-in expired: `needs_login`. Omitted
-   * for online hosts; older clients ignore the field.
+   * Present only for a host with no live socket: `needs_login` when its
+   * sign-in expired, `reconnecting` while a drop less than
+   * RECONNECT_GRACE_MS old still names it. Omitted for online hosts;
+   * older clients ignore the field.
    */
   state?: string;
   /**
@@ -159,6 +167,9 @@ export const HOST_LOOKUP_PATH = "/internal/host-lookup";
 
 /** Storage key holding the rejected hosts map in a uid room. */
 export const HOST_REJECTED_KEY = "hostRejected";
+
+/** Storage key holding the recently dropped hosts map in a uid room. */
+export const LOST_HOSTS_KEY = "lostHosts";
 
 /** Storage key holding the host directory map in the directory room. */
 export const HOST_DIRECTORY_KEY = "hostDirectory";

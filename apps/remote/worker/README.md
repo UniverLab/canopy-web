@@ -41,7 +41,10 @@ between that user's devices and hosts: a device frame `{to:"h:<host_id>",
 body}` reaches the host as `{from:"d:<conn>", body}`, and back. Devices
 also get `{t:"hosts"}` whenever the host list changes: rapid changes
 coalesce into one frame within 250 ms, while an attaching device gets the
-current list at once. Caps per room:
+current list at once. A host whose socket dropped with no live socket left
+stays listed for 60 seconds as `{state:"reconnecting"}`, then one last
+push drops it; a host that reconnects or is rejected with 401 leaves the
+entry at once. Caps per room:
 frames over 64 KiB are dropped, 8 device sockets at most, 8 guest sockets
 at most, 8 host ids at most (a ninth is refused; reconnecting an attached
 id replaces its socket and never counts twice), 20 `pair_init` bodies per

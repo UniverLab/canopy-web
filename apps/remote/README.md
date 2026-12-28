@@ -499,7 +499,10 @@ cut with an ellipsis. Below 640 px Disconnect shows only its icon, and
 screen readers still hear its name. When the host's
 sign-in expired, the sessions home says so above the session list: the fix
 is to run `canopy remote login` on the host, with a **Copy** button. That
-host is never offered for connection.
+host is never offered for connection. A host whose relay socket just
+dropped stays in the computers list as reconnecting for a minute instead
+of vanishing and coming back; while it waits it is not offered for
+connection either.
 
 When an agent needs input or finishes, its row in the session list
 carries a dot badge plus a one-line `title — body` entry ("Needs your
