@@ -39,35 +39,53 @@ interface Config {
   blank_issues_enabled?: boolean;
 }
 
+const availability = new Map<string, boolean>();
+const parsedFiles = new Map<string, unknown>();
+
 /** Does this parser exist on this machine? Runs it for its exit status. */
 function available(command: string, args: string[]): boolean {
+  const key = `${command}\0${args.join("\0")}`;
+  const cached = availability.get(key);
+  if (cached !== undefined) {
+    return cached;
+  }
+  let ok = false;
   try {
     execFileSync(command, args, { stdio: "ignore" });
-    return true;
+    ok = true;
   } catch {
-    return false;
+    ok = false;
   }
+  availability.set(key, ok);
+  return ok;
 }
 
 /** Parse a YAML file; a malformed document makes this throw. */
 function parseYaml<T>(file: string): T {
+  const cached = parsedFiles.get(file);
+  if (cached !== undefined) {
+    return cached as T;
+  }
   const source = readFileSync(file, "utf8");
+  let parsed: unknown;
   if (available("python3", ["-c", "import yaml"])) {
     const json = execFileSync(
       "python3",
       ["-c", "import sys, yaml, json; print(json.dumps(yaml.safe_load(sys.stdin.read())))"],
       { input: source, encoding: "utf8" },
     );
-    return JSON.parse(json) as T;
-  }
-  if (available("yq", ["--version"])) {
+    parsed = JSON.parse(json);
+  } else if (available("yq", ["--version"])) {
     const json = execFileSync("yq", ["eval", "-o=json", "."], {
       input: source,
       encoding: "utf8",
     });
-    return JSON.parse(json) as T;
+    parsed = JSON.parse(json);
+  } else {
+    throw new Error(`${file} needs a YAML parser: install python3 with PyYAML, or yq`);
   }
-  throw new Error(`${file} needs a YAML parser: install python3 with PyYAML, or yq`);
+  parsedFiles.set(file, parsed);
+  return parsed as T;
 }
 
 function fields(): Field[] {

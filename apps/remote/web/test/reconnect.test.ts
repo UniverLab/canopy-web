@@ -319,18 +319,88 @@ describe("ConnectionManager", () => {
     await waitForOffers(setup, 2);
   });
 
-  it("re-enters backoff when the relay socket closes under an open session", async () => {
+  it("leaves an open session alone when the relay socket closes", async () => {
     const setup = await createManager();
     await startAndOffer(setup);
     await completeHandshake(setup);
     expect(lastState(setup)).toBe("connected");
-    // Signaling dies while media may still look alive: the manager must
-    // not wait on answers that can never arrive.
+    const statesBefore = setup.states.length;
+    // Signaling dies while the direct channel is healthy: the session
+    // stays up and the relay reopens quietly underneath.
+    setup.relayHarness.latest().close();
+    await settle(10);
+    expect(lastState(setup)).toBe("connected");
+    expect(setup.states).toHaveLength(statesBefore);
+    expect(offerCount(setup)).toBe(1);
+    expect(setup.manager.send("ping")).toBe(true);
+  });
+
+  it("reopens the relay socket in the background with backoff", async () => {
+    const setup = await createManager();
+    await startAndOffer(setup);
+    await completeHandshake(setup);
+    const statesBefore = setup.states.length;
+    setup.relayHarness.latest().close();
+    await settle(10);
+    // The first reopen starts at once, not after a delay.
+    expect(setup.relayHarness.sockets).toHaveLength(2);
+    // Each failure schedules the next retry: 1s, then 2s, then 4s.
+    setup.relayHarness.latest().fail();
+    await settle(10);
+    expect(setup.relayHarness.sockets).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(setup.relayHarness.sockets).toHaveLength(3);
+    setup.relayHarness.latest().fail();
+    await settle(10);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(setup.relayHarness.sockets).toHaveLength(4);
+    // A failed reopen shows nothing and the session stays open.
+    expect(setup.states).toHaveLength(statesBefore);
+    expect(lastState(setup)).toBe("connected");
+    expect(setup.manager.send("ping")).toBe(true);
+  });
+
+  it("starts no second reopen while one is already running", async () => {
+    const setup = await createManager();
+    await startAndOffer(setup);
+    await completeHandshake(setup);
+    setup.relayHarness.latest().close();
+    await settle(5);
+    expect(setup.relayHarness.sockets).toHaveLength(2);
+    setup.relayHarness.latest().close();
+    await settle(10);
+    expect(setup.relayHarness.sockets).toHaveLength(2);
+    // One chain, not two: a single retry follows.
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(setup.relayHarness.sockets).toHaveLength(3);
+    expect(lastState(setup)).toBe("connected");
+  });
+
+  it("still enters backoff when the relay socket closes mid-handshake", async () => {
+    const setup = await createManager();
+    await startAndOffer(setup);
+    // No direct channel yet: answers could never arrive, so back off.
     setup.relayHarness.latest().close();
     await settle(10);
     expect(lastState(setup)).toBe("retrying in 1s");
     await vi.advanceTimersByTimeAsync(1000);
     setup.relayHarness.latest().open();
+    await waitForOffers(setup, 2);
+  });
+
+  it("attempts again over the reopened relay when the direct channel later drops", async () => {
+    const setup = await createManager();
+    await startAndOffer(setup);
+    await completeHandshake(setup);
+    setup.relayHarness.latest().close();
+    await settle(10);
+    setup.relayHarness.latest().open();
+    await settle(10);
+    expect(lastState(setup)).toBe("connected");
+    await dropChannel(setup);
+    expect(lastState(setup)).toBe("retrying in 1s");
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(lastState(setup)).toBe("connecting");
     await waitForOffers(setup, 2);
   });
 
