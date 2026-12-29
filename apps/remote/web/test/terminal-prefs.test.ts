@@ -3,12 +3,16 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   CONTROL_WIDTH_KEY_PREFIX,
   controlWidthKey,
+  DESKTOP_KEYBAR_KEY,
+  isDesktopLayout,
   KEYBAR_KEY,
   PHONE_DEFAULT_COLS,
   pointerIsFine,
   readControlWidth,
+  readDesktopKeyBarVisible,
   readKeyBarVisible,
   writeControlWidth,
+  writeDesktopKeyBarVisible,
   writeKeyBarVisible,
 } from "../src/terminal-prefs.js";
 
@@ -119,5 +123,59 @@ describe("control width prefs", () => {
     // The phone range still clamps it; the wide range keeps it.
     expect(readControlWidth("smoke")).toBe(120);
     expect(readControlWidth("smoke", 200)).toBe(180);
+  });
+});
+
+describe("computer layout", () => {
+  afterEach(() => {
+    localStorage.clear();
+    vi.unstubAllGlobals();
+  });
+
+  it("matches a wide window with a fine pointer only", () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query === "(min-width: 1024px) and (pointer: fine)",
+    }));
+    expect(isDesktopLayout()).toBe(true);
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+    expect(isDesktopLayout()).toBe(false);
+  });
+
+  it("hides the computer key bar until ever shown, apart from the phone's", () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+    expect(readDesktopKeyBarVisible()).toBe(false);
+    writeKeyBarVisible(true);
+    // The phone's choice leaves the computer's hidden.
+    expect(readDesktopKeyBarVisible()).toBe(false);
+    expect(localStorage.getItem(DESKTOP_KEYBAR_KEY)).toBeNull();
+    writeDesktopKeyBarVisible(true);
+    expect(localStorage.getItem(DESKTOP_KEYBAR_KEY)).toBe("1");
+    expect(readDesktopKeyBarVisible()).toBe(true);
+    // And back: the computer's choice leaves the phone's alone.
+    expect(localStorage.getItem(KEYBAR_KEY)).toBe("1");
+    expect(readKeyBarVisible()).toBe(true);
+    writeDesktopKeyBarVisible(false);
+    expect(readDesktopKeyBarVisible()).toBe(false);
+    expect(readKeyBarVisible()).toBe(true);
+  });
+
+  it("falls back to hidden when storage throws (private mode)", () => {
+    const original = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      get() {
+        throw new Error("storage is blocked");
+      },
+    });
+    try {
+      expect(readDesktopKeyBarVisible()).toBe(false);
+      expect(() => writeDesktopKeyBarVisible(true)).not.toThrow();
+    } finally {
+      if (original) {
+        Object.defineProperty(globalThis, "localStorage", original);
+      } else {
+        Reflect.deleteProperty(globalThis, "localStorage");
+      }
+    }
   });
 });

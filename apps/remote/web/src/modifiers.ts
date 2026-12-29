@@ -175,3 +175,13 @@ export function textBytesWithModifiers(text: string, mods: ModifierState): Uint8
   }
   return new TextEncoder().encode(text);
 }
+
+// xterm's binary string (one byte per char, e.g. an X10 mouse report) to
+// its bytes. TextEncoder would mangle bytes above 127 into UTF-8.
+export function binaryBytes(data: string): Uint8Array {
+  const bytes = new Uint8Array(data.length);
+  for (let i = 0; i < data.length; i += 1) {
+    bytes[i] = data.charCodeAt(i) & 0xff;
+  }
+  return bytes;
+}

@@ -834,6 +834,14 @@ label > textarea {
   display: none;
 }
 
+/* The computer layout (session-desktop.css) adds the connection state and
+ * the settings menu to the guest's session bar; anywhere else the bar
+ * keeps today's back, title and exit badge. */
+.guest-conn,
+.guest-settings-wrap {
+  display: none;
+}
+
 /* The session bar's Close: icon-only at rest, "Close?" in the danger
  * tint for the two-tap confirm. It sits in the bar itself — outside
  * .term-controls — so it stays reachable while the key bar is hidden,
@@ -1334,36 +1342,37 @@ label > textarea {
 
   /* An open session fills the phone: the terminal card takes every free
    * pixel between the session bar and the last control, so no empty band
-   * stays below it. A guest has no terminal controls and keeps its natural
-   * height, with the footer after it. The pane is flex-sized, never content-sized,
-   * so the rows ownedSize measures from it cannot feed back into
-   * themselves; the row clamp keeps the minimum on a very short screen. */
-  .session-view:has(.term-controls) .term-stage {
+   * stays below it. A guest keeps its natural height with the footer after
+   * it, so the fill sizing skips the guest view. The pane is flex-sized,
+   * never content-sized, so the rows ownedSize measures from it cannot
+   * feed back into themselves; the row clamp keeps the minimum on a very
+   * short screen. */
+  .session-view:has(.term-controls):not(.guest) .term-stage {
     flex: 1;
     min-height: 0;
     display: flex;
     flex-direction: column;
   }
 
-  .session-view:has(.term-controls) .term-pane {
+  .session-view:has(.term-controls):not(.guest) .term-pane {
     flex: 1;
     min-height: 0;
   }
 
   /* A percentage height does not resolve against a flex-sized pane, so the
    * fit box is a flex item: its height is the pane's, never its content's. */
-  .session-view:has(.term-controls) .term-pane {
+  .session-view:has(.term-controls):not(.guest) .term-pane {
     display: flex;
     flex-direction: column;
   }
 
-  .session-view:has(.term-controls) .term-pane .term-fit {
+  .session-view:has(.term-controls):not(.guest) .term-pane .term-fit {
     flex: 1 1 0;
     height: 0;
     min-height: 0;
   }
 
-  main.session-view:has(.term-controls) {
+  main.session-view:has(.term-controls):not(.guest) {
     padding-bottom: 0;
   }
 
@@ -2946,6 +2955,16 @@ label > textarea {
 
 .graph-updating[hidden] {
   display: none;
+}
+
+/* The graph columns wrapper exists so the computer layout can place the
+ * drawing beside the specs. On the phone it flattens away: both wrappers
+ * are display:contents, so the stage, the Specs title and the list are
+ * flex items of .graph-view exactly as before. home-desktop.css gives
+ * .graph-cols its grid and .graph-specs its column back. */
+.graph-cols,
+.graph-specs {
+  display: contents;
 }
 
 /* The stage: black like the terminal's, the drawing filling it. The plate

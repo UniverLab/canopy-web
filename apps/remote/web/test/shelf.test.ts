@@ -125,6 +125,7 @@ afterEach(() => {
   for (const item of owned.splice(0)) {
     item.close();
   }
+  vi.unstubAllGlobals();
   document.body.innerHTML = "";
 });
 
@@ -850,6 +851,15 @@ describe("shelf surfaces", () => {
   });
 
   it("opens one union page from the home tab and the session pane", () => {
+    // The session Files pane is the phone layout: the test window reports
+    // a wide viewport with a fine pointer, which would dock it in the
+    // computer panel beside the terminal instead of switching panes.
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query === "(pointer: fine)",
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
     localStorage.removeItem(HOME_TAB_KEY);
     const { root, sessions, shelf, shell, sent } = shellHarness();
     sessions.replace([session("s1", "build")]);

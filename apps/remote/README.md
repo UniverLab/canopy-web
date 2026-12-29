@@ -62,7 +62,8 @@ between the session, its host's graphs list and the files page without
 reloading; the pane follows the finger past a short lock and springs
 back when the swipe is abandoned (or returns at once with reduced
 motion). The Files/Session/Graphs tabs in the shared header row offer
-the same switch, and only the visible session stays attached. Returning
+the same switch, and only the visible session stays attached; on a
+computer they drive the side panel described below instead. Returning
 to the session keeps its terminal mounted, showing the last screen at
 once until the fresh state replaces it. The terminal keeps its size for
 the whole swipe; if the screen changed size while you were on Graphs or
@@ -100,6 +101,27 @@ terminal controls stepping aside.
 On phones (up to 639 px wide), the toolbar row above the key bar shows
 every tool as an icon-only 44 px-tall button that fits across 360 px
 without sliding the row; pressing or focusing a tool reveals its name.
+
+On a computer (1024 px and wider with a mouse or trackpad), the open
+session fills the window: the terminal takes all the width and all the
+height the top row and the control row leave, the page never scrolls,
+and the control row stays visible. A 280 px rail on the left lists the
+sessions grouped as Agents and Terminals, with New session and Home for
+the owner; a row opens that session in place, the open one is marked,
+and a button collapses the rail — the choice is remembered per browser.
+A guest's rail holds only the shared sessions and starts collapsed
+while one is shared. At 1280 px and wider the Files and Graphs tabs
+open a 420 px panel on the right with the terminal still usable: one
+replaces the other and its button closes it. In a narrower window the
+panel covers the terminal, as on a phone. Rail rows and panel buttons
+work with the keyboard and show a visible focus, and the terminal
+refits once when the rail or panel finishes opening or closing. Guests see one top row with
+the way back, the session name, the connection state and settings, and their
+terminal keeps the host's columns and rows, centred when smaller. The
+key bar starts hidden there and the Keys button remembers its own
+choice per browser, apart from the phone's. With a mouse, dragging
+selects terminal text even while the program receives the mouse;
+Ctrl+C or Cmd+C with a selection copies it, without one it is sent.
 
 **Quick prompts** (the Quick tool in the toolbar) opens a sheet with the
 host's quick prompts: each one's name and a one-line description, in the
@@ -144,7 +166,9 @@ same way, while image pastes still start an upload as before.
 **Copy** opens the terminal's text in a sheet where the phone's own long-press
 selection works, with Copy selection and Copy all. With a mouse, drag over the
 terminal and use the floating Copy button or `Ctrl+Shift+C`; plain `Ctrl+C`
-always stays an interrupt for the session.
+stays an interrupt for the session, except on a computer where it copies
+a selection instead (above). Copied text carries no trailing
+spaces, and a line the terminal wrapped copies as one line.
 
 **Close** ends the session on the host, not just this device's view: the
 first tap arms a "Close?" confirm for a few seconds, the second sends
@@ -166,7 +190,7 @@ keyboard, or fullscreen re-sends the refitted rows; leaving the session
 sends `resize_release`. The width is remembered per session on that
 device. When another client resizes the session, this device follows in
 place and takes its own size back on the next tap, key, or button press.
-Guests never send a size: they follow the host's with no resize buttons.
+Guests never send a size: they follow the host's columns and rows, and their text-size buttons change only the font on that device.
 While following output, resizing, reconnecting, or opening and closing
 the phone keyboard keeps the terminal's last row in view.
 
@@ -370,7 +394,7 @@ and says "This page could not be run.".
 
 Every wait shows the same living honeycomb. It is already moving when it first paints and keeps moving while it is on screen; a tap or a drag adds its ripple to the motion without restarting it. On the home, while the first session list has not arrived, the honeycomb fills the area below the header with "Connecting to the host…" as its line, and Sessions, Graphs and the New session button appear in one step when the first session list arrives. An offline or retrying home keeps that one honeycomb and changes only its line; offline with cached shelf files, it also shows one Files tab that opens the cached shelf. A Graphs list that is still loading fills the height below its heading down to the bottom of the screen. A shelf with no files shows the honeycomb in the file grid's place, with "No files on this shelf yet." as its line at its bottom left and the upload controls above it. The honeycomb starts below the controls and runs to the bottom of the screen (in a session's Files pane, in the home's Files section and in the Files sheet), never shorter than 320 px, and it follows a change of screen size or orientation. Upload rows in progress sit above it and take the space that is left; the honeycomb leaves when the first file appears and returns when the last file is deleted, and an upload row does not remove it. With reduced motion the honeycomb is a still scatter of softly lit cells, with no continuous animation. Each honeycomb is removed when its place is left, and none animates while the page is hidden.
 
-The home screen switches between three tabs — **Files**, **Sessions** and **Graphs**, in that order — and remembers the open one on the device across reloads. The Files tab shows the files page described below and carries the unseen-files count; when the host offers no files (guests never get any) the tab is hidden. Graphs lists
+The home screen switches between three tabs — **Files**, **Sessions** and **Graphs**, in that order — and remembers the open one on the device across reloads. On a computer (1024 px and wider with a mouse or trackpad) the header stays on one row and the home offers **Overview** and **Files** instead: Overview shows Sessions and Graphs side by side, each with its own title and scroll. The Files tab shows the files page described below and carries the unseen-files count; when the host offers no files (guests never get any) the tab is hidden. Graphs lists
 every graph running on the machine — name, status, `done/total` with a
 step bar that draws one segment per node of the running spec (passed
 nodes filled, the running node taller, a node waiting for approval
@@ -399,7 +423,7 @@ removing a paired host drops that host's. A guest stores nothing.
 Tapping a row opens the graph: the same plate the catalogue draws, with
 the running node lit, the passed and failed nodes badged, and the queue
 below it as a checklist that ticks as specs finish. The plate is a pan and
-zoom canvas at every size. While the graphs list or a graph's drawing is
+zoom canvas at every size. On a computer the drawing sits at the left, filling the window height below its title row, with the specs in a 380 px column at the right; the drawing refits on open and on window resize until zoomed or moved. A guest's shared sessions form a card grid with columns of at least 320 px. While the graphs list or a graph's drawing is
 still on its way, the stage shows the same dark honeycomb with a small
 quiet status line instead of a spinner, and it answers to taps the same
 way. Error edges (the dotted recovery links) stay
@@ -618,9 +642,21 @@ Against the fake host, `/fake.html?screen=guest` starts connected,
 `&invite=ask` starts on the form and `&invite=refuse` also refuses the
 first code.
 
-A guest the host leaves watch-only stays on the session with no key bar
-and no prompt builder: typing, the Paste button and sends are dropped for
-that session.
+A guest's session shows the owner's control row — smaller and larger
+text (the guest's own size, 8 to 28 px in one-pixel steps, remembered on
+the device and never sent: the columns and rows stay the host's), Keys,
+Builder, Copy, Paste and Fullscreen, plus the button to the latest
+output. The guest Builder is its own box: it sends the typed text with
+or without Enter and offers no catalogue, files, skills, schedule or
+microphone, and asks the host for none. On the first open the size starts
+at the largest one, from 8 to 16 px, at which all the host's columns fit
+the panel. With a fine pointer, dragging
+over the terminal selects text even while the program on screen takes
+the mouse, and Ctrl+C or Cmd+C copies the selection without sending
+anything; a plain Ctrl+C still interrupts. A guest the host leaves
+watch-only keeps the zoom buttons, Copy, Fullscreen and the latest
+button while Keys, Builder, Paste and the key bar hide at once: typing,
+pastes and sends are dropped for that session.
 
 ## Connecting an AI client (OAuth)
 

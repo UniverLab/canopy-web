@@ -171,10 +171,11 @@ describe("guest entry screens", () => {
     const main = root.querySelector("main.session-view");
     expect(main?.querySelector("#term-pane")).not.toBeNull();
     expect(main?.querySelectorAll("#keybar .key").length).toBe(12);
-    // A guest never resizes: no resize controls at all.
-    expect(main?.querySelector(".term-controls")).toBeNull();
-    expect(main?.querySelector("#term-zoom-in")).toBeNull();
-    expect(main?.querySelector("#term-zoom-out")).toBeNull();
+    // The guest renders the owner's control row: zoom changes only the
+    // guest's own font size, never the host's grid, so no size is sent.
+    expect(main?.querySelector(".term-controls")).not.toBeNull();
+    expect(main?.querySelector("#term-zoom-in")).not.toBeNull();
+    expect(main?.querySelector("#term-zoom-out")).not.toBeNull();
     expect(main?.querySelector("textarea")).toBeNull();
     expect(root.querySelector("main.session-view footer.look-colophon")).toBeNull();
   });
@@ -240,18 +241,40 @@ describe("guest session list", () => {
 });
 
 describe("guest session view", () => {
-  it("shows the owner's terminal and key bar, minus the builder", () => {
+  it("shows the owner's terminal, key bar and control row, minus Files", () => {
     const { root, view, counts } = setup();
     view.showSession("s1", "build");
     expect(root.querySelector(".session-title")?.textContent).toBe("build");
     expect(root.querySelector("#term-pane .term-placeholder")?.textContent).toBe("Attaching…");
     expect(root.querySelectorAll("#keybar button.key").length).toBe(12);
-    // The terminal is the only text input; no builder, no Files either.
+    // The guest holds the owner's control row with the builder; the sheet
+    // stays closed, so the terminal is still the only text input.
     expect(root.querySelector("textarea")).toBeNull();
-    expect(root.querySelector("#term-builder")).toBeNull();
+    expect(root.querySelector("#term-builder")).not.toBeNull();
+    expect(root.querySelector("#term-copy")).not.toBeNull();
+    expect(root.querySelector("#term-paste")).not.toBeNull();
     expect(root.querySelector("#session-files")).toBeNull();
     root.querySelector<HTMLButtonElement>("#session-back")?.click();
     expect(counts.leaves).toBe(1);
+  });
+
+  it("carries the connection state and the settings menu in the session bar", () => {
+    const { root, view } = setup();
+    view.showSession("s1", "build");
+    // The computer layout's one top row: back, name, state, settings.
+    expect(root.querySelector("#guest-conn")?.textContent).toBe("Connecting");
+    expect(root.querySelector("#guest-conn")?.getAttribute("data-conn")).toBe("connecting");
+    view.setConnectionState("connected");
+    expect(root.querySelector("#guest-conn")?.textContent).toBe("Connected");
+    const settings = root.querySelector<HTMLButtonElement>("#guest-settings");
+    const menu = root.querySelector<HTMLElement>("#guest-menu");
+    expect(settings?.getAttribute("aria-label")).toBe("Settings");
+    expect(menu?.hidden).toBe(true);
+    settings?.click();
+    expect(menu?.hidden).toBe(false);
+    expect(settings?.getAttribute("aria-expanded")).toBe("true");
+    settings?.click();
+    expect(menu?.hidden).toBe(true);
   });
 
   it("mounts the terminal on snapshot and feeds it output", () => {
@@ -316,21 +339,31 @@ describe("guest session view", () => {
   });
 
   it("hides the key bar and drops input once read-only", () => {
-    const { root, view, handles, inputs } = setup();
-    view.showSession("s1", "build");
-    view.ensureTerminal("s1", 80, 24);
-    expect(root.querySelector<HTMLElement>("#keybar")?.hidden).toBe(false);
-    view.setReadOnly(true);
-    expect(root.querySelector<HTMLElement>("#keybar")?.hidden).toBe(true);
-    // Typed keys and bar keys go nowhere; the focus report still does.
-    handles[0]?.emitInput("ls");
-    root.querySelector<HTMLButtonElement>('#keybar button[data-key="enter"]')?.click();
-    expect(inputs).toHaveLength(0);
-    handles[0]?.emitInput("\x1b[I");
-    expect(inputs).toHaveLength(1);
-    // A newly opened session starts writable again.
-    view.showSession("s2", "other");
-    expect(root.querySelector<HTMLElement>("#keybar")?.hidden).toBe(false);
+    // The phone's choice: pin the coarse-pointer premise the computer
+    // layout now branches on (happy-dom defaults to a wide window).
+    const realMatchMedia = globalThis.matchMedia;
+    globalThis.matchMedia = (() => ({ matches: false })) as unknown as typeof globalThis.matchMedia;
+    try {
+      const { root, view, handles, inputs } = setup();
+      // A remembered visible key bar: the toggle starts shown, as on touch.
+      localStorage.setItem("canopy.remote.term.keybar", "1");
+      view.showSession("s1", "build");
+      view.ensureTerminal("s1", 80, 24);
+      expect(root.querySelector<HTMLElement>("#keybar")?.hidden).toBe(false);
+      view.setReadOnly(true);
+      expect(root.querySelector<HTMLElement>("#keybar")?.hidden).toBe(true);
+      // Typed keys and bar keys go nowhere; the focus report still does.
+      handles[0]?.emitInput("ls");
+      root.querySelector<HTMLButtonElement>('#keybar button[data-key="enter"]')?.click();
+      expect(inputs).toHaveLength(0);
+      handles[0]?.emitInput("\x1b[I");
+      expect(inputs).toHaveLength(1);
+      // A newly opened session starts writable again.
+      view.showSession("s2", "other");
+      expect(root.querySelector<HTMLElement>("#keybar")?.hidden).toBe(false);
+    } finally {
+      globalThis.matchMedia = realMatchMedia;
+    }
   });
 
   it("pastes the clipboard as input while writable, and drops it once read-only", async () => {
@@ -348,8 +381,12 @@ describe("guest session view", () => {
     try {
       const copy = root.querySelector<HTMLButtonElement>("#term-copy");
       const paste = root.querySelector<HTMLButtonElement>("#term-paste");
+      expect(copy).not.toBeNull();
       expect(paste).not.toBeNull();
-      expect(copy?.nextElementSibling).toBe(paste);
+      // The row keeps the owner's order: Copy sits before Paste.
+      const order = [...root.querySelectorAll(".term-controls button")].map((button) => button.id);
+      expect(order.indexOf("term-copy")).toBeGreaterThan(-1);
+      expect(order.indexOf("term-paste")).toBeGreaterThan(order.indexOf("term-copy"));
       paste?.click();
       for (let i = 0; i < 10; i += 1) {
         await Promise.resolve();

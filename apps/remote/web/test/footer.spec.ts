@@ -230,16 +230,24 @@ test("ends the guest list and session in the footer at 390x844", async ({ page }
   await page.locator('[data-session="smoke"]').click();
   await expect(page.locator("#term-pane .xterm-screen")).toBeVisible();
   await expect.poll(() => terminalText(page)).toContain("hello from the host");
+  // The key bar is hidden under a fine pointer by default: show it so its
+  // box sits in the terminal → controls → key bar order below.
+  if (!(await page.locator("#keybar").isVisible())) {
+    await page.locator("#term-keys").click();
+  }
   await expectFooterAfterMain(page);
-  const [term, keys, footer] = await vboxes(page, [
+  const [term, controls, keys, footer] = await vboxes(page, [
     "#term-pane",
+    ".term-controls",
     "#keybar",
     "footer.look-colophon",
   ]);
   expect(term).not.toBeNull();
+  expect(controls).not.toBeNull();
   expect(keys).not.toBeNull();
   expect(footer).not.toBeNull();
-  expect(term!.bottom).toBeLessThanOrEqual(keys!.top + 1);
+  expect(term!.bottom).toBeLessThanOrEqual(controls!.top + 1);
+  expect(controls!.bottom).toBeLessThanOrEqual(keys!.top + 1);
   expect(keys!.bottom).toBeLessThanOrEqual(footer!.top + 1);
   expect(term!.bottom - term!.top).toBeGreaterThan(200);
   expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);

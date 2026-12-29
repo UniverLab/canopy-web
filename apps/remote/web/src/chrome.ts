@@ -119,6 +119,10 @@ export function renderTopbar(state: TopbarState): string {
   // The honeycomb's host: the first child of the sticky band, so it
   // rides the stickiness for free; fondo.ts mounts the kit on it after
   // every repaint. Decoration only, like the graphs header band.
+  // Phone order is account, bell, host, Disconnect, then the metrics
+  // strip as its own item; home-desktop.css reorders these into one
+  // computer row (host, metrics, bell, settings, Disconnect) with CSS
+  // order only, so outside the computer layout nothing changes.
   return (
     `<header class="topbar" data-conn="${esc(state.connectionState)}">` +
     `<div class="fondo" id="fondo" aria-hidden="true"></div>` +

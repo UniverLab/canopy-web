@@ -108,14 +108,21 @@ function shownPane(root: HTMLElement): string | null {
 
 let shell: Shell | null = null;
 
+// The swipe walks the phone's three home tabs, so pin the phone layout:
+// the runner's viewport otherwise reports a desktop match.
+let realMatchMedia: typeof globalThis.matchMedia;
+
 beforeEach(() => {
   opened.length = 0;
+  realMatchMedia = globalThis.matchMedia;
+  globalThis.matchMedia = (() => ({ matches: false })) as unknown as typeof globalThis.matchMedia;
 });
 
 afterEach(() => {
   shell?.dispose();
   shell = null;
   document.body.innerHTML = "";
+  globalThis.matchMedia = realMatchMedia;
   localStorage.removeItem(HOME_TAB_KEY);
   Reflect.deleteProperty(document.documentElement, "scrollTop");
 });

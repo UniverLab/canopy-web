@@ -11,30 +11,34 @@ import { armSessionHint } from "./auth.js";
 import { mountHiveLoading, type HiveLoadingHandle } from "./hive-loading.js";
 import { CONNECTING_STATUS } from "./offline-home.js";
 import { formatInvite, inviteFormError, parseInvite } from "./guest-invite.js";
-import { renderTopbar, wireAccount } from "./chrome.js";
+import { FORGET_MESSAGE, renderTopbar, wireAccount } from "./chrome.js";
+import { icon } from "./icons-dom.js";
 import { rememberGuestReturn } from "./entry-path.js";
 import { syncHeaderFondo } from "./fondo.js";
 import { REMOTE_FOOTER } from "./footer.js";
-import { icon } from "./icons-dom.js";
 import { updateKeyBarLatches } from "./keys.js";
 import { bindKeyBar } from "./keybar-bind.js";
 import {
+  binaryBytes,
   isTerminalReport,
   ModifierLatches,
   textBytesWithModifiers,
 } from "./modifiers.js";
 import { SessionStore, renderSessions } from "./sessions.js";
-import { dropIdleFocus, followKeyboard, openPhoneKeyboard } from "./phone-keyboard.js";
+import { followKeyboard, openPhoneKeyboard } from "./phone-keyboard.js";
+import { wireControlFocus } from "./session-select.js";
+import { CatalogStore } from "./catalog.js";
 import {
-  confirmPasteLines,
-  insertPaste,
-  openPasteBox,
-  readClipboardText,
-} from "./paste-text.js";
-import { TermCopySheet, termCopyFloatHtml, wireCopyFloat } from "./term-copy.js";
+  guestControlsRowHtml,
+  guestLatestHtml,
+  wireGuestTermControls,
+} from "./guest-term-controls.js";
+import type { GuestTermControls } from "./guest-term-controls.js";
+import { termCopyFloatHtml } from "./term-copy.js";
 import { TerminalView, createXtermHandle } from "./terminal.js";
 import type { TerminalFactory } from "./terminal.js";
 import { pointerIsFine } from "./terminal-prefs.js";
+import { GuestRail } from "./guest-rail.js";
 import { remoteTitle, sessionTitle } from "./titles.js";
 
 export interface GuestViewCallbacks {
@@ -76,6 +80,8 @@ export interface GuestView {
 
 export interface GuestViewDeps {
   terminalFactory?: TerminalFactory;
+  /** The host catalog the guest Builder reads its mic gate from. */
+  catalog?: CatalogStore;
 }
 
 type GuestRoute = "signin" | "invalid" | "invite" | "connecting" | "forbidden" | "list" | "session";
@@ -88,6 +94,23 @@ function esc(text: string): string {
     .replace(/"/g, "&quot;");
 }
 
+/**
+ * The session bar's short connection label: the computer layout shows
+ * the state where the hidden topbar carried it.
+ */
+function connLabel(state: string): string {
+  if (state === "connected") {
+    return "Connected";
+  }
+  if (state.startsWith("retrying")) {
+    return "Reconnecting";
+  }
+  if (state.startsWith("failed:")) {
+    return "Offline";
+  }
+  return "Connecting";
+}
+
 export function createGuestView(
   root: HTMLElement,
   store: SessionStore,
@@ -95,6 +118,7 @@ export function createGuestView(
   deps?: GuestViewDeps,
 ): GuestView {
   const terminalFactory = deps?.terminalFactory ?? createXtermHandle;
+  const catalog = deps?.catalog ?? new CatalogStore();
   let route: GuestRoute = "connecting";
   let login: string | null = null;
   let connectionState = "connecting";
@@ -112,11 +136,10 @@ export function createGuestView(
   // input path drops. Reset on each newly opened session.
   let readOnly = false;
   let terminalView: TerminalView | null = null;
-  let copyFloatDispose: (() => void) | null = null;
+  let controls: GuestTermControls | null = null;
   let dropFocusDispose: (() => void) | null = null;
   let keyboardDispose: (() => void) | null = null;
   let keyBarDispose: (() => void) | null = null;
-  const termCopy = new TermCopySheet();
   const latches = new ModifierLatches();
 
   function header(): string {
@@ -178,9 +201,8 @@ export function createGuestView(
     keyBarDispose = null;
     dropFocusDispose?.();
     dropFocusDispose = null;
-    copyFloatDispose?.();
-    copyFloatDispose = null;
-    termCopy.close();
+    controls?.dispose();
+    controls = null;
     terminalView?.dispose();
     terminalView = null;
     sessionCols = 0;
@@ -371,77 +393,88 @@ export function createGuestView(
     });
   }
 
-  // The toolbar's Paste button, like the owner's: clipboard text through
-  // the input frame with no carriage return, or the hand-paste box when
-  // the browser refuses. Watch-only guests never reach it.
-  async function pasteFromClipboard(): Promise<void> {
-    const bracketed = (): boolean => terminalView?.bracketedPasteOn() ?? false;
-    const write = (text: string): void => {
-      if (!readOnly) {
-        callbacks.onInput(new TextEncoder().encode(text));
-      }
-    };
-    const text = await readClipboardText();
-    if (text === null) {
-      // The hand paste into the box is the confirmation itself.
-      openPasteBox(root, { bracketed, confirm: () => true, write });
-      return;
-    }
-    insertPaste(text, bracketed(), () => confirmPasteLines(text), write);
-  }
+  // The computer layout's session rail for a guest lives in its own
+  // module: the shared sessions beside the open one.
+  const guestRail = new GuestRail({
+    root,
+    sessions: () => store.list(),
+    openId: () => sessionId,
+    onSession: () => route === "session",
+    onOpen: (id) => callbacks.onOpenSession(id),
+    onHome: () => callbacks.onLeaveSession(),
+  });
 
   function paintSession(): void {
     route = "session";
     document.title = sessionTitle(sessionName === "" ? sessionId : sessionName);
     teardownSessionWidgets();
     latches.release();
+    // The terminal controls row is the owner's row (same icons, order and
+    // labels); the latest float sits in the stage beside the pane exactly
+    // as the owner's does.
     root.innerHTML = `
     ${header()}
-    <main class="session-view">
+    <main class="session-view guest">
       <div class="session-bar">
         <button type="button" id="session-back" aria-label="Back to sessions">←</button>
         <span class="session-title">${esc(sessionName || sessionId)}</span>
         <span class="session-exit" id="guest-exit" hidden></span>
-        <button type="button" id="term-copy" aria-label="Copy text" title="Copy text from the terminal">${icon("copy")}</button>
-        <button type="button" id="term-paste" aria-label="Paste text" title="Paste text"${readOnly ? " hidden" : ""}>${icon("clipboardPaste")}</button>
+        <span class="guest-conn" id="guest-conn" data-conn="${esc(connectionState)}" role="status">${esc(connLabel(connectionState))}</span>
+        <div class="guest-settings-wrap">
+          <button type="button" id="guest-settings" aria-label="Settings" aria-expanded="false">${icon("settings")}</button>
+          <div class="guest-menu" id="guest-menu" hidden>
+            <p class="account-name">${esc(login ?? "")}</p>
+            <button type="button" id="guest-signout">${icon("logOut")}<span>Sign out</span></button>
+            <button type="button" id="guest-forget"><span>Forget this device</span></button>
+            <p class="signout-error" id="guest-signout-error" role="alert"></p>
+          </div>
+        </div>
       </div>
       <div class="term-stage">
         <div class="term-pane" id="term-pane">
           <p class="term-placeholder">Attaching…</p>
-        </div>${termCopyFloatHtml()}
+        </div>${termCopyFloatHtml()}${guestLatestHtml()}
       </div>
-      <div class="keybar" id="keybar"${readOnly ? " hidden" : ""}></div>
+      ${guestControlsRowHtml()}
+      <div class="keybar" id="keybar"></div>
     </main>
     ${REMOTE_FOOTER}`;
+    guestRail.sync();
     wireChrome();
-    // A tap on any control button is not typing: it drops an idle focus
-    // so the phone keyboard stays closed. One delegated listener covers
-    // the whole session view and goes with teardown.
-    const onControlClick = (ev: Event): void => {
-      const target = ev.target;
-      if (!(target instanceof Element)) {
-        return;
-      }
-      if (target.closest(".term-controls button, #term-latest, #term-copy-float") === null) {
-        return;
-      }
-      if (terminalView) {
-        dropIdleFocus(terminalView);
-      }
-    };
-    root.addEventListener("click", onControlClick);
-    dropFocusDispose = () => root.removeEventListener("click", onControlClick);
+    // A tap on a control is not typing: the phone keyboard stays closed,
+    // and a fine pointer takes the focus back unless an overlay opened.
+    // One delegated listener covers the whole session view.
+    dropFocusDispose = wireControlFocus(root, () => terminalView, {
+      extraSelector: ".session-bar button",
+      overlayOpen: () => root.querySelector<HTMLElement>("#guest-menu")?.hidden === false,
+    });
     root.querySelector("#session-back")?.addEventListener("click", () => callbacks.onLeaveSession());
-    // Read-only viewing copies too: the guest already sees this text.
-    root.querySelector("#term-copy")?.addEventListener("click", () => {
-      if (route === "session") {
-        termCopy.open(root, { bufferText: (maxLines) => terminalView?.bufferText(maxLines) ?? "" });
+    root.querySelector("#guest-settings")?.addEventListener("click", () => {
+      const menu = root.querySelector<HTMLElement>("#guest-menu");
+      const settings = root.querySelector<HTMLElement>("#guest-settings");
+      if (!menu || !settings) {
+        return;
+      }
+      const open = menu.hidden;
+      menu.hidden = !open;
+      settings.setAttribute("aria-expanded", open ? "true" : "false");
+    });
+    root.querySelector("#guest-signout")?.addEventListener("click", () => callbacks.onSignOut());
+    root.querySelector("#guest-forget")?.addEventListener("click", () => {
+      if (globalThis.confirm(FORGET_MESSAGE)) {
+        callbacks.onForgetDevice();
       }
     });
-    root.querySelector("#term-paste")?.addEventListener("click", () => {
-      if (!readOnly) {
-        void pasteFromClipboard();
-      }
+    // The control row, the Builder sheet, the copy sheet and the latest
+    // float: wired for a guest (its own font size, never the host's grid).
+    controls = wireGuestTermControls(root, {
+      terminalView: () => terminalView,
+      isReadOnly: () => readOnly,
+      catalog,
+      sendText: (text) => {
+        callbacks.onInput(new TextEncoder().encode(text));
+        return true;
+      },
     });
     const bar = root.querySelector<HTMLElement>("#keybar");
     if (bar) {
@@ -499,11 +532,24 @@ export function createGuestView(
     for (const el of root.querySelectorAll<HTMLElement>(".signout-error")) {
       el.textContent = signOutError ?? "";
     }
+    // The session bar carries the same state where the hidden topbar held
+    // it on the computer layout.
+    const conn = root.querySelector<HTMLElement>("#guest-conn");
+    if (conn) {
+      conn.setAttribute("data-conn", connectionState);
+      conn.textContent = connLabel(connectionState);
+    }
+    const menuName = root.querySelector("#guest-menu .account-name");
+    if (menuName) {
+      menuName.textContent = login ?? "";
+    }
   }
 
   store.subscribe(() => {
     if (route === "list") {
       paintList();
+    } else if (route === "session" && guestRail.wide) {
+      guestRail.paint();
     }
   });
 
@@ -511,17 +557,11 @@ export function createGuestView(
     showSignIn: () => paintSignIn(false),
     setReadOnly: (next: boolean) => {
       readOnly = next;
-      // On the session route the terminal stays: only the key bar hides.
-      // Anywhere else the next paint carries it.
+      // On the session route the terminal stays: Keys, Builder and Paste
+      // hide or return in one pass, with the key bar. Anywhere else the
+      // next paint carries it.
       if (route === "session") {
-        const bar = root.querySelector<HTMLElement>("#keybar");
-        if (bar) {
-          bar.hidden = readOnly;
-        }
-        const paste = root.querySelector<HTMLButtonElement>("#term-paste");
-        if (paste) {
-          paste.hidden = readOnly;
-        }
+        controls?.setReadOnly(readOnly);
       }
     },
     showInvalidLink: () => paintSignIn(true),
@@ -602,18 +642,20 @@ export function createGuestView(
           }
           callbacks.onInput(bytes);
         },
+        // xterm's binary input is mouse reports: like string reports they
+        // go out unchanged, even watch-only.
+        onBinaryInput: (data) => {
+          callbacks.onInput(binaryBytes(data));
+        },
+        onFollowChange: () => controls?.syncLatest(),
       });
       terminalView.mount(pane, cols, rows);
       // A fresh mount (first open or reconnect) lands on the tail, even when
       // the grid matches and no resize follows.
       terminalView.pinToBottom();
-      // As the owner's float: rewired on every mount.
-      copyFloatDispose?.();
-      copyFloatDispose = null;
-      const floatButton = root.querySelector<HTMLButtonElement>("#term-copy-float");
-      if (floatButton) {
-        copyFloatDispose = wireCopyFloat(floatButton, terminalView);
-      }
+      // The guest's own size and selection, and the copy float: rewired on
+      // every mount, while the grid stays the host's.
+      controls?.terminalMounted();
       // As the owner's: a fine pointer takes focus once on attach, after
       // xterm is open; a touch device waits for the first tap instead.
       if (pointerIsFine()) {
@@ -659,11 +701,19 @@ export function createGuestView(
       if (route === "session") {
         patchHeader();
         if (message !== null) {
-          // The menu holds the session view's only sign-out control, so a
-          // failure opens it rather than hiding its text — as the owner's.
+          // The menus hold the session view's only sign-out controls, so
+          // a failure opens them rather than hiding its text — as the
+          // owner's. The topbar menu serves the phone, the session-bar
+          // menu the computer layout.
           const details = root.querySelector<HTMLDetailsElement>("#account");
           if (details !== null && !details.open) {
             details.open = true;
+          }
+          const menu = root.querySelector<HTMLElement>("#guest-menu");
+          const settings = root.querySelector<HTMLElement>("#guest-settings");
+          if (menu && settings) {
+            menu.hidden = false;
+            settings.setAttribute("aria-expanded", "true");
           }
         }
       } else {

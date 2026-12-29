@@ -334,9 +334,11 @@ function viewHtml(args: GraphViewArgs): string {
     `<p class="graph-updating" id="graph-updating" hidden>Updating…</p>` +
     `<label class="graph-error-toggle"><input type="checkbox" id="graph-error-edges"` +
     `${readErrorEdges() ? " checked" : ""}>Show error edges</label>` +
+    `<div class="graph-cols">` +
     `<div class="graph-stage" id="graph-stage"></div>` +
-    `<h2>Specs</h2>` +
-    `<ol class="spec-list" id="spec-list"></ol>` +
+    `<div class="graph-specs"><h2>Specs</h2>` +
+    `<ol class="spec-list" id="spec-list"></ol></div>` +
+    `</div>` +
     `</main>` +
     REMOTE_FOOTER
   );

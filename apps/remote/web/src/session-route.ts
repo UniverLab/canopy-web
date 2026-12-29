@@ -15,6 +15,7 @@ import {
   readClipboardText,
 } from "./paste-text.js";
 import {
+  binaryBytes,
   isTerminalReport,
   ModifierLatches,
   textBytesWithModifiers,
@@ -27,7 +28,8 @@ import { SessionLoadingHive } from "./session-loading.js";
 import { convergeOpenSessionName, pageVisible, type SessionStore } from "./sessions.js";
 import type { ShelfHandle } from "./shelf-controller.js";
 import { esc } from "./sheet.js";
-import { dropIdleFocus, followKeyboard, openPhoneKeyboard } from "./phone-keyboard.js";
+import { followKeyboard, openPhoneKeyboard } from "./phone-keyboard.js";
+import { armOwnerSelect, wireControlFocus } from "./session-select.js";
 import { TerminalView } from "./terminal.js";
 import type { TerminalFactory } from "./terminal.js";
 import {
@@ -192,24 +194,16 @@ export class SessionRoute {
   }
 
   /** The open session's id, if the route holds one. */
-  get openId(): string | null {
-    return this.sessionId;
-  }
+  get openId(): string | null { return this.sessionId; }
 
   /** True while the open session's terminal is attached (it can take text). */
-  get isAttached(): boolean {
-    return this.attached;
-  }
+  get isAttached(): boolean { return this.attached; }
 
   /** The open session's display name. */
-  get openName(): string {
-    return this.sessionName;
-  }
+  get openName(): string { return this.sessionName; }
 
   /** True for a guest's route: a guest may watch, never type an attachment. */
-  get isGuest(): boolean {
-    return this.guest;
-  }
+  get isGuest(): boolean { return this.guest; }
 
   /** Enter the route for one session; the shell paints after. */
   open(id: string, name: string): void {
@@ -298,6 +292,11 @@ export class SessionRoute {
     }
     this.cancelAttach();
     this.attached = true;
+    // A fine pointer opens with the keyboard in the terminal; touch waits
+    // for the first tap instead.
+    if (pointerIsFine()) {
+      this.terminalView?.focus();
+    }
     this.callbacks.onAttach(id);
     // The attach event is the moment queued text may be typed: finished
     // uploads queue first, then every waiting attachment of this session goes.
@@ -356,24 +355,11 @@ export class SessionRoute {
     </${frame}>`;
     this.hooks.wireBanner();
     this.loading.mount(this.root, "connecting", "Attaching…");
-    // A tap on any control button is not typing either: it drops an idle
-    // focus so the phone keyboard stays closed. One delegated listener
-    // covers the whole session view and goes with teardown.
-    const onControlClick = (ev: Event): void => {
-      const target = ev.target;
-      if (!(target instanceof Element)) {
-        return;
-      }
-      if (target.closest(".term-controls button, #term-latest, #term-copy-float") === null) {
-        return;
-      }
-      const view = this.terminalView;
-      if (view) {
-        dropIdleFocus(view);
-      }
-    };
-    this.root.addEventListener("click", onControlClick);
-    this.dropFocusDispose = () => this.root.removeEventListener("click", onControlClick);
+    // A tap on a control is not typing: the phone keyboard stays closed,
+    // and a fine pointer takes the focus back unless a sheet opened. One
+    // delegated listener covers the whole session view and goes with
+    // teardown.
+    this.dropFocusDispose = wireControlFocus(this.root, () => this.terminalView);
     const controls = wireTermControls({
       root: this.root,
       sessionId: () => this.sessionId,
@@ -567,8 +553,7 @@ export class SessionRoute {
       // armed and the bar untouched — otherwise the focus-in report
       // from tapping the terminal would spend the latch first.
       onUserInput: (text) => {
-        // Typed input re-asserts this device's size after a foreign one
-        // (and is a no-op otherwise) before it goes out.
+        // Typed input re-asserts this device's size before it goes out.
         this.termControls?.assertNow();
         if (isTerminalReport(text)) {
           this.callbacks.onTerminalInput(new TextEncoder().encode(text));
@@ -584,12 +569,16 @@ export class SessionRoute {
         }
         this.callbacks.onTerminalInput(bytes);
       },
+      // Binary input is mouse reports: never typing, sent unchanged.
+      onBinaryInput: (data) => { this.termControls?.assertNow(); this.callbacks.onTerminalInput(binaryBytes(data)); },
       onFollowChange: () => this.syncLatest(),
     });
     this.terminalView = view;
+    // A fine pointer drag-selects through the owner's terminal, as a
+    // guest's does; clicks and the wheel still reach the program.
+    armOwnerSelect(view);
     view.mount(pane, cols, rows);
-    // A fresh mount (first open or reconnect) lands on the tail, even when
-    // the grid matches and no resize follows.
+    // A fresh mount lands on the tail, even when the grid matches.
     view.pinToBottom();
     // The selection float follows this mount: a remount rewires it.
     this.copyFloatDispose?.();
@@ -598,20 +587,29 @@ export class SessionRoute {
     if (floatButton) {
       this.copyFloatDispose = wireCopyFloat(floatButton, view);
     }
-    // A fine pointer types straight into the session: focus once on
-    // attach, after xterm is open. A touch device never auto-opens its
-    // keyboard — the first tap on the pane focuses instead.
+    // A fine pointer focuses once on attach; touch waits for the first tap.
     if (pointerIsFine()) {
       void view.ready().then(() => {
         // Never yank focus out of a control the user claimed since attach
         // (the session menu, a sheet, the hamburger): the late ready can
         // land after the menu opened and would steal Escape's return
-        // focus. Focus only from the body or from inside the pane itself.
+        // focus. Focus from the body, from inside the pane itself, or
+        // from a terminal control that opens nothing (Keys, zoom): a
+        // control tap before xterm opened would otherwise leave focus on
+        // the button when ready lands.
         if (this.terminalView !== view) {
           return;
         }
+        if (this.root.querySelector(".sheet-overlay") !== null || document.querySelector(".sheet-overlay") !== null) {
+          return;
+        }
         const active = document.activeElement;
-        if (active === null || active === document.body || pane.contains(active)) {
+        if (
+          active === null ||
+          active === document.body ||
+          pane.contains(active) ||
+          (active instanceof Element && active.closest(".term-controls, #term-latest, #term-copy-float") !== null)
+        ) {
           view.focus();
         }
       });
@@ -701,6 +699,8 @@ export class SessionRoute {
     }
     return this.root;
   }
+
+  refitTerminal(): void { this.terminalView?.refit(); }
 
   /** The shelf changed while the session pane shows: the tray repaints. */
   shelfUpdated(): void {

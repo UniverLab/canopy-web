@@ -49,9 +49,10 @@ import type { ShelfImage } from "../test/fixtures/shelf-images.js";
 import { putRunShelfFiles } from "./fake-run-shelf.js";
 import "./styles.css";
 import "./keybar-clusters.css";
+import "./session-desktop.css";
+import "./home-desktop.css";
 
 const b64 = (text: string): string => b64encode(new TextEncoder().encode(text));
-
 // The terminal's recorded writes are bytes, exactly as xterm receives them;
 // joining them before decoding keeps a character split across frames whole.
 const joinBytes = (chunks: Uint8Array[]): Uint8Array => {
@@ -796,5 +797,4 @@ declare global {
     };
   }
 }
-
 main();

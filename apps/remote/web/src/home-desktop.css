@@ -1,0 +1,140 @@
+/* SPDX-License-Identifier: Apache-2.0
+ * The computer layout for the home and graph screens: at 1024 px and wider
+ * with a fine pointer the home, the graph and the guest's shared sessions
+ * screens use up to 88 rem of width with a 2 rem gutter. The header is one
+ * row, the owner's Sessions and Graphs sit side by side, the graph's
+ * drawing fills the window beside its specs, and the guest's sessions form
+ * a card grid. Outside this media query nothing changes: styles.css keeps
+ * the phone layout, its three tabs and the swipe between them. */
+
+@media (min-width: 1024px) and (pointer: fine) {
+  /* The home and graph mains escape the 48 rem measure: up to 88 rem
+   * with a 2 rem gutter on each side. */
+  main.sessions,
+  main.graph-view {
+    max-width: 88rem;
+    margin: 0 auto;
+    padding-left: 2rem;
+    padding-right: 2rem;
+  }
+
+  /* The header's inner row spans the same measure on one row: the brand
+   * at the left, every control in one row at the right. The DOM keeps the
+   * phone order (account, bell, host, Disconnect, then the metrics strip
+   * as its own item); CSS order alone arranges the computer row as host,
+   * metrics, bell, settings, Disconnect. */
+  .topbar-inner {
+    max-width: 88rem;
+    flex-wrap: nowrap;
+  }
+
+  /* Flatten the phone wrapper so its children join the inner row; the
+   * phone keeps the wrapper's own flex from topbar-phone.css. */
+  .topbar .topbar-row {
+    display: contents;
+  }
+
+  .topbar .topbar-inner .brand-home {
+    flex-basis: auto;
+    flex-shrink: 0;
+    order: 0;
+  }
+
+  .topbar .topbar-inner .host {
+    order: 1;
+    margin-left: auto;
+  }
+
+  .topbar .topbar-inner .metrics-strip {
+    order: 2;
+    flex: 0 1 auto;
+  }
+
+  .topbar .topbar-inner .notif-bell {
+    order: 3;
+  }
+
+  .topbar .topbar-inner .gear {
+    order: 4;
+  }
+
+  .topbar .topbar-inner .account {
+    order: 5;
+  }
+
+  .topbar .topbar-inner .disconnect,
+  .topbar .topbar-inner #conn-disconnect {
+    order: 6;
+  }
+
+  /* The header's controls ellipsise inside the single row instead of
+   * wrapping under the brand. */
+  .topbar .topbar-inner .login .login-name,
+  .topbar .topbar-inner .host .host-name {
+    display: block;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* The owner's home: Sessions and Graphs side by side, each with its
+   * title and its own scroll. The tab row offers Overview and Files. */
+  #home-pane-overview .home-overview-lists {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1rem;
+    align-items: start;
+  }
+
+  #home-pane-overview #session-list,
+  #home-pane-overview #home-graphs-host {
+    min-width: 0;
+    overflow-y: auto;
+    max-height: calc(100dvh - 14rem);
+  }
+
+  /* The graph screen: the drawing at the left filling the window below
+   * its title row, the specs in a 380 px column at the right with its
+   * own scroll. */
+  main.graph-view .graph-cols {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 380px;
+    gap: 1rem;
+    align-items: start;
+  }
+
+  main.graph-view .graph-stage {
+    min-height: 300px;
+    height: calc(100dvh - 16rem);
+  }
+
+  main.graph-view figure.plate.is-live {
+    max-height: none;
+    height: 100%;
+  }
+
+  main.graph-view .graph-specs {
+    display: block;
+    min-width: 0;
+    overflow-y: auto;
+    max-height: calc(100dvh - 16rem);
+  }
+
+  /* The guest's shared sessions: the session cards in a grid of at
+   * least 320 px. renderSessions keeps the phone structure (a heading,
+   * group titles, one ul per group), so the grid goes on each
+   * .session-list: its li children are the cards. The heading and group
+   * titles stay full-width above their lists. */
+  main.sessions #guest-list .sessions-head,
+  main.sessions #guest-list .session-group {
+    grid-column: 1 / -1;
+  }
+
+  main.sessions #guest-list .session-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+    gap: 1rem;
+    align-items: start;
+  }
+}

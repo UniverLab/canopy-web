@@ -144,7 +144,7 @@ export function createGuestSession(root: HTMLElement, deps: GuestSessionDeps): G
         controller.sendInputBytes(bytes);
       },
     },
-    { terminalFactory: deps.terminalFactory },
+    { terminalFactory: deps.terminalFactory, catalog },
   );
   view.setLogin(deps.login);
 

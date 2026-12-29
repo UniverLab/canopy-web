@@ -360,6 +360,12 @@ describe("createShell", () => {
   });
 
   it("ends every view in the same UniverLab footer, after the main", () => {
+    // The tab clicks below walk the phone's three home tabs.
+    const realMatchMedia = globalThis.matchMedia;
+    globalThis.matchMedia = ((query: string) => ({
+      matches: query === "(pointer: fine)",
+    })) as unknown as typeof globalThis.matchMedia;
+    try {
     const expectFooter = (): void => {
       const footer = root.querySelector("footer.look-colophon");
       expect(footer).not.toBeNull();
@@ -395,6 +401,9 @@ describe("createShell", () => {
     shell.showSession("s1", "build");
     expect(root.querySelector("footer.look-colophon")).toBeNull();
     expect(root.querySelector("main.session-view")).not.toBeNull();
+    } finally {
+      globalThis.matchMedia = realMatchMedia;
+    }
   });
 
   it("fills the session view with the terminal and key bar, no chrome", () => {
@@ -1054,27 +1063,35 @@ describe("createShell", () => {
   });
 
   it("hides and shows the key bar with the Keys switch, remembered per device", () => {
-    localStorage.clear();
-    localStorage.setItem(KEYBAR_KEY, "1");
-    shell.showSession("s1", "build");
-    const toggle = query<HTMLButtonElement>("#term-keys");
-    const bar = query<HTMLElement>("#keybar");
-    expect(toggle.getAttribute("aria-pressed")).toBe("true");
-    expect(bar.hidden).toBe(false);
-    toggle.click();
-    expect(bar.hidden).toBe(true);
-    expect(toggle.getAttribute("aria-pressed")).toBe("false");
-    expect(localStorage.getItem(KEYBAR_KEY)).toBe("0");
-    // A fresh paint remembers the hidden choice.
-    shell.showSession("s1", "build");
-    expect(query<HTMLElement>("#keybar").hidden).toBe(true);
-    expect(query<HTMLButtonElement>("#term-keys").getAttribute("aria-pressed")).toBe("false");
-    // And the switch shows it again without touching resize or builder.
-    query<HTMLButtonElement>("#term-keys").click();
-    expect(query<HTMLElement>("#keybar").hidden).toBe(false);
-    expect(query("#term-zoom-in")).not.toBeNull();
-    expect(query("#term-builder")).not.toBeNull();
-    expect(localStorage.getItem(KEYBAR_KEY)).toBe("1");
+    // The phone's choice: pin the coarse-pointer premise the computer
+    // layout now branches on (happy-dom defaults to a wide window).
+    const realMatchMedia = globalThis.matchMedia;
+    globalThis.matchMedia = (() => ({ matches: false })) as unknown as typeof globalThis.matchMedia;
+    try {
+      localStorage.clear();
+      localStorage.setItem(KEYBAR_KEY, "1");
+      shell.showSession("s1", "build");
+      const toggle = query<HTMLButtonElement>("#term-keys");
+      const bar = query<HTMLElement>("#keybar");
+      expect(toggle.getAttribute("aria-pressed")).toBe("true");
+      expect(bar.hidden).toBe(false);
+      toggle.click();
+      expect(bar.hidden).toBe(true);
+      expect(toggle.getAttribute("aria-pressed")).toBe("false");
+      expect(localStorage.getItem(KEYBAR_KEY)).toBe("0");
+      // A fresh paint remembers the hidden choice.
+      shell.showSession("s1", "build");
+      expect(query<HTMLElement>("#keybar").hidden).toBe(true);
+      expect(query<HTMLButtonElement>("#term-keys").getAttribute("aria-pressed")).toBe("false");
+      // And the switch shows it again without touching resize or builder.
+      query<HTMLButtonElement>("#term-keys").click();
+      expect(query<HTMLElement>("#keybar").hidden).toBe(false);
+      expect(query("#term-zoom-in")).not.toBeNull();
+      expect(query("#term-builder")).not.toBeNull();
+      expect(localStorage.getItem(KEYBAR_KEY)).toBe("1");
+    } finally {
+      globalThis.matchMedia = realMatchMedia;
+    }
   });
 
   it("spawns from the New sheet and opens the spawned session", () => {
@@ -1107,12 +1124,15 @@ describe("createShell", () => {
     );
     shell.sheetSpawned(calls.spawns[0]?.req ?? "", "s9");
     shell.showSession("s9", "build");
-    const flash = query("main.session-view > .flash-ok");
+    // The computer layout parks the flash in the notices row under the
+    // chrome; the phone layout leads the view with it. Either way it is
+    // the first thing the opened session shows.
+    const flash = query("main.session-view .flash-ok");
     expect(flash.textContent).toBe("Session started");
     expect(flash.getAttribute("role")).toBe("status");
     // A later render of the same session shows no confirmation.
     shell.showSession("s9", "build");
-    expect(root.querySelector("main.session-view > .flash-ok")).toBeNull();
+    expect(root.querySelector("main.session-view .flash-ok")).toBeNull();
   });
 
   it("created_session_shows_name_immediately", () => {

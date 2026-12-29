@@ -45,6 +45,39 @@ describe("isGuestFrameAllowed", () => {
   });
 });
 
+describe("guest grant lock", () => {
+  it("keeps exactly the shared stream: list, attach, detach, input, text prompt", () => {
+    for (const frame of [
+      { t: "list", req: "r1" },
+      { t: "attach", id: "s1" },
+      { t: "detach", id: "s1" },
+      { t: "input", id: "s1", data: "bHM=" },
+      { t: "prompt", req: "r1", id: "s1", text: "fix it" },
+    ]) {
+      expect(isGuestFrameAllowed(JSON.stringify(frame)), JSON.stringify(frame)).toBe(true);
+    }
+  });
+
+  it("refuses drafts, schedules, catalogs and everything outside the stream", () => {
+    const draft = { sections: [{ title: "instruction", content: "fix it" }], skills: [] };
+    for (const frame of [
+      { t: "prompt", req: "r1", id: "s1", draft },
+      { t: "prompt", req: "r1", id: "s1", text: "fix it", draft },
+      { t: "compose", req: "r1", draft },
+      { t: "prompt_schedule", req: "r1", id: "s1", draft, fire_at: "2030-01-01T00:00:00Z" },
+      { t: "scheduled_list", req: "r1", id: "s1" },
+      { t: "scheduled_cancel", req: "r1", id: "s1", schedule_id: "sch1" },
+      { t: "catalog", req: "r1" },
+      { t: "resize", id: "s1", cols: 80, rows: 24 },
+      { t: "resize_release", id: "s1" },
+      { t: "transcribe", req: "r1", mime: "audio/webm", part: 0, parts: 1, data_b64: "AA==" },
+      { t: "transcribe_cancel", req: "r1" },
+    ]) {
+      expect(isGuestFrameAllowed(JSON.stringify(frame)), JSON.stringify(frame)).toBe(false);
+    }
+  });
+});
+
 describe("guardGuestSend", () => {
   it("sends allowed frames and drops denied ones without calling send", () => {
     const sent: string[] = [];

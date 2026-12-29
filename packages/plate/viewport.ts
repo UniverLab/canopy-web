@@ -149,7 +149,8 @@ interface State {
   content: PlateSize;
   view: PlateView;
   fit: number;
-  atFit: boolean;
+  /** True once the person zooms or moves the drawing; stops the autofit. */
+  userMoved: boolean;
   pointers: Map<number, { x: number; y: number }>;
   pinchPrev: number | null;
   pan: { id: number; startX: number; startY: number; viewX: number; viewY: number } | null;
@@ -166,7 +167,25 @@ function fit(state: State): void {
   const viewport = viewportOf(state.figure);
   state.fit = fitScale(state.content, viewport);
   state.view = fitView(state.content, viewport);
-  state.atFit = true;
+  state.userMoved = false;
+  apply(state);
+}
+
+/**
+ * Refit on open and whenever the window changes size, but only while the
+ * person has not zoomed or moved the drawing: any drag, wheel zoom or
+ * button sets `userMoved` and stops the autofit.
+ */
+function fitOnResize(state: State): void {
+  if (!state.userMoved) {
+    fit(state);
+    return;
+  }
+  const viewport = viewportOf(state.figure);
+  state.fit = fitScale(state.content, viewport);
+  state.view = clampPan(
+    { ...state.view, z: clampZoom(state.view.z, state.fit) }, state.content, viewport,
+  );
   apply(state);
 }
 
@@ -206,7 +225,7 @@ export function mountPlateViewer(figure: HTMLElement, labels: PlateLabels): Plat
     content,
     view: { x: 0, y: 0, z: 1 },
     fit: 1,
-    atFit: true,
+    userMoved: false,
     pointers: new Map(),
     pinchPrev: null,
     pan: null,
@@ -240,7 +259,7 @@ export function mountPlateViewer(figure: HTMLElement, labels: PlateLabels): Plat
     state.view = zoomAround(
       state.view, state.fit, factor, viewport.w / 2, viewport.h / 2, state.content, viewport,
     );
-    state.atFit = false;
+    state.userMoved = true;
     apply(state);
   };
   bar.append(
@@ -301,7 +320,7 @@ export function mountPlateViewer(figure: HTMLElement, labels: PlateLabels): Plat
         state.view = zoomAround(
           state.view, state.fit, dist / state.pinchPrev, mid.px, mid.py, state.content, viewport,
         );
-        state.atFit = false;
+        state.userMoved = true;
         apply(state);
       }
       state.pinchPrev = dist;
@@ -318,7 +337,7 @@ export function mountPlateViewer(figure: HTMLElement, labels: PlateLabels): Plat
       state.content,
       viewport,
     );
-    state.atFit = false;
+    state.userMoved = true;
     apply(state);
   });
 
@@ -358,7 +377,7 @@ export function mountPlateViewer(figure: HTMLElement, labels: PlateLabels): Plat
       state.view = zoomAround(
         state.view, state.fit, Math.exp(-wheel.deltaY * unit * 0.01), px, py, state.content, viewport,
       );
-      state.atFit = false;
+      state.userMoved = true;
       apply(state);
     },
     { passive: false },
@@ -377,14 +396,14 @@ export function mountPlateViewer(figure: HTMLElement, labels: PlateLabels): Plat
       case "+":
       case "=":
         state.view = zoomAround(state.view, state.fit, ZOOM_STEP, centre.px, centre.py, state.content, viewport);
-        state.atFit = false;
+        state.userMoved = true;
         apply(state);
         event.preventDefault();
         break;
       case "-":
       case "_":
         state.view = zoomAround(state.view, state.fit, 1 / ZOOM_STEP, centre.px, centre.py, state.content, viewport);
-        state.atFit = false;
+        state.userMoved = true;
         apply(state);
         event.preventDefault();
         break;
@@ -394,25 +413,25 @@ export function mountPlateViewer(figure: HTMLElement, labels: PlateLabels): Plat
         break;
       case "ArrowLeft":
         state.view = panBy(state.view, PAN_STEP, 0, state.content, viewport);
-        state.atFit = false;
+        state.userMoved = true;
         apply(state);
         event.preventDefault();
         break;
       case "ArrowRight":
         state.view = panBy(state.view, -PAN_STEP, 0, state.content, viewport);
-        state.atFit = false;
+        state.userMoved = true;
         apply(state);
         event.preventDefault();
         break;
       case "ArrowUp":
         state.view = panBy(state.view, 0, PAN_STEP, state.content, viewport);
-        state.atFit = false;
+        state.userMoved = true;
         apply(state);
         event.preventDefault();
         break;
       case "ArrowDown":
         state.view = panBy(state.view, 0, -PAN_STEP, state.content, viewport);
-        state.atFit = false;
+        state.userMoved = true;
         apply(state);
         event.preventDefault();
         break;
@@ -421,24 +440,20 @@ export function mountPlateViewer(figure: HTMLElement, labels: PlateLabels): Plat
     }
   });
 
-  // A resize keeps the current zoom and recentres only a view at Fit.
-  // The kept zoom re-clamps to the new fit's range, so it cannot strand
-  // the view outside 0.25×–4× of the fit scale.
+  // A resize refits only while the person has not moved the drawing.
+  // A moved view keeps its zoom, re-clamped to the new fit's range so it
+  // cannot strand outside 0.25×–4× of the fit scale.
   let observer: ResizeObserver | null = null;
   if (typeof ResizeObserver !== "undefined") {
     observer = new ResizeObserver(() => {
-      if (state.atFit) {
-        fit(state);
-      } else {
-        const viewport = viewportOf(figure);
-        state.fit = fitScale(state.content, viewport);
-        state.view = clampPan(
-          { ...state.view, z: clampZoom(state.view.z, state.fit) }, state.content, viewport,
-        );
-        apply(state);
-      }
+      fitOnResize(state);
     });
     observer.observe(figure);
+  }
+  if (typeof window !== "undefined") {
+    on(window, "resize", () => {
+      fitOnResize(state);
+    });
   }
 
   return {

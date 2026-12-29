@@ -447,6 +447,31 @@ const FILES_TAB_GUEST_BUDGET = 64;
  */
 const GUEST_HIVE_BUDGET = 128;
 /**
+ * Allowance for the guest terminal-controls spec (the owner's control row
+ * and latest float shared with the owner, the guest's own font size, the
+ * Builder and copy sheets and the read-only hide): measured +1 021 B gzip
+ * over the allowed guest total (8 384 → 9 405). Added in the feature
+ * commit like GUEST_HIVE_BUDGET: the controls, the sheets and the float
+ * all ride the guest chunk.
+ */
+const GUEST_CONTROLS_BUDGET = 1_280;
+/**
+ * Allowance for the computer layout on the guest chunk (the session bar's
+ * connection state and settings menu, the desktop key-bar choice apart
+ * from the phone's, and the shared control-click focus): measured +156 B
+ * gzip over the allowed guest total (9 820 vs 9 664). Added in the feature
+ * commit like GUEST_CONTROLS_BUDGET: the session bar rides that chunk.
+ */
+const GUEST_DESKTOP_BUDGET = 256;
+/**
+ * Allowance for the session rail on the guest chunk (the shared sessions
+ * beside the open one, collapsed while one or none is shared, and the
+ * guest's own remembered choice): measured +192 B gzip over the allowed
+ * guest total (9 920 → 10 112). Added in the feature commit like
+ * GUEST_DESKTOP_BUDGET: the rail rides that chunk.
+ */
+const GUEST_RAIL_BUDGET = 512;
+/**
  * Allowance for the swipe tutorial (the first-run layer, its inline hand and
  * arrow, its gesture and the settings row that re-arms it). Measured: the main
  * bundle was 28 B gzip over the allowance before this line was added (213 346
@@ -768,7 +793,14 @@ describe("the remote's bundle", () => {
         EARLY_INSTALL_BUDGET,
     );
     expect(guestJs, JSON.stringify(report)).toBeLessThanOrEqual(
-      GUEST_BUDGET + GUEST_INVITE_BUDGET + TAIL_PIN_BUDGET + FILES_TAB_GUEST_BUDGET + GUEST_HIVE_BUDGET,
+      GUEST_BUDGET +
+        GUEST_INVITE_BUDGET +
+        TAIL_PIN_BUDGET +
+        FILES_TAB_GUEST_BUDGET +
+        GUEST_HIVE_BUDGET +
+        GUEST_CONTROLS_BUDGET +
+        GUEST_DESKTOP_BUDGET +
+        GUEST_RAIL_BUDGET,
     );
     expect(editorJs, JSON.stringify(report)).toBeLessThanOrEqual(EDITOR_BUDGET);
     expect(editorCss, JSON.stringify(report)).toBeLessThanOrEqual(EDITOR_CSS_BUDGET);

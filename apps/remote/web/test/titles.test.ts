@@ -57,8 +57,13 @@ describe("shell titles", () => {
   let root: HTMLDivElement;
   let shell: Shell;
   let graphs: GraphStore;
+  // The tab taps walk the phone's three home tabs, so pin the phone
+  // layout: the runner's viewport otherwise reports a desktop match.
+  let realMatchMedia: typeof globalThis.matchMedia;
 
   beforeEach(() => {
+    realMatchMedia = globalThis.matchMedia;
+    globalThis.matchMedia = (() => ({ matches: false })) as unknown as typeof globalThis.matchMedia;
     document.title = "";
     root = document.createElement("div");
     document.body.appendChild(root);
@@ -108,6 +113,7 @@ describe("shell titles", () => {
     root.remove();
     document.body.innerHTML = "";
     document.title = "";
+    globalThis.matchMedia = realMatchMedia;
   });
 
   it("titles the entry screens", () => {

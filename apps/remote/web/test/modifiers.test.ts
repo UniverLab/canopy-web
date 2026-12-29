@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from "vitest";
 import {
+  binaryBytes,
   isTerminalReport,
   keyBytesWithModifiers,
   ModifierLatches,
@@ -195,5 +196,14 @@ describe("isTerminalReport", () => {
     expect(isTerminalReport("hello")).toBe(false);
     expect(isTerminalReport("")).toBe(false);
     expect(isTerminalReport("\x1b[M !")).toBe(false);
+  });
+});
+
+describe("binaryBytes", () => {
+  it("keeps every byte, including bytes above 127 TextEncoder would mangle", () => {
+    // An X10 mouse report with high button/position bytes.
+    expect(binaryBytes("\x1b[M !\"")).toEqual(new Uint8Array([0x1b, 0x5b, 0x4d, 0x20, 0x21, 0x22]));
+    expect(binaryBytes("\xe0\xff")).toEqual(new Uint8Array([0xe0, 0xff]));
+    expect(binaryBytes("")).toEqual(new Uint8Array([]));
   });
 });

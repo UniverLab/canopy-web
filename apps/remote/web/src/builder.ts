@@ -166,7 +166,11 @@ export class Builder {
         this.render();
       }
     });
-    this.requestScheduledList();
+    // A guest asks the host for nothing: no schedule list, no catalog
+    // fetch — the sheet is only the composer and its draft.
+    if (!this.guest) {
+      this.requestScheduledList();
+    }
   }
 
   // Closing keeps the draft: memory and sessionStorage both still hold it.
@@ -403,8 +407,13 @@ export class Builder {
   // The choice buttons: Send now and Schedule side by side, then only the
   // schedule confirm once scheduling starts (no immediate-send button
   // while active). While raw is on, scheduling is disabled: a raw line
-  // goes out now, never later.
+  // goes out now, never later. A guest never schedules at all.
   private choiceActionsHtml(): string {
+    if (this.guest) {
+      return `
+          <button type="button" class="primary" id="builder-send-now">Send now</button>
+          <button type="button" class="secondary" id="builder-choice-back">Back</button>`;
+    }
     if (!this.state.scheduleRow) {
       const scheduleAttrs = this.state.raw ? ` disabled title="${esc(TYPED_NO_SCHEDULE)}"` : "";
       return `
@@ -491,7 +500,11 @@ export class Builder {
       this.save();
       this.render();
     });
-    body.querySelector("#builder-send")?.addEventListener("click", () => this.openChoice());
+    // A guest sends straight away: no Send-or-schedule choice, since a
+    // guest never schedules.
+    body
+      .querySelector("#builder-send")
+      ?.addEventListener("click", () => (this.guest ? this.sendNow() : this.openChoice()));
     body.querySelector("#builder-send-now")?.addEventListener("click", () => this.sendNow());
     body.querySelector("#builder-schedule")?.addEventListener("click", () => {
       if (this.state.raw) {
@@ -552,7 +565,9 @@ export class Builder {
   // With raw on the line goes out through the input frame with one
   // carriage return — no paste envelope, so a slash command runs. With
   // raw off the text goes out as the plain-text prompt draft. A blank
-  // draft sends nothing.
+  // draft sends nothing. A guest has no prompt draft: raw sends with the
+  // trailing Enter, plain sends the text as typed, both through the input
+  // frame the guard allows.
   private sendNow(): void {
     this.state.error = null;
     if (this.state.text.trim() === "") {
@@ -561,6 +576,17 @@ export class Builder {
       return;
     }
     const req = newReqId();
+    if (this.guest) {
+      const text = this.state.raw ? `${this.state.text}\r` : this.state.text;
+      if (!this.callbacks.onSendTyped(text, req)) {
+        this.state.error = "Not connected";
+        this.renderErrors();
+        return;
+      }
+      this.clear();
+      this.close();
+      return;
+    }
     if (this.state.raw) {
       if (!this.callbacks.onSendTyped(`${this.state.text}\r`, req)) {
         this.state.error = "Not connected";

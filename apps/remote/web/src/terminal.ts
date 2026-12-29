@@ -30,12 +30,14 @@ import { AltScroll } from "./terminal-alt-scroll.js";
 import { openPhoneKeyboard } from "./phone-keyboard.js";
 import { AppCursorTracker } from "./terminal-app-cursor.js";
 import { BracketedPasteTracker } from "./terminal-bracketed.js";
+import { GuestSelect } from "./terminal-guest-select.js";
+import { ownedSizeOf, rowsForFit } from "./terminal-grid-fit.js";
+import type { GridGeometry } from "./terminal-grid-fit.js";
 import { terminalFontGate } from "./terminal-font.js";
 import type { TerminalFactory, TerminalHandle } from "./terminal-handle.js";
 import {
   classifyTouchGesture,
   computeFitScale,
-  computeOwnedSize,
   flingVelocity,
   shouldStartFling,
   splitTouchScroll,
@@ -79,7 +81,7 @@ export type {
   TouchGestureKind,
   TouchScrollSplit,
 } from "./terminal-geometry.js";
-export { bufferLinesToText } from "./term-copy.js";
+export { bufferLinesToText, selectionToText } from "./term-copy.js";
 export type { BufferLike, BufferLineLike } from "./term-copy.js";
 export { createXtermHandle } from "./terminal-handle.js";
 export type { TerminalFactory, TerminalHandle } from "./terminal-handle.js";
@@ -93,6 +95,8 @@ const FALLBACK_ROW_HEIGHT = 17;
 
 export interface TerminalViewCallbacks {
   onUserInput: (text: string) => void;
+  /** xterm's binary input (mouse reports): never typing, never a latch. */
+  onBinaryInput?: (data: string) => void;
   onFollowChange?: (state: FollowState) => void;
 }
 
@@ -127,6 +131,14 @@ export class TerminalView {
   private resolveReady: (() => void) | null = null;
   private pendingWrites: Uint8Array[] = [];
   private selectionListeners = new Set<() => void>();
+  // A guest's own text size in px; with one the view stops width-fitting.
+  private fontSize: number | null = null;
+  private fitNatural = false;
+  private readonly guestSelect = new GuestSelect({
+    host: () => this.host, handle: () => this.handle,
+    grid: () => ({ cols: this.cols, rows: this.rows,
+      rowHeight: Number(this.fit?.dataset.rowHeight), scale: this.currentScale() }),
+  });
 
   constructor(factory: TerminalFactory, callbacks: TerminalViewCallbacks) {
     this.factory = factory;
@@ -294,52 +306,26 @@ export class TerminalView {
     return this.handle?.bufferText(maxLines) ?? "";
   }
 
-  // The cols × rows that fit this device's panel at the base scale: the
-  // cell is measured off the open terminal (screen / grid) times the base
-  // scale only.
-  // Null until the terminal is open and laid out.
+  // The cols × rows that fit this device's panel (terminal-grid-fit.ts).
   ownedSize(): TermSize | null {
-    const fit = this.fit;
-    const pane = this.pane;
-    const natural = this.naturalSize();
-    if (!this.handle || !fit || !pane || !natural || this.cols <= 0 || this.rows <= 0) {
-      return null;
-    }
-    const base = this.handle.baseScale;
-    const scale = base !== undefined && base > 0 ? base : 1;
-    // The width comes from the fit (the pane's content width); the height
-    // comes from the pane itself (the visible panel). The fit's own height
-    // follows the scaled content (var(--term-visual-h)), so measuring rows
-    // from it would feed the refit back into the asserted size on every
-    // re-assert.
-    return computeOwnedSize(
-      fit.clientWidth,
-      pane.clientHeight,
-      (natural.width / this.cols) * scale,
-      (natural.height / this.rows) * scale,
-    );
+    return ownedSizeOf(this.geometry());
   }
 
   // The rows that fill the panel once `cols` columns are fitted to its
   // width. Null until measured, and on the wide layout.
   rowsFor(cols: number): number | null {
-    if (globalThis.matchMedia?.("(max-width: 639px)").matches !== true) {
-      return null;
-    }
-    const fit = this.fit;
-    const natural = this.naturalSize();
-    if (!fit || !natural || this.cols <= 0 || this.rows <= 0 || cols <= 0) {
-      return null;
-    }
-    const cellWidth = natural.width / this.cols;
-    const scale = fit.clientWidth / (cellWidth * cols);
-    const size = computeOwnedSize(
-      fit.clientWidth,
-      fit.clientHeight,
-      cellWidth * scale,
-      (natural.height / this.rows) * scale,
-    );
-    return size?.rows ?? null;
+    return rowsForFit(this.geometry(), cols);
+  }
+
+  private geometry(): GridGeometry {
+    return {
+      handle: this.handle,
+      fit: this.fit,
+      pane: this.pane,
+      cols: this.cols,
+      rows: this.rows,
+      natural: this.naturalSize(),
+    };
   }
 
   // Resizes the local terminal (the host's size changed, or this device
@@ -384,6 +370,30 @@ export class TerminalView {
     return { cols: this.cols, rows: this.rows };
   }
 
+  /**
+   * A guest's own text size in CSS px: the grid is never touched, and the
+   * view stops fitting the width. Applies at once, or on open.
+   */
+  setFontSize(px: number): void {
+    this.fontSize = px;
+    this.fitNatural = true;
+    this.handle?.setFontSize?.(px);
+    this.refit();
+    // The renderer may apply the face a frame later: measure again then.
+    if (typeof globalThis.requestAnimationFrame === "function") {
+      globalThis.requestAnimationFrame(() => this.refit());
+    }
+  }
+
+  /**
+   * The guest's drag selection for fine pointers: the drag selects text and
+   * the program gets no moves; clicks, the wheel and Ctrl+C without a
+   * selection still reach it. See terminal-guest-select.ts.
+   */
+  setGuestSelect(on = true): void {
+    this.guestSelect.set(on);
+  }
+
   /** Steps up still pending in the alternate buffer (the latest button's count). */
   get pendingUpSteps(): number {
     return this.altScroll.pendingUp;
@@ -422,16 +432,14 @@ export class TerminalView {
     // The normal buffer fits the width; the alternate (fullscreen) buffer
     // fits the whole frame into the fit box (its height is the visible
     // height, capped at 60vh by the stylesheet). Before any layout the
-    // box has no height yet, so alternate falls back to the width fit.
+    // box has no height yet, so alternate falls back to the width fit. A
+    // guest with its own size fits nothing: the scale stays 1 so the size
+    // is really the size, and a wide grid pans inside the pane.
     const fitAll = this.alternate && fit.clientHeight > 0;
     // Every grid width-fits the panel: the fitted scale, never below it.
-    const scale = computeFitScale(
-      fit.clientWidth,
-      fit.clientHeight,
-      naturalWidth,
-      naturalHeight,
-      fitAll,
-    );
+    const scale = this.fitNatural
+      ? 1
+      : computeFitScale(fit.clientWidth, fit.clientHeight, naturalWidth, naturalHeight, fitAll);
     // One scale, applied once: the host is natural-size and carries the
     // transform; the scaler is the visual box (natural × scale) that
     // clips it, so the terminal never renders at scale².
@@ -478,6 +486,9 @@ export class TerminalView {
 
   dispose(): void {
     this.generation += 1;
+    this.guestSelect.dispose();
+    this.fontSize = null;
+    this.fitNatural = false;
     this.settleReady();
     this.stopFling();
     this.altScroll.reset();
@@ -515,9 +526,18 @@ export class TerminalView {
     // The grid as it stands now: a resize behind the font gate counts.
     const handle = this.factory(host, this.cols, this.rows);
     this.handle = handle;
+    if (this.fontSize !== null) {
+      handle.setFontSize?.(this.fontSize);
+    }
+    this.guestSelect.bind();
     handle.onUserInput((text) => {
       this.altScroll.handleInput(text);
       this.callbacks.onUserInput(text);
+    });
+    // Binary reports are never typing, so they skip the touch-scroll count
+    // exactly like wheel reports and go straight to the session.
+    handle.onBinaryInput?.((data) => {
+      this.callbacks.onBinaryInput?.(data);
     });
     handle.onScroll(() => this.refreshFollow());
     handle.onSelectionChange(() => this.emitSelectionChange());
