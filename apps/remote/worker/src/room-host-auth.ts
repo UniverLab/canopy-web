@@ -15,6 +15,7 @@ import {
   applySecurityHeaders,
   type HostItem,
 } from "./protocol.js";
+import type { LostHostsMap } from "./room-hosts.js";
 
 /** One rejected host: when the 401 landed (unix seconds) and its label. */
 export interface RejectedEntry {
@@ -162,10 +163,12 @@ export function needsLoginItems(rejected: RejectedMap, liveIds: Set<string>): Ho
   return items;
 }
 
-/** The two sign-in maps a room keeps, borrowed for one internal call. */
+/** The sign-in maps a room keeps, borrowed for one internal call. */
 export interface HostAuthMaps {
   rejected: RejectedMap;
   directory: DirectoryMap;
+  /** Recently dropped hosts; absent for callers without drop state. */
+  lostHosts?: LostHostsMap;
 }
 
 function authJson(body: unknown, status: number): Response {
@@ -267,6 +270,10 @@ export function handleHostAuthRequest(
       ...maps.rejected,
       [hostId]: { rejected_at: rejectedAt, label },
     });
+    // A rejection beats a drop: the host needs a fresh sign-in, not a wait.
+    if (maps.lostHosts !== undefined) {
+      delete maps.lostHosts[hostId];
+    }
     save();
     broadcastHosts();
     return authJson({ ok: true }, 200);

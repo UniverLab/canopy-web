@@ -6,6 +6,7 @@
 import { clearTurnCache, HostPeer } from "./peer.js";
 import type { PeerDeps, PeerEvent, PeerConnectionFactory, TurnFetcher } from "./peer.js";
 import type { RelaySocket } from "./relay.js";
+import { SESSION_EXPIRED_CLOSE_CODE } from "./relay.js";
 import type { DeviceKey } from "./crypto.js";
 import type { HostRecord } from "./store.js";
 
@@ -87,6 +88,8 @@ export class ConnectionManager {
   private stopWatchingNetwork: (() => void) | null = null;
   private hiddenAt = 0;
   private attemptId = 0;
+  private relayReopening = false;
+  private relayReopenTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(deps: ManagerDeps) {
     this.deps = deps;
@@ -151,13 +154,19 @@ export class ConnectionManager {
         this.reconnectFresh();
       }
     });
-    // The relay socket dying under an open or in-flight session must
-    // re-enter backoff: without this the peer waits on answers that can
-    // never arrive, and only a fresh manager (exit and re-enter) recovers.
+    // The relay socket dying under an in-flight session re-enters
+    // backoff: without this the peer waits on answers that can never
+    // arrive. Under an open session the direct channel runs without the
+    // relay, so the socket reopens quietly in the background instead.
     this.stopWatchingRelay?.();
-    this.stopWatchingRelay = this.deps.relay.onClose(() => {
-      if (this.phase === "attempting" || this.phase === "open") {
+    this.stopWatchingRelay = this.deps.relay.onClose((ev) => {
+      if (ev.code === SESSION_EXPIRED_CLOSE_CODE) {
+        return;
+      }
+      if (this.phase === "attempting") {
         this.beginWait();
+      } else if (this.phase === "open") {
+        this.ensureRelayOpen();
       }
     });
     void this.attempt();
@@ -394,7 +403,44 @@ export class ConnectionManager {
     }
   }
 
+  private ensureRelayOpen(): void {
+    if (this.relayReopening) {
+      return;
+    }
+    this.relayReopening = true;
+    let i = 0;
+    const tryConnect = (): void => {
+      if (this.phase !== "open") {
+        this.relayReopening = false;
+        return;
+      }
+      void this.deps.relay.connect().then(
+        () => {
+          this.relayReopening = false;
+        },
+        () => {
+          if (this.phase !== "open") {
+            this.relayReopening = false;
+            return;
+          }
+          const delay = BACKOFF_SECONDS[Math.min(i, BACKOFF_SECONDS.length - 1)] ?? 30;
+          i += 1;
+          this.relayReopenTimer = setTimeout(() => {
+            this.relayReopenTimer = null;
+            tryConnect();
+          }, delay * 1000);
+        },
+      );
+    };
+    tryConnect();
+  }
+
   private clearTimers(): void {
+    if (this.relayReopenTimer !== null) {
+      clearTimeout(this.relayReopenTimer);
+      this.relayReopenTimer = null;
+    }
+    this.relayReopening = false;
     if (this.countdown !== null) {
       clearInterval(this.countdown);
       this.countdown = null;

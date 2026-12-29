@@ -65,9 +65,10 @@ async function centerOf(page: Page, selector: string): Promise<Point> {
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
 
-// One finger from `from` to `to` through CDP touch events. Four moves
-// 30 ms apart finish well inside the 500 ms swipe budget, so a 150 px
-// drag commits and a 40 px drag springs back.
+// One finger from `from` to `to` through CDP touch events. The held
+// committed swipes use two instant moves so the whole gesture stays well
+// inside the 500 ms swipe budget; the spring-back checks keep four moves
+// 30 ms apart, which also finish well inside it.
 // `whileHeld` runs with the finger still down at `to`, before the release:
 // the neighbouring pane is in the row then, so the drag's fit box is live.
 async function swipe(
@@ -78,12 +79,13 @@ async function swipe(
   gapMs = 30,
 ): Promise<void> {
   const cdp = await page.context().newCDPSession(page);
+  const steps = gapMs === 0 ? [0.5, 1] : [0.25, 0.5, 0.75, 1];
   try {
     await cdp.send("Input.dispatchTouchEvent", {
       type: "touchStart",
       touchPoints: [{ x: from.x, y: from.y, id: 1 }],
     });
-    for (const step of [0.25, 0.5, 0.75, 1]) {
+    for (const step of steps) {
       await cdp.send("Input.dispatchTouchEvent", {
         type: "touchMove",
         touchPoints: [
@@ -157,17 +159,16 @@ test("ten_short_drags_send_no_resize_frame", async ({ page }) => {
 test("committed_swipes_to_graphs_and_back_send_no_frame", async ({ page }) => {
   const frames = (await resizeFrames(page)).length;
 
-  // Held at the end of the drag: the neighbour is in the row, so a live fit
-  // box would send here if the size were not held.
+  // Held past the 150 ms size debounce at the end of the drag: the
+  // neighbour is in the row, so a live fit box would have sent here if the
+  // size were not held. The frame count is read after the gesture settles
+  // instead of inside it, keeping the swipe inside its time budget.
   const session = await centerOf(page, ".term-pane");
   await swipe(
     page,
     session,
     { x: session.x - 150, y: session.y },
-    async () => {
-      await page.waitForTimeout(100);
-      expect(await resizeFrames(page)).toHaveLength(frames);
-    },
+    () => page.waitForTimeout(200),
     0,
   );
   await settle(page);
@@ -181,10 +182,7 @@ test("committed_swipes_to_graphs_and_back_send_no_frame", async ({ page }) => {
     page,
     graphs,
     { x: graphs.x + 150, y: graphs.y },
-    async () => {
-      await page.waitForTimeout(100);
-      expect(await resizeFrames(page)).toHaveLength(frames);
-    },
+    () => page.waitForTimeout(200),
     0,
   );
   await settle(page);

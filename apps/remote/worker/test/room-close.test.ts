@@ -98,7 +98,13 @@ describe("webSocketClose echo", () => {
     }
     expect(() => room.webSocketClose(host, 1006, "lost")).not.toThrow();
     await room.alarm();
-    expect(device.frames()).toEqual([{ from: "relay", body: { t: "hosts", items: [] } }]);
+    // The echo drops the socket, so the gone host stays named as reconnecting.
+    expect(device.frames()).toEqual([
+      {
+        from: "relay",
+        body: { t: "hosts", items: [{ host_id: HOST_ID, label: "devbox", state: "reconnecting" }] },
+      },
+    ]);
   });
 
   it("announces device_left when a guest closes with 1006", async () => {

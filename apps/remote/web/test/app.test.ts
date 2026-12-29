@@ -458,6 +458,17 @@ describe("createShell", () => {
     expect(query("#pair-error").textContent).toBe("No hosts online");
   });
 
+  it("never pairs with a host that is reconnecting", () => {
+    shell.setLogin("octo");
+    shell.setOnlineHosts([{ host_id: "h1", label: "Host one", state: "reconnecting" }]);
+    shell.showPair("7K3QH-M9P2X");
+    query<HTMLFormElement>("#pair-form").dispatchEvent(
+      new Event("submit", { bubbles: true, cancelable: true }),
+    );
+    expect(calls.pairs).toHaveLength(0);
+    expect(query("#pair-error").textContent).toBe("No hosts online");
+  });
+
   it("shows the host picker with connect buttons", () => {
     shell.setLogin("octo");
     shell.setPairedHosts([

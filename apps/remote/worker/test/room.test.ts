@@ -6,7 +6,7 @@ import type { Env } from "../src/index.js";
 import { parseStoredDirectory } from "../src/room-host-auth.js";
 import { HOSTS_PROBE_PATH, TURN_GRANT_PATH, TURN_GRANTS_WINDOW_MS, TURN_PROBE_PATH, UserRoom, newConnId } from "../src/room.js";
 import type { RoomAttachment } from "../src/protocol.js";
-import { HOSTS_DELAY_MS } from "../src/protocol.js";
+import { HOSTS_DELAY_MS, RECONNECT_GRACE_MS } from "../src/protocol.js";
 import { FakeRoomState, FakeRoomSocket } from "./fakes.js";
 
 const HOST_ID = "0123456789abcdef";
@@ -173,9 +173,10 @@ describe("room fetch", () => {
     state.remove(hostSocket);
     room.webSocketClose(hostSocket);
     await room.alarm();
+    // A dropped host stays listed as reconnecting until its grace window ends.
     expect(JSON.parse(await nextMessage(device))).toEqual({
       from: "relay",
-      body: { t: "hosts", items: [] },
+      body: { t: "hosts", items: [{ host_id: HOST_ID, label: "devbox", state: "reconnecting" }] },
     });
   });
 
@@ -355,13 +356,21 @@ describe("hosts coalescing", () => {
     await state.drainWrites();
     expect(await state.storage.getAlarm()).not.toBeNull();
     await room.alarm();
-    // The slot is consumed, so a later change schedules a fresh wakeup.
-    expect(await state.storage.getAlarm()).toBeNull();
+    // The slot carries the oldest drop's grace-window end, so the phones
+    // drop it once more; the two dropped hosts stay listed until then.
+    const rearmed = await state.storage.getAlarm();
+    expect(rearmed).not.toBeNull();
+    expect(rearmed as number).toBeGreaterThan(Date.now());
     const remaining = [2, 3, 4, 5, 6, 7].map((index) => ({
       host_id: hostId(index),
       label: `host-${index}`,
     }));
-    expect(device.frames()).toEqual([{ from: "relay", body: { t: "hosts", items: remaining } }]);
+    const reconnecting = [0, 1].map((index) => ({
+      host_id: hostId(index),
+      label: `host-${index}`,
+      state: "reconnecting",
+    }));
+    expect(device.frames()).toEqual([{ from: "relay", body: { t: "hosts", items: [...remaining, ...reconnecting] } }]);
   });
 
   it("sends an attaching device the current list without waiting for the alarm", async () => {
@@ -397,7 +406,15 @@ describe("hosts coalescing", () => {
     await state.drainWrites();
     expect(await state.storage.getAlarm()).toBe(1700000000000 + HOSTS_DELAY_MS);
     await room.alarm();
-    expect(device.frames()).toEqual([{ from: "relay", body: { t: "hosts", items: [] } }]);
+    // The drop stays listed as reconnecting, and the alarm re-arms to the
+    // end of its grace window for one last push that drops it.
+    expect(device.frames()).toEqual([
+      {
+        from: "relay",
+        body: { t: "hosts", items: [{ host_id: HOST_ID, label: "devbox", state: "reconnecting" }] },
+      },
+    ]);
+    expect(await state.storage.getAlarm()).toBe(1700000000000 + RECONNECT_GRACE_MS);
   });
 });
 
@@ -556,7 +573,13 @@ describe("close handshake", () => {
     }
     room.webSocketClose(hostSocket, 1001, "away");
     await room.alarm();
-    expect(device.frames()).toEqual([{ from: "relay", body: { t: "hosts", items: [] } }]);
+    // The echo drops the socket, so the gone host is named as reconnecting.
+    expect(device.frames()).toEqual([
+      {
+        from: "relay",
+        body: { t: "hosts", items: [{ host_id: HOST_ID, label: "devbox", state: "reconnecting" }] },
+      },
+    ]);
   });
 
   it("still announces the gone socket when the echo throws", async () => {
@@ -569,7 +592,13 @@ describe("close handshake", () => {
     };
     expect(() => room.webSocketClose(host, 1000, "gone")).not.toThrow();
     await room.alarm();
-    expect(device.frames()).toEqual([{ from: "relay", body: { t: "hosts", items: [] } }]);
+    // The gone socket's drop is recorded, so the hosts push still names it.
+    expect(device.frames()).toEqual([
+      {
+        from: "relay",
+        body: { t: "hosts", items: [{ host_id: HOST_ID, label: "devbox", state: "reconnecting" }] },
+      },
+    ]);
   });
 });
 

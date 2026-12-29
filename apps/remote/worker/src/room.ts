@@ -23,6 +23,7 @@ import {
   HOST_DIRECTORY_KEY,
   HOST_REJECTED_KEY,
   HOSTS_DELAY_MS,
+  LOST_HOSTS_KEY,
   MAX_DEVICES,
   MAX_GUESTS,
   MAX_HOSTS,
@@ -36,7 +37,6 @@ import {
   RELAY_UID_HEADER,
   SOCKET_RATE_MAX,
   SOCKET_RATE_WINDOW_MS,
-  type HostItem,
   type RoomAttachment,
 } from "./protocol.js";
 import {
@@ -46,7 +46,7 @@ import {
   type DirectoryMap,
   type RejectedMap,
 } from "./room-host-auth.js";
-import { closeHost, hasHostId, hostCount, hostItemsOf } from "./room-hosts.js";
+import { closeHost, hasHostId, hostCount, hostItemsOf, noteHostAttach, noteHostLost, parseStoredLostHosts, rearmForReconnect, type LostHostsMap } from "./room-hosts.js";
 import {
   errorFrame,
   hostsFrame,
@@ -194,6 +194,8 @@ export class UserRoom {
   }
   /** Offline hosts last rejected with a 401, cleared on connect. */
   rejected: RejectedMap = {};
+  /** Recently dropped hosts still named as `reconnecting`, by host id. */
+  lostHosts: LostHostsMap = {};
   /** Host ids to owners, kept only in the `host-directory` room. */
   directory: DirectoryMap = {};
   /** Granted-at TURN stamps per uid, newest last; pruned on read and write. */
@@ -226,6 +228,7 @@ export class UserRoom {
         guests.GUEST_INVITES_BY_HOST_KEY,
         PAIR_INIT_KEY,
         HOST_REJECTED_KEY,
+        LOST_HOSTS_KEY,
         HOST_DIRECTORY_KEY,
         TURN_GRANTS_KEY,
         TURN_CREDENTIALS_KEY,
@@ -244,6 +247,7 @@ export class UserRoom {
       this.guestSessions = sessions.parseGuestSessions(stored.get(sessions.GUEST_SESSIONS_KEY));
       sessions.pruneGuestSessions(this.guestSessions, Math.floor(Date.now() / 1000));
       this.rejected = parseStoredRejected(stored.get(HOST_REJECTED_KEY));
+      this.lostHosts = parseStoredLostHosts(stored.get(LOST_HOSTS_KEY));
       this.directory = parseStoredDirectory(stored.get(HOST_DIRECTORY_KEY));
       this.mcp.load(stored.get(MCP_TOKENS_KEY));
       this.mcp.oauth.load(stored.get(OAUTH_TOKENS_KEY));
@@ -367,12 +371,10 @@ export class UserRoom {
     sessions.recordSessionAttachment(role, request, attachment);
     server.serializeAttachment(attachment);
     if (role === "device") {
-      server.send(hostsFrame(this.hostItems()));
+      server.send(hostsFrame(hostItemsOf(this.state.getWebSockets(), this.rejected, this.lostHosts, Date.now())));
       sessions.scheduleSessionExpiry(this.state);
     } else if (role === "host") {
-      // A verified connection clears the expired flag for its host id.
-      if (this.rejected[hostId as string] !== undefined) {
-        delete this.rejected[hostId as string];
+      if (noteHostAttach(this.rejected, this.lostHosts, hostId as string)) {
         this.save();
       }
       this.scheduleHosts();
@@ -484,6 +486,9 @@ export class UserRoom {
     const attachment = socket.deserializeAttachment();
     if (attachment?.role === "host") {
       this.mcp.onHostGone(attachment.host_id ?? "");
+      if (noteHostLost(this.state.getWebSockets(), this.lostHosts, attachment, Date.now())) {
+        this.save();
+      }
       this.scheduleHosts();
     } else if (attachment?.role === "guest") {
       this.broadcastToGuestHosts(attachment, identityFrame("device_left", attachment));
@@ -585,6 +590,7 @@ export class UserRoom {
       [TURN_GRANTS_KEY]: serializeTurnGrants(this.turnGrants),
       [sessions.GUEST_SESSIONS_KEY]: sessions.serializeGuestSessions(this.guestSessions),
       [HOST_REJECTED_KEY]: { ...this.rejected },
+      [LOST_HOSTS_KEY]: { ...this.lostHosts },
       [HOST_DIRECTORY_KEY]: { ...this.directory },
       [TURN_CREDENTIALS_KEY]: this.turnCredentials.map((record) => ({ ...record })),
       [MCP_TOKENS_KEY]: this.mcp.serialize(),
@@ -683,11 +689,6 @@ export class UserRoom {
     return false;
   }
 
-  /** Live hosts sorted by id, then offline rejections as `needs_login`. */
-  private hostItems(): HostItem[] {
-    return hostItemsOf(this.state.getWebSockets(), this.rejected);
-  }
-
   /**
    * The Durable Object alarm: flush one coalesced hosts frame carrying the
    * final list, close the sessions whose expiry passed, and re-arm to the
@@ -698,6 +699,7 @@ export class UserRoom {
     await this.state.storage.deleteAlarm();
     this.broadcastHosts();
     await sessions.closeExpiredAndRearm(this.state);
+    await rearmForReconnect(this.state.storage, this.lostHosts, Date.now());
   }
 
   /**
@@ -720,7 +722,7 @@ export class UserRoom {
 
   /** Push the hosts list to every attached device. Guests never see it. */
   private broadcastHosts(): void {
-    const frame = hostsFrame(this.hostItems());
+    const frame = hostsFrame(hostItemsOf(this.state.getWebSockets(), this.rejected, this.lostHosts, Date.now()));
     for (const socket of this.state.getWebSockets()) {
       if (socket.deserializeAttachment()?.role === "device") {
         socket.send(frame);
