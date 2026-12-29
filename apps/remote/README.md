@@ -155,7 +155,8 @@ same way, while image pastes still start an upload as before.
 **Copy** opens the terminal's text in a sheet where the phone's own long-press
 selection works, with Copy selection and Copy all. With a mouse, drag over the
 terminal and use the floating Copy button or `Ctrl+Shift+C`; plain `Ctrl+C`
-always stays an interrupt for the session. Copied text carries no trailing
+stays an interrupt for the session, except on a computer where it copies
+a selection instead (above). Copied text carries no trailing
 spaces, and a line the terminal wrapped copies as one line.
 
 **Close** ends the session on the host, not just this device's view: the
