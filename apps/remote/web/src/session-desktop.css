@@ -47,6 +47,13 @@ main.session-view > .desktop-body,
     flex-direction: column;
   }
 
+  /* The owner's terminal is scaled to the pane's width, so a scrollbar that
+   * takes room would change that width, refit the terminal and vanish, over
+   * and over. The pane still scrolls; the terminal draws its own bar. */
+  .session-view:not(.guest) .term-pane {
+    scrollbar-width: none;
+  }
+
   /* A percentage height does not resolve against a flex-sized pane, so
    * the fit box is a flex item: its height is the pane's, never its
    * content's. The extra attribute beats the 40dvh owned-size rule. */
