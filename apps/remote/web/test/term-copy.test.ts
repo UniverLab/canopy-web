@@ -9,6 +9,7 @@ import {
   copyText,
   handleCopyKeydown,
   isCopyKeydown,
+  selectionToText,
   termCopyFloatHtml,
   wireCopyFloat,
   TermCopySheet,
@@ -79,6 +80,27 @@ describe("bufferLinesToText", () => {
     expect(bufferLinesToText(buffer, 2000)).toBe("a\nb");
     expect(bufferLinesToText(buffer, 0)).toBe("");
     expect(bufferLinesToText(buffer, -3)).toBe("");
+  });
+});
+
+describe("selectionToText", () => {
+  it("trims trailing spaces on every line", () => {
+    expect(selectionToText("code   \nmore\t \nlast")).toBe("code\nmore\nlast");
+  });
+
+  it("drops trailing blank lines but keeps interior ones", () => {
+    expect(selectionToText("a\n\nb\n   \n\t\n")).toBe("a\n\nb");
+  });
+
+  it("keeps a wrapped line as the one line xterm joined it into", () => {
+    // xterm's own selection already joins a wrapped continuation onto its
+    // logical line; the cleanup only trims it.
+    expect(selectionToText("hello   ")).toBe("hello");
+    expect(selectionToText("")).toBe("");
+  });
+
+  it("normalizes windows line endings", () => {
+    expect(selectionToText("a  \r\nb\r\n")).toBe("a\nb");
   });
 });
 
@@ -327,6 +349,14 @@ describe("the floating selection button", () => {
     expect(view.getSelection()).toBe("picked");
     vi.advanceTimersByTime(2000);
     expect(button.querySelector("span")?.textContent).toBe("Copy");
+  });
+
+  it("copies the selection without trailing spaces or trailing blank lines", async () => {
+    emit("picked   \n   \n");
+    button.click();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(copied).toEqual(["picked"]);
   });
 });
 

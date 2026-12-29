@@ -15,23 +15,24 @@ import { renderTopbar, wireAccount } from "./chrome.js";
 import { rememberGuestReturn } from "./entry-path.js";
 import { syncHeaderFondo } from "./fondo.js";
 import { REMOTE_FOOTER } from "./footer.js";
-import { icon } from "./icons-dom.js";
 import { updateKeyBarLatches } from "./keys.js";
 import { bindKeyBar } from "./keybar-bind.js";
 import {
+  binaryBytes,
   isTerminalReport,
   ModifierLatches,
   textBytesWithModifiers,
 } from "./modifiers.js";
 import { SessionStore, renderSessions } from "./sessions.js";
 import { dropIdleFocus, followKeyboard, openPhoneKeyboard } from "./phone-keyboard.js";
+import { CatalogStore } from "./catalog.js";
 import {
-  confirmPasteLines,
-  insertPaste,
-  openPasteBox,
-  readClipboardText,
-} from "./paste-text.js";
-import { TermCopySheet, termCopyFloatHtml, wireCopyFloat } from "./term-copy.js";
+  guestControlsRowHtml,
+  guestLatestHtml,
+  wireGuestTermControls,
+} from "./guest-term-controls.js";
+import type { GuestTermControls } from "./guest-term-controls.js";
+import { termCopyFloatHtml } from "./term-copy.js";
 import { TerminalView, createXtermHandle } from "./terminal.js";
 import type { TerminalFactory } from "./terminal.js";
 import { pointerIsFine } from "./terminal-prefs.js";
@@ -76,6 +77,8 @@ export interface GuestView {
 
 export interface GuestViewDeps {
   terminalFactory?: TerminalFactory;
+  /** The host catalog the guest Builder reads its mic gate from. */
+  catalog?: CatalogStore;
 }
 
 type GuestRoute = "signin" | "invalid" | "invite" | "connecting" | "forbidden" | "list" | "session";
@@ -95,6 +98,7 @@ export function createGuestView(
   deps?: GuestViewDeps,
 ): GuestView {
   const terminalFactory = deps?.terminalFactory ?? createXtermHandle;
+  const catalog = deps?.catalog ?? new CatalogStore();
   let route: GuestRoute = "connecting";
   let login: string | null = null;
   let connectionState = "connecting";
@@ -112,11 +116,10 @@ export function createGuestView(
   // input path drops. Reset on each newly opened session.
   let readOnly = false;
   let terminalView: TerminalView | null = null;
-  let copyFloatDispose: (() => void) | null = null;
+  let controls: GuestTermControls | null = null;
   let dropFocusDispose: (() => void) | null = null;
   let keyboardDispose: (() => void) | null = null;
   let keyBarDispose: (() => void) | null = null;
-  const termCopy = new TermCopySheet();
   const latches = new ModifierLatches();
 
   function header(): string {
@@ -178,9 +181,8 @@ export function createGuestView(
     keyBarDispose = null;
     dropFocusDispose?.();
     dropFocusDispose = null;
-    copyFloatDispose?.();
-    copyFloatDispose = null;
-    termCopy.close();
+    controls?.dispose();
+    controls = null;
     terminalView?.dispose();
     terminalView = null;
     sessionCols = 0;
@@ -371,46 +373,29 @@ export function createGuestView(
     });
   }
 
-  // The toolbar's Paste button, like the owner's: clipboard text through
-  // the input frame with no carriage return, or the hand-paste box when
-  // the browser refuses. Watch-only guests never reach it.
-  async function pasteFromClipboard(): Promise<void> {
-    const bracketed = (): boolean => terminalView?.bracketedPasteOn() ?? false;
-    const write = (text: string): void => {
-      if (!readOnly) {
-        callbacks.onInput(new TextEncoder().encode(text));
-      }
-    };
-    const text = await readClipboardText();
-    if (text === null) {
-      // The hand paste into the box is the confirmation itself.
-      openPasteBox(root, { bracketed, confirm: () => true, write });
-      return;
-    }
-    insertPaste(text, bracketed(), () => confirmPasteLines(text), write);
-  }
-
   function paintSession(): void {
     route = "session";
     document.title = sessionTitle(sessionName === "" ? sessionId : sessionName);
     teardownSessionWidgets();
     latches.release();
+    // The terminal controls row is the owner's row (same icons, order and
+    // labels); the latest float sits in the stage beside the pane exactly
+    // as the owner's does.
     root.innerHTML = `
     ${header()}
-    <main class="session-view">
+    <main class="session-view guest">
       <div class="session-bar">
         <button type="button" id="session-back" aria-label="Back to sessions">←</button>
         <span class="session-title">${esc(sessionName || sessionId)}</span>
         <span class="session-exit" id="guest-exit" hidden></span>
-        <button type="button" id="term-copy" aria-label="Copy text" title="Copy text from the terminal">${icon("copy")}</button>
-        <button type="button" id="term-paste" aria-label="Paste text" title="Paste text"${readOnly ? " hidden" : ""}>${icon("clipboardPaste")}</button>
       </div>
       <div class="term-stage">
         <div class="term-pane" id="term-pane">
           <p class="term-placeholder">Attaching…</p>
-        </div>${termCopyFloatHtml()}
+        </div>${termCopyFloatHtml()}${guestLatestHtml()}
       </div>
-      <div class="keybar" id="keybar"${readOnly ? " hidden" : ""}></div>
+      ${guestControlsRowHtml()}
+      <div class="keybar" id="keybar"></div>
     </main>
     ${REMOTE_FOOTER}`;
     wireChrome();
@@ -432,16 +417,16 @@ export function createGuestView(
     root.addEventListener("click", onControlClick);
     dropFocusDispose = () => root.removeEventListener("click", onControlClick);
     root.querySelector("#session-back")?.addEventListener("click", () => callbacks.onLeaveSession());
-    // Read-only viewing copies too: the guest already sees this text.
-    root.querySelector("#term-copy")?.addEventListener("click", () => {
-      if (route === "session") {
-        termCopy.open(root, { bufferText: (maxLines) => terminalView?.bufferText(maxLines) ?? "" });
-      }
-    });
-    root.querySelector("#term-paste")?.addEventListener("click", () => {
-      if (!readOnly) {
-        void pasteFromClipboard();
-      }
+    // The control row, the Builder sheet, the copy sheet and the latest
+    // float: wired for a guest (its own font size, never the host's grid).
+    controls = wireGuestTermControls(root, {
+      terminalView: () => terminalView,
+      isReadOnly: () => readOnly,
+      catalog,
+      sendText: (text) => {
+        callbacks.onInput(new TextEncoder().encode(text));
+        return true;
+      },
     });
     const bar = root.querySelector<HTMLElement>("#keybar");
     if (bar) {
@@ -511,17 +496,11 @@ export function createGuestView(
     showSignIn: () => paintSignIn(false),
     setReadOnly: (next: boolean) => {
       readOnly = next;
-      // On the session route the terminal stays: only the key bar hides.
-      // Anywhere else the next paint carries it.
+      // On the session route the terminal stays: Keys, Builder and Paste
+      // hide or return in one pass, with the key bar. Anywhere else the
+      // next paint carries it.
       if (route === "session") {
-        const bar = root.querySelector<HTMLElement>("#keybar");
-        if (bar) {
-          bar.hidden = readOnly;
-        }
-        const paste = root.querySelector<HTMLButtonElement>("#term-paste");
-        if (paste) {
-          paste.hidden = readOnly;
-        }
+        controls?.setReadOnly(readOnly);
       }
     },
     showInvalidLink: () => paintSignIn(true),
@@ -602,18 +581,20 @@ export function createGuestView(
           }
           callbacks.onInput(bytes);
         },
+        // xterm's binary input is mouse reports: like string reports they
+        // go out unchanged, even watch-only.
+        onBinaryInput: (data) => {
+          callbacks.onInput(binaryBytes(data));
+        },
+        onFollowChange: () => controls?.syncLatest(),
       });
       terminalView.mount(pane, cols, rows);
       // A fresh mount (first open or reconnect) lands on the tail, even when
       // the grid matches and no resize follows.
       terminalView.pinToBottom();
-      // As the owner's float: rewired on every mount.
-      copyFloatDispose?.();
-      copyFloatDispose = null;
-      const floatButton = root.querySelector<HTMLButtonElement>("#term-copy-float");
-      if (floatButton) {
-        copyFloatDispose = wireCopyFloat(floatButton, terminalView);
-      }
+      // The guest's own size and selection, and the copy float: rewired on
+      // every mount, while the grid stays the host's.
+      controls?.terminalMounted();
       // As the owner's: a fine pointer takes focus once on attach, after
       // xterm is open; a touch device waits for the first tap instead.
       if (pointerIsFine()) {

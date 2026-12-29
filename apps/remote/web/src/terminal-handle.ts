@@ -30,14 +30,31 @@ export interface TerminalHandle {
   onScroll: (callback: () => void) => () => void;
   /** Fires once the terminal is open (and the WebGL attempt settled). */
   onReady: (callback: () => void) => () => void;
+  /** Mouse reports: xterm emits them as binary strings, never through onData. Absent means no binary input. */
+  onBinaryInput?: (callback: (data: string) => void) => () => void;
   /** The current drag selection, or "" when there is none. */
   getSelection: () => string;
+  /** Select length cells from (column, row); absent means no selection control. */
+  select?: (column: number, row: number, length: number) => void;
+  /** Select whole buffer rows; absent means no selection control. */
+  selectLines?: (start: number, end: number) => void;
+  /**
+   * The buffer row of the viewport's top row (xterm's ydisp): a viewport
+   * row plus this is the buffer row a select call wants. Absent means 0.
+   */
+  selectionBaseRow?: () => number;
   /** Fires when the drag selection changes. */
   onSelectionChange: (callback: () => void) => () => void;
   /** The last maxLines logical lines of the active buffer as plain text. */
   bufferText: (maxLines: number) => string;
   /** Resize the local terminal to cols × rows. Absent means a fixed size. */
   resize?: (cols: number, rows: number) => void;
+  /**
+   * The terminal's own text size in CSS px. The grid is untouched — only
+   * the glyphs change, and the view refits around them. Absent means the
+   * size is fixed at open.
+   */
+  setFontSize?: (px: number) => void;
   /**
    * The scale that shows the opened face at TERMINAL_FONT_SIZE CSS px: the
    * DPR-1 double-size face renders at 0.5. Absent means 1.
@@ -115,6 +132,10 @@ export function createXtermHandle(
       const sub = terminal.onData(callback);
       return () => sub.dispose();
     },
+    onBinaryInput: (callback) => {
+      const sub = terminal.onBinary(callback);
+      return () => sub.dispose();
+    },
     onScroll: (callback) => {
       const sub = terminal.onScroll(() => callback());
       return () => sub.dispose();
@@ -124,12 +145,18 @@ export function createXtermHandle(
       return () => {};
     },
     getSelection: () => terminal.getSelection(),
+    select: (column, row, length) => terminal.select(column, row, length),
+    selectLines: (start, end) => terminal.selectLines(start, end),
+    selectionBaseRow: () => terminal.buffer.active.viewportY,
     onSelectionChange: (callback) => {
       const sub = terminal.onSelectionChange(() => callback());
       return () => sub.dispose();
     },
     bufferText: (maxLines) => bufferLinesToText(terminal.buffer.active, maxLines),
     resize: (nextCols, nextRows) => terminal.resize(nextCols, nextRows),
+    setFontSize: (px) => {
+      terminal.options.fontSize = px;
+    },
     baseScale: TERMINAL_FONT_SIZE / fontSize,
     dispose: () => {
       disposed = true;

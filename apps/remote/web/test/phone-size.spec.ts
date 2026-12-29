@@ -241,12 +241,16 @@ test("a guest follows the host without ever sending a size", async ({ page }) =>
   await page.locator('[data-session="smoke"]').click();
   await expect(page.locator("#term-pane .xterm-screen")).toBeVisible();
   await expect.poll(() => page.evaluate(() => window.__fake.terminalText())).toContain("hello from the host");
-  // No resize controls for a guest: it sees the host's size and nothing else.
-  await expect(page.locator(".term-controls")).toHaveCount(0);
-  await expect(page.locator("#term-zoom-in")).toHaveCount(0);
+  // The guest holds the owner's control row, but its zoom only changes its
+  // own text size: the grid stays the host's and no size is ever sent.
+  await expect(page.locator(".term-controls")).toHaveCount(1);
+  await expect(page.locator("#term-zoom-in")).toHaveCount(1);
   await page.evaluate(() => window.__fake.clearSent());
   await page.evaluate(() => window.__fake.resizeFromElsewhere?.(100, 30));
   await expect.poll(() => termState(page)).toMatchObject({ cols: 100, rows: 30 });
+  // Zooming changes only the guest's font size: still no size goes out.
+  await page.locator("#term-zoom-in").click();
+  await page.waitForTimeout(400);
   // Tapping and typing move no size: the guest only follows.
   await page.locator("#term-pane").click();
   await page.locator(".xterm-helper-textarea").press("l");

@@ -701,13 +701,13 @@ describe("createGuestSession", () => {
     expect(outbound[2]).toEqual({ t: "input", id: "s1", data: b64encode(new Uint8Array([0x0d])) });
   });
 
-  it("offers no builder, no sheets and no spawn in a granted session", () => {
+  it("offers the builder, but no sheets and no spawn in a granted session", () => {
     const { root, session } = setupSession();
     joinSession(session);
-    expect(root.querySelector("#term-builder")).toBeNull();
+    expect(root.querySelector("#term-builder")).not.toBeNull();
     expect(root.querySelector("#session-files")).toBeNull();
     expect(root.querySelector("#session-new")).toBeNull();
-    // The terminal is the only text input.
+    // The builder sheet stays closed, so the terminal is the only text input.
     expect(root.querySelector("textarea")).toBeNull();
   });
 

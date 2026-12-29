@@ -96,3 +96,64 @@ export function writeControlWidth(sessionId: string, value: number): void {
     // A terminal that cannot remember the width still works.
   }
 }
+
+// A guest's own terminal text size: per browser, never per session, and
+// never sent anywhere — the columns and rows stay the host's. The zoom
+// buttons step it by 1 px; the first open fits the host's columns.
+export const GUEST_FONT_KEY = "canopy.remote.term.guestFont";
+export const GUEST_FONT_MIN = 8;
+export const GUEST_FONT_MAX = 28;
+/** The largest first-open size: every larger size would scroll sideways. */
+export const GUEST_FONT_FIT_MAX = 16;
+/** The text size when nothing is remembered yet. */
+export const GUEST_FONT_DEFAULT = 14;
+
+/** The remembered guest size in px, or null when never set or unreadable. */
+export function readGuestFontSize(): number | null {
+  try {
+    const raw = Number.parseInt(storage()?.getItem(GUEST_FONT_KEY) ?? "", 10);
+    if (!Number.isInteger(raw)) {
+      return null;
+    }
+    return Math.min(GUEST_FONT_MAX, Math.max(GUEST_FONT_MIN, raw));
+  } catch {
+    // Fall through to null.
+  }
+  return null;
+}
+
+export function writeGuestFontSize(value: number): void {
+  try {
+    const clamped = Math.min(GUEST_FONT_MAX, Math.max(GUEST_FONT_MIN, Math.round(value)));
+    storage()?.setItem(GUEST_FONT_KEY, String(clamped));
+  } catch {
+    // A terminal that cannot remember the size still works.
+  }
+}
+
+/**
+ * The largest size from 8 to 16 px at which all the host's columns fit the
+ * panel width, else 8. `measureCell` names the width of one cell at a size;
+ * the caller measures it (canvas or layout), the tests stub it.
+ */
+export function fitGuestFontSize(
+  panePx: number,
+  cols: number,
+  measureCell: (px: number) => number,
+): number {
+  if (!(panePx > 0) || !(cols > 0)) {
+    return GUEST_FONT_MIN;
+  }
+  for (let px = GUEST_FONT_FIT_MAX; px >= GUEST_FONT_MIN; px -= 1) {
+    let cell = 0;
+    try {
+      cell = measureCell(px);
+    } catch {
+      return GUEST_FONT_MIN;
+    }
+    if (cell > 0 && cell * cols <= panePx) {
+      return px;
+    }
+  }
+  return GUEST_FONT_MIN;
+}

@@ -15,6 +15,7 @@ import {
   readClipboardText,
 } from "./paste-text.js";
 import {
+  binaryBytes,
   isTerminalReport,
   ModifierLatches,
   textBytesWithModifiers,
@@ -567,8 +568,7 @@ export class SessionRoute {
       // armed and the bar untouched — otherwise the focus-in report
       // from tapping the terminal would spend the latch first.
       onUserInput: (text) => {
-        // Typed input re-asserts this device's size after a foreign one
-        // (and is a no-op otherwise) before it goes out.
+        // Typed input re-asserts this device's size before it goes out.
         this.termControls?.assertNow();
         if (isTerminalReport(text)) {
           this.callbacks.onTerminalInput(new TextEncoder().encode(text));
@@ -584,12 +584,13 @@ export class SessionRoute {
         }
         this.callbacks.onTerminalInput(bytes);
       },
+      // Binary input is mouse reports: never typing, sent unchanged.
+      onBinaryInput: (data) => { this.termControls?.assertNow(); this.callbacks.onTerminalInput(binaryBytes(data)); },
       onFollowChange: () => this.syncLatest(),
     });
     this.terminalView = view;
     view.mount(pane, cols, rows);
-    // A fresh mount (first open or reconnect) lands on the tail, even when
-    // the grid matches and no resize follows.
+    // A fresh mount lands on the tail, even when the grid matches.
     view.pinToBottom();
     // The selection float follows this mount: a remount rewires it.
     this.copyFloatDispose?.();
@@ -598,9 +599,7 @@ export class SessionRoute {
     if (floatButton) {
       this.copyFloatDispose = wireCopyFloat(floatButton, view);
     }
-    // A fine pointer types straight into the session: focus once on
-    // attach, after xterm is open. A touch device never auto-opens its
-    // keyboard — the first tap on the pane focuses instead.
+    // A fine pointer focuses once on attach; touch waits for the first tap.
     if (pointerIsFine()) {
       void view.ready().then(() => {
         // Never yank focus out of a control the user claimed since attach

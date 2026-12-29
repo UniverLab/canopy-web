@@ -106,8 +106,10 @@ export class TermCopySheet {
     if (this.sheet.isOpen) {
       return;
     }
-    // Read once: the sheet is a snapshot, it never live-updates.
-    const text = source.bufferText(TERM_COPY_LINES);
+    // Read once: the sheet is a snapshot, it never live-updates. The
+    // cleanup keeps a hand-copied buffer tidy too — no trailing spaces,
+    // no trailing blank lines.
+    const text = selectionToText(source.bufferText(TERM_COPY_LINES));
     const body = this.sheet.mount(parent);
     this.body = body;
     body.innerHTML = `
@@ -226,7 +228,7 @@ export function wireCopyFloat(
   const unsubscribe = view.onSelectionChange(sync);
   sync();
   const onClick = (): void => {
-    const selection = view.getSelection();
+    const selection = selectionToText(view.getSelection());
     if (selection === "") {
       return;
     }
@@ -267,6 +269,25 @@ export interface BufferLineLike {
 export interface BufferLike {
   readonly length: number;
   getLine(y: number): BufferLineLike | undefined;
+}
+
+/**
+ * Copied text from a selection string: every row right-trimmed (no
+ * trailing spaces) and trailing blank rows dropped, like bufferLinesToText
+ * below. Wrapped lines already arrive joined as one line — xterm's own
+ * selection joins a wrapped continuation onto its logical line — so the
+ * string needs no wrap pass of its own.
+ */
+export function selectionToText(sel: string): string {
+  const lines = sel.replace(/\r\n/g, "\n").split("\n");
+  for (let i = 0; i < lines.length; i += 1) {
+    lines[i] = (lines[i] ?? "").replace(/[ \t]+$/, "");
+  }
+  let end = lines.length;
+  while (end > 0 && lines[end - 1] === "") {
+    end -= 1;
+  }
+  return lines.slice(0, end).join("\n");
 }
 
 // The buffer as copyable text: a line whose isWrapped is true continues

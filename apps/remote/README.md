@@ -618,9 +618,19 @@ Against the fake host, `/fake.html?screen=guest` starts connected,
 `&invite=ask` starts on the form and `&invite=refuse` also refuses the
 first code.
 
-A guest the host leaves watch-only stays on the session with no key bar
-and no prompt builder: typing, the Paste button and sends are dropped for
-that session.
+A guest's session shows the owner's control row — smaller and larger
+text (the guest's own size, 8 to 28 px in one-pixel steps, remembered on
+the device and never sent: the columns and rows stay the host's), Keys,
+Builder, Copy, Paste and Fullscreen, plus the button to the latest
+output. The guest Builder is its own box: it sends the typed text with
+or without Enter and offers no catalogue, files, skills, schedule or
+microphone, and asks the host for none. With a fine pointer, dragging
+over the terminal selects text even while the program on screen takes
+the mouse, and Ctrl+C or Cmd+C copies the selection without sending
+anything; a plain Ctrl+C still interrupts. A guest the host leaves
+watch-only keeps the zoom buttons, Copy, Fullscreen and the latest
+button while Keys, Builder, Paste and the key bar hide at once: typing,
+pastes and sends are dropped for that session.
 
 ## Connecting an AI client (OAuth)
 

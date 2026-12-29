@@ -239,7 +239,7 @@ export function wireTermControls(deps: TermControlsDeps): TermControls {
   // The +/− buttons resize the text: + steps the remembered width down
   // (fewer columns, bigger text), − steps it up (more columns, smaller
   // text), and each press asserts at once. The ids stay, so guests (who
-  // never render this row) and old selectors keep working.
+  // render this same row) and old selectors keep working.
   root.querySelector("#term-zoom-in")?.addEventListener("click", () => stepWidth(-RESIZE_STEP_COLS));
   root.querySelector("#term-zoom-out")?.addEventListener("click", () => stepWidth(RESIZE_STEP_COLS));
   root.querySelector("#term-builder")?.addEventListener("click", () => deps.onBuilder());

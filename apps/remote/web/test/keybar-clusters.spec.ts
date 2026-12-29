@@ -135,6 +135,11 @@ test("a watch-only guest sees no key bar", async ({ page }) => {
   await page.goto("/fake.html?screen=guest");
   await page.locator('[data-session="smoke"]').click();
   await expect(page.locator("#term-pane .xterm-screen")).toBeVisible();
+  // The key bar follows the remembered choice (hidden under a fine
+  // pointer): open it so the refusal below has something to hide.
+  if (!(await page.locator("#keybar").isVisible())) {
+    await page.locator("#term-keys").click();
+  }
   await expect(page.locator("#keybar")).toBeVisible();
   // The hub answers a refusal naming the live session: watch-only from
   // here on, the key bar gone.

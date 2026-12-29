@@ -34,6 +34,7 @@ class FakeHandle implements TerminalHandle {
   baseScale?: number;
   resizes: { cols: number; rows: number }[] = [];
   private inputListeners: ((text: string) => void)[] = [];
+  private binaryListeners: ((data: string) => void)[] = [];
   private scrollListeners: (() => void)[] = [];
   private bufferListeners: (() => void)[] = [];
   private selectionListeners: (() => void)[] = [];
@@ -67,6 +68,10 @@ class FakeHandle implements TerminalHandle {
     this.inputListeners.push(callback);
     return () => {};
   };
+  onBinaryInput = (callback: (data: string) => void): (() => void) => {
+    this.binaryListeners.push(callback);
+    return () => {};
+  };
   onScroll = (callback: () => void): (() => void) => {
     this.scrollListeners.push(callback);
     return () => {};
@@ -95,6 +100,12 @@ class FakeHandle implements TerminalHandle {
   emitInput(text: string): void {
     for (const listener of this.inputListeners) {
       listener(text);
+    }
+  }
+
+  emitBinary(data: string): void {
+    for (const listener of this.binaryListeners) {
+      listener(data);
     }
   }
 
@@ -130,12 +141,14 @@ function setup() {
     return handle;
   };
   const inputs: string[] = [];
+  const binaries: string[] = [];
   const follows: boolean[] = [];
   const view = new TerminalView(factory, {
     onUserInput: (text) => inputs.push(text),
+    onBinaryInput: (data) => binaries.push(data),
     onFollowChange: ({ following }) => follows.push(following),
   });
-  return { parent, view, handles, inputs, follows };
+  return { parent, view, handles, inputs, binaries, follows };
 }
 
 describe("scale math", () => {
@@ -373,6 +386,16 @@ describe("TerminalView", () => {
     view.dispose();
     expect(handles[0]?.disposed).toBe(true);
     expect(view.fitted).toBe(false);
+  });
+
+  it("forwards binary input separately from typed input", () => {
+    const { parent, view, handles, inputs, binaries } = setup();
+    view.mount(parent, 80, 24);
+    // A mouse report arrives as a binary string, never through onData.
+    handles[0]?.emitBinary("\x1b[M !\"");
+    expect(binaries).toEqual(["\x1b[M !\""]);
+    expect(inputs).toEqual([]);
+    view.dispose();
   });
 
   it("focuses the terminal when the pane itself is tapped", () => {
