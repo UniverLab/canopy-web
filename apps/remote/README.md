@@ -101,6 +101,17 @@ On phones (up to 639 px wide), the toolbar row above the key bar shows
 every tool as an icon-only 44 px-tall button that fits across 360 px
 without sliding the row; pressing or focusing a tool reveals its name.
 
+On a computer (1024 px and wider with a mouse or trackpad), the open
+session fills the window: the terminal takes all the width and all the
+height the top row and the control row leave, the page never scrolls,
+and the control row stays visible. Guests see one top row with the way
+back, the session name, the connection state and settings, and their
+terminal keeps the host's columns and rows, centred when smaller. The
+key bar starts hidden there and the Keys button remembers its own
+choice per browser, apart from the phone's. With a mouse, dragging
+selects terminal text even while the program receives the mouse;
+Ctrl+C or Cmd+C with a selection copies it, without one it is sent.
+
 **Quick prompts** (the Quick tool in the toolbar) opens a sheet with the
 host's quick prompts: each one's name and a one-line description, in the
 order the host gives. One tap sends that prompt to the open session and

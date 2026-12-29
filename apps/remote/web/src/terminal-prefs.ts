@@ -30,6 +30,18 @@ export function pointerIsFine(): boolean {
   }
 }
 
+/** True on the computer layout: a wide window with a fine pointer. */
+export function isDesktopLayout(): boolean {
+  try {
+    return (
+      typeof globalThis.matchMedia === "function" &&
+      globalThis.matchMedia("(min-width: 1024px) and (pointer: fine)").matches
+    );
+  } catch {
+    return false;
+  }
+}
+
 /** Visible on touch by default; hidden under a fine pointer. */
 export function defaultKeyBarVisible(): boolean {
   return !pointerIsFine();
@@ -54,6 +66,34 @@ export function readKeyBarVisible(): boolean {
 export function writeKeyBarVisible(value: boolean): void {
   try {
     storage()?.setItem(KEYBAR_KEY, value ? "1" : "0");
+  } catch {
+    // A terminal that cannot remember the toggle still works.
+  }
+}
+
+// The computer layout's own key-bar choice, apart from the phone's: the
+// bar starts hidden there, and the Keys button remembers into this key.
+export const DESKTOP_KEYBAR_KEY = "canopy.remote.term.keybar.desktop";
+
+/** The remembered computer-layout choice: hidden until ever shown. */
+export function readDesktopKeyBarVisible(): boolean {
+  try {
+    const stored = storage()?.getItem(DESKTOP_KEYBAR_KEY);
+    if (stored === "1") {
+      return true;
+    }
+    if (stored === "0") {
+      return false;
+    }
+  } catch {
+    // Fall through to hidden.
+  }
+  return false;
+}
+
+export function writeDesktopKeyBarVisible(value: boolean): void {
+  try {
+    storage()?.setItem(DESKTOP_KEYBAR_KEY, value ? "1" : "0");
   } catch {
     // A terminal that cannot remember the toggle still works.
   }

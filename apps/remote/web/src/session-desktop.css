@@ -1,0 +1,127 @@
+/* SPDX-License-Identifier: Apache-2.0
+ * The computer layout: at 1024 px and wider with a fine pointer the open
+ * session fills the window — the terminal takes every pixel the top row
+ * and the control row leave, the page never scrolls and the control row
+ * stays visible. Every narrower or touch window keeps styles.css exactly
+ * as it is. A separate sheet because styles.css is at its size limit. */
+
+@media (min-width: 1024px) and (pointer: fine) {
+  /* The session mains escape the 48 rem measure: the terminal spans the
+   * window width, and the view is exactly the window height with no page
+   * scroll. Other mains keep the measure. */
+  main.session-view {
+    max-width: none;
+    height: 100dvh;
+    overflow: hidden;
+  }
+
+  /* The stage takes the free column between the top row and the control
+   * row; the pane fills it, never its content, so the owned rows measured
+   * from it cannot feed back into themselves. */
+  .session-view .term-stage {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .session-view .term-pane {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* A percentage height does not resolve against a flex-sized pane, so
+   * the fit box is a flex item: its height is the pane's, never its
+   * content's. The extra attribute beats the 40dvh owned-size rule. */
+  .session-view .term-pane[data-size-owner] .term-fit,
+  .session-view .term-pane .term-fit {
+    flex: 1 1 0;
+    height: 0;
+    min-height: 0;
+  }
+
+  /* The control row is always visible: it sticks to the view's bottom
+   * while the stage scrolls above it. */
+  .session-view .term-controls {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+  }
+
+  /* A guest never owns the size: the host's grid stays at the guest's
+   * own text size, centred in the space when it is smaller. The fit is
+   * the flex child above, so the scale's auto margins centre it on both
+   * axes and a wider grid still pans inside the pane. */
+  .session-view.guest .term-fit {
+    display: flex;
+  }
+
+  .session-view.guest .term-scale {
+    margin: auto;
+    flex: none;
+  }
+
+  /* One top row in a guest session: the brand mark and the footer stay
+   * out while the session view carries back, title, state and settings.
+   * The topbar stays in the DOM (it carries the connection state), only
+   * unseen; every other guest screen keeps it. */
+  #app:has(> main.session-view.guest) > .topbar {
+    display: none;
+  }
+
+  #app:has(> main.session-view.guest) > footer.look-colophon {
+    display: none;
+  }
+
+  /* The session bar carries what the hidden topbar held: the way back,
+   * the name, the connection state and the settings menu. */
+  .session-view.guest .session-bar {
+    flex-wrap: nowrap;
+  }
+
+  .session-view.guest .guest-conn {
+    display: inline;
+    margin-left: auto;
+    flex-shrink: 0;
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+
+  .session-view.guest .guest-conn[data-conn="connected"] {
+    color: var(--dot-run);
+  }
+
+  .session-view.guest .guest-settings-wrap {
+    display: block;
+    position: relative;
+    flex-shrink: 0;
+  }
+
+  #guest-settings {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .session-view.guest .guest-menu {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 0.25rem);
+    z-index: 20;
+    min-width: 12rem;
+    background: var(--surface-bg-raise);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-card);
+    padding: 0.5rem;
+  }
+
+  .session-view.guest .guest-menu[hidden] {
+    display: none;
+  }
+}

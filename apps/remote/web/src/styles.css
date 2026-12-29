@@ -834,6 +834,14 @@ label > textarea {
   display: none;
 }
 
+/* The computer layout (session-desktop.css) adds the connection state and
+ * the settings menu to the guest's session bar; anywhere else the bar
+ * keeps today's back, title and exit badge. */
+.guest-conn,
+.guest-settings-wrap {
+  display: none;
+}
+
 /* The session bar's Close: icon-only at rest, "Close?" in the danger
  * tint for the two-tap confirm. It sits in the bar itself — outside
  * .term-controls — so it stays reachable while the key bar is hidden,

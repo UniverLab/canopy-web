@@ -1054,27 +1054,35 @@ describe("createShell", () => {
   });
 
   it("hides and shows the key bar with the Keys switch, remembered per device", () => {
-    localStorage.clear();
-    localStorage.setItem(KEYBAR_KEY, "1");
-    shell.showSession("s1", "build");
-    const toggle = query<HTMLButtonElement>("#term-keys");
-    const bar = query<HTMLElement>("#keybar");
-    expect(toggle.getAttribute("aria-pressed")).toBe("true");
-    expect(bar.hidden).toBe(false);
-    toggle.click();
-    expect(bar.hidden).toBe(true);
-    expect(toggle.getAttribute("aria-pressed")).toBe("false");
-    expect(localStorage.getItem(KEYBAR_KEY)).toBe("0");
-    // A fresh paint remembers the hidden choice.
-    shell.showSession("s1", "build");
-    expect(query<HTMLElement>("#keybar").hidden).toBe(true);
-    expect(query<HTMLButtonElement>("#term-keys").getAttribute("aria-pressed")).toBe("false");
-    // And the switch shows it again without touching resize or builder.
-    query<HTMLButtonElement>("#term-keys").click();
-    expect(query<HTMLElement>("#keybar").hidden).toBe(false);
-    expect(query("#term-zoom-in")).not.toBeNull();
-    expect(query("#term-builder")).not.toBeNull();
-    expect(localStorage.getItem(KEYBAR_KEY)).toBe("1");
+    // The phone's choice: pin the coarse-pointer premise the computer
+    // layout now branches on (happy-dom defaults to a wide window).
+    const realMatchMedia = globalThis.matchMedia;
+    globalThis.matchMedia = (() => ({ matches: false })) as unknown as typeof globalThis.matchMedia;
+    try {
+      localStorage.clear();
+      localStorage.setItem(KEYBAR_KEY, "1");
+      shell.showSession("s1", "build");
+      const toggle = query<HTMLButtonElement>("#term-keys");
+      const bar = query<HTMLElement>("#keybar");
+      expect(toggle.getAttribute("aria-pressed")).toBe("true");
+      expect(bar.hidden).toBe(false);
+      toggle.click();
+      expect(bar.hidden).toBe(true);
+      expect(toggle.getAttribute("aria-pressed")).toBe("false");
+      expect(localStorage.getItem(KEYBAR_KEY)).toBe("0");
+      // A fresh paint remembers the hidden choice.
+      shell.showSession("s1", "build");
+      expect(query<HTMLElement>("#keybar").hidden).toBe(true);
+      expect(query<HTMLButtonElement>("#term-keys").getAttribute("aria-pressed")).toBe("false");
+      // And the switch shows it again without touching resize or builder.
+      query<HTMLButtonElement>("#term-keys").click();
+      expect(query<HTMLElement>("#keybar").hidden).toBe(false);
+      expect(query("#term-zoom-in")).not.toBeNull();
+      expect(query("#term-builder")).not.toBeNull();
+      expect(localStorage.getItem(KEYBAR_KEY)).toBe("1");
+    } finally {
+      globalThis.matchMedia = realMatchMedia;
+    }
   });
 
   it("spawns from the New sheet and opens the spawned session", () => {

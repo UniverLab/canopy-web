@@ -11,7 +11,8 @@ import { armSessionHint } from "./auth.js";
 import { mountHiveLoading, type HiveLoadingHandle } from "./hive-loading.js";
 import { CONNECTING_STATUS } from "./offline-home.js";
 import { formatInvite, inviteFormError, parseInvite } from "./guest-invite.js";
-import { renderTopbar, wireAccount } from "./chrome.js";
+import { FORGET_MESSAGE, renderTopbar, wireAccount } from "./chrome.js";
+import { icon } from "./icons-dom.js";
 import { rememberGuestReturn } from "./entry-path.js";
 import { syncHeaderFondo } from "./fondo.js";
 import { REMOTE_FOOTER } from "./footer.js";
@@ -24,7 +25,8 @@ import {
   textBytesWithModifiers,
 } from "./modifiers.js";
 import { SessionStore, renderSessions } from "./sessions.js";
-import { dropIdleFocus, followKeyboard, openPhoneKeyboard } from "./phone-keyboard.js";
+import { followKeyboard, openPhoneKeyboard } from "./phone-keyboard.js";
+import { wireControlFocus } from "./session-select.js";
 import { CatalogStore } from "./catalog.js";
 import {
   guestControlsRowHtml,
@@ -89,6 +91,23 @@ function esc(text: string): string {
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
+}
+
+/**
+ * The session bar's short connection label: the computer layout shows
+ * the state where the hidden topbar carried it.
+ */
+function connLabel(state: string): string {
+  if (state === "connected") {
+    return "Connected";
+  }
+  if (state.startsWith("retrying")) {
+    return "Reconnecting";
+  }
+  if (state.startsWith("failed:")) {
+    return "Offline";
+  }
+  return "Connecting";
 }
 
 export function createGuestView(
@@ -388,6 +407,16 @@ export function createGuestView(
         <button type="button" id="session-back" aria-label="Back to sessions">←</button>
         <span class="session-title">${esc(sessionName || sessionId)}</span>
         <span class="session-exit" id="guest-exit" hidden></span>
+        <span class="guest-conn" id="guest-conn" data-conn="${esc(connectionState)}" role="status">${esc(connLabel(connectionState))}</span>
+        <div class="guest-settings-wrap">
+          <button type="button" id="guest-settings" aria-label="Settings" aria-expanded="false">${icon("settings")}</button>
+          <div class="guest-menu" id="guest-menu" hidden>
+            <p class="account-name">${esc(login ?? "")}</p>
+            <button type="button" id="guest-signout">${icon("logOut")}<span>Sign out</span></button>
+            <button type="button" id="guest-forget"><span>Forget this device</span></button>
+            <p class="signout-error" id="guest-signout-error" role="alert"></p>
+          </div>
+        </div>
       </div>
       <div class="term-stage">
         <div class="term-pane" id="term-pane">
@@ -399,24 +428,30 @@ export function createGuestView(
     </main>
     ${REMOTE_FOOTER}`;
     wireChrome();
-    // A tap on any control button is not typing: it drops an idle focus
-    // so the phone keyboard stays closed. One delegated listener covers
-    // the whole session view and goes with teardown.
-    const onControlClick = (ev: Event): void => {
-      const target = ev.target;
-      if (!(target instanceof Element)) {
-        return;
-      }
-      if (target.closest(".term-controls button, #term-latest, #term-copy-float") === null) {
-        return;
-      }
-      if (terminalView) {
-        dropIdleFocus(terminalView);
-      }
-    };
-    root.addEventListener("click", onControlClick);
-    dropFocusDispose = () => root.removeEventListener("click", onControlClick);
+    // A tap on a control is not typing: the phone keyboard stays closed,
+    // and a fine pointer takes the focus back unless an overlay opened.
+    // One delegated listener covers the whole session view.
+    dropFocusDispose = wireControlFocus(root, () => terminalView, {
+      extraSelector: ".session-bar button",
+      overlayOpen: () => root.querySelector<HTMLElement>("#guest-menu")?.hidden === false,
+    });
     root.querySelector("#session-back")?.addEventListener("click", () => callbacks.onLeaveSession());
+    root.querySelector("#guest-settings")?.addEventListener("click", () => {
+      const menu = root.querySelector<HTMLElement>("#guest-menu");
+      const settings = root.querySelector<HTMLElement>("#guest-settings");
+      if (!menu || !settings) {
+        return;
+      }
+      const open = menu.hidden;
+      menu.hidden = !open;
+      settings.setAttribute("aria-expanded", open ? "true" : "false");
+    });
+    root.querySelector("#guest-signout")?.addEventListener("click", () => callbacks.onSignOut());
+    root.querySelector("#guest-forget")?.addEventListener("click", () => {
+      if (globalThis.confirm(FORGET_MESSAGE)) {
+        callbacks.onForgetDevice();
+      }
+    });
     // The control row, the Builder sheet, the copy sheet and the latest
     // float: wired for a guest (its own font size, never the host's grid).
     controls = wireGuestTermControls(root, {
@@ -483,6 +518,17 @@ export function createGuestView(
     }
     for (const el of root.querySelectorAll<HTMLElement>(".signout-error")) {
       el.textContent = signOutError ?? "";
+    }
+    // The session bar carries the same state where the hidden topbar held
+    // it on the computer layout.
+    const conn = root.querySelector<HTMLElement>("#guest-conn");
+    if (conn) {
+      conn.setAttribute("data-conn", connectionState);
+      conn.textContent = connLabel(connectionState);
+    }
+    const menuName = root.querySelector("#guest-menu .account-name");
+    if (menuName) {
+      menuName.textContent = login ?? "";
     }
   }
 
@@ -640,11 +686,19 @@ export function createGuestView(
       if (route === "session") {
         patchHeader();
         if (message !== null) {
-          // The menu holds the session view's only sign-out control, so a
-          // failure opens it rather than hiding its text — as the owner's.
+          // The menus hold the session view's only sign-out controls, so
+          // a failure opens them rather than hiding its text — as the
+          // owner's. The topbar menu serves the phone, the session-bar
+          // menu the computer layout.
           const details = root.querySelector<HTMLDetailsElement>("#account");
           if (details !== null && !details.open) {
             details.open = true;
+          }
+          const menu = root.querySelector<HTMLElement>("#guest-menu");
+          const settings = root.querySelector<HTMLElement>("#guest-settings");
+          if (menu && settings) {
+            menu.hidden = false;
+            settings.setAttribute("aria-expanded", "true");
           }
         }
       } else {

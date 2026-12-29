@@ -258,6 +258,25 @@ describe("guest session view", () => {
     expect(counts.leaves).toBe(1);
   });
 
+  it("carries the connection state and the settings menu in the session bar", () => {
+    const { root, view } = setup();
+    view.showSession("s1", "build");
+    // The computer layout's one top row: back, name, state, settings.
+    expect(root.querySelector("#guest-conn")?.textContent).toBe("Connecting");
+    expect(root.querySelector("#guest-conn")?.getAttribute("data-conn")).toBe("connecting");
+    view.setConnectionState("connected");
+    expect(root.querySelector("#guest-conn")?.textContent).toBe("Connected");
+    const settings = root.querySelector<HTMLButtonElement>("#guest-settings");
+    const menu = root.querySelector<HTMLElement>("#guest-menu");
+    expect(settings?.getAttribute("aria-label")).toBe("Settings");
+    expect(menu?.hidden).toBe(true);
+    settings?.click();
+    expect(menu?.hidden).toBe(false);
+    expect(settings?.getAttribute("aria-expanded")).toBe("true");
+    settings?.click();
+    expect(menu?.hidden).toBe(true);
+  });
+
   it("mounts the terminal on snapshot and feeds it output", () => {
     const { root, view, handles } = setup();
     view.showSession("s1", "build");
@@ -320,23 +339,31 @@ describe("guest session view", () => {
   });
 
   it("hides the key bar and drops input once read-only", () => {
-    const { root, view, handles, inputs } = setup();
-    // A remembered visible key bar: the toggle starts shown, as on touch.
-    localStorage.setItem("canopy.remote.term.keybar", "1");
-    view.showSession("s1", "build");
-    view.ensureTerminal("s1", 80, 24);
-    expect(root.querySelector<HTMLElement>("#keybar")?.hidden).toBe(false);
-    view.setReadOnly(true);
-    expect(root.querySelector<HTMLElement>("#keybar")?.hidden).toBe(true);
-    // Typed keys and bar keys go nowhere; the focus report still does.
-    handles[0]?.emitInput("ls");
-    root.querySelector<HTMLButtonElement>('#keybar button[data-key="enter"]')?.click();
-    expect(inputs).toHaveLength(0);
-    handles[0]?.emitInput("\x1b[I");
-    expect(inputs).toHaveLength(1);
-    // A newly opened session starts writable again.
-    view.showSession("s2", "other");
-    expect(root.querySelector<HTMLElement>("#keybar")?.hidden).toBe(false);
+    // The phone's choice: pin the coarse-pointer premise the computer
+    // layout now branches on (happy-dom defaults to a wide window).
+    const realMatchMedia = globalThis.matchMedia;
+    globalThis.matchMedia = (() => ({ matches: false })) as unknown as typeof globalThis.matchMedia;
+    try {
+      const { root, view, handles, inputs } = setup();
+      // A remembered visible key bar: the toggle starts shown, as on touch.
+      localStorage.setItem("canopy.remote.term.keybar", "1");
+      view.showSession("s1", "build");
+      view.ensureTerminal("s1", 80, 24);
+      expect(root.querySelector<HTMLElement>("#keybar")?.hidden).toBe(false);
+      view.setReadOnly(true);
+      expect(root.querySelector<HTMLElement>("#keybar")?.hidden).toBe(true);
+      // Typed keys and bar keys go nowhere; the focus report still does.
+      handles[0]?.emitInput("ls");
+      root.querySelector<HTMLButtonElement>('#keybar button[data-key="enter"]')?.click();
+      expect(inputs).toHaveLength(0);
+      handles[0]?.emitInput("\x1b[I");
+      expect(inputs).toHaveLength(1);
+      // A newly opened session starts writable again.
+      view.showSession("s2", "other");
+      expect(root.querySelector<HTMLElement>("#keybar")?.hidden).toBe(false);
+    } finally {
+      globalThis.matchMedia = realMatchMedia;
+    }
   });
 
   it("pastes the clipboard as input while writable, and drops it once read-only", async () => {

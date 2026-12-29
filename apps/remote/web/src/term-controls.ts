@@ -29,12 +29,24 @@ import {
 import type { TermSize, TerminalView } from "./terminal.js";
 import {
   PHONE_DEFAULT_COLS,
+  isDesktopLayout,
   pointerIsFine,
   readControlWidth,
+  readDesktopKeyBarVisible,
   readKeyBarVisible,
   writeControlWidth,
+  writeDesktopKeyBarVisible,
   writeKeyBarVisible,
 } from "./terminal-prefs.js";
+
+/**
+ * The key bar's switch state on first paint: the computer layout reads
+ * its own remembered choice (hidden until ever shown), anywhere else the
+ * phone's choice.
+ */
+export function initialKeyBarVisible(): boolean {
+  return isDesktopLayout() ? readDesktopKeyBarVisible() : readKeyBarVisible();
+}
 
 // The fullscreen control only exists where the browser can honour it:
 // iPhone Safari reports fullscreenEnabled false, and an installed
@@ -70,7 +82,7 @@ export function termControlsHtml(quick = false, dictate = false): string {
         <button
           type="button"
           id="term-keys"
-          aria-pressed="${readKeyBarVisible() ? "true" : "false"}"
+          aria-pressed="${initialKeyBarVisible() ? "true" : "false"}"
           aria-label="Show terminal keys"
           title="Show or hide the terminal keys"
         >${icon("keyboard")}<span>Keys</span></button>
@@ -257,11 +269,16 @@ export function wireTermControls(deps: TermControlsDeps): TermControls {
       keyBar.hidden = !visible;
     }
   };
+  // The computer layout remembers its own Keys choice apart from the
+  // phone's, starting hidden; anywhere else the phone's choice rules.
+  const desktopKeyBar = isDesktopLayout();
+  const readKeyBar = desktopKeyBar ? readDesktopKeyBarVisible : readKeyBarVisible;
+  const writeKeyBar = desktopKeyBar ? writeDesktopKeyBarVisible : writeKeyBarVisible;
   if (keysButton) {
-    showKeyBar(readKeyBarVisible());
+    showKeyBar(readKeyBar());
     keysButton.addEventListener("click", () => {
       const next = keysButton.getAttribute("aria-pressed") !== "true";
-      writeKeyBarVisible(next);
+      writeKeyBar(next);
       showKeyBar(next);
     });
   }

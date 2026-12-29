@@ -456,6 +456,14 @@ const GUEST_HIVE_BUDGET = 128;
  */
 const GUEST_CONTROLS_BUDGET = 1_280;
 /**
+ * Allowance for the computer layout on the guest chunk (the session bar's
+ * connection state and settings menu, the desktop key-bar choice apart
+ * from the phone's, and the shared control-click focus): measured +156 B
+ * gzip over the allowed guest total (9 820 vs 9 664). Added in the feature
+ * commit like GUEST_CONTROLS_BUDGET: the session bar rides that chunk.
+ */
+const GUEST_DESKTOP_BUDGET = 256;
+/**
  * Allowance for the swipe tutorial (the first-run layer, its inline hand and
  * arrow, its gesture and the settings row that re-arms it). Measured: the main
  * bundle was 28 B gzip over the allowance before this line was added (213 346
@@ -782,7 +790,8 @@ describe("the remote's bundle", () => {
         TAIL_PIN_BUDGET +
         FILES_TAB_GUEST_BUDGET +
         GUEST_HIVE_BUDGET +
-        GUEST_CONTROLS_BUDGET,
+        GUEST_CONTROLS_BUDGET +
+        GUEST_DESKTOP_BUDGET,
     );
     expect(editorJs, JSON.stringify(report)).toBeLessThanOrEqual(EDITOR_BUDGET);
     expect(editorCss, JSON.stringify(report)).toBeLessThanOrEqual(EDITOR_CSS_BUDGET);
