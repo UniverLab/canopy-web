@@ -113,7 +113,9 @@ A guest's rail holds only the shared sessions and starts collapsed
 while one is shared. At 1280 px and wider the Files and Graphs tabs
 open a 420 px panel on the right with the terminal still usable: one
 replaces the other and its button closes it. In a narrower window the
-panel covers the terminal, as on a phone. Guests see one top row with
+panel covers the terminal, as on a phone. Rail rows and panel buttons
+work with the keyboard and show a visible focus, and the terminal
+refits once when the rail or panel finishes opening or closing. Guests see one top row with
 the way back, the session name, the connection state and settings, and their
 terminal keeps the host's columns and rows, centred when smaller. The
 key bar starts hidden there and the Keys button remembers its own
