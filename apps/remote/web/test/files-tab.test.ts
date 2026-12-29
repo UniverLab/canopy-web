@@ -127,6 +127,7 @@ function swipe(root: HTMLElement, fromX: number, toX: number): void {
 
 describe("home files tab", () => {
   it("shows Files, Sessions and Graphs with the badge on Files", () => {
+    stubPhoneLayout();
     const { root, sessions, shelf, shell } = filesHarness();
     sessions.replace([session("s1", "build")]);
     shelf.handleHello(["shelf"]);
@@ -174,6 +175,7 @@ describe("home files tab", () => {
   });
 
   it("hides the Files tab without the shelf", () => {
+    stubPhoneLayout();
     const { root, sessions, shell } = filesHarness();
     sessions.replace([session("s1", "build")]);
     shell.showSessions();

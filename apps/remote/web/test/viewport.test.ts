@@ -115,6 +115,44 @@ describe("replaceSvg", () => {
   });
 });
 
+describe("fitOnResize", () => {
+  function resizeViewport(figure: HTMLElement, w: number, h: number): void {
+    Object.defineProperty(figure, "clientWidth", { value: w, configurable: true });
+    Object.defineProperty(figure, "clientHeight", { value: h, configurable: true });
+    window.dispatchEvent(new Event("resize"));
+  }
+
+  it("refits on window resize before the person interacts, not after", () => {
+    const { figure, viewer } = setup();
+    expect(svgIn(figure).style.transform).toBe("translate(0px, 0px) scale(2)");
+    // The window narrows: the untouched drawing refits to the new size.
+    resizeViewport(figure, 400, 200);
+    expect(svgIn(figure).style.transform).toBe("translate(0px, 0px) scale(1)");
+    // A drag stops the autofit: the next resize keeps the moved view.
+    drag(figure, [100, 100], [150, 130]);
+    const moved = svgIn(figure).style.transform;
+    expect(moved).not.toBe("translate(0px, 0px) scale(1)");
+    resizeViewport(figure, 800, 400);
+    expect(svgIn(figure).style.transform).toBe(moved);
+    viewer.dispose();
+  });
+
+  it("the Fit control refits and re-arms the autofit", () => {
+    const { figure, viewer } = setup();
+    drag(figure, [100, 100], [150, 130]);
+    expect(svgIn(figure).style.transform).not.toBe("translate(0px, 0px) scale(2)");
+    const fit = [...figure.querySelectorAll(".plate-controls button")].find(
+      (button) => button.getAttribute("aria-label") === "Fit the graph",
+    );
+    expect(fit).toBeDefined();
+    (fit as HTMLButtonElement).click();
+    expect(svgIn(figure).style.transform).toBe("translate(0px, 0px) scale(2)");
+    resizeViewport(figure, 400, 200);
+    expect(svgIn(figure).style.transform).toBe("translate(0px, 0px) scale(1)");
+    viewer.dispose();
+  });
+});
+
 describe("dispose", () => {
   it("removes the controls and stops responding to pointer events", () => {
     const { figure, viewer } = setup();

@@ -360,6 +360,12 @@ describe("createShell", () => {
   });
 
   it("ends every view in the same UniverLab footer, after the main", () => {
+    // The tab clicks below walk the phone's three home tabs.
+    const realMatchMedia = globalThis.matchMedia;
+    globalThis.matchMedia = ((query: string) => ({
+      matches: query === "(pointer: fine)",
+    })) as unknown as typeof globalThis.matchMedia;
+    try {
     const expectFooter = (): void => {
       const footer = root.querySelector("footer.look-colophon");
       expect(footer).not.toBeNull();
@@ -395,6 +401,9 @@ describe("createShell", () => {
     shell.showSession("s1", "build");
     expect(root.querySelector("footer.look-colophon")).toBeNull();
     expect(root.querySelector("main.session-view")).not.toBeNull();
+    } finally {
+      globalThis.matchMedia = realMatchMedia;
+    }
   });
 
   it("fills the session view with the terminal and key bar, no chrome", () => {

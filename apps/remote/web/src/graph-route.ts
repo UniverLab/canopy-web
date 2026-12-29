@@ -15,6 +15,7 @@ import type { HiveLoadingHandle } from "./hive-loading.js";
 import { REMOTE_FOOTER } from "./footer.js";
 import { icon } from "./icons-dom.js";
 import { esc } from "./sheet.js";
+import { isDesktopLayout } from "./terminal-prefs.js";
 import { graphTitle, shellTitle } from "./titles.js";
 import { attachHomeSwipe } from "./home-swipe.js";
 import { disposeGraphView, renderGraphView, updateGraphView } from "./graph-view.js";
@@ -197,10 +198,33 @@ export class GraphRoute {
     return "sessions";
   }
 
+  /**
+   * True on the computer layout: the home shows Overview (Sessions and
+   * Graphs side by side) and Files instead of the three phone tabs.
+   */
+  private desktopOverview(): boolean {
+    return isDesktopLayout();
+  }
+
   /** The three-way switch: the selected tab carries the accent border. */
   tabSwitchHtml(): string {
     const tab = this.effectiveTab();
     const unseen = this.shelf?.unseenTotal() ?? 0;
+    if (this.desktopOverview()) {
+      // The computer layout renames the tabs: Overview holds Sessions
+      // and Graphs together, Files keeps its own tab.
+      const overviewSelected = tab === "sessions" || tab === "graphs";
+      return (
+        `<div class="tab-switch" role="tablist" aria-label="Home">` +
+        `<button type="button" role="tab" data-tab="sessions" aria-selected="${overviewSelected}">Overview</button>` +
+        (this.filesTabVisible()
+          ? `<button type="button" role="tab" data-tab="files" id="home-files-tab" aria-selected="${tab === "files"}">Files` +
+            `<span class="files-badge" id="home-files-badge"${unseen === 0 ? " hidden" : ""}>` +
+            `${unseen === 0 ? "" : unseen}</span></button>`
+          : "") +
+        `</div>`
+      );
+    }
     return (
       `<div class="tab-switch" role="tablist" aria-label="Home">` +
       (this.filesTabVisible()
@@ -251,7 +275,7 @@ export class GraphRoute {
     document.title = shellTitle("sessions", { homeTab: tab, graphName: "", sessionName: "" });
     this.paintHome();
     setPageScrollTop(this.tabScroll.get(tab) ?? 0);
-    if (tab === "graphs") {
+    if (tab === "graphs" || (this.desktopOverview() && tab !== "files")) {
       this.graphsTabShown();
     }
   }
@@ -263,11 +287,34 @@ export class GraphRoute {
 
   /** Whether the home's Graphs tab is the visible pane on a visible route. */
   graphsOnScreen(): boolean {
-    return this.hooks.route() === "sessions" && this.homeTab === "graphs";
+    return (
+      this.hooks.route() === "sessions" &&
+      (this.homeTab === "graphs" || (this.desktopOverview() && this.homeTab !== "files"))
+    );
   }
 
   /** Flip the visible section, the row's pane name and the tab selection. */
   private showHomePane(tab: HomeTab): void {
+    if (this.desktopOverview()) {
+      // Overview shows Sessions and Graphs together; only Files flips.
+      this.root.querySelector(".swipe-panes")?.setAttribute("data-pane", tab === "files" ? "files" : "sessions");
+      const overview = this.root.querySelector<HTMLElement>("#home-pane-overview");
+      if (overview) {
+        overview.hidden = tab === "files";
+      }
+      const files = this.root.querySelector<HTMLElement>(`#${HOME_PANE_IDS["files"]}`);
+      if (files) {
+        files.hidden = tab !== "files";
+      }
+      for (const button of this.root.querySelectorAll<HTMLElement>("[data-tab]")) {
+        const name = button.getAttribute("data-tab");
+        button.setAttribute(
+          "aria-selected",
+          String(name === "files" ? tab === "files" : tab !== "files"),
+        );
+      }
+      return;
+    }
     this.root.querySelector(".swipe-panes")?.setAttribute("data-pane", tab);
     for (const pane of ["files", "sessions", "graphs"] as const) {
       const section = this.root.querySelector<HTMLElement>(`#${HOME_PANE_IDS[pane]}`);
@@ -332,7 +379,8 @@ export class GraphRoute {
     // Showing the Graphs tab asks the host for the list — on a tab click,
     // on the way back from a graph, or on landing here with the tab
     // already up; the sync keeps it current while it stays on screen.
-    if (this.homeTab === "graphs") {
+    // The desktop Overview shows Graphs too, so it asks as well.
+    if (this.homeTab === "graphs" || (this.desktopOverview() && this.homeTab !== "files")) {
       this.graphsTabShown();
     }
   }
@@ -343,6 +391,25 @@ export class GraphRoute {
    */
   private homePanesHtml(): string {
     const tab = this.effectiveTab();
+    if (this.desktopOverview()) {
+      // One Overview section holds both list hosts side by side; Files
+      // keeps its own tab. The swipe only ever flips Files and Overview.
+      const overviewHidden = tab === "files" ? " hidden" : "";
+      const filesHidden = tab === "files" ? "" : " hidden";
+      return (
+        `<div class="swipe-panes" data-pane="${tab === "files" ? "files" : "sessions"}">` +
+        `<section class="swipe-pane home-overview" id="home-pane-overview" aria-label="Overview"${overviewHidden}>` +
+        `<div class="home-overview-lists">` +
+        `<div id="${HOME_HOST_IDS["sessions"]}"></div>` +
+        `<div id="${HOME_HOST_IDS["graphs"]}"></div>` +
+        `</div></section>` +
+        (this.filesTabVisible()
+          ? `<section class="swipe-pane" id="${HOME_PANE_IDS["files"]}" aria-label="${HOME_PANE_LABELS["files"]}"${filesHidden}>` +
+            `<div id="${HOME_HOST_IDS["files"]}"></div></section>`
+          : "") +
+        `</div>`
+      );
+    }
     const section = (pane: HomeTab): string =>
       `<section class="swipe-pane" id="${HOME_PANE_IDS[pane]}" aria-label="${HOME_PANE_LABELS[pane]}"${tab === pane ? "" : " hidden"}>` +
       `<div id="${HOME_HOST_IDS[pane]}"></div></section>`;
@@ -363,6 +430,18 @@ export class GraphRoute {
       : null;
   }
 
+  /** Paint the Graphs list into its host, wherever it is mounted. */
+  private paintGraphsList(): void {
+    const slot = this.root.querySelector<HTMLElement>(`#${HOME_HOST_IDS["graphs"]}`);
+    if (!slot) {
+      return;
+    }
+    renderGraphsList(slot, this.graphs?.list() ?? [], {
+      onOpen: (id, name) => this.hooks.openGraph(id, name),
+    }, (this.graphs?.hasListed() || this.graphs?.hasCachedList()) === true, this.hooks.graphsView?.() ?? IDLE_SYNC_VIEW);
+    this.syncHomeFilesBadge();
+  }
+
   /** Whichever home tab is up gets its list painted into its host. */
   paintHome(): void {
     if (this.stageShown && this.hooks.connecting?.() !== true) {
@@ -379,6 +458,16 @@ export class GraphRoute {
       return;
     }
     const tab = this.effectiveTab();
+    if (this.desktopOverview() && tab !== "files") {
+      // Overview paints both lists: Sessions and Graphs side by side.
+      const sessions = this.root.querySelector<HTMLElement>(`#${HOME_HOST_IDS["sessions"]}`);
+      if (sessions) {
+        this.renderSessionsList(sessions);
+      }
+      this.paintGraphsList();
+      this.syncHomeFilesBadge();
+      return;
+    }
     const slot = this.root.querySelector<HTMLElement>(`#${HOME_HOST_IDS[tab]}`);
     if (!slot) {
       return;
@@ -389,16 +478,16 @@ export class GraphRoute {
       return;
     }
     if (tab === "graphs") {
-      renderGraphsList(slot, this.graphs?.list() ?? [], {
-        onOpen: (id, name) => this.hooks.openGraph(id, name),
-      }, (this.graphs?.hasListed() || this.graphs?.hasCachedList()) === true, this.hooks.graphsView?.() ?? IDLE_SYNC_VIEW);
-      this.syncHomeFilesBadge();
+      this.paintGraphsList();
       return;
     }
     this.paintFiles(slot);
   }
 
   private renderSessionsList(slot: HTMLElement): void {
+    // On the computer Overview the Sessions column carries its own title,
+    // next to the Graphs column's one; the phone tab keeps none, since
+    // the tab above already says Sessions.
     renderSessions(
       slot,
       this.hooks.listSessions(),
@@ -410,6 +499,7 @@ export class GraphRoute {
       undefined,
       this.hooks.sessionsLoaded(),
       false,
+      this.desktopOverview(),
     );
   }
 
@@ -633,7 +723,7 @@ export class GraphRoute {
     // the view repaints in place, so pushes never disturb the view.
     this.stopStore = this.graphs?.subscribe(() => {
       if (this.hooks.route() === "sessions") {
-        if (this.homeTab === "graphs") {
+        if (this.homeTab === "graphs" || (this.desktopOverview() && this.homeTab !== "files")) {
           this.paintHome();
         }
       } else if (this.hooks.route() === "graph") {

@@ -116,9 +116,14 @@ describe("OfflineHome connecting stage", () => {
 
 describe("home connecting stage in the shell", () => {
   let root: HTMLDivElement;
+  // The stage asserts the phone's three-tab home, so pin the phone
+  // layout: the runner's viewport otherwise reports a desktop match.
+  let realMatchMedia: typeof globalThis.matchMedia;
 
   beforeEach(() => {
     vi.useFakeTimers();
+    realMatchMedia = globalThis.matchMedia;
+    globalThis.matchMedia = (() => ({ matches: false })) as unknown as typeof globalThis.matchMedia;
     root = document.createElement("div");
     document.body.appendChild(root);
     setOnlineFlag(true);
@@ -129,6 +134,7 @@ describe("home connecting stage in the shell", () => {
     setOnlineFlag(true);
     vi.useRealTimers();
     vi.restoreAllMocks();
+    globalThis.matchMedia = realMatchMedia;
   });
 
   it("shows one hive and no tabs until the first list, then the tabs in one step", () => {

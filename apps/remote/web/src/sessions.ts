@@ -155,7 +155,10 @@ function esc(text: string): string {
 // nowMs is injected so tests pin the relative times. The shelf argument
 // stays for one release so old callers keep compiling, but the Files tab
 // replaced the row and it is ignored. The guest list is the same rows with
-// no New button: a guest joins what the owner granted, never spawns.
+// no New button: a guest joins what the owner granted, never spawns. The
+// owner title stays off on the phone tab (the tab above already says
+// Sessions) and reads on the computer Overview, where Overview holds both
+// lists and each column needs its own title next to the Graphs one.
 export function renderSessions(
   root: HTMLElement,
   items: SessionItem[],
@@ -164,6 +167,7 @@ export function renderSessions(
   _shelf?: SessionListShelf,
   loaded = true,
   guest = false,
+  ownerTitle = false,
 ): void {
   const row = (item: SessionItem): string => {
     const cliModel = [item.cli, item.model].filter((part) => part !== "").join(" · ");
@@ -196,7 +200,7 @@ export function renderSessions(
       ? ""
       : `<h3 class="session-group">${title}</h3>` +
         `<ul class="session-list">${rows.map(row).join("")}</ul>`;
-  const heading = guest ? `<h2>Shared sessions</h2>` : "";
+  const heading = guest ? `<h2>Shared sessions</h2>` : ownerTitle ? `<h2>Sessions</h2>` : "";
   const empty = loaded
     ? guest
       ? "No sessions shared with you."

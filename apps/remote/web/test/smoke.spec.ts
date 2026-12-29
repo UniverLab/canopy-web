@@ -398,49 +398,27 @@ test("stacks the banner over a centred chips row at 390x844", async ({ page }) =
   expect(layout.overflow).toBeLessThanOrEqual(1);
 });
 
-test("stacks the banner over a centred chips row at 1280x900", async ({ page }) => {
+test("keeps the banner and the chips on one header row at 1280x900", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.locator("#session-back").click();
   await expect(page.locator("main.sessions")).toBeVisible();
   const layout = await page.evaluate(() => {
-    const banner = document.querySelector(".topbar .look-banner-header") as HTMLElement;
-    const bannerBox = banner.getBoundingClientRect();
-    const chips = [...document.querySelectorAll(".topbar-inner > :not(#brand-home)")].map(
-      (chip) => {
-        const box = chip.getBoundingClientRect();
-        return { top: box.top, bottom: box.bottom, left: box.left, right: box.right };
-      },
-    );
+    const brand = document.querySelector(".topbar #brand-home") as HTMLElement;
+    const brandBox = brand.getBoundingClientRect();
+    const host = document.querySelector(".topbar .host") as HTMLElement;
+    const hostBox = host.getBoundingClientRect();
     const el = document.scrollingElement ?? document.documentElement;
     return {
-      view: window.innerWidth,
-      bannerCenter: bannerBox.left + bannerBox.width / 2,
-      bannerBottom: bannerBox.bottom,
-      chips,
+      brandRight: brandBox.right,
+      hostLeft: hostBox.left,
+      overlap: Math.min(brandBox.bottom, hostBox.bottom) - Math.max(brandBox.top, hostBox.top),
       overflow: el.scrollWidth - el.clientWidth,
     };
   });
-  // Row 1: the banner sits on the viewport's centre line.
-  expect(Math.abs(layout.bannerCenter - layout.view / 2)).toBeLessThanOrEqual(3);
-  // Row 2: every chip starts below the banner, and each wrapped row is
-  // centred; the page never scrolls sideways. Rows group by vertical
-  // centre, not top: the 44 px targets ride taller than their neighbour
-  // chips on the same flex line.
-  expect(layout.chips.length).toBeGreaterThan(0);
-  const rows = new Map<number, { left: number; right: number }>();
-  for (const chip of layout.chips) {
-    expect(chip.top).toBeGreaterThanOrEqual(layout.bannerBottom);
-    expect(chip.left).toBeGreaterThanOrEqual(-1);
-    expect(chip.right).toBeLessThanOrEqual(layout.view + 1);
-    const key = Math.round((chip.top + chip.bottom) / 2);
-    const row = rows.get(key) ?? { left: chip.left, right: chip.right };
-    row.left = Math.min(row.left, chip.left);
-    row.right = Math.max(row.right, chip.right);
-    rows.set(key, row);
-  }
-  for (const row of rows.values()) {
-    expect(Math.abs((row.left + row.right) / 2 - layout.view / 2)).toBeLessThanOrEqual(4);
-  }
+  // One row: the brand at the left, the controls at the right, sharing
+  // the same band of the header; the page never scrolls sideways.
+  expect(layout.hostLeft).toBeGreaterThanOrEqual(layout.brandRight);
+  expect(layout.overlap).toBeGreaterThan(0);
   expect(layout.overflow).toBeLessThanOrEqual(1);
 });
 

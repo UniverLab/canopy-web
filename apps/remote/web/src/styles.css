@@ -2957,6 +2957,16 @@ label > textarea {
   display: none;
 }
 
+/* The graph columns wrapper exists so the computer layout can place the
+ * drawing beside the specs. On the phone it flattens away: both wrappers
+ * are display:contents, so the stage, the Specs title and the list are
+ * flex items of .graph-view exactly as before. home-desktop.css gives
+ * .graph-cols its grid and .graph-specs its column back. */
+.graph-cols,
+.graph-specs {
+  display: contents;
+}
+
 /* The stage: black like the terminal's, the drawing filling it. The plate
  * is a pan and zoom canvas at every size (packages/plate/viewport.ts), so
  * the stage never scrolls itself; a stage with no drawing holds the

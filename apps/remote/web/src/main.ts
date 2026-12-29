@@ -57,6 +57,7 @@ import "./styles.css";
 import "./shelf.css";
 import "./keybar-clusters.css";
 import "./session-desktop.css";
+import "./home-desktop.css";
 import "./webmcp.js";
 
 async function ensureDeviceKey(): Promise<DeviceKey> {
