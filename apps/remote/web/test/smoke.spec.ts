@@ -846,15 +846,15 @@ test("shelf grid, arrow steps and list counts at 1280x900", async ({ page }, tes
   await expect(badge).toHaveText("1");
 
   await page.locator("#pane-tab-files").click();
-  await expect(page.locator("#files-pane .shelf-cell")).toHaveCount(5);
+  await expect(page.locator("#side-panel .shelf-cell")).toHaveCount(5);
   // Four columns from 900 px up.
   expect(await gridColumns(page)).toBe(4);
-  await expect(page.locator('#files-pane .shelf-cell[title="gradient.png"] img')).toBeVisible();
-  await expect(page.locator('#files-pane .shelf-cell[title="layout.svg"] img')).toBeVisible();
+  await expect(page.locator('#side-panel .shelf-cell[title="gradient.png"] img')).toBeVisible();
+  await expect(page.locator('#side-panel .shelf-cell[title="layout.svg"] img')).toBeVisible();
   expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
 
   // The viewer steps with the arrow keys and downloads the blob URL.
-  await page.locator("#files-pane .shelf-cell").first().click();
+  await page.locator("#side-panel .shelf-cell").first().click();
   await expect(page.locator("#shelf-viewer")).toBeVisible();
   await expect(page.locator("#shelf-count")).toHaveText("1 / 5");
   await expect(page.locator("#shelf-download")).toHaveAttribute("href", /^blob:/);

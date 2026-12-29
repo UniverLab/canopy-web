@@ -21,9 +21,6 @@ import { NewDialog } from "./new-dialog.js";
 import { OfflineHome, sessionListAwaited } from "./offline-home.js";
 import { QuickPromptsSheet } from "./quick-prompts.js";
 import { SessionMenu } from "./session-menu.js";
-import { SessionGraphsPane, type SessionGraphsPaneCallbacks } from "./session-graphs-pane.js";
-import { switchSessionPane } from "./session-pane-switch.js";
-import { paintSessionGraphs } from "./session-graphs-paint.js";
 import { filesNavigation } from "./files-nav.js";
 import { defaultDeviceLabel } from "./pairing.js";
 import type { ResumableSession, ScheduledItem } from "./protocol.js";
@@ -34,8 +31,9 @@ import { SessionRoute } from "./session-route.js";
 import { SettingsRoute } from "./settings-route.js";
 import { createXtermHandle } from "./terminal.js";
 import { TermCopySheet } from "./term-copy.js";
-import { createAttachments, mountFilesPage } from "./attach-wiring.js";
-import type { UploadView } from "./upload-view.js";
+import { createAttachments } from "./attach-wiring.js";
+import { SessionDesktop } from "./session-desktop.js";
+import { isDesktopLayout } from "./terminal-prefs.js";
 import { shellTitle } from "./titles.js";
 import type { Shell, ShellCallbacks, ShellDeps } from "./shell-types.js";
 
@@ -103,37 +101,24 @@ export function createShell(
   // current pane survives repaints; a switch toggles the panes in place
   // so the terminal DOM and buffer stay mounted while hidden.
   const graphsStore = deps?.graphs ?? null;
-  const sessionPaneCallbacks: SessionGraphsPaneCallbacks = {
+  // The session view's wide-window chrome (rail, side panel, pane tabs):
+  // SessionDesktop owns the chrome and the pane routing behind it.
+  const desktop = new SessionDesktop({
+    root,
+    store,
+    getSessionRoute: () => sessionRoute,
+    shelf,
+    graphsStore,
+    getSyncView: () => deps?.graphsSync?.view(),
+    hasSelection: () => sessionRoute.hasSelection(),
+    isSessionRoute: () => route === "session",
+    onOpenSession: (id) => callbacks.onOpenSession(id),
+    onLeaveSession: () => callbacks.onLeaveSession(),
+    onOpenNew: () => openNew(),
     onGraphsRequest: () => callbacks.onGraphsRequest(),
-    onBack: () => callbacks.onLeaveSession(),
-    onClose: () => sessionRoute.tapClose(),
-    isFilesAvailable: () => shelf?.enabled() === true,
-    onPaneChange: (pane) => {
-      switchSessionPane(root, pane);
-      sessionRoute.setPaneVisible(pane === "session");
-      if (pane === "graphs") {
-        paintPaneGraphs();
-        callbacks.onGraphsRequest();
-      }
-      if (shelf) {
-        shelf.setPageVisible(pane === "files");
-        if (pane === "files") {
-          pageUploads?.render();
-        } else if (pane === "session") {
-          sessionRoute.shelfUpdated();
-        }
-      }
-      sessionPane.focusHeading(root);
-    },
-  };
-  const sessionPane = new SessionGraphsPane(sessionPaneCallbacks);
-  // The Files pane's upload tray: progress rows for uploads started from
-  // the page, targeting the open session like the session pane's own.
-  let pageUploads: UploadView | null = null;
-  // The graphs half of the swipe panes, painted in place: a full render would tear the terminal down.
-  const paintPaneGraphs = (host?: HTMLElement | null): void =>
-    paintSessionGraphs(host ?? root.querySelector<HTMLElement>("#pane-graphs-list"), graphsStore,
-      { onOpen: (id, name) => openGraph(id, name) }, deps?.graphsSync?.view());
+    onOpenGraph: (id, name) => openGraph(id, name),
+  });
+  const sessionPane = desktop.createPane();
   // The New dialog opens from the sessions home and from the session
   // menu alike: no route guard, so it works while a session is open.
   const openNew = () => {
@@ -153,7 +138,7 @@ export function createShell(
     sessionMenu.close();
     shelf?.close();
     shelf?.closePage();
-    pageUploads = null;
+    desktop.clearPageUploads();
   };
 
   /** The in-session Files tab's badge follows the shelf in place. */
@@ -305,28 +290,19 @@ export function createShell(
       // panes (the terminal, the graphs list, the files page): mount once
       // so repaints and pane switches never tear the terminal down.
       if (root.querySelector("#swipe-session-view")) {
-        paintPaneGraphs();
+        desktop.paint();
         sessionMenu.attach(root, sessionRoute.openId);
       } else {
         const hosts = sessionPane.mount(root);
+        desktop.mountChrome();
         sessionPane.setSessionName(sessionRoute.openName);
         sessionRoute.setHost(hosts.sessionHost);
         sessionRoute.setPaneVisible(sessionPane.pane === "session");
         if (sessionPane.pane === "session") {
           sessionRoute.render();
         }
-        // The spawn flash belongs to the fullscreen view, not the pane
-        // body: lift it above the panes so it stays a direct child of
-        // the session view.
-        const swipeView = root.querySelector<HTMLElement>("#swipe-session-view");
-        const spawnFlash = hosts.sessionHost.querySelector<HTMLElement>(".flash-ok");
-        if (swipeView && spawnFlash && spawnFlash.parentElement !== swipeView) {
-          swipeView.prepend(spawnFlash);
-        }
-        paintPaneGraphs(hosts.graphsHost);
+        desktop.fillChrome(hosts);
         if (shelf) {
-          const showSession = (): void => sessionPane.setPane("session");
-          pageUploads = mountFilesPage({ host: hosts.filesHost, route: sessionRoute, shelf, attachments, showSession, typeText: sendText });
           syncSessionFilesTab();
         }
         sessionMenu.attach(root, sessionRoute.openId);
@@ -428,7 +404,8 @@ export function createShell(
     },
   );
   const sendText = (text: string): void => callbacks.onKeyPress(new TextEncoder().encode(text));
-  const attachments = createAttachments({ route: () => sessionRoute, store, shelf, typeText: sendText, repaintFiles: () => pageUploads?.render() });
+  const attachments = createAttachments({ route: () => sessionRoute, store, shelf, typeText: sendText, repaintFiles: () => desktop.renderPageUploads() });
+  desktop.bindFileSenders(attachments, sendText);
   const sessionRoute = new SessionRoute(
     root,
     { terminalFactory, shelf, store, catalog, attachments },
@@ -462,9 +439,6 @@ export function createShell(
       },
     },
   );
-  // The swipe reads the live selection: assigned here, read when a pane
-  // mounts, so the route exists before the first gesture does.
-  sessionPaneCallbacks.hasSelection = () => sessionRoute.hasSelection();
   graphRoute.start();
   metricsRoute.start();
 
@@ -473,6 +447,7 @@ export function createShell(
       graphRoute.paintHome();
     } else if (route === "session") {
       sessionRoute.storeUpdated(store);
+      desktop.paintRail();
     }
   });
 
@@ -483,9 +458,10 @@ export function createShell(
       // Each pane paints its own tray only while visible: the hidden
       // pane's tray keeps no stale rows behind it.
       if (sessionPane.pane === "files") {
-        pageUploads?.render();
+        desktop.renderPageUploads();
       } else {
         sessionRoute.shelfUpdated();
+        desktop.renderPanelUploads();
       }
       syncSessionFilesTab();
     }
@@ -495,8 +471,8 @@ export function createShell(
   // full render would tear the session's terminal down with it.
   const stopPaneGraphs =
     graphsStore?.subscribe(() => {
-      if (route === "session" && sessionPane.pane === "graphs") {
-        paintPaneGraphs();
+      if (route === "session" && (sessionPane.pane === "graphs" || desktop.panelPane === "graphs")) {
+        desktop.paintGraphs();
       }
     }) ?? null;
 
@@ -605,8 +581,12 @@ export function createShell(
         }
         const main = root.querySelector("main");
         root.querySelector(".conn-banner")?.remove();
-        if (main) {
-          main.insertAdjacentHTML("afterbegin", connBanner());
+        // In the computer layout the banner joins the notices row under
+        // the chrome; everywhere else it still leads the session view.
+        const notices = isDesktopLayout() ? main?.querySelector(".session-notices") : null;
+        const bannerHost = notices ?? main;
+        if (bannerHost) {
+          bannerHost.insertAdjacentHTML("afterbegin", connBanner());
           wireConnBanner();
         }
         // The disconnect note hangs on the connection, not the frames.
@@ -725,7 +705,9 @@ export function createShell(
     openGraph(id: string, name?: string): void {
       openGraph(id, name ?? id);
     },
-    isGraphsOnScreen: () => graphRoute.graphsOnScreen() || (route === "session" && sessionPane.pane === "graphs"),
+    isGraphsOnScreen: () =>
+      graphRoute.graphsOnScreen() ||
+      (route === "session" && (sessionPane.pane === "graphs" || desktop.panelPane === "graphs")),
     repaintSessionsHome(): void {
       if (route === "sessions" || route === "settings") {
         render();
@@ -787,6 +769,7 @@ export function createShell(
       stopShelf?.();
       stopPaneGraphs?.();
       closeSheets();
+      desktop.dispose();
       sessionPane.teardown();
       sessionRoute.dispose();
       hostIcon?.destroy();

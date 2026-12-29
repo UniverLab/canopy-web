@@ -5,6 +5,21 @@
  * stays visible. Every narrower or touch window keeps styles.css exactly
  * as it is. A separate sheet because styles.css is at its size limit. */
 
+/* The desktop nodes stay mounted while the window shrinks: outside the
+ * computer layout they leave the flow entirely, so the phone layout —
+ * chrome, panes, swipe — is exactly what it was before the rail existed. */
+main.session-view > .rail,
+#desktop-sidepanel,
+#side-panel {
+  display: none;
+}
+
+main.session-view > .session-top,
+main.session-view > .desktop-body,
+.session-notices {
+  display: contents;
+}
+
 @media (min-width: 1024px) and (pointer: fine) {
   /* The session mains escape the 48 rem measure: the terminal spans the
    * window width, and the view is exactly the window height with no page
@@ -123,5 +138,165 @@
 
   .session-view.guest .guest-menu[hidden] {
     display: none;
+  }
+
+  /* The session rail: a 280 px side column left of the session, holding
+   * the sessions grouped as Agents and Terminals. The main is a grid
+   * while the rail is mounted: the rail spans both rows, the chrome
+   * and the body share the second column. Collapsed, the rail column
+   * is 0 and the terminal takes its width; only the toggle stays out,
+   * pinned to the view's left edge. */
+  main.session-view:has(> .rail) {
+    display: grid;
+    grid-template-columns: 280px minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-areas:
+      "rail chrome"
+      "rail body";
+    gap: 0 1rem;
+  }
+
+  main.session-view.rail-collapsed {
+    grid-template-columns: 0 minmax(0, 1fr);
+    gap: 0;
+  }
+
+  main.session-view > .rail {
+    display: block;
+    grid-area: rail;
+    position: relative;
+    width: 280px;
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  /* Collapsed, the column is 0: the nav's rows hide with the aside's
+   * width, while the toggle pins to the view's left edge (visible
+   * overflow, so it stays clickable) and the terminal takes the width. */
+  main.session-view.rail-collapsed > .rail {
+    width: 0;
+    overflow: visible;
+  }
+
+  main.session-view.rail-collapsed > .rail .rail-toggle {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 2.75rem;
+  }
+
+  /* The rail's rows are the sessions list's rows: same card, same gap,
+   * grouped under the same headings. */
+  main.session-view > .rail .rail-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--gap);
+  }
+
+  main.session-view > .rail .rail-actions {
+    display: flex;
+    flex-direction: column;
+    gap: var(--gap);
+    margin-bottom: var(--gap);
+  }
+
+  main.session-view > .rail .rail-row,
+  main.session-view > .rail .rail-toggle,
+  main.session-view > .rail .rail-new,
+  main.session-view > .rail .rail-home,
+  #side-panel-close {
+    min-height: 2.75rem;
+  }
+
+  main.session-view > .rail .rail-row[aria-current="true"] {
+    outline: 2px solid var(--accent, currentColor);
+    outline-offset: -2px;
+  }
+
+  :is(
+    main.session-view > .rail .rail-row,
+    main.session-view > .rail .rail-toggle,
+    main.session-view > .rail .rail-new,
+    main.session-view > .rail .rail-home,
+    #side-panel-close,
+    .pane-tabs button
+  ):focus-visible {
+    outline: 2px solid var(--accent, currentColor);
+    outline-offset: 2px;
+  }
+
+  /* The top row stacks the chrome over the connection and spawn notices;
+   * a guest's session bar sits in the same grid cell directly. */
+  main.session-view:has(> .rail) > .session-top,
+  main.session-view:has(> .rail) > .session-bar {
+    grid-area: chrome;
+  }
+
+  main.session-view:has(> .rail) > .session-top {
+    display: flex;
+    flex-direction: column;
+    gap: var(--gap);
+    min-width: 0;
+  }
+
+  main.session-view:has(> .rail) > .desktop-body {
+    grid-area: body;
+    display: flex;
+    flex-direction: row;
+    min-height: 0;
+    min-width: 0;
+    gap: 1rem;
+    position: relative;
+  }
+
+  main.session-view:has(> .rail) > .desktop-body > .swipe-panes {
+    flex: 1;
+    min-width: 0;
+  }
+
+  /* A guest carries no swipe panes: the stage, controls and key bar
+   * stack in the body column instead. */
+  main.session-view.guest:has(> .rail) > .desktop-body {
+    flex-direction: column;
+  }
+
+  /* The right panel: Files or Graphs beside the terminal, 420 px wide,
+   * with the terminal still visible and usable. Below 1280 px it covers
+   * the terminal instead, as the panes always did. */
+  #side-panel {
+    flex: none;
+    width: 420px;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    border-left: 1px solid var(--line);
+    overflow-y: auto;
+  }
+
+  #side-panel[hidden] {
+    display: none;
+  }
+
+  /* The host forwards its box: the panel itself is the body's flex item,
+   * so a closed panel leaves no gap behind at the window's edge. */
+  #desktop-sidepanel {
+    display: contents;
+  }
+
+  #desktop-sidepanel:has(> #side-panel[hidden]) {
+    display: none;
+  }
+}
+
+@media (min-width: 1024px) and (max-width: 1279px) and (pointer: fine) {
+  main.session-view:has(> .rail) #side-panel {
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: min(420px, 100%);
+    background: var(--surface, canvas);
+    z-index: 10;
   }
 }

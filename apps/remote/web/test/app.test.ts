@@ -1115,12 +1115,15 @@ describe("createShell", () => {
     );
     shell.sheetSpawned(calls.spawns[0]?.req ?? "", "s9");
     shell.showSession("s9", "build");
-    const flash = query("main.session-view > .flash-ok");
+    // The computer layout parks the flash in the notices row under the
+    // chrome; the phone layout leads the view with it. Either way it is
+    // the first thing the opened session shows.
+    const flash = query("main.session-view .flash-ok");
     expect(flash.textContent).toBe("Session started");
     expect(flash.getAttribute("role")).toBe("status");
     // A later render of the same session shows no confirmation.
     shell.showSession("s9", "build");
-    expect(root.querySelector("main.session-view > .flash-ok")).toBeNull();
+    expect(root.querySelector("main.session-view .flash-ok")).toBeNull();
   });
 
   it("created_session_shows_name_immediately", () => {

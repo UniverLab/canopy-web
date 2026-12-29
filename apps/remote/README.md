@@ -62,7 +62,8 @@ between the session, its host's graphs list and the files page without
 reloading; the pane follows the finger past a short lock and springs
 back when the swipe is abandoned (or returns at once with reduced
 motion). The Files/Session/Graphs tabs in the shared header row offer
-the same switch, and only the visible session stays attached. Returning
+the same switch, and only the visible session stays attached; on a
+computer they drive the side panel described below instead. Returning
 to the session keeps its terminal mounted, showing the last screen at
 once until the fresh state replaces it. The terminal keeps its size for
 the whole swipe; if the screen changed size while you were on Graphs or
@@ -104,8 +105,16 @@ without sliding the row; pressing or focusing a tool reveals its name.
 On a computer (1024 px and wider with a mouse or trackpad), the open
 session fills the window: the terminal takes all the width and all the
 height the top row and the control row leave, the page never scrolls,
-and the control row stays visible. Guests see one top row with the way
-back, the session name, the connection state and settings, and their
+and the control row stays visible. A 280 px rail on the left lists the
+sessions grouped as Agents and Terminals, with New session and Home for
+the owner; a row opens that session in place, the open one is marked,
+and a button collapses the rail — the choice is remembered per browser.
+A guest's rail holds only the shared sessions and starts collapsed
+while one is shared. At 1280 px and wider the Files and Graphs tabs
+open a 420 px panel on the right with the terminal still usable: one
+replaces the other and its button closes it. In a narrower window the
+panel covers the terminal, as on a phone. Guests see one top row with
+the way back, the session name, the connection state and settings, and their
 terminal keeps the host's columns and rows, centred when smaller. The
 key bar starts hidden there and the Keys button remembers its own
 choice per browser, apart from the phone's. With a mouse, dragging

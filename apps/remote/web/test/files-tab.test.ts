@@ -91,8 +91,26 @@ function filesHarness(): FilesHarness {
 }
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   document.body.innerHTML = "";
 });
+
+/**
+ * The swipe panes are the phone layout. The test window reports a wide
+ * viewport with a fine pointer, which would dock Files and Graphs in the
+ * computer panel beside the terminal instead of switching panes.
+ */
+function stubPhoneLayout(): void {
+  vi.stubGlobal(
+    "matchMedia",
+    (query: string) => ({
+      matches: query === "(pointer: fine)",
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }),
+  );
+}
 
 /** A mouse swipe across the panes: pointer events drive the same path. */
 function swipe(root: HTMLElement, fromX: number, toX: number): void {
@@ -221,6 +239,7 @@ describe("home files tab", () => {
 
 describe("session files pane", () => {
   it("orders the panes Files, Session, Graphs and swipes between neighbours", () => {
+    stubPhoneLayout();
     const { root, sessions, shelf, shell } = filesHarness();
     sessions.replace([session("s1", "build")]);
     shelf.handleHello(["shelf"]);
@@ -250,6 +269,7 @@ describe("session files pane", () => {
   });
 
   it("clears the unseen count when the Files pane shows", () => {
+    stubPhoneLayout();
     const { root, sessions, shelf, shell } = filesHarness();
     sessions.replace([session("s1", "build")]);
     shelf.handleHello(["shelf"]);

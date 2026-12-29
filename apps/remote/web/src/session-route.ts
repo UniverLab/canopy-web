@@ -700,6 +700,8 @@ export class SessionRoute {
     return this.root;
   }
 
+  refitTerminal(): void { this.terminalView?.refit(); }
+
   /** The shelf changed while the session pane shows: the tray repaints. */
   shelfUpdated(): void {
     if (!this.paneVisible) {

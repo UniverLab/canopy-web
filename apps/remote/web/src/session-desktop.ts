@@ -1,0 +1,410 @@
+// SPDX-License-Identifier: Apache-2.0
+// The computer layout's session chrome: the session rail beside the open
+// session and the right panel carrying Files or Graphs in a wide window.
+// The pane tabs drive the panel; the swipe panes keep the session pane
+// while it is open. The layout follows the window: below the computer
+// breakpoint the rail and panel leave the flow and the panes are the
+// phone layout again.
+
+import type { AttachPending } from "./attach-pending.js";
+import { mountFilesPage } from "./attach-wiring.js";
+import type { GraphStore } from "./graph-store.js";
+import type { SyncView } from "./graphs-sync.js";
+import { SessionGraphsPane } from "./session-graphs-pane.js";
+import type { SessionGraphsPaneCallbacks } from "./session-graphs-pane.js";
+import { switchSessionPane } from "./session-pane-switch.js";
+import { paintSessionGraphs } from "./session-graphs-paint.js";
+import { renderRail } from "./session-rail.js";
+import type { SessionRoute } from "./session-route.js";
+import type { SessionStore } from "./sessions.js";
+import type { ShelfHandle } from "./shelf-controller.js";
+import { SidePanel } from "./session-side-panel.js";
+import type { SidePanelKind } from "./session-side-panel.js";
+import { isDesktopLayout, readRailCollapsed, writeRailCollapsed } from "./terminal-prefs.js";
+import type { UploadView } from "./upload-view.js";
+
+export interface SessionDesktopDeps {
+  root: HTMLElement;
+  store: SessionStore;
+  getSessionRoute: () => SessionRoute;
+  shelf: ShelfHandle | null;
+  graphsStore: GraphStore | null;
+  getSyncView: () => SyncView | undefined;
+  hasSelection: () => boolean;
+  isSessionRoute: () => boolean;
+  onOpenSession: (id: string) => void;
+  onLeaveSession: () => void;
+  onOpenNew: () => void;
+  onGraphsRequest: () => void;
+  onOpenGraph: (id: string, name: string) => void;
+}
+
+export interface SessionViewHosts {
+  sessionHost: HTMLElement;
+  graphsHost: HTMLElement;
+  filesHost: HTMLElement;
+}
+
+/** The session view's wide-window chrome and the pane routing behind it. */
+export class SessionDesktop {
+  private desktopMode = false;
+  private panelUploads: UploadView | null = null;
+  private pageUploads: UploadView | null = null;
+  private attachments: AttachPending | null = null;
+  private typeText: ((text: string) => void) | null = null;
+  // True while the desktop tab intercept reverts to the session pane: the
+  // revert's own pane change must not close the panel being toggled.
+  private reverting = false;
+  private sessionPane: SessionGraphsPane | null = null;
+  private readonly sidePanel: SidePanel;
+  private desktopQuery: MediaQueryList | null = null;
+
+  private readonly onDesktopChange = (): void => {
+    const next = this.desktopQuery?.matches ?? isDesktopLayout();
+    if (next === this.desktopMode) {
+      return;
+    }
+    this.desktopMode = next;
+    if (next) {
+      this.mountDesktopSession();
+      this.paintRail();
+    } else {
+      this.sidePanel.close();
+    }
+  };
+
+  constructor(private readonly deps: SessionDesktopDeps) {
+    this.sidePanel = new SidePanel({
+      onOpen: (kind, slot) => {
+        if (kind === "graphs") {
+          this.panelUploads = null;
+          this.deps.shelf?.closePage();
+          this.paintGraphs(slot);
+          this.deps.onGraphsRequest();
+        } else {
+          const shelf = this.deps.shelf;
+          const attachments = this.attachments;
+          const typeText = this.typeText;
+          if (shelf && attachments && typeText) {
+            this.panelUploads = mountFilesPage({
+              host: slot,
+              route: this.route(),
+              shelf,
+              attachments,
+              showSession: () => this.showSessionPane(),
+              typeText,
+            });
+          } else {
+            this.panelUploads = null;
+          }
+        }
+        this.syncPanelTabs(kind);
+        this.refitWhenSettled(slot);
+      },
+      onClose: () => {
+        this.panelUploads = null;
+        this.deps.shelf?.closePage();
+        this.syncPanelTabs(null);
+        this.refitWhenSettled(this.deps.root.querySelector<HTMLElement>("#side-panel"));
+      },
+    });
+    this.watchDesktopLayout();
+  }
+
+  /** Drop the layout listener with the shell. */
+  dispose(): void {
+    this.desktopQuery?.removeEventListener?.("change", this.onDesktopChange);
+    this.desktopQuery = null;
+  }
+
+  private watchDesktopLayout(): void {
+    if (this.desktopQuery !== null || typeof globalThis.matchMedia !== "function") {
+      return;
+    }
+    try {
+      this.desktopQuery = globalThis.matchMedia("(min-width: 1024px) and (pointer: fine)");
+      this.desktopQuery.addEventListener?.("change", this.onDesktopChange);
+    } catch {
+      this.desktopQuery = null;
+    }
+  }
+
+  /** The file targets the Files page mounts with, after the shell owns them. */
+  bindFileSenders(attachments: AttachPending, typeText: (text: string) => void): void {
+    this.attachments = attachments;
+    this.typeText = typeText;
+  }
+
+  /** The session pane with its tab routing, phone and computer alike. */
+  createPane(): SessionGraphsPane {
+    const pane = new SessionGraphsPane(this.paneCallbacks());
+    this.sessionPane = pane;
+    return pane;
+  }
+
+  /** The session view mounted: snap the layout, shape the chrome. */
+  mountChrome(): void {
+    this.desktopMode = isDesktopLayout();
+    this.mountDesktopSession();
+  }
+
+  /** The route rendered into the chrome: lift the flash, fill rail and panes. */
+  fillChrome(hosts: SessionViewHosts): void {
+    // The spawn flash belongs to the fullscreen view, not the pane body:
+    // lift it above the panes so it stays a direct child of the session view.
+    const swipeView = this.deps.root.querySelector<HTMLElement>("#swipe-session-view");
+    const spawnFlash = hosts.sessionHost.querySelector<HTMLElement>(".flash-ok");
+    const notices = swipeView?.querySelector<HTMLElement>(".session-notices") ?? null;
+    const placed =
+      spawnFlash !== null &&
+      (spawnFlash.parentElement === swipeView || (notices !== null && spawnFlash.parentElement === notices));
+    if (swipeView && spawnFlash && !placed) {
+      // On the computer layout the notices row sits under the chrome, above
+      // the panes; elsewhere the flash leads the swipe view as before.
+      if (notices && this.desktopMode) {
+        notices.append(spawnFlash);
+      } else {
+        swipeView.prepend(spawnFlash);
+      }
+    }
+    this.paintRail();
+    this.paintGraphs(hosts.graphsHost);
+    if (this.deps.shelf) {
+      this.mountPageUploads(hosts.filesHost);
+    }
+  }
+
+  /** A repaint while the view stays mounted: chrome and graphs follow. */
+  paint(): void {
+    this.paintGraphs();
+    this.paintRail();
+  }
+
+  /** The side panel's open kind, for the shell's on-screen checks. */
+  get panelPane(): SidePanelKind | null {
+    return this.sidePanel.pane;
+  }
+
+  /** The store changed while the session shows: the rail follows in place. */
+  paintRail(): void {
+    if (!this.deps.isSessionRoute() || !this.desktopMode) {
+      return;
+    }
+    const root = this.deps.root;
+    const main = root.querySelector<HTMLElement>("#swipe-session-view");
+    const railHost = main?.querySelector<HTMLElement>(":scope > .rail");
+    if (!main || !railHost) {
+      return;
+    }
+    const collapsed = readRailCollapsed();
+    main.classList.toggle("rail-collapsed", collapsed);
+    const sessionRoute = this.route();
+    renderRail(railHost, this.deps.store.list(), sessionRoute.openId, {
+      collapsed,
+      guest: false,
+      onOpen: (id) => {
+        if (id !== sessionRoute.openId) {
+          this.deps.onOpenSession(id);
+        }
+      },
+      onNew: () => this.deps.onOpenNew(),
+      onHome: () => this.deps.onLeaveSession(),
+      onToggle: (next) => {
+        writeRailCollapsed(next);
+        this.paintRail();
+        this.refitWhenSettled(railHost);
+      },
+    });
+  }
+
+  /** The graphs half of the view, painted without tearing the terminal down. */
+  paintGraphs(host?: HTMLElement | null): void {
+    const slot =
+      host ??
+      (this.sidePanel.pane === "graphs"
+        ? this.deps.root.querySelector<HTMLElement>("#side-panel-body")
+        : this.deps.root.querySelector<HTMLElement>("#pane-graphs-list"));
+    paintSessionGraphs(
+      slot,
+      this.deps.graphsStore,
+      { onOpen: (id, name) => this.deps.onOpenGraph(id, name) },
+      this.deps.getSyncView(),
+    );
+  }
+
+  /** The phone Files pane's tray renders its progress rows. */
+  renderPageUploads(): void {
+    this.pageUploads?.render();
+  }
+
+  /** The panel Files page renders its progress rows. */
+  renderPanelUploads(): void {
+    this.panelUploads?.render();
+  }
+
+  /** The trays drop their rows when the session's sheets close. */
+  clearPageUploads(): void {
+    this.pageUploads = null;
+  }
+
+  private route(): SessionRoute {
+    return this.deps.getSessionRoute();
+  }
+
+  private paneCallbacks(): SessionGraphsPaneCallbacks {
+    return {
+      onGraphsRequest: () => this.deps.onGraphsRequest(),
+      onBack: () => this.deps.onLeaveSession(),
+      onClose: () => this.route().tapClose(),
+      isFilesAvailable: () => this.deps.shelf?.enabled() === true,
+      hasSelection: () => this.deps.hasSelection(),
+      onPaneChange: (pane) => {
+        if (this.desktopMode && pane !== "session") {
+          // Files and Graphs dock in the right panel on a computer; the
+          // session pane (and its terminal) stays visible behind it.
+          if (pane === "files" && this.deps.shelf?.enabled() !== true) {
+            this.reverting = true;
+            try {
+              this.sessionPane?.setPane("session");
+            } finally {
+              this.reverting = false;
+            }
+            return;
+          }
+          // Back on the session pane first; the revert must not close the
+          // panel the tab is about to toggle. The toggle replaces the other
+          // kind, and the same tab closes it.
+          this.reverting = true;
+          try {
+            this.sessionPane?.setPane("session");
+          } finally {
+            this.reverting = false;
+          }
+          this.sidePanel.toggle(pane, this.deps.root.querySelector<HTMLElement>(`#pane-tab-${pane}`));
+          if (this.deps.shelf) {
+            this.deps.shelf.setPageVisible(pane === "files");
+            if (pane === "files") {
+              this.panelUploads?.render();
+            } else {
+              this.route().shelfUpdated();
+            }
+          }
+          return;
+        }
+        if (pane === "session" && this.desktopMode && !this.reverting) {
+          this.sidePanel.close();
+        }
+        switchSessionPane(this.deps.root, pane);
+        this.route().setPaneVisible(pane === "session");
+        if (pane === "graphs") {
+          this.paintGraphs();
+          this.deps.onGraphsRequest();
+        }
+        if (this.deps.shelf) {
+          this.deps.shelf.setPageVisible(pane === "files");
+          if (pane === "files") {
+            this.pageUploads?.render();
+          } else if (pane === "session") {
+            this.route().shelfUpdated();
+            this.panelUploads?.render();
+          }
+        }
+        this.sessionPane?.focusHeading(this.deps.root);
+      },
+    };
+  }
+
+  private refitWhenSettled(el: HTMLElement | null): void {
+    let done = false;
+    const refit = (): void => {
+      if (done) {
+        return;
+      }
+      done = true;
+      this.route().refitTerminal();
+    };
+    el?.addEventListener("transitionend", refit, { once: true });
+    globalThis.requestAnimationFrame(() => globalThis.setTimeout(refit, 350));
+  }
+
+  private syncPanelTabs(open: SidePanelKind | null): void {
+    for (const [pane, tab] of [["session", "session"], ["graphs", "graphs"], ["files", "files"]] as const) {
+      this.deps.root
+        .querySelector(`#pane-tab-${tab}`)
+        ?.setAttribute("aria-selected", String(open ? pane === open : pane === "session"));
+    }
+  }
+
+  // Shape the mounted swipe view for the computer layout: the rail spans
+  // the left column, a top row holds the chrome and the notices, and a
+  // body row carries the panes with the side panel docked at its right.
+  // Below the breakpoint the same nodes flatten back into the phone flow.
+  private mountDesktopSession(): void {
+    const main = this.deps.root.querySelector<HTMLElement>("#swipe-session-view");
+    if (!main || !this.desktopMode || main.querySelector(":scope > .rail")) {
+      return;
+    }
+    const rail = document.createElement("aside");
+    rail.className = "rail";
+    main.prepend(rail);
+    const body = document.createElement("div");
+    body.className = "desktop-body";
+    const panelHost = document.createElement("div");
+    panelHost.id = "desktop-sidepanel";
+    const panes = main.querySelector(".swipe-panes");
+    const chrome = main.querySelector(".session-chrome");
+    let top: HTMLElement | null = null;
+    if (chrome) {
+      top = document.createElement("div");
+      top.className = "session-top";
+      const notices = document.createElement("div");
+      notices.className = "session-notices";
+      chrome.before(top);
+      top.append(chrome, notices);
+    }
+    if (panes) {
+      body.append(panes, panelHost);
+      if (top) {
+        top.after(body);
+      } else {
+        main.append(body);
+      }
+    } else {
+      main.append(panelHost);
+    }
+    const sessionTab = main.querySelector<HTMLElement>("#pane-tab-session");
+    sessionTab?.addEventListener("click", () => {
+      // The pane routing already sits on session while a panel is open, so
+      // the Session tab's own pane change never fires: close it here.
+      if (this.desktopMode && this.sidePanel.pane !== null) {
+        this.sidePanel.close(sessionTab);
+      }
+    });
+    this.sidePanel.mount(panelHost);
+  }
+
+  private mountPageUploads(host: HTMLElement): void {
+    const shelf = this.deps.shelf;
+    const attachments = this.attachments;
+    const typeText = this.typeText;
+    if (!shelf || !attachments || !typeText) {
+      return;
+    }
+    this.pageUploads = mountFilesPage({
+      host,
+      route: this.route(),
+      shelf,
+      attachments,
+      showSession: () => this.showSessionPane(),
+      typeText,
+    });
+  }
+
+  // The Files page's way back to the terminal: on a computer that means
+  // closing the side panel first, since the pane routing never left
+  // session while it was open.
+  private showSessionPane(): void {
+    this.sidePanel.close(this.deps.root.querySelector<HTMLElement>("#pane-tab-session"));
+    this.sessionPane?.setPane("session");
+  }
+}

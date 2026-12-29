@@ -38,6 +38,7 @@ import { termCopyFloatHtml } from "./term-copy.js";
 import { TerminalView, createXtermHandle } from "./terminal.js";
 import type { TerminalFactory } from "./terminal.js";
 import { pointerIsFine } from "./terminal-prefs.js";
+import { GuestRail } from "./guest-rail.js";
 import { remoteTitle, sessionTitle } from "./titles.js";
 
 export interface GuestViewCallbacks {
@@ -392,6 +393,17 @@ export function createGuestView(
     });
   }
 
+  // The computer layout's session rail for a guest lives in its own
+  // module: the shared sessions beside the open one.
+  const guestRail = new GuestRail({
+    root,
+    sessions: () => store.list(),
+    openId: () => sessionId,
+    onSession: () => route === "session",
+    onOpen: (id) => callbacks.onOpenSession(id),
+    onHome: () => callbacks.onLeaveSession(),
+  });
+
   function paintSession(): void {
     route = "session";
     document.title = sessionTitle(sessionName === "" ? sessionId : sessionName);
@@ -427,6 +439,7 @@ export function createGuestView(
       <div class="keybar" id="keybar"></div>
     </main>
     ${REMOTE_FOOTER}`;
+    guestRail.sync();
     wireChrome();
     // A tap on a control is not typing: the phone keyboard stays closed,
     // and a fine pointer takes the focus back unless an overlay opened.
@@ -535,6 +548,8 @@ export function createGuestView(
   store.subscribe(() => {
     if (route === "list") {
       paintList();
+    } else if (route === "session" && guestRail.wide) {
+      guestRail.paint();
     }
   });
 

@@ -73,6 +73,64 @@ export function writeKeyBarVisible(value: boolean): void {
 
 // The computer layout's own key-bar choice, apart from the phone's: the
 // bar starts hidden there, and the Keys button remembers into this key.
+export const RAIL_KEY = "canopy.remote.rail.collapsed";
+export const GUEST_RAIL_KEY = "canopy.remote.rail.collapsed.guest";
+
+/** True on the wide panel layout: 1280 px and wider with a fine pointer. */
+export function isWidePanel(): boolean {
+  try {
+    return (
+      typeof globalThis.matchMedia === "function" &&
+      globalThis.matchMedia("(min-width: 1280px) and (pointer: fine)").matches
+    );
+  } catch {
+    return false;
+  }
+}
+
+function readRail(key: string): boolean {
+  try {
+    return storage()?.getItem(key) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeRail(key: string, value: boolean): void {
+  try {
+    storage()?.setItem(key, value ? "1" : "0");
+  } catch {
+    // A rail that cannot remember its state still opens and closes.
+  }
+}
+
+/** The owner's remembered rail state: open until ever collapsed. */
+export function readRailCollapsed(): boolean {
+  return readRail(RAIL_KEY);
+}
+
+export function writeRailCollapsed(value: boolean): void {
+  writeRail(RAIL_KEY, value);
+}
+
+/** The guest's remembered rail state, apart from the owner's. */
+export function readGuestRailCollapsed(): boolean {
+  return readRail(GUEST_RAIL_KEY);
+}
+
+/** True once the guest has ever chosen the rail's state on this browser. */
+export function guestRailChoiceStored(): boolean {
+  try {
+    return storage()?.getItem(GUEST_RAIL_KEY) !== null;
+  } catch {
+    return false;
+  }
+}
+
+export function writeGuestRailCollapsed(value: boolean): void {
+  writeRail(GUEST_RAIL_KEY, value);
+}
+
 export const DESKTOP_KEYBAR_KEY = "canopy.remote.term.keybar.desktop";
 
 /** The remembered computer-layout choice: hidden until ever shown. */

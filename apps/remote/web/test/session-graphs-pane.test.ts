@@ -433,6 +433,15 @@ describe("session graphs pane", () => {
   });
 
   it("shell keeps terminal DOM mounted across pane switches and moves attach", async () => {
+    // The pane switches are the phone layout: the test window reports a
+    // wide viewport with a fine pointer, which would dock Graphs and Files
+    // in the computer panel beside the terminal instead of switching panes.
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query === "(pointer: fine)",
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
     let created = 0;
     let disposed = 0;
     const attached: string[] = [];
