@@ -144,7 +144,8 @@ same way, while image pastes still start an upload as before.
 **Copy** opens the terminal's text in a sheet where the phone's own long-press
 selection works, with Copy selection and Copy all. With a mouse, drag over the
 terminal and use the floating Copy button or `Ctrl+Shift+C`; plain `Ctrl+C`
-always stays an interrupt for the session.
+always stays an interrupt for the session. Copied text carries no trailing
+spaces, and a line the terminal wrapped copies as one line.
 
 **Close** ends the session on the host, not just this device's view: the
 first tap arms a "Close?" confirm for a few seconds, the second sends
@@ -166,7 +167,7 @@ keyboard, or fullscreen re-sends the refitted rows; leaving the session
 sends `resize_release`. The width is remembered per session on that
 device. When another client resizes the session, this device follows in
 place and takes its own size back on the next tap, key, or button press.
-Guests never send a size: they follow the host's with no resize buttons.
+Guests never send a size: they follow the host's columns and rows, and their text-size buttons change only the font on that device.
 While following output, resizing, reconnecting, or opening and closing
 the phone keyboard keeps the terminal's last row in view.
 
@@ -624,7 +625,9 @@ the device and never sent: the columns and rows stay the host's), Keys,
 Builder, Copy, Paste and Fullscreen, plus the button to the latest
 output. The guest Builder is its own box: it sends the typed text with
 or without Enter and offers no catalogue, files, skills, schedule or
-microphone, and asks the host for none. With a fine pointer, dragging
+microphone, and asks the host for none. On the first open the size starts
+at the largest one, from 8 to 16 px, at which all the host's columns fit
+the panel. With a fine pointer, dragging
 over the terminal selects text even while the program on screen takes
 the mouse, and Ctrl+C or Cmd+C copies the selection without sending
 anything; a plain Ctrl+C still interrupts. A guest the host leaves
