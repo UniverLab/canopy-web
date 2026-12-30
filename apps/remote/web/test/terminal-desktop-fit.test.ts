@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // The computer layout draws the terminal at its final size: no CSS
 // transform anywhere, and the grid fits by columns so the mouse maps
-// unscaled cells and the selection is exact.
+// unscaled cells and the selection is exact. The terminal also reaches
+// the right and bottom edges of its area: the desktop sheet zeroes the
+// phone card's padding, margin and frame around the panes, the pane,
+// the fit and the scale.
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   desktopColsForWidth,
@@ -138,6 +144,86 @@ describe("refitDesktopLayout", () => {
     } finally {
       pane.remove();
     }
+  });
+});
+
+/** The desktop media blocks of the computer-layout sheet, as text. */
+function desktopCss(): string {
+  const css = readFileSync(
+    path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "src", "session-desktop.css"),
+    "utf8",
+  );
+  const blocks: string[] = [];
+  for (const part of css.split("@media")) {
+    if (part.includes("(min-width: 1024px)") && part.includes("(pointer: fine)")) {
+      blocks.push(part);
+    }
+  }
+  return blocks.join("\n");
+}
+
+/** Every declaration block whose selector list names `selector`. */
+function declarationsFor(desktop: string, selector: string): string[] {
+  const found: string[] = [];
+  const rule = /([^{}]+)\{([^{}]*)\}/g;
+  let match: RegExpExecArray | null;
+  while ((match = rule.exec(desktop)) !== null) {
+    const selectors = match[1] ?? "";
+    if (selectors.split(",").some((candidate) => candidate.trim().endsWith(selector))) {
+      found.push(match[2] ?? "");
+    }
+  }
+  return found;
+}
+
+describe("the desktop sheet's terminal edges", () => {
+  it("zeroes padding and margin around the panes, pane and fit", () => {
+    const desktop = desktopCss();
+    expect(desktop).not.toBe("");
+    for (const selector of [".swipe-panes", ".term-pane", ".term-fit"]) {
+      const declarations = declarationsFor(desktop, selector);
+      expect(declarations.length, `${selector} must be styled on the desktop`).toBeGreaterThan(0);
+      expect(
+        declarations.some((body) => /padding\s*:\s*0/.test(body) && /margin\s*:\s*0/.test(body)),
+        `${selector} must carry padding: 0 with margin: 0 on the desktop`,
+      ).toBe(true);
+    }
+    // No desktop rule brings the phone card's inset back.
+    expect(desktop).not.toMatch(/\.term-pane[^}]*padding\s*:\s*8px/);
+  });
+
+  it("frames nothing and stretches the scale full width", () => {
+    const desktop = desktopCss();
+    for (const selector of [".term-pane", ".term-fit", ".term-scale"]) {
+      const declarations = declarationsFor(desktop, selector);
+      expect(
+        declarations.some((body) => /border\s*:\s*0/.test(body) && /border-radius\s*:\s*0/.test(body)),
+        `${selector} must be frameless on the desktop`,
+      ).toBe(true);
+    }
+    const scale = declarationsFor(desktop, ".term-scale");
+    expect(scale.some((body) => /width\s*:\s*100%/.test(body))).toBe(true);
+  });
+
+  it("flattens every panel file cell into single-column rows, mosaic included", () => {
+    const desktop = desktopCss();
+    // The panel never shows the mosaic grid: list or mosaic, every file
+    // cell flattens with the graph rows and the upload rows.
+    for (const selector of [".graph-row", ".shelf-item", ".shelf-cell", ".upload-item"]) {
+      const declarations = declarationsFor(desktop, selector);
+      expect(declarations.length, `${selector} must be styled on the desktop`).toBeGreaterThan(0);
+      expect(
+        declarations.some(
+          (body) => /background\s*:\s*none/.test(body) && /border\s*:\s*0/.test(body),
+        ),
+        `${selector} must be flat on the desktop`,
+      ).toBe(true);
+    }
+    const grid = declarationsFor(desktop, ".shelf-grid");
+    expect(
+      grid.some((body) => /grid-template-columns\s*:\s*minmax\(0,\s*1fr\)/.test(body)),
+      "the panel files grid must be a single column",
+    ).toBe(true);
   });
 });
 

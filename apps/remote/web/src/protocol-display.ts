@@ -27,6 +27,24 @@ export function formatLastOutput(nowMs: number, lastMs: number | null): string {
   return `last output ${Math.floor(minutes / 60)}h ago`;
 }
 
+/** The rail's short age: `45s`, `2 min`, `1 h`, never the long sentence.
+ * Only the computer layout's rail uses it; the phone rows and the session
+ * menu keep formatLastOutput. */
+export function shortAge(nowMs: number, lastMs: number | null): string {
+  if (lastMs === null) {
+    return "no output yet";
+  }
+  const elapsed = Math.max(0, Math.floor((nowMs - lastMs) / 1000));
+  if (elapsed < 60) {
+    return `${elapsed}s`;
+  }
+  const minutes = Math.floor(elapsed / 60);
+  if (minutes < 60) {
+    return `${minutes} min`;
+  }
+  return `${Math.floor(minutes / 60)} h`;
+}
+
 // The status dot: green while the session runs, amber while it idles,
 // grey once it exited. Unknown statuses get the default dot.
 const STATUS_DOT: Record<string, string> = {

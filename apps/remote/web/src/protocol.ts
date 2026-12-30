@@ -796,4 +796,4 @@ export function newReqId(): string {
   return `r${Date.now().toString(36)}-${reqCounter.toString(36)}`;
 }
 
-export { formatLastOutput, statusDot, workdirBasename } from "./protocol-display.js";
+export { formatLastOutput, shortAge, statusDot, workdirBasename } from "./protocol-display.js";

@@ -99,6 +99,30 @@ async function expectTopbarTools(page: Page, bar: string): Promise<void> {
   expect(await page.evaluate(() => getComputedStyle(document.querySelector(".term-pane") as HTMLElement).borderRadius)).toBe(
     "0px",
   );
+  // The bar buttons are borderless icons the same size as the tools:
+  // menu, back and both closes wear no box and a 16 px glyph. A guest
+  // carries no menu or close, so only the buttons on the bar count.
+  for (const id of ["session-menu", "session-back", "session-close"]) {
+    const button = page.locator(`.session-chrome #${id}, .session-bar #${id}`);
+    if ((await button.count()) === 0) {
+      continue;
+    }
+    const box = await button.evaluate((el) => {
+      const style = getComputedStyle(el);
+      const svg = el.querySelector("svg");
+      const glyph = svg ? svg.getBoundingClientRect() : { width: 0, height: 0 };
+      return {
+        border: style.borderTopWidth,
+        background: style.backgroundColor,
+        glyphW: glyph.width,
+        glyphH: glyph.height,
+      };
+    });
+    expect(box.border).toBe("0px");
+    expect(box.background).toBe("rgba(0, 0, 0, 0)");
+    expect(box.glyphW).toBeLessThanOrEqual(17);
+    expect(box.glyphH).toBeLessThanOrEqual(17);
+  }
   // One sans interface face, JetBrains Mono for technical text: the
   // phone's serif never shows in the computer layout.
   const faces = await page.evaluate(() => ({
@@ -179,13 +203,32 @@ for (const viewport of VIEWPORTS) {
     await expect(page.locator("#rail-new")).toContainText("New session");
     await expect(page.locator(".rail [data-rail-home]")).toBeVisible();
     await expect(page.locator(".rail [data-rail-home]")).toHaveClass(/rail-row/);
-    // The open session is one line — dot, name, age — with the folder
-    // dimmed beside the name and no kind icon or second line.
+    // The open session is one line — dot, kind icon, name, short age —
+    // with the folder dimmed beside the name and no second line.
     const open = page.locator('.rail-row[aria-current="true"]');
     await expect(open).toHaveAttribute("data-session", "smoke");
     await expect(open.locator(".session-name")).toContainText("smoke");
-    await expect(open.locator(".session-kind")).toHaveCount(0);
+    await expect(open.locator(".rail-kind svg")).toBeVisible();
+    await expect(open.locator(".session-age")).not.toContainText("last output");
     await expect(open.locator(".session-main")).toHaveCount(0);
+    // The collapse toggle is a borderless icon lined up with the rows.
+    const toggle = page.locator(".rail-toggle");
+    await expect(toggle.locator("svg")).toBeVisible();
+    const aligned = await page.evaluate(() => {
+      const pin = document.querySelector(".rail-toggle") as HTMLElement;
+      const row = document.querySelector(".rail .rail-row") as HTMLElement;
+      if (!pin || !row) {
+        return null;
+      }
+      const pinStyle = getComputedStyle(pin);
+      return {
+        pinBorder: pinStyle.borderTopWidth,
+        pinIconLeft: pin.querySelector("svg")?.getBoundingClientRect().left ?? 0,
+        rowLeft: row.getBoundingClientRect().left,
+      };
+    });
+    expect(aligned?.pinBorder).toBe("0px");
+    expect(Math.abs((aligned?.pinIconLeft ?? 0) - (aligned?.rowLeft ?? 0))).toBeLessThanOrEqual(16);
     // The active row carries the stripe, not a card outline.
     const mark = await open.evaluate((el) => {
       const style = getComputedStyle(el);
@@ -248,6 +291,29 @@ for (const viewport of VIEWPORTS) {
     }
     expect(Math.abs(panelBox.width - 420)).toBeLessThanOrEqual(2);
     await expect(panel.locator("#side-panel-title")).toHaveText("Graphs");
+    // One title in the interface face, the close at the panel's far
+    // right; the body's own heading stays out and the rows are flat.
+    await expect(panel.locator("#side-panel-body .sessions-head h2")).toBeHidden();
+    const header = await panel.evaluate((aside) => {
+      const bar = aside.querySelector(".side-panel-bar") as HTMLElement;
+      const close = aside.querySelector("#side-panel-close") as HTMLElement;
+      const asideBox = aside.getBoundingClientRect();
+      const closeBox = close.getBoundingClientRect();
+      return {
+        font: getComputedStyle(bar).fontFamily,
+        closeRightGap: asideBox.right - closeBox.right,
+        closeBorder: getComputedStyle(close).borderTopWidth,
+      };
+    });
+    expect(header.font).toMatch(/system-ui/);
+    expect(header.closeRightGap).toBeLessThanOrEqual(12);
+    expect(header.closeBorder).toBe("0px");
+    const flat = await panel.locator(".graph-row").first().evaluate((row) => {
+      const style = getComputedStyle(row);
+      return { border: style.borderTopWidth, background: style.backgroundColor };
+    });
+    expect(flat.border).toBe("0px");
+    expect(flat.background).toBe("rgba(0, 0, 0, 0)");
     const geometry = await sessionGeometry(page, ".session-chrome");
     expect(geometry.paneRight).toBeLessThanOrEqual(panelBox.x + 32);
     await expect.poll(() => terminalText(page)).toContain("hello from the host");
@@ -342,6 +408,28 @@ test("guest tools follow the window across the breakpoint", async ({ page }) => 
   // Widening again rides them back up into the thin topbar.
   await page.setViewportSize({ width: 1920, height: 1080 });
   await expectTopbarTools(page, ".session-bar");
+});
+
+test("owner terminal reaches the pane's right and bottom edges", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openOwner(page);
+  // The fit ends where the pane ends: no inset at the right or bottom.
+  const edges = await page.evaluate(() => {
+    const pane = document.querySelector(".term-pane") as HTMLElement;
+    const fit = document.querySelector(".term-fit") as HTMLElement;
+    if (!pane || !fit) {
+      return null;
+    }
+    const paneBox = pane.getBoundingClientRect();
+    const fitBox = fit.getBoundingClientRect();
+    return {
+      right: paneBox.right - fitBox.right,
+      bottom: paneBox.bottom - fitBox.bottom,
+    };
+  });
+  expect(edges).not.toBeNull();
+  expect(edges?.right ?? 99).toBeLessThanOrEqual(1);
+  expect(edges?.bottom ?? 99).toBeLessThanOrEqual(1);
 });
 
 test("owner session tab closes the side panel", async ({ page }) => {
