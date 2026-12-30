@@ -585,6 +585,16 @@ export const SESSION_ATTACH_BUDGET = 1_024;
  * commit like SESSION_ATTACH_BUDGET: the tree sat on the allowed total.
  */
 export const DESKTOP_TOOLS_BUDGET = 512;
+/**
+ * Allowance for the computer home's flat tool style (the Overview's flat
+ * session/graph rows reusing the rail, the icon New-session row, the
+ * borderless topbar with hover titles, the sans face and text tabs, and
+ * the shorter one-line wordmark): measured +298 B gzip over the allowed
+ * total (main 239 290 vs 238 992), JS and CSS. Added in the feature
+ * commit like DESKTOP_TOOLS_BUDGET: the rows, tabs and bar all ride the
+ * main bundle.
+ */
+export const DESKTOP_HOME_BUDGET = 512;
 /** The one string only the PDF reader chunk ships. */
 export const PDF_MARKER = "canopy-pdf-reader";
 /** The one class only the PDF reader's stylesheet carries. */

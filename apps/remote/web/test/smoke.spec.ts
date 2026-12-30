@@ -299,10 +299,11 @@ for (const viewport of [
     await expect(home.locator(".look-banner-remote rect")).toHaveCount(44);
     await expect(home.locator(".look-banner-line")).toHaveCount(10);
     await expect(page.locator(".topbar a[href*='univerlab.org/canopy']")).toHaveCount(0);
-    // About 145 px tall on desktop, 87 px on the phone.
+    // About 87 px tall on the phone; on a computer the header shrinks
+    // to the 32 px wordmark at 0.8 scale, about 26 px.
     const art = await banner.boundingBox();
     expect(art).not.toBeNull();
-    expect(Math.abs((art?.height ?? 0) - (viewport.width < 640 ? 87 : 145))).toBeLessThanOrEqual(6);
+    expect(Math.abs((art?.height ?? 0) - (viewport.width < 640 ? 87 : 26))).toBeLessThanOrEqual(6);
     // No body banner anywhere; the sessions start under the header.
     await expect(page.locator("main .look-banner")).toHaveCount(0);
     // The banner goes home to the sessions list.

@@ -54,7 +54,7 @@ export function renderNotifBell(count: number): string {
   const label = count === 1 ? "Notifications, 1 unread" : `Notifications, ${count} unread`;
   const shown = count === 0 ? "Notifications" : label;
   return (
-    `<button type="button" id="notif-bell" class="notif-bell" aria-label="${esc(shown)}">` +
+    `<button type="button" id="notif-bell" class="notif-bell" aria-label="${esc(shown)}" title="Notifications">` +
     `${icon("bell")}` +
     (badge === "" ? "" : `<span class="notif-count" aria-hidden="true">${badge}</span>`) +
     `</button>`
@@ -78,7 +78,7 @@ export function renderInstallMenuButton(): string {
 /** The gear opens the settings view; its mark asks once for notifications. */
 export function gearHtml(mark: boolean): string {
   return (
-    `<button type="button" id="settings-open" class="gear" aria-label="Settings">` +
+    `<button type="button" id="settings-open" class="gear" aria-label="Settings" title="Settings">` +
     `${icon("settings")}` +
     (mark ? `<span class="gear-mark" aria-hidden="true"></span>` : "") +
     `</button>`
@@ -88,7 +88,7 @@ export function gearHtml(mark: boolean): string {
 function accountHtml(login: string, signOutError: string | null, open: boolean, showInstall: boolean): string {
   return (
     `<details class="account" id="account"${open || signOutError !== null ? " open" : ""}>` +
-    `<summary class="login chip" aria-label="Account ${esc(login)}"><span class="login-name">${esc(login)}</span></summary>` +
+    `<summary class="login chip" aria-label="Account ${esc(login)}" title="Account"><span class="login-name">${esc(login)}</span></summary>` +
     `<div class="account-menu">` +
     `<p class="account-name">${esc(login)}</p>` +
     (showInstall ? renderInstallMenuButton() : "") +
@@ -109,12 +109,12 @@ export function renderTopbar(state: TopbarState): string {
   const host =
     state.hostLabel === ""
       ? ""
-      : `<span class="host chip">` +
+      : `<span class="host chip" title="Host status">` +
         `<span class="icon-slot" id="conn-icon" data-morph="host" aria-hidden="true">${icon(state.link)}</span>` +
         `<span class="host-name">${esc(state.hostLabel)}</span></span>`;
   const disconnect =
     state.showDisconnect === true
-      ? `<button type="button" id="conn-disconnect" class="disconnect" aria-label="Disconnect">${icon("x")}<span class="disconnect-label">Disconnect</span></button>`
+      ? `<button type="button" id="conn-disconnect" class="disconnect" aria-label="Disconnect" title="Disconnect">${icon("x")}<span class="disconnect-label">Disconnect</span></button>`
       : "";
   // The honeycomb's host: the first child of the sticky band, so it
   // rides the stickiness for free; fondo.ts mounts the kit on it after

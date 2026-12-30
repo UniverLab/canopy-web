@@ -257,7 +257,7 @@ for (const viewport of VIEWPORTS) {
     await toggle.click();
     await expect(page.locator("main.session-view")).toHaveClass(/rail-collapsed/);
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
-    await expect(page.locator(".rail-row")).toHaveCount(0);
+    await expect(page.locator(".rail .rail-row")).toHaveCount(0);
     expect(await page.evaluate(() => localStorage.getItem("canopy.remote.rail.collapsed"))).toBe("1");
     expectFillsWindow(await sessionGeometry(page, ".session-chrome"));
     // The width change refits the terminal: a tap re-asserts the wider
@@ -270,7 +270,7 @@ for (const viewport of VIEWPORTS) {
     // Expand again: the rows return and the choice sticks.
     await toggle.click();
     await expect(page.locator("main.session-view")).not.toHaveClass(/rail-collapsed/);
-    await expect(page.locator(".rail-row")).not.toHaveCount(0);
+    await expect(page.locator(".rail .rail-row")).not.toHaveCount(0);
     expect(await page.evaluate(() => localStorage.getItem("canopy.remote.rail.collapsed"))).toBe("0");
     expectFillsBesideRail(await sessionGeometry(page, ".session-chrome"), (await railBox(page)).right);
   });
