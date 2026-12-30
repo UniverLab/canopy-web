@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: Apache-2.0 */
-/* The running page's frame, the Run/Stop button and the note under it,
+/* The running page's frame, the Enable/Disable JS button and the note under it,
    imported by shelf-viewer-run.ts (so the viewer's bundle carries them). */
 
 .viewer-run {
@@ -17,6 +17,15 @@
   left: 50%;
   translate: -50% 0;
   z-index: 1;
+  background: transparent;
+  border: 1px solid var(--tint-line);
+  border-radius: var(--radius);
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+  padding: 0.3rem 0.65rem;
+  min-height: 0;
 }
 
 #shelf-viewer-run[hidden] {

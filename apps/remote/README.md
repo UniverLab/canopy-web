@@ -396,11 +396,14 @@ file by itself. Names longer than the line are cut with an ellipsis.
 
 ### Running an HTML page
 
-An HTML file with a `<script>` element or an `on*` attribute shows a **Run**
-button over its still view; any other HTML opens as before, with no button.
-**Run** replaces the still view with the running page, which fills the viewer;
-the button then reads **Stop** and goes back to the still view. Closing the
-viewer or moving to another file removes the running page.
+An HTML file with a `<script>` element or an `on*` attribute shows an
+**Enable JS** button over its still view; any other HTML opens as before,
+with no button. A file the owner's session sent starts running as soon as it
+opens; a file a guest or this device uploaded stays still until **Enable JS**
+is tapped. Enabling replaces the still view with the running page, which
+fills the viewer; the button then reads **Disable JS** and goes back to the
+still view. Closing the viewer or moving to another file removes the
+running page.
 
 The isolation comes from two frames. The still view keeps its empty sandbox
 and no scripts. The running page lives in an iframe with
@@ -416,7 +419,7 @@ Scrolling and touches inside the page stay with the page; the previous,
 next, download, delete and close controls keep working.
 
 A page that needs the network shows what it could load and the viewer says
-"This page runs without internet access" under **Stop**. If the running frame
+"This page runs without internet access" under **Disable JS**. If the running frame
 does not answer within five seconds, the viewer returns to the still view
 and says "This page could not be run.".
 

@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-// The viewer's Run path for HTML with scripts: which files get a button, the
-// handshake with /run/ (one "ready" from the frame, then one "html" back),
-// the five-second timeout, and Stop. The browser-level isolation (the
-// production headers, the sandbox in a real page) is in shelf-viewer-run.spec.ts.
+// The viewer's Enable JS path for HTML with scripts: which files get a
+// button, the handshake with /run/ (one "ready" from the frame, then one
+// "html" back), the five-second timeout, and Disable JS. The browser-level
+// isolation (the production headers, the sandbox in a real page) is in
+// shelf-viewer-run.spec.ts.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ViewerRun, htmlRunnable } from "../src/shelf-viewer-run.js";
 
@@ -30,14 +31,14 @@ interface Harness {
   note: HTMLElement;
 }
 
-async function harness(html: string): Promise<Harness> {
+async function harness(html: string, autoRun = false): Promise<Harness> {
   const stage = document.createElement("div");
   const still = document.createElement("iframe");
   stage.append(still);
   document.body.append(stage);
   const run = new ViewerRun();
   run.attach(stage, still);
-  run.offer(new Blob([html], { type: "text/html" }), () => true);
+  run.offer(new Blob([html], { type: "text/html" }), () => true, autoRun);
   await settle();
   const button = stage.querySelector("button") as HTMLButtonElement;
   const note = stage.querySelector("p") as HTMLElement;
@@ -80,10 +81,10 @@ describe("htmlRunnable", () => {
 });
 
 describe("ViewerRun offer", () => {
-  it("shows the Run button for a file with scripts", async () => {
+  it("shows the Enable JS button for a file with scripts", async () => {
     const { button } = await harness(SCRIPTED);
     expect(button.hidden).toBe(false);
-    expect(button.textContent).toBe("Run");
+    expect(button.textContent).toBe("Enable JS");
   });
 
   it("shows no button for HTML without scripts", async () => {
@@ -96,6 +97,26 @@ describe("ViewerRun offer", () => {
     run.offer(null, () => true);
     expect(button.hidden).toBe(true);
   });
+
+  it("runs an owner file on open, with no click", async () => {
+    const { button, stage, still, note } = await harness(SCRIPTED, true);
+    const frame = runningFrame(stage);
+    expect(frame.getAttribute("sandbox")).toBe("allow-scripts");
+    expect(frame.getAttribute("src")).toBe("/run/");
+    expect(still.hidden).toBe(true);
+    expect(button.hidden).toBe(false);
+    expect(button.textContent).toBe("Disable JS");
+    expect(note.hidden).toBe(false);
+    expect(note.textContent).toBe("This page runs without internet access");
+  });
+
+  it("leaves a guest file still, with Enable JS offered", async () => {
+    const { button, stage, still } = await harness(SCRIPTED, false);
+    expect(stage.querySelector("iframe.viewer-run")).toBeNull();
+    expect(still.hidden).toBe(false);
+    expect(button.hidden).toBe(false);
+    expect(button.textContent).toBe("Enable JS");
+  });
 });
 
 describe("ViewerRun run", () => {
@@ -106,7 +127,7 @@ describe("ViewerRun run", () => {
     expect(frame.getAttribute("sandbox")).toBe("allow-scripts");
     expect(frame.getAttribute("src")).toBe("/run/");
     expect(still.hidden).toBe(true);
-    expect(button.textContent).toBe("Stop");
+    expect(button.textContent).toBe("Disable JS");
   });
 
   it("sends the HTML once, and only to the answer of the running frame", async () => {
@@ -132,7 +153,7 @@ describe("ViewerRun run", () => {
     expect(still.hidden).toBe(false);
     expect(note.hidden).toBe(false);
     expect(note.textContent).toBe("This page could not be run.");
-    expect(button.textContent).toBe("Run");
+    expect(button.textContent).toBe("Enable JS");
   });
 
   it("states that the page runs without internet access while it runs", async () => {
@@ -142,13 +163,29 @@ describe("ViewerRun run", () => {
     expect(note.textContent).toBe("This page runs without internet access");
   });
 
-  it("Stop removes the frame and brings the still view back", async () => {
+  it("Disable JS removes the frame and brings the still view back", async () => {
     const { button, stage, still } = await harness(SCRIPTED);
     button.click();
     button.click();
     expect(stage.querySelector("iframe.viewer-run")).toBeNull();
     expect(still.hidden).toBe(false);
-    expect(button.textContent).toBe("Run");
+    expect(button.textContent).toBe("Enable JS");
+  });
+
+  it("stop over a blocked frame removes it, clears the timer and restores the still view", async () => {
+    const { run, button, stage, still, note } = await harness(SCRIPTED);
+    vi.useFakeTimers();
+    button.click();
+    const frame = runningFrame(stage);
+    Object.defineProperty(frame, "contentWindow", { value: null, configurable: true });
+    run.stop();
+    expect(stage.querySelector("iframe.viewer-run")).toBeNull();
+    expect(still.hidden).toBe(false);
+    expect(note.hidden).toBe(true);
+    expect(button.textContent).toBe("Enable JS");
+    vi.advanceTimersByTime(5000);
+    expect(stage.querySelector("iframe.viewer-run")).toBeNull();
+    expect(note.hidden).toBe(true);
   });
 
   it("stop is idempotent", async () => {

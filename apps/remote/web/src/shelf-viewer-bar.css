@@ -5,6 +5,12 @@
 .viewer-bar-head,
 .viewer-bar-actions { display: contents; }
 
+/* Above the running page's frame, so Close stays clickable while it runs. */
+.viewer-bar {
+  position: relative;
+  z-index: 2;
+}
+
 #shelf-prev { order: 1; }
 .viewer-caption-block { order: 2; }
 .viewer-count { order: 3; }

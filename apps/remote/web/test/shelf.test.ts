@@ -13,6 +13,7 @@ import { ShelfController } from "../src/shelf-controller.js";
 import { HOME_TAB_KEY } from "../src/graph-route.js";
 import { SessionStore } from "../src/sessions.js";
 import { WAIT_MS, ViewerDownload } from "../src/shelf-viewer-download.js";
+import { ShelfViewer } from "../src/shelf-viewer.js";
 import { renderShelfSections } from "../src/shelf.js";
 import type { ShelfCellHooks, ShelfGridOwner } from "../src/shelf.js";
 
@@ -581,18 +582,24 @@ describe("preview by sniffed mime", () => {
     expect(document.querySelector("#shelf-delete")).not.toBeNull();
   });
 
-  it("shows html inside a sandboxed frame with an opaque origin", async () => {
+  it("shows a guest html file inside a sandboxed frame with an opaque origin", async () => {
     const harness = shellHarness();
     openFile(
       harness,
-      shelfItem({ file_id: "html", name: "page.html", mime: "text/html", caption: null }),
+      shelfItem({ file_id: "html", name: "page.html", mime: "text/html", caption: null, origin: "device" }),
       new TextEncoder().encode("<b>hi</b><script>alert(1)</script>"),
     );
+    await tick();
     await tick();
     const frame = document.querySelector<HTMLIFrameElement>("#shelf-viewer-html");
     expect(frame?.hidden).toBe(false);
     expect(frame?.getAttribute("sandbox")).toBe("");
     expect(frame?.getAttribute("src")).toMatch(/^blob:/);
+    // A guest file stays still: no running frame, Enable JS offered.
+    expect(document.querySelector("#shelf-viewer-run-frame")).toBeNull();
+    expect(document.querySelector<HTMLButtonElement>("#shelf-viewer-run")?.textContent).toBe(
+      "Enable JS",
+    );
     // The frame's own policy blocks its network while inline styles
     // and embedded data: images keep working.
     const csp = frame?.getAttribute("csp") ?? "";
@@ -720,6 +727,27 @@ describe("preview by sniffed mime", () => {
     expect(document.querySelector<HTMLElement>("#shelf-viewer-card")?.hidden).toBe(true);
   });
 
+  it("auto-runs a scripted page the owner's session sent, with no click", async () => {
+    const harness = shellHarness();
+    openFile(
+      harness,
+      shelfItem({ file_id: "own", name: "page.html", mime: "text/html", caption: null }),
+      new TextEncoder().encode("<b>hi</b><script>alert(1)</script>"),
+    );
+    await tick();
+    await tick();
+    const frame = document.querySelector<HTMLIFrameElement>("#shelf-viewer-run-frame");
+    expect(frame).not.toBeNull();
+    expect(frame?.getAttribute("sandbox")).toBe("allow-scripts");
+    expect(frame?.getAttribute("src")).toBe("/run/");
+    expect(document.querySelector<HTMLButtonElement>("#shelf-viewer-run")?.textContent).toBe(
+      "Disable JS",
+    );
+    expect(document.querySelector<HTMLElement>("#shelf-viewer-run-note")?.textContent).toBe(
+      "This page runs without internet access",
+    );
+  });
+
   it("frames the extension's html when the host is silent", async () => {
     const harness = shellHarness();
     openFile(
@@ -733,6 +761,52 @@ describe("preview by sniffed mime", () => {
     expect(frame?.getAttribute("sandbox")).toBe("");
     expect(frame?.getAttribute("src")).toMatch(/^blob:/);
     expect(document.querySelector<HTMLElement>("#shelf-viewer-card")?.hidden).toBe(true);
+  });
+});
+
+describe("viewer auto-run", () => {
+  const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+
+  it("runs an owner file on open and closes over a blocked frame", async () => {
+    const onClose = vi.fn();
+    const parent = document.createElement("div");
+    document.body.appendChild(parent);
+    const viewer = new ShelfViewer({
+      ensure: () => {},
+      blobUrl: () => "blob:run",
+      blob: () =>
+        new Blob(["<!doctype html><p>hi</p><script>document.title = 'x'</script>"], {
+          type: "text/html",
+        }),
+      pin: () => {},
+      unpin: () => {},
+      canAutoRun: () => true,
+      onClose,
+      onDelete: null,
+      isDeletePending: () => false,
+    });
+    viewer.open(
+      [shelfItem({ file_id: "h", name: "page.html", mime: "text/html", caption: null })],
+      0,
+      parent,
+    );
+    await tick();
+    await tick();
+    const frame = document.querySelector<HTMLIFrameElement>("#shelf-viewer-run-frame");
+    expect(frame).not.toBeNull();
+    expect(frame?.getAttribute("sandbox")).toBe("allow-scripts");
+    expect(document.querySelector<HTMLButtonElement>("#shelf-viewer-run")?.textContent).toBe(
+      "Disable JS",
+    );
+    // The page blocks its frame: closing still takes the viewer down.
+    Object.defineProperty(frame as HTMLIFrameElement, "contentWindow", {
+      value: null,
+      configurable: true,
+    });
+    viewer.close();
+    expect(document.querySelector("#shelf-viewer")).toBeNull();
+    expect(document.querySelector("#shelf-viewer-run-frame")).toBeNull();
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
 

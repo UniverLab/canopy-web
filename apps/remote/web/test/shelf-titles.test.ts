@@ -95,6 +95,7 @@ function viewerHarness(items: ShelfItem[]): {
     pin: () => {},
     unpin: () => {},
     onClose: () => {},
+    canAutoRun: () => false,
     onDelete: () => {},
     isDeletePending: () => false,
   });

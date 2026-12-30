@@ -40,6 +40,8 @@ interface ViewerDeps {
   pin: (fileId: string) => void;
   unpin: (fileId: string) => void;
   onClose: () => void;
+  /** True for a file the owner sent: its scripts run as soon as it opens. */
+  canAutoRun: (item: ShelfItem) => boolean;
   onDelete: ((item: ShelfItem, source: DeleteSource) => void) | null;
   isDeletePending: (fileId: string) => boolean;
   /** The session side of "Attach to session"; absent outside a session. */
@@ -212,10 +214,10 @@ export class ShelfViewer {
 
   close(): void {
     const overlay = this.overlay;
+    this.run.stop();
     if (this.shownFileId !== "") {
       this.deps.unpin(this.shownFileId);
     }
-    this.run.stop();
     this.closePdf();
     this.download.cancel();
     this.clearMedia();
@@ -436,7 +438,11 @@ export class ShelfViewer {
     this.shownFileId = item.file_id;
     this.shownUrl = url;
     const html = kind === "html" && url !== null ? this.deps.blob(item.file_id) : null;
-    this.run.offer(html, () => this.shownFileId === item.file_id);
+    this.run.offer(
+      html,
+      () => this.shownFileId === item.file_id,
+      this.deps.canAutoRun(item),
+    );
     this.stage.dataset.kind = kind;
     this.img.alt = item.name;
     if (url !== null) {

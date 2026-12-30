@@ -93,7 +93,7 @@ test.describe("the viewer bar on a phone", () => {
   }
 
   for (const width of VIEWER_WIDTHS) {
-    test(`at ${width} px the Run button of an HTML file ends where the bar begins`, async ({ page }) => {
+    test(`at ${width} px the JS button of an HTML file ends where the bar begins`, async ({ page }) => {
       await page.setViewportSize({ width, height: 700 });
       await openViewer(page, RUN_PROBE_NAME);
       const run = await box(page.locator("#shelf-viewer-run"));

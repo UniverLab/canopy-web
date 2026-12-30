@@ -486,6 +486,7 @@ export class ShelfPage {
       unpin: (fileId) => this.owner.unpin?.(fileId),
       onDelete: this.owner.onDelete,
       isDeletePending: (fileId) => this.deleteUi.isPending(fileId),
+      canAutoRun: (item) => !this.owner.isYours(item),
       attach: this.owner.attach,
       onClose: () => {
         if (this.viewer === viewer) {

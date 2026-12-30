@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // The running page's isolation in a real browser, through the viewer itself:
 // fake.html?runfile=1 puts two HTML files on the smoke shelf (fake-host.ts),
-// one with scripts and one without. The Run button starts the page in the
-// viewer's frame (sandbox="allow-scripts", src="/run/"), which is served with
-// the production /run/* policy from public/_headers. The probes must fail
-// where the isolation says they fail, and Stop or a file change must remove
-// the frame.
+// one with scripts and one without. The page with scripts starts in the
+// viewer's frame (sandbox="allow-scripts", src="/run/") as soon as it opens,
+// which is served with the production /run/* policy from public/_headers.
+// The probes must fail where the isolation says they fail, and Disable JS
+// or a file change must remove the frame.
 import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { RUN_PROBE_NAME, STILL_PAGE_NAME } from "./fixtures/run-html.js";
@@ -46,11 +46,10 @@ async function openShelfFile(page: import("@playwright/test").Page, name: string
   await expect(page.locator("#shelf-viewer")).toBeVisible();
 }
 
-test("a page with scripts runs in the viewer: the animation moves and the probes fail", async ({ page }) => {
+test("a page with scripts runs on open: the animation moves and the probes fail", async ({ page }) => {
   await openShelfFile(page, RUN_PROBE_NAME);
   await expect(page.locator("#shelf-viewer-run")).toBeVisible();
-  await page.locator("#shelf-viewer-run").click();
-  await expect(page.locator("#shelf-viewer-run")).toHaveText("Stop");
+  await expect(page.locator("#shelf-viewer-run")).toHaveText("Disable JS");
   await expect(page.locator("#shelf-viewer-run-frame")).toBeVisible();
 
   const frame = page.frameLocator("#shelf-viewer-run-frame");
@@ -75,25 +74,23 @@ test("a page with scripts runs in the viewer: the animation moves and the probes
   expect(probes.origin).toBe("null");
 });
 
-test("Stop removes the running frame and brings the still view back", async ({ page }) => {
+test("Disable JS removes the running frame and brings the still view back", async ({ page }) => {
   await openShelfFile(page, RUN_PROBE_NAME);
-  await page.locator("#shelf-viewer-run").click();
   await expect(page.locator("#shelf-viewer-run-frame")).toHaveCount(1);
   await page.locator("#shelf-viewer-run").click();
   await expect(page.locator("#shelf-viewer-run-frame")).toHaveCount(0);
-  await expect(page.locator("#shelf-viewer-run")).toHaveText("Run");
+  await expect(page.locator("#shelf-viewer-run")).toHaveText("Enable JS");
   await expect(page.locator("#shelf-viewer-html")).toBeVisible();
 });
 
 test("changing file removes the running frame", async ({ page }) => {
   await openShelfFile(page, RUN_PROBE_NAME);
-  await page.locator("#shelf-viewer-run").click();
   await expect(page.locator("#shelf-viewer-run-frame")).toHaveCount(1);
   await page.locator('#shelf-viewer [aria-label="Next file"]').click();
   await expect(page.locator("#shelf-viewer-run-frame")).toHaveCount(0);
 });
 
-test("an HTML file without scripts has no Run button", async ({ page }) => {
+test("an HTML file without scripts has no Enable JS button", async ({ page }) => {
   await openShelfFile(page, STILL_PAGE_NAME);
   await expect(page.locator("#shelf-viewer-html")).toBeVisible();
   await expect(page.locator("#shelf-viewer-run")).toBeHidden();
