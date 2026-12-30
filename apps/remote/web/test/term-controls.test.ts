@@ -23,7 +23,12 @@ import type { TermControls, TermControlsDeps, TermControlsView } from "../src/te
 import type { TermSize } from "../src/terminal.js";
 import { RESIZE_STEP_COLS } from "../src/terminal-geometry.js";
 import { SessionController } from "../src/session.js";
-import { readControlWidth, writeControlWidth } from "../src/terminal-prefs.js";
+import {
+  DESKTOP_FONT_MIN,
+  readControlWidth,
+  readDesktopFontSize,
+  writeControlWidth,
+} from "../src/terminal-prefs.js";
 
 /** The icon markup as the DOM serializes it (paths gain close tags). */
 function rendered(name: Parameters<typeof icon>[0]): string {
@@ -229,7 +234,12 @@ class StubView implements TermControlsView {
         });
   }
 
+  fonts: number[] = [];
+
   scrollToLatest = (): void => {};
+  setFontSize = (px: number): void => {
+    this.fonts.push(px);
+  };
   ready = (): Promise<void> => this.readyPromise;
   ownedSize = (): TermSize | null => this.fits;
   rowsFor = (cols: number): number | null => {
@@ -517,6 +527,42 @@ describe("owned size", () => {
     // Inside the range both buttons still work.
     expect(zoomIn().disabled).toBe(false);
     expect(zoomOut().disabled).toBe(false);
+  });
+
+  it("zooms the text on the computer layout and lets the grid follow", () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query !== "(max-width: 639px)",
+    }));
+    controls.dispose();
+    document.body.innerHTML = "";
+    // A width remembered before never narrows the computer's grid.
+    writeControlWidth("s1", 60);
+    const wide = new StubView({ cols: 210, rows: 50 });
+    view = wide;
+    mount();
+    controls.reassert();
+    expect(sent).toEqual([{ cols: 210, rows: 50 }]);
+    const before = readDesktopFontSize();
+    expect(before).toBeNull();
+    zoomIn().click();
+    const px = readDesktopFontSize();
+    expect(wide.fonts).toEqual([px]);
+    // Bigger glyphs fit fewer cells: the settled measure goes to the host.
+    wide.fits = { cols: 190, rows: 46 };
+    vi.advanceTimersByTime(SIZE_DEBOUNCE_MS);
+    expect(sent.at(-1)).toEqual({ cols: 190, rows: 46 });
+    expect(local.at(-1)).toEqual({ cols: 190, rows: 46 });
+    zoomOut().click();
+    expect(readDesktopFontSize()).toBe((px ?? 0) - 1);
+    // Each end of the range spends its button.
+    for (let i = 0; i < 30; i += 1) {
+      zoomOut().click();
+    }
+    vi.advanceTimersByTime(SIZE_DEBOUNCE_MS);
+    controls.reassert();
+    expect(readDesktopFontSize()).toBe(DESKTOP_FONT_MIN);
+    expect(zoomOut().disabled).toBe(true);
+    expect(zoomIn().disabled).toBe(false);
   });
 
   it("is_phone_layout_on_narrow_or_coarse_screens_only", () => {

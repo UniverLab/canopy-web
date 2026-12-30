@@ -27,14 +27,19 @@ import {
   setOwnedWidth,
 } from "./terminal-geometry.js";
 import type { TermSize, TerminalView } from "./terminal.js";
+import { terminalFontSizeForDpr } from "./terminal-font.js";
 import {
+  DESKTOP_FONT_MAX,
+  DESKTOP_FONT_MIN,
   PHONE_DEFAULT_COLS,
   isDesktopLayout,
   pointerIsFine,
   readControlWidth,
+  readDesktopFontSize,
   readDesktopKeyBarVisible,
   readKeyBarVisible,
   writeControlWidth,
+  writeDesktopFontSize,
   writeDesktopKeyBarVisible,
   writeKeyBarVisible,
 } from "./terminal-prefs.js";
@@ -219,6 +224,11 @@ function maxOwnedCols(fittedCols: number | null): number {
  * default; the first assert sends the truth.
  */
 function currentOwnedCols(sessionId: string | null, fittedCols: number | null): number {
+  // The computer layout zooms the text, never the columns: the grid always
+  // fills the panel, and a width remembered elsewhere does not apply.
+  if (isDesktopLayout() && fittedCols !== null) {
+    return Math.max(OWNED_MIN_COLS, fittedCols);
+  }
   const max = maxOwnedCols(fittedCols);
   if (sessionId !== null) {
     const stored = readControlWidth(sessionId, max);
@@ -232,10 +242,15 @@ function currentOwnedCols(sessionId: string | null, fittedCols: number | null): 
   return PHONE_DEFAULT_COLS;
 }
 
+/** The computer layout's text size now: the remembered one, or the face's own. */
+function desktopFontSize(): number {
+  return readDesktopFontSize() ?? terminalFontSizeForDpr(globalThis.devicePixelRatio);
+}
+
 /** The slice of the open TerminalView the controls drive. */
 export type TermControlsView = Pick<
   TerminalView,
-  "scrollToLatest" | "isAlternate" | "fitted" | "ready" | "ownedSize" | "rowsFor"
+  "scrollToLatest" | "isAlternate" | "fitted" | "ready" | "ownedSize" | "rowsFor" | "setFontSize"
 >;
 
 export interface TermControlsDeps {
@@ -423,6 +438,18 @@ export function wireTermControls(deps: TermControlsDeps): TermControls {
     if (sessionId === null || !view) {
       return;
     }
+    if (isDesktopLayout()) {
+      const now = desktopFontSize();
+      const px = Math.min(DESKTOP_FONT_MAX, Math.max(DESKTOP_FONT_MIN, now + (delta < 0 ? 1 : -1)));
+      needsReassert = needsReassert || foreignSize;
+      if (px !== now) {
+        writeDesktopFontSize(px);
+        view.setFontSize(px, false);
+      }
+      // The renderer may apply the face a frame later: measure once settled.
+      schedule();
+      return;
+    }
     const fitted = view.ownedSize();
     const max = maxOwnedCols(fitted?.cols ?? null);
     const current = currentOwnedCols(sessionId, fitted?.cols ?? null);
@@ -445,11 +472,12 @@ export function wireTermControls(deps: TermControlsDeps): TermControls {
     const scope = root.ownerDocument ?? root;
     const zoomIn = scope.querySelector<HTMLButtonElement>("#term-zoom-in");
     const zoomOut = scope.querySelector<HTMLButtonElement>("#term-zoom-out");
+    const desktop = isDesktopLayout();
     if (zoomIn !== null) {
-      zoomIn.disabled = cols <= OWNED_MIN_COLS;
+      zoomIn.disabled = desktop ? desktopFontSize() >= DESKTOP_FONT_MAX : cols <= OWNED_MIN_COLS;
     }
     if (zoomOut !== null) {
-      zoomOut.disabled = cols >= max;
+      zoomOut.disabled = desktop ? desktopFontSize() <= DESKTOP_FONT_MIN : cols >= max;
     }
   }
 

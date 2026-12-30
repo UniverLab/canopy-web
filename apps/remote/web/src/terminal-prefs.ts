@@ -195,6 +195,34 @@ export function writeControlWidth(sessionId: string, value: number): void {
   }
 }
 
+// The owner's terminal text size on the computer layout: per browser. The
+// zoom buttons step it by 1 px and the grid follows (bigger text, fewer
+// columns), so the terminal always fills its panel.
+export const DESKTOP_FONT_KEY = "canopy.remote.term.desktopFont";
+export const DESKTOP_FONT_MIN = 9;
+export const DESKTOP_FONT_MAX = 28;
+
+/** The remembered computer-layout size in px, or null when never set. */
+export function readDesktopFontSize(): number | null {
+  try {
+    const raw = Number.parseInt(storage()?.getItem(DESKTOP_FONT_KEY) ?? "", 10);
+    if (Number.isInteger(raw)) {
+      return Math.min(DESKTOP_FONT_MAX, Math.max(DESKTOP_FONT_MIN, raw));
+    }
+  } catch {
+    // Fall through to null.
+  }
+  return null;
+}
+
+export function writeDesktopFontSize(px: number): void {
+  try {
+    storage()?.setItem(DESKTOP_FONT_KEY, String(px));
+  } catch {
+    // A terminal that cannot remember the size still works.
+  }
+}
+
 // A guest's own terminal text size: per browser, never per session, and
 // never sent anywhere — the columns and rows stay the host's. The zoom
 // buttons step it by 1 px; the first open fits the host's columns.
