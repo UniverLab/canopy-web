@@ -213,7 +213,8 @@ main.session-view > .desktop-body,
   }
 
   main.session-view > .rail .rail-list .rail-row,
-  #home-pane-overview .rail-row {
+  #home-pane-overview .rail-row,
+  #side-panel-body .graph-row {
     min-height: 28px;
     background: none;
     border: 0;
@@ -432,6 +433,17 @@ main.session-view > .desktop-body,
     width: 100%;
   }
 
+  /* The terminal fills its area edge to edge: stage black to the pane's
+   * edge with the text starting 8 px inside the left edge, so the first
+   * column never touches it. */
+  main.session-view .term-pane {
+    background: var(--stage-bg, #050505);
+  }
+
+  main.session-view .term-scale {
+    padding-left: 8px;
+  }
+
   /* The top row stacks the chrome over the connection and spawn notices;
    * a guest's session bar sits in the same grid cell directly. */
   main.session-view:has(> .rail) > .session-top,
@@ -547,6 +559,65 @@ main.session-view > .desktop-body,
 
   #side-panel-body .shelf-thumb {
     aspect-ratio: 1;
+  }
+
+  /* The panel's graph rows read like the home list: the same 0.85rem
+   * regular names, the status as an icon plus a coloured word with no
+   * box behind it. */
+  #side-panel-body .graph-name,
+  #home-pane-overview .graph-name {
+    font-size: 0.85rem;
+    font-weight: 400;
+  }
+
+  #side-panel-body .status-chip,
+  #home-pane-overview .status-chip {
+    background: none;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    padding: 0;
+  }
+
+  /* The panel's file rows: the thumbnail stays at the left of the row
+   * while Download and Delete ride side by side as borderless icon
+   * buttons. The corner × leaves absolute flow for the static row, and
+   * the flex gap keeps the two boxes disjoint, so a Download tap can
+   * never land on Delete. The text label hides: the name rides the
+   * hover title and the aria-label instead. */
+  #side-panel-body .shelf-delete {
+    position: static;
+  }
+
+  #side-panel-body .shelf-download,
+  #side-panel-body .shelf-del {
+    background: none;
+    border: 0;
+    border-radius: 4px;
+    box-shadow: none;
+    padding: 0.25rem;
+    min-height: 2rem;
+    min-width: 2rem;
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--muted);
+    text-decoration: none;
+  }
+
+  #side-panel-body .shelf-download:hover,
+  #side-panel-body .shelf-del:hover {
+    color: var(--home-ink);
+  }
+
+  #side-panel-body .shelf-download .icon {
+    width: 16px;
+    height: 16px;
+  }
+
+  #side-panel-body .shelf-download-label {
+    display: none;
   }
 
   /* The host forwards its box: the panel itself is the body's flex item,

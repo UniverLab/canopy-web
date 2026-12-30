@@ -27,3 +27,44 @@
     gap: 0.125rem;
   }
 }
+
+/* The computer layout's Files toolbar, on the home tab and in the session
+ * side panel alike: Upload, the order control and the List/Grid switch are
+ * small borderless text controls aligned with the tab row's height, and
+ * Download is borderless too. The home tab keeps its thumbnail mosaic and
+ * the panel its single column; only the controls flatten. */
+@media (min-width: 1024px) and (pointer: fine) {
+  .shelf-page .shelf-upload.shelf-upload,
+  .shelf-page .shelf-controls .shelf-order-toggle,
+  .shelf-page .shelf-controls .shelf-view-toggle {
+    background: none;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    min-height: 2rem;
+    padding: 0.25rem 0.5rem;
+    font-size: 0.85rem;
+    letter-spacing: normal;
+    text-transform: none;
+    color: var(--muted);
+  }
+
+  .shelf-page .shelf-upload.shelf-upload:hover,
+  .shelf-page .shelf-controls .shelf-order-toggle:hover,
+  .shelf-page .shelf-controls .shelf-view-toggle:hover {
+    color: var(--home-ink);
+  }
+
+  .shelf-page .shelf-download.shelf-download {
+    background: none;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    min-height: 2rem;
+    color: var(--muted);
+  }
+
+  .shelf-page .shelf-download.shelf-download:hover {
+    color: var(--home-ink);
+  }
+}

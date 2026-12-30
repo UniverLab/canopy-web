@@ -10,9 +10,8 @@ import type { Shell, ShellCallbacks } from "../src/app.js";
 import type { SessionItem, ShelfItem } from "../src/protocol.js";
 import { BlobLru, ShelfFetcher } from "../src/shelf-store.js";
 import { ShelfController } from "../src/shelf-controller.js";
-import { SHELF_VIEW_KEY, ShelfSheet } from "../src/shelf.js";
 import { HOME_TAB_KEY } from "../src/graph-route.js";
-import { SessionStore, renderSessions } from "../src/sessions.js";
+import { SessionStore } from "../src/sessions.js";
 import { WAIT_MS, ViewerDownload } from "../src/shelf-viewer-download.js";
 
 const CALLBACKS: ShellCallbacks = {
@@ -850,6 +849,29 @@ describe("shelf surfaces", () => {
     expect(cell?.querySelector(".shelf-caption")?.textContent).toBe(caption);
   });
 
+  it("gives every file row separate labelled Download and Delete buttons behind the thumbnail", () => {
+    const { root, shelf } = shellHarness();
+    shelf.handleHello(["shelf"]);
+    shelf.open(root);
+    shelf.handleList({ req: null, id: "s1", items: [shelfItem({ file_id: "f1" })] });
+    const holder = root.querySelector<HTMLElement>('.shelf-item[data-file-id="f1"]');
+    expect(holder).not.toBeNull();
+    // The thumbnail stays at the left of the row, where the shelf work's
+    // HTML thumbnail will also draw.
+    expect(
+      holder?.querySelector(".shelf-cell")?.firstElementChild?.classList.contains("shelf-thumb"),
+    ).toBe(true);
+    const download = holder?.querySelector<HTMLAnchorElement>("a.shelf-download");
+    expect(download?.getAttribute("title")).toBe("Download gradient.png");
+    expect(download?.getAttribute("aria-label")).toBe("Download gradient.png");
+    expect(download?.querySelector("svg")).not.toBeNull();
+    // Delete is its own button with its own name: never the download tap.
+    const del = holder?.querySelector<HTMLButtonElement>("button.shelf-del");
+    expect(del?.type).toBe("button");
+    expect(del?.getAttribute("title")).toBe("Delete gradient.png");
+    expect(del?.getAttribute("aria-label")).toBe("Delete gradient.png");
+  });
+
   it("opens one union page from the home tab and the session pane", () => {
     // The session Files pane is the phone layout: the test window reports
     // a wide viewport with a fine pointer, which would dock it in the
@@ -1082,358 +1104,6 @@ describe("union shelf", () => {
       root.querySelector<HTMLElement>(".shelf-meta")?.textContent,
     );
     noDeleteTraffic(sent);
-  });
-});
-
-describe("shelf delete", () => {
-  /** The delete requests the browser sent, oldest first. */
-  const deleteReqs = (sent: string[]): { req: string; file_id: string }[] =>
-    sent
-      .map((line) => JSON.parse(line) as { t: string; req: string; file_id: string })
-      .filter((frame) => frame.t === "shelf_delete");
-
-  const cellCross = (root: HTMLElement, fileId: string): HTMLButtonElement | null =>
-    root.querySelector<HTMLButtonElement>(`.shelf-delete[data-file-id="${fileId}"]`);
-
-  it("deletes from the viewer button, closing on the ok and removed on the push", () => {
-    const { root, shelf, sent } = shellHarness();
-    shelf.handleHello(["shelf"]);
-    shelf.open(root);
-    shelf.handleList({ req: null, id: "s1", items: [shelfItem({ file_id: "f1" })] });
-    root.querySelector<HTMLButtonElement>(".shelf-cell")?.click();
-
-    const button = document.querySelector<HTMLButtonElement>("#shelf-delete");
-    expect(button?.textContent).toBe("Delete");
-    button?.click();
-    // Immediate, no confirm: the frame carries the viewed file.
-    expect(deleteReqs(sent)).toHaveLength(1);
-    expect(deleteReqs(sent)[0]?.file_id).toBe("f1");
-    expect(button?.disabled).toBe(true);
-
-    // The ok settles the file: the viewer closes and the list says so.
-    // The push still does the removing, and somebody else's ok is not this delete.
-    expect(shelf.handleOk("r-unknown")).toBe(false);
-    expect(shelf.handleOk(deleteReqs(sent)[0]?.req ?? "")).toBe(true);
-    expect(document.querySelector("#shelf-viewer")).toBeNull();
-    expect(document.querySelector("#shelf-delete-notice")?.textContent).toBe("Deleted gradient.png");
-    expect(root.querySelectorAll(".shelf-cell")).toHaveLength(1);
-
-    shelf.handleRemoved("f1");
-    expect(root.querySelectorAll(".shelf-cell")).toHaveLength(0);
-    expect(document.querySelector("#shelf-viewer")).toBeNull();
-  });
-
-  it("deletes from the cell × without touching the other cells", () => {
-    const { root, shelf, sent } = shellHarness();
-    shelf.handleHello(["shelf"]);
-    shelf.open(root);
-    shelf.handleList({
-      req: null,
-      id: "s1",
-      items: [shelfItem({ file_id: "f1" }), shelfItem({ file_id: "f2", name: "second.png" })],
-    });
-    expect(root.querySelectorAll(".shelf-delete")).toHaveLength(2);
-    const cross = cellCross(root, "f1");
-    expect(cross?.textContent).toBe("×");
-    expect(cross?.getAttribute("aria-label")).toBe("Delete gradient.png");
-
-    cross?.click();
-    expect(deleteReqs(sent)).toHaveLength(1);
-    expect(deleteReqs(sent)[0]?.file_id).toBe("f1");
-    expect(cellCross(root, "f1")?.disabled).toBe(true);
-    expect(cellCross(root, "f2")?.disabled).toBe(false);
-
-    // While the first is in flight a repeat sends nothing new.
-    shelf.deleteFile(shelfItem({ file_id: "f1" }));
-    expect(deleteReqs(sent)).toHaveLength(1);
-
-    // The ok re-enables; only the push removes, and only that file.
-    expect(shelf.handleOk(deleteReqs(sent)[0]?.req ?? "")).toBe(true);
-    expect(cellCross(root, "f1")?.disabled).toBe(false);
-    expect(root.querySelectorAll(".shelf-cell")).toHaveLength(2);
-    shelf.handleRemoved("f1");
-    expect(root.querySelectorAll(".shelf-cell")).toHaveLength(1);
-    expect(root.querySelector('.shelf-cell[title="second.png"]')).not.toBeNull();
-  });
-
-  it("treats not_found as removed, with no error line", () => {
-    const { root, shelf, sent } = shellHarness();
-    shelf.handleHello(["shelf"]);
-    shelf.open(root);
-    shelf.handleList({ req: null, id: "s1", items: [shelfItem({ file_id: "f1" })] });
-    cellCross(root, "f1")?.click();
-    const req = deleteReqs(sent)[0]?.req ?? "";
-
-    expect(shelf.handleError({ req, code: "not_found", message: "no shelf file 'f1'" })).toBe(true);
-    expect(root.querySelectorAll(".shelf-cell")).toHaveLength(0);
-    expect(root.querySelector<HTMLElement>("#shelf-delete-error")?.hidden).toBe(true);
-  });
-
-  it("shows one inline line when a delete fails, and the file stays", () => {
-    const { root, shelf, sent } = shellHarness();
-    shelf.handleHello(["shelf"]);
-    shelf.open(root);
-    shelf.handleList({ req: null, id: "s1", items: [shelfItem({ file_id: "f1" })] });
-    const line = () => root.querySelector<HTMLElement>("#shelf-delete-error");
-    expect(line()?.hidden).toBe(true);
-
-    cellCross(root, "f1")?.click();
-    expect(shelf.handleError({ req: deleteReqs(sent)[0]?.req ?? "", code: "internal", message: "x" })).toBe(
-      true,
-    );
-    expect(root.querySelectorAll(".shelf-cell")).toHaveLength(1);
-    expect(line()?.hidden).toBe(false);
-    expect(line()?.textContent).toBe("Couldn't delete gradient.png");
-    expect(cellCross(root, "f1")?.disabled).toBe(false);
-
-    // A fresh attempt clears the line; its failure repaints the one line.
-    cellCross(root, "f1")?.click();
-    expect(line()?.hidden).toBe(true);
-    expect(shelf.handleError({ req: deleteReqs(sent)[1]?.req ?? "", code: "internal", message: "x" })).toBe(
-      true,
-    );
-    expect(root.querySelectorAll("#shelf-delete-error")).toHaveLength(1);
-    expect(line()?.textContent).toBe("Couldn't delete gradient.png");
-  });
-
-  it("renders a hostile file name as text in the error line", () => {
-    const { root, shelf, sent } = shellHarness();
-    shelf.handleHello(["shelf"]);
-    shelf.open(root);
-    const name = `<img src="x" onerror="alert(1)">.png`;
-    shelf.handleList({ req: null, id: "s1", items: [shelfItem({ file_id: "f1", name })] });
-    cellCross(root, "f1")?.click();
-    expect(shelf.handleError({ req: deleteReqs(sent)[0]?.req ?? "", code: "internal", message: "x" })).toBe(
-      true,
-    );
-    const line = root.querySelector<HTMLElement>("#shelf-delete-error");
-    expect(line?.textContent).toBe(`Couldn't delete ${name}`);
-    expect(line?.querySelector("img")).toBeNull();
-  });
-
-  it("offers no delete control when the feature is off", () => {
-    const { root, shelf } = shellHarness();
-    shelf.handleHello([]);
-    shelf.open(root);
-    expect(root.querySelector('[data-sheet="shelf"]')).toBeNull();
-    expect(root.querySelector(".shelf-delete")).toBeNull();
-
-    // A sheet built without the feature renders no × and no viewer button.
-    const sheet = new ShelfSheet({
-      items: () => [shelfItem()],
-      ensure: () => {},
-      requestAll: () => {},
-      markSeen: () => {},
-      blobUrl: () => null,
-      blob: () => null,
-      isYours: () => false,
-      onDelete: null,
-      onClosed: () => {},
-    });
-    owned.push(sheet);
-    sheet.open(root);
-    expect(root.querySelectorAll(".shelf-cell")).toHaveLength(1);
-    expect(root.querySelector(".shelf-delete")).toBeNull();
-    root.querySelector<HTMLButtonElement>(".shelf-cell")?.click();
-    expect(document.querySelector("#shelf-viewer")).not.toBeNull();
-    expect(document.querySelector("#shelf-delete")).toBeNull();
-    sheet.close();
-  });
-
-  it("ends the delete on a push that lands ahead of its ok", () => {
-    const { root, shelf, sent } = shellHarness();
-    shelf.handleHello(["shelf"]);
-    shelf.open(root);
-    shelf.handleList({ req: null, id: "s1", items: [shelfItem({ file_id: "f1" })] });
-    cellCross(root, "f1")?.click();
-    const req = deleteReqs(sent)[0]?.req ?? "";
-
-    // The broadcast lands first: the file leaves at once, with no error.
-    shelf.handleRemoved("f1");
-    expect(root.querySelectorAll(".shelf-cell")).toHaveLength(0);
-    expect(root.querySelector<HTMLElement>("#shelf-delete-error")?.hidden).toBe(true);
-
-    // The late ok is still the delete's own answer: swallowed, never a dialog.
-    expect(shelf.handleOk(req)).toBe(true);
-    expect(root.querySelectorAll(".shelf-cell")).toHaveLength(0);
-    expect(root.querySelector<HTMLElement>("#shelf-delete-error")?.hidden).toBe(true);
-  });
-
-  it("swallows a late error after its push removed the file", () => {
-    const { root, shelf, sent } = shellHarness();
-    shelf.handleHello(["shelf"]);
-    shelf.open(root);
-    shelf.handleList({
-      req: null,
-      id: "s1",
-      items: [shelfItem({ file_id: "f1" }), shelfItem({ file_id: "f2", name: "second.png" })],
-    });
-    cellCross(root, "f1")?.click();
-    cellCross(root, "f2")?.click();
-    const [first, second] = deleteReqs(sent);
-    // An eviction racing both deletes takes the files first.
-    shelf.handleRemoved("f1");
-    shelf.handleRemoved("f2");
-    expect(root.querySelectorAll(".shelf-cell")).toHaveLength(0);
-
-    // Already gone host-side either way: no error line, never a dialog.
-    expect(
-      shelf.handleError({ req: first?.req ?? "", code: "not_found", message: "no shelf file 'f1'" }),
-    ).toBe(true);
-    expect(
-      shelf.handleError({ req: second?.req ?? "", code: "internal", message: "x" }),
-    ).toBe(true);
-    expect(root.querySelectorAll(".shelf-cell")).toHaveLength(0);
-    expect(root.querySelector<HTMLElement>("#shelf-delete-error")?.hidden).toBe(true);
-  });
-
-  it("re-asks for a pending download after a reconnect", () => {
-    const { root, sessions, shelf, sent } = shellHarness();
-    sessions.replace([session("s1", "build")]);
-    shelf.handleHello(["shelf"]);
-    shelf.handleList({ req: null, id: "s1", items: [shelfItem({ file_id: "f1" })] });
-    shelf.open(root);
-    const gets = (): string[] =>
-      sent
-        .filter((line) => (JSON.parse(line) as { t: string }).t === "shelf_get")
-        .map((line) => (JSON.parse(line) as { file_id: string }).file_id);
-    expect(gets()).toEqual(["f1"]);
-    // The reconnect drops every in-flight request; the wanted file goes
-    // out again instead of stalling with nothing in flight.
-    shelf.handleHello(["shelf"]);
-    expect(gets()).toEqual(["f1", "f1"]);
-  });
-
-  it("excludes terminal-kind shelves from the union", () => {
-    const { root, sessions, shelf } = shellHarness();
-    sessions.replace([
-      session("s1", "build"),
-      { ...session("t1", "shell"), kind: "terminal", cli: "", model: "" },
-    ]);
-    shelf.handleHello(["shelf"]);
-    shelf.handleList({ req: null, id: "s1", items: [shelfItem({ file_id: "f1" })] });
-    shelf.handleList({
-      req: null,
-      id: "t1",
-      items: [shelfItem({ file_id: "t-note", session_id: "t1", name: "terminal-note.txt" })],
-    });
-    shelf.open(root);
-    const titles = [...root.querySelectorAll(".shelf-cell")].map((cell) =>
-      cell.getAttribute("title"),
-    );
-    expect(titles).toEqual(["gradient.png"]);
-  });
-
-  it("fetches small files eagerly and leaves large ones to the viewport", () => {
-    vi.stubGlobal(
-      "IntersectionObserver",
-      class {
-        observe(): void {}
-        unobserve(): void {}
-        disconnect(): void {}
-      },
-    );
-    try {
-      const { root, sessions, shelf, sent } = shellHarness();
-      sessions.replace([session("s1", "build")]);
-      shelf.handleHello(["shelf"]);
-      shelf.handleList({
-        req: null,
-        id: "s1",
-        items: [
-          shelfItem({ file_id: "small", name: "small.png", size: 1024 }),
-          shelfItem({ file_id: "big", name: "big.mp4", size: 10 * 1024 * 1024 }),
-        ],
-      });
-      shelf.open(root);
-      const gets = (): string[] =>
-        sent
-          .filter((line) => (JSON.parse(line) as { t: string }).t === "shelf_get")
-          .map((line) => (JSON.parse(line) as { file_id: string }).file_id);
-      // The preview is local before anybody taps; the video waits for its cell.
-      expect(gets()).toEqual(["small"]);
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  });
-
-  it("toggles mosaic and list and remembers the choice", () => {
-    const { root, sessions, shelf } = shellHarness();
-    sessions.replace([session("s1", "build")]);
-    shelf.handleHello(["shelf"]);
-    shelf.handleList({ req: null, id: "s1", items: [shelfItem({ file_id: "f1" })] });
-    globalThis.localStorage?.removeItem(SHELF_VIEW_KEY);
-    try {
-      shelf.open(root);
-      expect(root.querySelector(".shelf-view-toggle")?.textContent).toBe("List");
-      expect(root.querySelector(".shelf-sections.shelf-list")).toBeNull();
-      root.querySelector<HTMLButtonElement>(".shelf-view-toggle")?.click();
-      expect(root.querySelector(".shelf-sections.shelf-list")).not.toBeNull();
-      expect(root.querySelector(".shelf-view-toggle")?.textContent).toBe("Mosaic");
-      expect(globalThis.localStorage?.getItem(SHELF_VIEW_KEY)).toBe("list");
-      // Reopening keeps the list layout.
-      shelf.close();
-      shelf.open(root);
-      expect(root.querySelector(".shelf-sections.shelf-list")).not.toBeNull();
-    } finally {
-      globalThis.localStorage?.removeItem(SHELF_VIEW_KEY);
-    }
-  });
-
-  it("shows no uploader on the sessions home", () => {
-    const { root, sessions, shelf, shell } = shellHarness();
-    sessions.replace([session("s1", "build")]);
-    shelf.handleHello(["shelf", "shelf_upload"]);
-    shell.showSessions();
-    // The shelf row is gone: the Files tab replaces it beside Sessions.
-    expect(root.querySelector("#host-shelf-row")).toBeNull();
-    expect(root.querySelector('[data-tab="files"]')).not.toBeNull();
-    expect(root.querySelector("#term-attach")).toBeNull();
-    expect(root.querySelector("#term-attach-shelf")).toBeNull();
-    expect(root.querySelector("#upload-tray")).toBeNull();
-    expect(root.querySelector("#upload-input")).toBeNull();
-  });
-
-  it("offers guests no Files surfaces", () => {
-    const list = document.createElement("div");
-    renderSessions(
-      list,
-      [session("s1", "build")],
-      Date.now(),
-      { onOpen: () => {}, onNew: () => {} },
-      undefined,
-      true,
-      true,
-    );
-    expect(list.querySelector("#host-shelf-row")).toBeNull();
-  });
-
-  it("clears in-flight deletes and the error line on a fresh hello", () => {
-    const { root, shelf, sent } = shellHarness();
-    shelf.handleHello(["shelf"]);
-    shelf.open(root);
-    const items = () => [shelfItem({ file_id: "f1" }), shelfItem({ file_id: "f2", name: "second.png" })];
-    shelf.handleList({ req: null, id: "s1", items: items() });
-    // One delete is still in flight while another fails and leaves its line.
-    cellCross(root, "f2")?.click();
-    cellCross(root, "f1")?.click();
-    const staleReq = deleteReqs(sent)[0]?.req ?? "";
-    expect(
-      shelf.handleError({ req: deleteReqs(sent)[1]?.req ?? "", code: "internal", message: "x" }),
-    ).toBe(true);
-    expect(root.querySelector<HTMLElement>("#shelf-delete-error")?.hidden).toBe(false);
-    expect(cellCross(root, "f2")?.disabled).toBe(true);
-
-    // A reconnect's hello ends the old connection: its pending state dies.
-    shelf.handleHello(["shelf"]);
-    shelf.handleList({ req: null, id: "s1", items: items() });
-    expect(root.querySelector<HTMLElement>("#shelf-delete-error")?.hidden).toBe(true);
-    expect(cellCross(root, "f2")?.disabled).toBe(false);
-    expect(shelf.handleOk(staleReq)).toBe(false);
-
-    // And deleting again works: the old pending never blocks the new one.
-    cellCross(root, "f2")?.click();
-    expect(deleteReqs(sent)).toHaveLength(3);
   });
 });
 

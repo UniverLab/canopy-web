@@ -159,6 +159,29 @@
     font-weight: 400;
   }
 
+  /* Graph rows read like session rows: the same 0.85rem regular names
+   * with the status as an icon plus a coloured word, never a box. */
+  main.sessions .graph-name {
+    font-size: 0.85rem;
+  }
+
+  main.sessions .status-chip {
+    background: none;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    padding: 0;
+  }
+
+  /* The Overview columns wear the small muted label, not the title
+   * scale: Sessions and Graphs match their Agents and Terminals groups. */
+  #home-pane-overview .sessions-head h2,
+  #home-pane-overview .session-group {
+    font-size: 0.85rem;
+    font-weight: 400;
+    color: var(--muted);
+  }
+
   /* The wordmark stays on one line, smaller, so the header stays short.
    * The art itself shrinks (the button's max-height alone would only
    * clip layout while the 145 px SVG kept painting over the tabs).

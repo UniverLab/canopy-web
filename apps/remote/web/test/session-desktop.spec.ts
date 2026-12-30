@@ -337,7 +337,145 @@ for (const viewport of VIEWPORTS) {
     await expect(page.locator("#pane-tab-graphs")).toBeFocused();
   });
 
+  test(`owner panel swaps Graphs and Files without mixing their rows at ${viewport.label}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: viewport.width, height: viewport.height });
+    await openOwner(page);
+    const panel = page.locator("#side-panel");
+    const body = panel.locator("#side-panel-body");
+
+    // Graphs first: graph rows only, never file cells.
+    await page.locator("#pane-tab-graphs").click();
+    await expect(panel.locator("#side-panel-title")).toHaveText("Graphs");
+    await expect(body.locator(".graph-row").first()).toBeVisible();
+    await expect(body.locator(".shelf-cell")).toHaveCount(0);
+
+    // Files replaces Graphs in the same slot: file rows only.
+    await page.locator("#pane-tab-files").click();
+    await expect(panel.locator("#side-panel-title")).toHaveText("Files");
+    await expect(body.locator(".shelf-cell").first()).toBeVisible();
+    await expect(body.locator(".graph-row")).toHaveCount(0);
+
+    // Back to Graphs: the file cells are gone again.
+    await page.locator("#pane-tab-graphs").click();
+    await expect(panel.locator("#side-panel-title")).toHaveText("Graphs");
+    await expect(body.locator(".graph-row").first()).toBeVisible();
+    await expect(body.locator(".shelf-cell")).toHaveCount(0);
+
+    // And Files once more: still no graph row survives the swap.
+    await page.locator("#pane-tab-files").click();
+    await expect(panel.locator("#side-panel-title")).toHaveText("Files");
+    await expect(body.locator(".shelf-cell").first()).toBeVisible();
+    await expect(body.locator(".graph-row")).toHaveCount(0);
+    await expect.poll(() => terminalText(page)).toContain("hello from the host");
+  });
+
+  test(`owner panel file rows keep Download and Delete apart at ${viewport.label}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: viewport.width, height: viewport.height });
+    await openOwner(page);
+    await page.locator("#pane-tab-files").click();
+    const body = page.locator("#side-panel-body");
+    const row = body.locator(".shelf-item").first();
+    await expect(row.locator(".shelf-cell")).toBeVisible();
+    const download = row.locator("a.shelf-download");
+    const del = row.locator("button.shelf-del");
+    await expect(download).toBeVisible();
+    await expect(del).toBeVisible();
+    // Each control names the file on hover and for readers.
+    await expect(download).toHaveAttribute("title", /.+/);
+    await expect(download).toHaveAttribute("aria-label", /.+/);
+    await expect(del).toHaveAttribute("title", /.+/);
+    await expect(del).toHaveAttribute("aria-label", /.+/);
+    // Borderless icon buttons side by side: the boxes never intersect.
+    const boxes = await row.evaluate((item) => {
+      const rect = (el: Element | null): { left: number; right: number; top: number; bottom: number } => {
+        const box = el?.getBoundingClientRect() ?? new DOMRect();
+        return { left: box.left, right: box.right, top: box.top, bottom: box.bottom };
+      };
+      return {
+        down: rect(item.querySelector("a.shelf-download")),
+        del: rect(item.querySelector("button.shelf-del")),
+      };
+    });
+    const disjoint =
+      boxes.down.right <= boxes.del.left ||
+      boxes.del.right <= boxes.down.left ||
+      boxes.down.bottom <= boxes.del.top ||
+      boxes.del.bottom <= boxes.down.top;
+    expect(disjoint).toBe(true);
+    // The thumbnail stays at the left of the row, ahead of both controls.
+    const order = await row.evaluate((item) => {
+      const cellThumb = item.querySelector(".shelf-cell .shelf-thumb")?.getBoundingClientRect().left ?? 0;
+      const downLeft = item.querySelector("a.shelf-download")?.getBoundingClientRect().left ?? 0;
+      const delLeft = item.querySelector("button.shelf-del")?.getBoundingClientRect().left ?? 0;
+      return { cellThumb, downLeft, delLeft };
+    });
+    expect(order.cellThumb).toBeLessThan(order.downLeft);
+    expect(order.cellThumb).toBeLessThan(order.delLeft);
+    // A tap on Download's centre never deletes: no shelf_delete goes out
+    // and the row stays on screen.
+    await page.evaluate(() => window.__fake.clearSent());
+    await download.click();
+    const sent = await page.evaluate(() => window.__fake.sent() as { t: string }[]);
+    expect(sent.filter((frame) => frame.t === "shelf_delete")).toEqual([]);
+    await expect(body.locator(".shelf-item").first()).toBeVisible();
+    await expect.poll(() => terminalText(page)).toContain("hello from the host");
+  });
+
+  test(`owner panel and rows wear the flat tool look at ${viewport.label}`, async ({ page }) => {
+    await page.setViewportSize({ width: viewport.width, height: viewport.height });
+    await openOwner(page);
+    // Home rides the rail as the kit's house icon, from the same icon set
+    // as the other rail icons.
+    const homeIcon = page.locator('.rail [data-rail-home] .rail-icon');
+    await expect(homeIcon.locator("svg")).toBeVisible();
+    expect(await homeIcon.innerHTML()).toContain("M15 21v-8");
+    // The terminal reaches the pane's edges: stage black (#050505) to
+    // the edge with the text starting 8 px inside the left edge.
+    await expect(page.locator(".term-pane")).toHaveCSS("background-color", "rgb(5, 5, 5)");
+    await expect(page.locator(".term-scale")).toHaveCSS("padding-left", "8px");
+    // The panel's file controls are small borderless rows aligned with
+    // the tab row's height, never boxes.
+    await page.locator("#pane-tab-files").click();
+    const panel = page.locator("#side-panel");
+    await expect(panel.locator("#side-panel-title")).toHaveText("Files");
+    for (const selector of [".shelf-upload", ".shelf-order-toggle", ".shelf-view-toggle"]) {
+      const control = panel.locator(selector).first();
+      if ((await control.count()) > 0) {
+        await expect(control).toHaveCSS("border-top-width", "0px");
+        await expect(control).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+      }
+    }
+    await expect(panel.locator(".shelf-download").first()).toHaveCSS("border-top-width", "0px");
+    await expect(panel.locator(".shelf-download").first()).toHaveCSS(
+      "background-color",
+      "rgba(0, 0, 0, 0)",
+    );
+    // Graph names match the home list: 0.85rem regular, with the status
+    // as an icon plus a coloured word and no box.
+    await page.locator("#pane-tab-graphs").click();
+    await expect(panel.locator("#side-panel-title")).toHaveText("Graphs");
+    const panelName = panel.locator(".graph-row .graph-name").first();
+    await expect(panelName).toHaveCSS("font-size", "13.6px");
+    await expect(panelName).toHaveCSS("font-weight", "400");
+    const panelChip = panel.locator(".status-chip").first();
+    await expect(panelChip).toHaveCSS("border-top-width", "0px");
+    await expect(panelChip).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    // Panel graph rows keep the rail rows' vertical spacing: 2 px above
+    // and below, in a single flat line per row segment.
+    const panelRow = panel.locator(".graph-row").first();
+    await expect(panelRow).toHaveCSS("padding-top", "2px");
+    await expect(panelRow).toHaveCSS("padding-bottom", "2px");
+    await expect(panelRow).toHaveCSS("border-top-width", "0px");
+    await expect(panelRow).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await panel.locator("#side-panel-close").click();
+  });
+
   test(`guest session fills the window at ${viewport.label}`, async ({ page }) => {
+
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     await openGuest(page);
     // One thin top row: back, name, tools and settings; brand and footer out.
@@ -384,6 +522,56 @@ for (const viewport of VIEWPORTS) {
     await expect.poll(() => terminalText(page)).toContain("hello from the host");
   });
 }
+
+test("owner home overview wears short ages and label headings", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/fake.html");
+  await expect(page.locator('[data-session="smoke"]')).toBeVisible();
+  const overview = page.locator("#home-pane-overview");
+  await expect(overview).toBeVisible();
+  // Session times use the rail's short form, never the long sentence.
+  for (const age of await overview.locator(".session-age").allTextContents()) {
+    expect(age).not.toContain("last output");
+  }
+  // Sessions, Graphs, Agents and Terminals wear the small muted label,
+  // not the title scale.
+  for (const selector of [
+    "#session-list .sessions-head h2",
+    "#home-graphs-host .sessions-head h2",
+    ".session-group",
+  ]) {
+    const heading = overview.locator(selector).first();
+    if ((await heading.count()) > 0) {
+      await expect(heading).toHaveCSS("font-size", "13.6px");
+      await expect(heading).toHaveCSS("font-weight", "400");
+    }
+  }
+  // Home graph rows match the panel: the same type, status with no box.
+  const homeName = overview.locator(".graph-row .graph-name").first();
+  await expect(homeName).toHaveCSS("font-size", "13.6px");
+  await expect(homeName).toHaveCSS("font-weight", "400");
+  await expect(overview.locator(".status-chip").first()).toHaveCSS("border-top-width", "0px");
+  await expect(overview.locator(".status-chip").first()).toHaveCSS(
+    "background-color",
+    "rgba(0, 0, 0, 0)",
+  );
+  // The home Files tab keeps its mosaic under small borderless controls.
+  await page.locator('[data-tab="files"]').click();
+  const files = page.locator(".shelf-page");
+  await expect(files).toBeVisible();
+  for (const selector of [".shelf-upload", ".shelf-order-toggle", ".shelf-view-toggle"]) {
+    const control = files.locator(selector).first();
+    if ((await control.count()) > 0) {
+      await expect(control).toHaveCSS("border-top-width", "0px");
+      await expect(control).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    }
+  }
+  await expect(files.locator(".shelf-download").first()).toHaveCSS("border-top-width", "0px");
+  await expect(files.locator(".shelf-download").first()).toHaveCSS(
+    "background-color",
+    "rgba(0, 0, 0, 0)",
+  );
+});
 
 test("guest rail opens with several shared sessions", async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1080 });

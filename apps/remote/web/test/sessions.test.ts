@@ -86,6 +86,25 @@ describe("renderSessions", () => {
     expect(opened).toEqual(["s1"]);
   });
 
+  it("wears the rail's short age on the computer Overview, not the long sentence", () => {
+    const root = document.createElement("div");
+    document.body.appendChild(root);
+    renderSessions(
+      root,
+      [item()],
+      NOW,
+      { onOpen: () => {}, onNew: () => {} },
+      undefined,
+      true,
+      false,
+      true,
+    );
+    const row = root.querySelector<HTMLButtonElement>('[data-session="s1"]');
+    expect(row?.classList.contains("rail-row")).toBe(true);
+    expect(row?.querySelector(".session-age")?.textContent).toBe("12s");
+    expect(root.innerHTML).not.toContain("last output");
+  });
+
   it("marks what each row is: bot, shell or the square of a dead one", () => {
     const { root } = render([
       item({ id: "agent", cli: "muse", kind: "agent" }),

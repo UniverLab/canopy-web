@@ -82,9 +82,9 @@ export function renderRail(
   // as the New session's plus, never a text glyph.
   const actions = options.guest
     ? `<li><button type="button" class="session-row rail-row" data-rail-home><span class="rail-icon" aria-hidden="true">${icon("chevronLeft")}</span><span class="session-name">Back</span></button></li>` +
-      `<li><button type="button" class="session-row rail-row" data-rail-sessions><span class="rail-icon" aria-hidden="true">${icon("arrowRightToLine")}</span><span class="session-name">Home</span></button></li>`
+      `<li><button type="button" class="session-row rail-row" data-rail-sessions><span class="rail-icon" aria-hidden="true">${icon("house")}</span><span class="session-name">Home</span></button></li>`
     : `<li><button type="button" id="rail-new" class="session-row rail-row" data-rail-new><span class="rail-icon" aria-hidden="true">${icon("plus")}</span><span class="session-name">New session</span></button></li>` +
-      `<li><button type="button" class="session-row rail-row" data-rail-home><span class="rail-icon" aria-hidden="true">${icon("arrowRightToLine")}</span><span class="session-name">Home</span></button></li>`;
+      `<li><button type="button" class="session-row rail-row" data-rail-home><span class="rail-icon" aria-hidden="true">${icon("house")}</span><span class="session-name">Home</span></button></li>`;
   root.innerHTML =
     `<nav class="rail-nav${options.collapsed ? " rail-collapsed-nav" : ""}" aria-label="Sessions">` +
     `<button type="button" class="rail-toggle" aria-expanded="${options.collapsed ? "false" : "true"}" aria-label="${options.collapsed ? "Expand sessions" : "Collapse sessions"}">` +

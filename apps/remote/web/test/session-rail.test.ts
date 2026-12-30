@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { afterEach, describe, expect, it } from "vitest";
+import { icon } from "../src/icons-dom.js";
 import { renderRail } from "../src/session-rail.js";
 import type { SessionItem } from "../src/protocol.js";
 import {
@@ -134,13 +135,24 @@ describe("renderRail", () => {
     expect(toggle?.textContent).not.toMatch(/[«»←⌂]/);
     expect(owner.root.querySelector("#rail-new .rail-icon svg")).not.toBeNull();
     expect(owner.root.querySelector("[data-rail-home] .rail-icon svg")).not.toBeNull();
-    // The Home icon is the kit's arrow, the same 16 px box as the plus.
+    // Home wears the kit's house from the same icon set, the same 16 px
+    // box as the plus; Back keeps the chevron. Paths compare by data: the
+    // live DOM writes <path></path> where the builder writes <path/>.
+    const drawn = (root: HTMLElement, selector: string): (string | null)[] =>
+      [...root.querySelectorAll(`${selector} svg path`)].map((path) => path.getAttribute("d"));
+    const kit = (name: Parameters<typeof icon>[0]): (string | null)[] => {
+      const host = document.createElement("span");
+      host.innerHTML = icon(name);
+      return [...host.querySelectorAll("path")].map((path) => path.getAttribute("d"));
+    };
+    expect(drawn(owner.root, "[data-rail-home] .rail-icon")).toEqual(kit("house"));
     expect(owner.root.querySelector("[data-rail-home] .rail-icon svg")?.getAttribute("width")).toBe(
       owner.root.querySelector("#rail-new .rail-icon svg")?.getAttribute("width"),
     );
     const guest = render([item()], null, { guest: true });
     expect(guest.root.querySelector("[data-rail-home] svg")).not.toBeNull();
-    expect(guest.root.querySelector("[data-rail-sessions] svg")).not.toBeNull();
+    expect(drawn(guest.root, "[data-rail-sessions] .rail-icon")).toEqual(kit("house"));
+    expect(drawn(guest.root, "[data-rail-home] .rail-icon")).toEqual(kit("chevronLeft"));
     expect(guest.root.innerHTML).not.toMatch(/[«»←⌂]/);
   });
 

@@ -4,7 +4,7 @@
 // the Sessions route uses. An exited session keeps its row with a dead
 // dot until the host removes it.
 
-import { formatLastOutput, statusDot, workdirBasename } from "./protocol.js";
+import { formatLastOutput, shortAge, statusDot, workdirBasename } from "./protocol.js";
 import type { SessionItem } from "./protocol.js";
 import { icon } from "./icons-dom.js";
 import { sessionTitle } from "./titles.js";
@@ -191,7 +191,7 @@ export function renderSessions(
         `<span class="session-name">${esc(item.name || item.id)}` +
         (sub === "" ? "" : ` <span class="session-sub">${esc(sub)}</span>`) +
         `</span>` +
-        `<span class="session-age">${esc(formatLastOutput(nowMs, item.lastOutputAt))}</span>` +
+        `<span class="session-age">${esc(shortAge(nowMs, item.lastOutputAt))}</span>` +
         `</button></li>`
       );
     }

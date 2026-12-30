@@ -59,6 +59,12 @@ export class SidePanel {
     if (opener !== undefined) {
       this.opener = opener ?? null;
     }
+    // A new kind paints into an empty slot: Graphs must never show under
+    // Files, nor Files under Graphs. Clearing here is the single choke
+    // point every kind passes through, before its own onOpen paints.
+    if (this.openKind !== kind) {
+      this.slot.replaceChildren();
+    }
     this.openKind = kind;
     this.aside.hidden = false;
     const title = this.aside.querySelector("#side-panel-title");
