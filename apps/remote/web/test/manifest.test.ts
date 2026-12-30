@@ -106,4 +106,24 @@ describe("PWA manifest and icons", () => {
     expect(countPixels(data, OLD_ANY)).toBe(0);
     expect(countPixels(data, OLD_MASKABLE)).toBe(0);
   });
+
+  // The tile is rounded: outside it an "any" icon shows the taskbar or the
+  // launcher, never a white corner. A maskable one fills its square.
+  it.each([
+    ["icon-48.png", 0],
+    ["icon-192.png", 0],
+    ["icon-512.png", 0],
+    ["icon-48-maskable.png", 255],
+    ["icon-192-maskable.png", 255],
+    ["icon-512-maskable.png", 255],
+  ])("gives the corners of %s an alpha of %i", async (file, alpha) => {
+    const { data, info } = await sharp(path.join(PUBLIC, "icons", file))
+      .ensureAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    const last = info.width - 1;
+    for (const pixel of [0, last, last * info.width, info.width * info.width - 1]) {
+      expect(data[pixel * 4 + 3]).toBe(alpha);
+    }
+  });
 });

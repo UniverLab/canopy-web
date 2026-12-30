@@ -26,6 +26,9 @@ main.session-view > .desktop-body,
    * scroll. Other mains keep the measure. */
   main.session-view {
     max-width: none;
+    /* Never grows: as a flexible item of the page column a long Files
+     * list would stretch it, and the terminal with it, past the window. */
+    flex: none;
     height: 100dvh;
     overflow: hidden;
   }

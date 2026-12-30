@@ -8,7 +8,7 @@
 
 "use strict";
 
-const CACHE_NAME = "canopy-offline-v1";
+const CACHE_NAME = "canopy-offline-v2";
 
 const PRECACHE_URLS = [
   "/",
