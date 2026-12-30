@@ -64,7 +64,9 @@ reloading; the pane follows the finger past a short lock and springs
 back when the swipe is abandoned (or returns at once with reduced
 motion). The Files/Session/Graphs tabs in the shared header row offer
 the same switch, and only the visible session stays attached; the Web
-tab opens the local page viewer described below instead of a pane; on a
+tab, shown only while the tunnel has something to show (a forwarded
+port or an open page), opens the local page viewer described below
+instead of a pane; on a
 computer they drive the side panel described below instead. Returning
 to the session keeps its terminal mounted, showing the last screen at
 once until the fresh state replaces it. The terminal keeps its size for
@@ -106,8 +108,9 @@ without sliding the row; pressing or focusing a tool reveals its name.
 
 On a computer (1024 px and wider with a mouse or trackpad), the open
 session fills the window like a desktop tool: one thin topbar carries
-the session name on the left with Files, Session, Graphs and Web as
-text tabs, and the terminal takes all the width and all the height the bar
+the session name on the left with Files, Session and Graphs as
+text tabs (plus Web while the tunnel has something to show),
+and the terminal takes all the width and all the height the bar
 leaves, reaching the edges of its area with square corners and no
 frame. The page never scrolls and there is no bottom bar: Attach,
 dictate, Quick, Builder, copy, paste, text size, fullscreen and the
@@ -130,7 +133,12 @@ tabs open a 420 px panel on the right with the terminal still usable:
 one replaces the other and its button closes it. The panel shows one
 title with its close icon at the far right, and its graphs and files
 as flat rows — name, current step, status and progress — with colour
-marking only the status. The Web tab lists the host-local ports the
+marking only the status. The Web tab appears only while the tunnel
+has something to show — a forwarded port or an open page — and takes
+no space in the tab row otherwise. It appears and disappears by
+itself, without reloading and without moving the active tab or focus;
+when it disappears while open, the view returns to the previous tab
+(or Session). When shown, the Web tab lists the host-local ports the
 owner forwarded (`canopy remote forward <port>`) and opens one as a
 page inside the Remote: its CSS, images, fonts and scripts load
 through the tunnel, links stay in the viewer, and closing the screen
