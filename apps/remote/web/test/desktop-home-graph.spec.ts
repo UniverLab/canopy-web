@@ -131,6 +131,13 @@ for (const viewport of VIEWPORTS) {
     );
     await expect(page.locator("#spec-list .spec-row")).toHaveCount(4);
     await expectNoSidewaysScroll(page, viewport.width);
+    // A much wider drawing stays inside the stage, zoom controls included.
+    await page.evaluate(() => {
+      const plate = document.querySelector("#graph-stage figure.plate") as HTMLElement;
+      plate.style.setProperty("--plate-ratio", "5");
+    });
+    const plate = await page.locator("#graph-stage figure.plate").boundingBox();
+    expect(plate?.width ?? Infinity).toBeLessThanOrEqual(stage?.width ?? 0);
   });
 
   test(`the home reads as a flat desktop tool at ${viewport.label}`, async ({
