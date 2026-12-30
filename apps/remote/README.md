@@ -4,7 +4,8 @@ Reach your Canopy sessions from a browser at remote.univerlab.org: pair
 once with the code `canopy` shows, pick a host, and drive its sessions —
 or watch its graphs — over an encrypted peer-to-peer link. `web/` is the
 browser app, `worker/` the blind signaling relay that introduces the two
-ends (see its own README).
+ends (see its own README). A pairing link opened while signed out keeps
+its code through the GitHub sign-in and fills the pairing form on return.
 
 ## Before signing in
 
@@ -62,7 +63,8 @@ between the session, its host's graphs list and the files page without
 reloading; the pane follows the finger past a short lock and springs
 back when the swipe is abandoned (or returns at once with reduced
 motion). The Files/Session/Graphs tabs in the shared header row offer
-the same switch, and only the visible session stays attached; on a
+the same switch, and only the visible session stays attached; the Web
+tab opens the local page viewer described below instead of a pane; on a
 computer they drive the side panel described below instead. Returning
 to the session keeps its terminal mounted, showing the last screen at
 once until the fresh state replaces it. The terminal keeps its size for
@@ -103,19 +105,43 @@ every tool as an icon-only 44 px-tall button that fits across 360 px
 without sliding the row; pressing or focusing a tool reveals its name.
 
 On a computer (1024 px and wider with a mouse or trackpad), the open
-session fills the window: the terminal takes all the width and all the
-height the top row and the control row leave, the page never scrolls,
-and the control row stays visible. A 280 px rail on the left lists the
-sessions grouped as Agents and Terminals, with New session and Home for
-the owner; a row opens that session in place, the open one is marked,
-and a button collapses the rail — the choice is remembered per browser.
-A guest's rail holds only the shared sessions and starts collapsed
-while one is shared. At 1280 px and wider the Files and Graphs tabs
-open a 420 px panel on the right with the terminal still usable: one
-replaces the other and its button closes it. In a narrower window the
+session fills the window like a desktop tool: one thin topbar carries
+the session name on the left with Files, Session, Graphs and Web as
+text tabs, and the terminal takes all the width and all the height the bar
+leaves, reaching the edges of its area with square corners and no
+frame. The page never scrolls and there is no bottom bar: Attach,
+dictate, Quick, Builder, copy, paste, text size, fullscreen and the
+Keys switch ride the topbar as small borderless icons, each naming
+itself
+(and its shortcut, where one exists) on hover, and every action stays
+reachable there. The topbar menu, back and close, the rail-collapse
+toggle and the panel close are the same borderless icons, the toggle
+lined up with the rail rows. A 280 px rail on the left lists the
+sessions as flat
+one-line rows — status dot, agent-or-terminal icon, name, short elapsed
+time (`2 min`), the folder dimmed —
+with New session and Home (Back and Home for a guest) as rows with an
+icon, not buttons; the open row carries a thin left stripe and a
+barely different background. A row opens that session in place, and a
+button collapses the rail — the choice is remembered per browser. A
+guest's rail holds only the shared sessions and starts collapsed
+while one is shared. At 1280 px and wider the Files, Graphs and Web
+tabs open a 420 px panel on the right with the terminal still usable:
+one replaces the other and its button closes it. The panel shows one
+title with its close icon at the far right, and its graphs and files
+as flat rows — name, current step, status and progress — with colour
+marking only the status. The Web tab lists the host-local ports the
+owner forwarded (`canopy remote forward <port>`) and opens one as a
+page inside the Remote: its CSS, images, fonts and scripts load
+through the tunnel, links stay in the viewer, and closing the screen
+closes the tunnel. The page runs isolated from the Remote — it reads
+neither its storage, cookies nor session — and guests see neither the
+tab nor the screen. In a narrower window the
 panel covers the terminal, as on a phone. Rail rows and panel buttons
 work with the keyboard and show a visible focus, and the terminal
-refits once when the rail or panel finishes opening or closing. Guests see one top row with
+refits once when the rail or panel finishes opening or closing. The
+interface uses one sans face with JetBrains Mono for technical text,
+and green marks only status and focus. Guests see one top row with
 the way back, the session name, the connection state and settings, and their
 terminal keeps the host's columns and rows, centred when smaller. The
 key bar starts hidden there and the Keys button remembers its own
@@ -392,9 +418,9 @@ and says "This page could not be run.".
 
 ## Watching graphs
 
-Every wait shows the same living honeycomb. It is already moving when it first paints and keeps moving while it is on screen; a tap or a drag adds its ripple to the motion without restarting it. On the home, while the first session list has not arrived, the honeycomb fills the area below the header with "Connecting to the host…" as its line, and Sessions, Graphs and the New session button appear in one step when the first session list arrives. An offline or retrying home keeps that one honeycomb and changes only its line; offline with cached shelf files, it also shows one Files tab that opens the cached shelf. A Graphs list that is still loading fills the height below its heading down to the bottom of the screen. A shelf with no files shows the honeycomb in the file grid's place, with "No files on this shelf yet." as its line at its bottom left and the upload controls above it. The honeycomb starts below the controls and runs to the bottom of the screen (in a session's Files pane, in the home's Files section and in the Files sheet), never shorter than 320 px, and it follows a change of screen size or orientation. Upload rows in progress sit above it and take the space that is left; the honeycomb leaves when the first file appears and returns when the last file is deleted, and an upload row does not remove it. With reduced motion the honeycomb is a still scatter of softly lit cells, with no continuous animation. Each honeycomb is removed when its place is left, and none animates while the page is hidden.
+Every wait shows the same living honeycomb. It is already moving when it first paints and keeps moving while it is on screen; a tap or a drag adds its ripple to the motion without restarting it. On the home, while the first session list has not arrived, the honeycomb fills the area below the header with "Connecting to the host…" as its line, and Sessions, Graphs and the New session entry appear in one step when the first session list arrives. An offline or retrying home keeps that one honeycomb and changes only its line; offline with cached shelf files, it also shows one Files tab that opens the cached shelf. A Graphs list that is still loading fills the height below its heading down to the bottom of the screen. A shelf with no files shows the honeycomb in the file grid's place, with "No files on this shelf yet." as its line at its bottom left and the upload controls above it. The honeycomb starts below the controls and runs to the bottom of the screen (in a session's Files pane, in the home's Files section and in the Files sheet), never shorter than 320 px, and it follows a change of screen size or orientation. Upload rows in progress sit above it and take the space that is left; the honeycomb leaves when the first file appears and returns when the last file is deleted, and an upload row does not remove it. With reduced motion the honeycomb is a still scatter of softly lit cells, with no continuous animation. Each honeycomb is removed when its place is left, and none animates while the page is hidden.
 
-The home screen switches between three tabs — **Files**, **Sessions** and **Graphs**, in that order — and remembers the open one on the device across reloads. On a computer (1024 px and wider with a mouse or trackpad) the header stays on one row and the home offers **Overview** and **Files** instead: Overview shows Sessions and Graphs side by side, each with its own title and scroll. The Files tab shows the files page described below and carries the unseen-files count; when the host offers no files (guests never get any) the tab is hidden. Graphs lists
+The home screen switches between three tabs — **Files**, **Sessions** and **Graphs**, in that order — and remembers the open one on the device across reloads. On a computer (1024 px and wider with a mouse or trackpad) the header stays on one row and the home offers **Overview** and **Files** instead: Overview shows Sessions and Graphs side by side, each with its own title and scroll. The computer home reads as a desktop tool: headings and rows wear the interface sans face, Sessions and Graphs are flat rows with no card, border or green fill — status dot or status text, name, dimmed detail and age or progress, with colour marking only status and focus — Overview and Files are text tabs without boxes, **New session** is a row with an icon rather than a button, and the top-bar controls (host status, notifications, settings, account, disconnect) are borderless icons or text that name themselves on hover. The header stays short with the wordmark on one line while the machines' background is unchanged; phones keep the card design. The Files tab shows the files page described below and carries the unseen-files count; when the host offers no files (guests never get any) the tab is hidden. Graphs lists
 every graph running on the machine — name, status, `done/total` with a
 step bar that draws one segment per node of the running spec (passed
 nodes filled, the running node taller, a node waiting for approval

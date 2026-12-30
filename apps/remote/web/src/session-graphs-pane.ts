@@ -3,8 +3,9 @@
 // list and files page of the same host, switched by swipe or tab —
 // never a page load. Only the visible session pane stays attached; the
 // swipe tutorial teaches the gesture once on a touch screen and never
-// shows again. The header row (menu, back, title, close and the three
-// tabs) sits above the panes, so it stays put while the panes change.
+// shows again. The header row (menu, back, title, close and the tabs —
+// Files, Session, Graphs and the Web tunnel entry) sits above the panes,
+// so it stays put while the panes change.
 
 import { icon } from "./icons-dom.js";
 import { attachSwipe, isOnboarded, setOnboarded } from "./swipe-pane.js";
@@ -22,6 +23,10 @@ export interface SessionGraphsPaneCallbacks {
   onGraphsRequest: () => void;
   /** The pane changed: repaint and move the attach with it. */
   onPaneChange: (pane: SessionPane) => void;
+  /** The Web tab toggles the tunnel panel; absent where it is not offered. */
+  onWebToggle?: () => void;
+  /** Hide path closes the tunnel panel without toggling it open. */
+  onWebClose?: () => void;
   /** The chrome's back button: leave the session for the home. */
   onBack: () => void;
   /** The chrome's close button: the session route's two-tap confirm. */
@@ -143,11 +148,19 @@ export class SessionGraphsPane {
    */
   mount(root: HTMLElement): { sessionHost: HTMLElement; graphsHost: HTMLElement; filesHost: HTMLElement } {
     this.teardown();
-    const tab = (pane: SessionPane, label: string, iconName: "squareTerminal" | "blocks" | "folder"): string =>
+    const tab = (pane: SessionPane, label: string, iconName: Parameters<typeof icon>[0]): string =>
       `<button type="button" role="tab" id="pane-tab-${pane}" aria-selected="${this.current === pane}" aria-label="${label}">` +
       `<span class="tab-icon" aria-hidden="true">${icon(iconName)}</span>` +
       `<span class="tab-label">${label}</span>` +
       (pane === "files" ? `<span class="files-badge" id="pane-files-badge" hidden></span>` : "") +
+      `</button>`;
+    // The tunnel entry: a tab, not a swipe pane — the phone and the
+    // computer open the same side panel. Owner only: the guest view
+    // never mounts this chrome, so the tab is never offered to guests.
+    const webTab =
+      `<button type="button" role="tab" id="pane-tab-web" aria-selected="false" aria-label="Web">` +
+      `<span class="tab-icon" aria-hidden="true">${icon("maximize")}</span>` +
+      `<span class="tab-label">Web</span>` +
       `</button>`;
     root.innerHTML =
       `<main class="session-view" id="swipe-session-view">` +
@@ -159,6 +172,7 @@ export class SessionGraphsPane {
       tab("files", "Files", "folder") +
       tab("session", "Session", "squareTerminal") +
       tab("graphs", "Graphs", "blocks") +
+      webTab +
       `</div>` +
       `<button type="button" id="session-close" aria-label="Close session">${icon("x")}</button>` +
       `</div>` +
@@ -186,6 +200,7 @@ export class SessionGraphsPane {
     root.querySelector("#pane-tab-session")?.addEventListener("click", () => this.setPane("session"));
     root.querySelector("#pane-tab-graphs")?.addEventListener("click", () => this.setPane("graphs"));
     root.querySelector("#pane-tab-files")?.addEventListener("click", () => this.setPane("files"));
+    root.querySelector("#pane-tab-web")?.addEventListener("click", () => this.callbacks.onWebToggle?.());
     root.querySelector("#session-back")?.addEventListener("click", () => this.callbacks.onBack());
     root.querySelector("#session-close")?.addEventListener("click", () => this.callbacks.onClose());
     const panes = root.querySelector<HTMLElement>(".swipe-panes");
@@ -221,6 +236,11 @@ export class SessionGraphsPane {
     }
 
     const keyDown = (event: KeyboardEvent): void => {
+      if (event.key === "Escape" && document.querySelector("#web-overlay")) {
+        event.preventDefault();
+        this.callbacks.onWebClose?.();
+        return;
+      }
       if (event.key !== "Escape" || this.current === "session") {
         return;
       }

@@ -3,6 +3,7 @@
 
 import { defaultDeviceLabel } from "./pairing.js";
 import { connectFailMessage } from "./peer.js";
+import { rememberOwnerPairReturn } from "./entry-path.js";
 import type { OnlineHost } from "./relay.js";
 import type { HostRecord } from "./store.js";
 
@@ -166,6 +167,15 @@ export function createApp(root: HTMLElement, callbacks: UiCallbacks): AppUi {
         }
         pairError = null;
         callbacks.onPair({ hostId: draft.hostId, code: draft.code, label: draft.label });
+      });
+      // The sign-in link below the form: stash the live code first so the
+      // return trip still fills the form. The slot keeps it, not the link —
+      // the key is never cleared here.
+      root.querySelector('a[href="/auth/login"]')?.addEventListener("click", () => {
+        snapshotDraft();
+        if (draft.code.trim() !== "") {
+          rememberOwnerPairReturn(draft.code);
+        }
       });
       return;
     }

@@ -192,47 +192,256 @@ main.session-view > .desktop-body,
     width: 2.75rem;
   }
 
-  /* The rail's rows are the sessions list's rows: same card, same gap,
-   * grouped under the same headings. */
-  main.session-view > .rail .rail-list {
+  /* The rail's rows are flat compact lines, not cards: one 28 px line
+   * of status dot, name and age, truncating instead of wrapping. The
+   * home Overview reuses the same rows, so its Sessions and Graphs
+   * read as lines too — every selector below also matches the
+   * home overview's rail rows, instead of duplicating the rules. */
+  main.session-view > .rail .rail-list,
+  #home-pane-overview .session-list,
+  #home-pane-overview .graph-list {
     list-style: none;
     margin: 0;
     padding: 0;
     display: flex;
     flex-direction: column;
-    gap: var(--gap);
+    gap: 0;
   }
 
-  main.session-view > .rail .rail-actions {
-    display: flex;
-    flex-direction: column;
-    gap: var(--gap);
-    margin-bottom: var(--gap);
-  }
-
-  main.session-view > .rail .rail-row,
-  main.session-view > .rail .rail-toggle,
-  main.session-view > .rail .rail-new,
-  main.session-view > .rail .rail-home,
-  #side-panel-close {
+  main.session-view > .rail .rail-row {
     min-height: 2.75rem;
   }
 
-  main.session-view > .rail .rail-row[aria-current="true"] {
-    outline: 2px solid var(--accent, currentColor);
-    outline-offset: -2px;
+  main.session-view > .rail .rail-list .rail-row,
+  #home-pane-overview .rail-row,
+  #side-panel-body .graph-row {
+    min-height: 28px;
+    background: none;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    padding: 2px 8px 2px 6px;
+    gap: 8px;
+    font-size: 0.85rem;
+    font-weight: 400;
+  }
+
+  main.session-view > .rail .rail-list .rail-row .session-name,
+  #home-pane-overview .rail-row .session-name,
+  #home-pane-overview .rail-row .graph-name {
+    flex: 1;
+    min-width: 0;
+  }
+
+  main.session-view > .rail .rail-list .rail-row .rail-icon,
+  main.session-view > .rail .rail-list .rail-row .rail-kind,
+  main.session-view > .rail .rail-toggle .rail-icon,
+  #home-pane-overview .rail-row .rail-icon,
+  #home-pane-overview .rail-row .rail-kind {
+    display: inline-flex;
+    flex: none;
+    color: var(--muted);
+  }
+
+  main.session-view > .rail .rail-list .rail-row .rail-kind .icon,
+  main.session-view > .rail .rail-list .rail-row .rail-icon .icon,
+  main.session-view > .rail .rail-toggle .rail-icon .icon,
+  #home-pane-overview .rail-row .rail-kind .icon,
+  #home-pane-overview .rail-row .rail-icon .icon {
+    width: 16px;
+    height: 16px;
+  }
+
+  main.session-view > .rail .rail-list .rail-row .session-sub,
+  #home-pane-overview .rail-row .session-sub {
+    color: var(--muted);
+    font-size: 0.85em;
+    font-weight: 400;
+  }
+
+  /* The open row: a thin left stripe and a barely different background,
+   * never a card outline. */
+  main.session-view > .rail .rail-row[aria-current="true"],
+  #home-pane-overview .rail-row[aria-current="true"] {
+    outline: none;
+    background: var(--surface-bg-raise);
+    box-shadow: inset 2px 0 0 var(--muted);
   }
 
   :is(
     main.session-view > .rail .rail-row,
     main.session-view > .rail .rail-toggle,
-    main.session-view > .rail .rail-new,
-    main.session-view > .rail .rail-home,
+    main.session-view .desktop-tools button,
     #side-panel-close,
     .pane-tabs button
   ):focus-visible {
-    outline: 2px solid var(--accent, currentColor);
+    outline: 2px solid var(--teal);
     outline-offset: 2px;
+  }
+
+  /* One thin topbar: the session name on the left, Files, Session and
+   * Graphs as text tabs without boxes, the terminal tools as small
+   * borderless icons at the right. The bottom row is gone in the
+   * computer layout: its buttons ride this bar instead. */
+  main.session-view .session-chrome,
+  main.session-view.guest .session-bar {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 2.5rem;
+    padding: 0 0.5rem;
+  }
+
+  main.session-view .session-chrome .pane-tabs {
+    display: flex;
+    gap: 0.25rem;
+  }
+
+  main.session-view .session-chrome .pane-tabs button {
+    background: none;
+    border: 0;
+    border-radius: 0;
+    padding: 0.25rem 0.5rem;
+    min-height: 2rem;
+    min-width: 0;
+    font-family: var(--font-body);
+    font-size: 0.85rem;
+    letter-spacing: normal;
+    text-transform: none;
+    color: var(--muted);
+    box-shadow: none;
+  }
+
+  /* The bar buttons are borderless icons the same size as the terminal
+   * tools: the topbar menu, back and close, the panel's own close and
+   * the rail's collapse toggle. The toggle keeps the rail rows' height
+   * and left padding so its icon lines up with the rows. */
+  main.session-view .session-chrome #session-menu,
+  main.session-view .session-chrome #session-back,
+  main.session-view .session-chrome #session-close,
+  main.session-view.guest .session-bar #session-back,
+  main.session-view > .rail .rail-toggle,
+  #side-panel-close {
+    background: none;
+    border: 0;
+    border-radius: 4px;
+    padding: 0.25rem;
+    min-height: 2rem;
+    min-width: 2rem;
+    max-width: 2rem;
+    max-height: 2rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--muted);
+    box-shadow: none;
+  }
+
+  main.session-view .session-chrome #session-menu .icon,
+  main.session-view .session-chrome #session-back .icon,
+  main.session-view .session-chrome #session-close .icon,
+  main.session-view.guest .session-bar #session-back .icon,
+  main.session-view > .rail .rail-toggle .icon,
+  #side-panel-close .icon {
+    width: 16px;
+    height: 16px;
+  }
+
+  main.session-view .session-chrome #session-menu:hover,
+  main.session-view .session-chrome #session-back:hover,
+  main.session-view .session-chrome #session-close:hover,
+  main.session-view.guest .session-bar #session-back:hover,
+  main.session-view > .rail .rail-toggle:hover,
+  #side-panel-close:hover {
+    color: var(--home-ink);
+  }
+
+  main.session-view > .rail .rail-toggle {
+    justify-content: flex-start;
+    padding: 2px 8px 2px 6px;
+    min-height: 28px;
+    max-width: none;
+    max-height: none;
+  }
+
+  main.session-view .session-chrome .pane-tabs button .tab-icon {
+    display: none;
+  }
+
+  main.session-view .session-chrome .pane-tabs button[aria-selected="true"] {
+    color: var(--home-ink);
+    box-shadow: inset 0 -2px 0 var(--muted);
+  }
+
+  main.session-view .desktop-tools {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    margin-left: auto;
+  }
+
+  main.session-view .desktop-tools button {
+    background: none;
+    border: 0;
+    border-radius: 4px;
+    padding: 0.25rem;
+    min-height: 2rem;
+    min-width: 2rem;
+    color: var(--muted);
+    box-shadow: none;
+  }
+
+  main.session-view .desktop-tools button:hover {
+    color: var(--home-ink);
+  }
+
+  main.session-view .desktop-tools button span {
+    display: none;
+  }
+
+  main.session-view .desktop-tools button[hidden] {
+    display: none;
+  }
+
+  main.session-view .desktop-tools button:disabled {
+    opacity: 0.4;
+  }
+
+  main.session-view .term-controls {
+    display: none;
+  }
+
+  /* The terminal reaches the edges of its area: no rounded corners,
+   * no frame and no inset around the panes, the pane, the fit or the
+   * scale — the phone card's 8 px padding stays in styles.css. */
+  main.session-view .swipe-panes,
+  main.session-view .term-pane,
+  main.session-view .term-fit {
+    padding: 0;
+    margin: 0;
+  }
+
+  main.session-view .term-fit,
+  main.session-view .term-pane,
+  main.session-view .term-scale {
+    border: 0;
+    border-radius: 0;
+    margin: 0;
+  }
+
+  main.session-view .term-scale {
+    width: 100%;
+  }
+
+  /* The terminal fills its area edge to edge: stage black to the pane's
+   * edge with the text starting 8 px inside the left edge, so the first
+   * column never touches it. */
+  main.session-view .term-pane {
+    background: var(--stage-bg, #050505);
+  }
+
+  main.session-view .term-scale {
+    padding-left: 8px;
   }
 
   /* The top row stacks the chrome over the connection and spawn notices;
@@ -287,6 +496,130 @@ main.session-view > .desktop-body,
     display: none;
   }
 
+  /* One title in the interface face: the bar carries the panel's name
+   * with its close at the far right, and the bodies' own headings stay
+   * out — Files and Graphs alike. Phone panes are untouched. */
+  #side-panel .side-panel-bar {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-family: var(--font-body);
+    font-size: 0.85rem;
+    color: var(--muted);
+  }
+
+  #side-panel .side-panel-bar #side-panel-close {
+    margin-left: auto;
+    flex: none;
+  }
+
+  #side-panel-body .sessions-head h2,
+  #side-panel-body .pane-h {
+    display: none;
+  }
+
+  /* Flat rows, never cards: the panel's graphs and files read as lines
+   * of name, step, status and progress with no fill, border or radius.
+   * Colour marks only the status. The Files page remembers its mosaic
+   * grid elsewhere, so the panel flattens every shelf cell — list or
+   * mosaic — into the same single-column rows. */
+  #side-panel-body .graph-row,
+  #side-panel-body .graph-list .graph-row,
+  #side-panel-body .shelf-item,
+  #side-panel-body .shelf-cell,
+  #side-panel-body .upload-item,
+  #side-panel-body .upload-error {
+    background: none;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  #side-panel-body .shelf-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  #side-panel-body .shelf-item {
+    flex-direction: row;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.45rem 0;
+  }
+
+  #side-panel-body .shelf-cell {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+    grid-template-columns: 3.5rem minmax(0, 1fr);
+    gap: 0.6rem;
+    align-items: center;
+    padding: 0;
+    text-align: left;
+  }
+
+  #side-panel-body .shelf-thumb {
+    aspect-ratio: 1;
+  }
+
+  /* The panel's graph rows read like the home list: the same 0.85rem
+   * regular names, the status as an icon plus a coloured word with no
+   * box behind it. */
+  #side-panel-body .graph-name,
+  #home-pane-overview .graph-name {
+    font-size: 0.85rem;
+    font-weight: 400;
+  }
+
+  #side-panel-body .status-chip,
+  #home-pane-overview .status-chip {
+    background: none;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    padding: 0;
+  }
+
+  /* The panel's file rows: the thumbnail stays at the left of the row
+   * while Download and Delete ride side by side as borderless icon
+   * buttons. The corner × leaves absolute flow for the static row, and
+   * the flex gap keeps the two boxes disjoint, so a Download tap can
+   * never land on Delete. The text label hides: the name rides the
+   * hover title and the aria-label instead. */
+  #side-panel-body .shelf-delete {
+    position: static;
+  }
+
+  #side-panel-body .shelf-download,
+  #side-panel-body .shelf-del {
+    background: none;
+    border: 0;
+    border-radius: 4px;
+    box-shadow: none;
+    padding: 0.25rem;
+    min-height: 2rem;
+    min-width: 2rem;
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--muted);
+    text-decoration: none;
+  }
+
+  #side-panel-body .shelf-download:hover,
+  #side-panel-body .shelf-del:hover {
+    color: var(--home-ink);
+  }
+
+  #side-panel-body .shelf-download .icon {
+    width: 16px;
+    height: 16px;
+  }
+
+  #side-panel-body .shelf-download-label {
+    display: none;
+  }
+
   /* The host forwards its box: the panel itself is the body's flex item,
    * so a closed panel leaves no gap behind at the window's edge. */
   #desktop-sidepanel {
@@ -298,6 +631,27 @@ main.session-view > .desktop-body,
   }
 }
 
+/* The computer layout reads as a desktop tool: one sans interface face,
+ * JetBrains Mono for technical text, neutral accents with green kept for
+ * status and focus. Variable overrides only, scoped to the session view,
+ * so the phone layout and the home and graph screens keep their look. */
+@media (min-width: 1024px) and (pointer: fine) {
+  main.session-view {
+    --font-body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --accent: var(--surface-ink-dim);
+    /* The variable alone changes nothing: the family's computed value is
+     * inherited from the body, so the view itself takes the sans face
+     * and every descendant without its own face inherits it. */
+    font-family: var(--font-body);
+  }
+
+  main.session-view .session-name {
+    font-family: var(--font-body);
+    font-weight: 400;
+  }
+}
+
 @media (min-width: 1024px) and (max-width: 1279px) and (pointer: fine) {
   main.session-view:has(> .rail) #side-panel {
     position: absolute;
@@ -305,5 +659,103 @@ main.session-view > .desktop-body,
     width: min(420px, 100%);
     background: var(--surface, canvas);
     z-index: 10;
+  }
+}
+
+/* The tunnel screen: the ports list and one opened page. The side panel
+ * carries it on the computer; the phone's #web-overlay carries the same
+ * aside above the session. The frame fills the panel; the page inside is
+ * the host's document, sandboxed to an opaque origin. */
+#web-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: var(--surface, canvas);
+  overflow-y: auto;
+}
+
+#web-overlay #side-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+.web-view {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-height: 0;
+}
+
+.web-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.web-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.web-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.web-port {
+  font-family: var(--font-mono, monospace);
+  font-size: 0.85rem;
+}
+
+.web-error {
+  color: var(--danger, red);
+}
+
+.web-screen {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-height: 0;
+}
+
+.web-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.web-address {
+  font-family: var(--font-mono, monospace);
+  font-size: 0.78rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+  min-width: 0;
+}
+
+.web-frame {
+  width: 100%;
+  height: 60dvh;
+  border: 1px solid var(--line, currentColor);
+  background: white;
+}
+
+@media (min-width: 1024px) and (pointer: fine) {
+  .web-frame {
+    height: 100%;
+    min-height: 40dvh;
+    flex: 1;
+  }
+
+  .web-screen {
+    flex: 1;
+    min-height: 0;
   }
 }

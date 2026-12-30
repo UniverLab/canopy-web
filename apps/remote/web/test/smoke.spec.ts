@@ -148,9 +148,9 @@ test("renders a legible 80-column session at 390x844", async ({ page }, testInfo
   await testInfo.attach("session-390x844", { body: shot, contentType: "image/png" });
 });
 
-test("keeps the terminal text off its border at 1280x900", async ({ page }) => {
+test("runs the terminal frameless edge to edge at 1280x900", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
-  const padding = await page.evaluate(() => {
+  const frame = await page.evaluate(() => {
     const pane = document.querySelector(".term-pane") as HTMLElement;
     const style = getComputedStyle(pane);
     return {
@@ -158,11 +158,14 @@ test("keeps the terminal text off its border at 1280x900", async ({ page }) => {
       left: parseFloat(style.paddingLeft),
       right: parseFloat(style.paddingRight),
       bottom: parseFloat(style.paddingBottom),
+      radius: style.borderRadius,
     };
   });
-  expect(Math.min(padding.top, padding.left, padding.right, padding.bottom)).toBeGreaterThanOrEqual(
-    8,
-  );
+  // The computer layout is a frameless desktop tool: the terminal reaches
+  // the edges of its area with no inset (the phone card's 8 px padding
+  // stays in styles.css for narrower or touch windows).
+  expect(Math.max(frame.top, frame.left, frame.right, frame.bottom)).toBeLessThanOrEqual(1);
+  expect(frame.radius).toBe("0px");
 });
 
 test("shows all twelve keys inside the viewport at 360x640", async ({ page }) => {
@@ -296,10 +299,11 @@ for (const viewport of [
     await expect(home.locator(".look-banner-remote rect")).toHaveCount(44);
     await expect(home.locator(".look-banner-line")).toHaveCount(10);
     await expect(page.locator(".topbar a[href*='univerlab.org/canopy']")).toHaveCount(0);
-    // About 145 px tall on desktop, 87 px on the phone.
+    // About 87 px tall on the phone; on a computer the header shrinks
+    // to the 32 px wordmark at 0.8 scale, about 26 px.
     const art = await banner.boundingBox();
     expect(art).not.toBeNull();
-    expect(Math.abs((art?.height ?? 0) - (viewport.width < 640 ? 87 : 145))).toBeLessThanOrEqual(6);
+    expect(Math.abs((art?.height ?? 0) - (viewport.width < 640 ? 87 : 26))).toBeLessThanOrEqual(6);
     // No body banner anywhere; the sessions start under the header.
     await expect(page.locator("main .look-banner")).toHaveCount(0);
     // The banner goes home to the sessions list.
@@ -825,8 +829,9 @@ test("shelf grid, arrow steps and list counts at 1280x900", async ({ page }, tes
 
   await page.locator("#pane-tab-files").click();
   await expect(page.locator("#side-panel .shelf-cell")).toHaveCount(5);
-  // Four columns from 900 px up.
-  expect(await gridColumns(page)).toBe(4);
+  // The computer layout flattens the panel into single-column rows;
+  // the four-column mosaic lives only on the phone Files sheet.
+  expect(await gridColumns(page)).toBe(1);
   await expect(page.locator('#side-panel .shelf-cell[title="gradient.png"] img')).toBeVisible();
   await expect(page.locator('#side-panel .shelf-cell[title="layout.svg"] img')).toBeVisible();
   expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);

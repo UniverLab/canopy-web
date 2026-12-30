@@ -63,9 +63,12 @@ export interface DeletePendingView {
 }
 
 /**
- * The small × in a grid cell's corner. Immediate, no confirm: the shelf
- * is a transient tray of copies, and the host evicts under retention and
- * cap anyway.
+ * The grid cell's Delete control: a small × in the corner on the phone,
+ * a borderless icon button beside Download on the computer layout (see
+ * session-desktop.css). Immediate, no confirm: the shelf is a transient
+ * tray of copies, and the host evicts under retention and cap anyway.
+ * The shelf-del class names the desktop row button; shelf-delete keeps
+ * the phone corner and the unit tests.
  */
 export function createCellDelete(
   item: ShelfItem,
@@ -74,8 +77,9 @@ export function createCellDelete(
 ): HTMLButtonElement {
   const button = document.createElement("button");
   button.type = "button";
-  button.className = "shelf-delete";
+  button.className = "shelf-delete shelf-del";
   button.dataset.fileId = item.file_id;
+  button.title = `Delete ${deleteLabel(item)}`;
   button.setAttribute("aria-label", `Delete ${deleteLabel(item)}`);
   button.textContent = "×";
   button.disabled = pending;

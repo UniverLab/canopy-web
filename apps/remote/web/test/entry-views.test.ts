@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { OWNER_PAIR_RETURN_KEY, resumeOwnerPairReturn } from "../src/entry-path.js";
 import { renderHosts, renderPair, renderSignIn } from "../src/entry-views.js";
 import type { EntryViewHooks } from "../src/entry-views.js";
 import { armSessionExpiredNotice } from "../src/auth.js";
@@ -225,5 +226,35 @@ describe("session-expiry sign-in notice", () => {
     // One-time: the next paint reads clean.
     renderSignIn(root, entryHooks());
     expect(root.querySelector(".session-expired")).toBeNull();
+  });
+});
+
+describe("sign-in keeps the pairing code", () => {
+  let root: HTMLDivElement;
+
+  beforeEach(() => {
+    root = document.createElement("div");
+    document.body.appendChild(root);
+    sessionStorage.clear();
+  });
+
+  afterEach(() => {
+    root.remove();
+    document.body.innerHTML = "";
+    sessionStorage.clear();
+  });
+
+  it("stashes the live draft code for the trip back", () => {
+    renderSignIn(
+      root,
+      entryHooks({ draft: () => ({ code: "7K3QH-M9P2X", hostId: "", label: "" }) }),
+    );
+    expect(sessionStorage.getItem(OWNER_PAIR_RETURN_KEY)).not.toBeNull();
+    expect(resumeOwnerPairReturn(Date.now())).toBe("7K3QH-M9P2X");
+  });
+
+  it("stashes nothing for a blank draft", () => {
+    renderSignIn(root, entryHooks());
+    expect(sessionStorage.getItem(OWNER_PAIR_RETURN_KEY)).toBeNull();
   });
 });

@@ -185,12 +185,12 @@ export function mountUploads(opts: UploadViewOptions): UploadView {
     }
     const enabled = shelf.uploadEnabled();
     if (!enabled) {
-      controls.querySelector("#term-attach")?.remove();
+      root.querySelector("#term-attach")?.remove();
       input?.remove();
       input = null;
       return;
     }
-    if (!controls.querySelector("#term-attach")) {
+    if (!root.querySelector("#term-attach")) {
       const button = document.createElement("button");
       button.type = "button";
       button.id = "term-attach";
@@ -203,6 +203,18 @@ export function mountUploads(opts: UploadViewOptions): UploadView {
         builder.insertAdjacentElement("afterend", button);
       } else {
         controls.append(button);
+      }
+    }
+    // The computer layout hides the bottom row: a paperclip created after
+    // the topbar move still rides the bar, so it stays reachable.
+    const tools = root.querySelector<HTMLElement>(".desktop-tools");
+    const attach = root.querySelector<HTMLElement>("#term-attach");
+    if (tools && attach && attach.parentElement !== tools) {
+      const copy = tools.querySelector("#term-copy");
+      if (copy) {
+        copy.before(attach);
+      } else {
+        tools.append(attach);
       }
     }
     if (input === null) {

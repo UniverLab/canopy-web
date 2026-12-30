@@ -19,7 +19,12 @@ import { CatalogStore } from "./catalog.js";
 import { createChannelHandler } from "./channel.js";
 import { generateDeviceKey } from "./crypto.js";
 import type { DeviceKey } from "./crypto.js";
-import { redirectUnknownRoute, resumeGuestReturn } from "./entry-path.js";
+import {
+  redirectUnknownRoute,
+  rememberOwnerPairReturn,
+  resumeGuestReturn,
+  resumeOwnerPairReturn,
+} from "./entry-path.js";
 import { graphCache } from "./graph-cache.js";
 import { GraphStore } from "./graph-store.js";
 import { GraphsSync } from "./graphs-sync.js";
@@ -97,7 +102,13 @@ async function main(): Promise<void> {
     await mountGuest(root);
     return;
   }
-  const prefill = consumePairFragment();
+  let prefill = consumePairFragment();
+  // An unsigned `/pair#CODE` deep link signs in first: keep the code this
+  // tab-only slot so the return trip still fills the form. Blank fragments
+  // store nothing.
+  if (prefill !== null && prefill.trim() !== "") {
+    rememberOwnerPairReturn(prefill);
+  }
   const hintBefore = sessionHinted();
   const identity = await fetchIdentity();
   const login = identity?.login ?? null;
@@ -303,6 +314,7 @@ async function main(): Promise<void> {
       onUnwatchMetrics: () => {
         metrics.unwatch();
       },
+      onTunnelSend: (data) => manager?.send(data) ?? false,
     },
     { catalog, shelf, graphs, graphsSync, metrics, push, notifications },
   );
@@ -321,7 +333,7 @@ async function main(): Promise<void> {
     shell.setPairedHosts(await listHosts());
   };
 
-  const router = createFrameRouter({ store, controller, shell, catalog, shelf, graphs, metrics, push, notifications });
+  const router = createFrameRouter({ store, controller, shell, catalog, shelf, graphs, metrics, push, tunnel: shell.tunnelFrames ?? undefined, notifications });
 
   function startSession(host: HostRecord): void {
     // Detach while the old connection is still open so the host sees it.
@@ -615,6 +627,15 @@ async function main(): Promise<void> {
   keepalive.start();
   await refreshPaired();
   const stored = await listHosts();
+  // Back from sign-in with a kept code: it arrives as the form's prefill
+  // and is forgotten at once, so a refresh shows an empty form. A code
+  // carried in on the fragment is used directly below: forget the
+  // tab-only copy kept above, or the next refresh would prefill again.
+  if (prefill !== null) {
+    resumeOwnerPairReturn();
+  } else {
+    prefill = resumeOwnerPairReturn() ?? null;
+  }
   if (prefill !== null || stored.length === 0) {
     shell.showPair(prefill ?? undefined);
   } else if (stored.length === 1 && stored[0]) {

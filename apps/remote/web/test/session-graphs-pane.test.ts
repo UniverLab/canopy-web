@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// The session/graphs/files pane switch: the three tabs move between
+// The session/graphs/files pane switch: the tabs move between
 // panes in swipe order, Escape and the back button return straight to
 // the session pane with focus on its heading, and the swipe tutorial
 // teaches the gesture once on a touch screen.
@@ -93,7 +93,7 @@ describe("session graphs pane", () => {
     }
   });
 
-  it("shares one header row with the menu, back, title, close and three tabs", () => {
+  it("shares one header row with the menu, back, title, close and four tabs", () => {
     const pane = mountPane();
     try {
       const chrome = root.querySelector<HTMLElement>(".session-chrome");
@@ -104,10 +104,10 @@ describe("session graphs pane", () => {
       const tabs = [...(chrome?.querySelectorAll('[role="tab"]') ?? [])].map((tab) =>
         tab.getAttribute("id"),
       );
-      expect(tabs).toEqual(["pane-tab-files", "pane-tab-session", "pane-tab-graphs"]);
+      expect(tabs).toEqual(["pane-tab-files", "pane-tab-session", "pane-tab-graphs", "pane-tab-web"]);
       // Every tab names itself for screen readers, icons or not.
       for (const tab of chrome?.querySelectorAll('[role="tab"]') ?? []) {
-        expect(tab.getAttribute("aria-label")).toMatch(/Session|Graphs|Files/);
+        expect(tab.getAttribute("aria-label")).toMatch(/Session|Graphs|Files|Web/);
       }
       // No edge handle and no Files button: the tabs replaced them.
       expect(root.querySelector("#swipe-edge")).toBeNull();

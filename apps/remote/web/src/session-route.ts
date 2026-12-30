@@ -44,65 +44,15 @@ import { termCopyFloatHtml, wireCopyFloat } from "./term-copy.js";
 import type { AttachPending } from "./attach-pending.js";
 import { mountUploads } from "./upload-view.js";
 import type { UploadView } from "./upload-view.js";
+import { WebView } from "./web-view.js";
 
-export interface SessionRouteCallbacks {
-  /** Key-bar bytes with the latches applied; the route owns the latches. */
-  onKeyPress: (bytes: Uint8Array) => void;
-  /** Phone-keyboard bytes with the latches applied. */
-  onTerminalInput: (bytes: Uint8Array) => void;
-  /** Dictation: send a recording (transcribe parts) / drop an in-flight one. */
-  onTranscribe?: (req: string, mime: string, dataB64: string) => boolean;
-  onTranscribeCancel?: (req: string) => boolean;
-  /**
-   * The device asserts its PTY size for the open session (send
-   * resize{id,cols,rows}): the cols × rows that fit this device's panel.
-   * Fires on every terminal mount and (debounced) whenever the panel
-   * changes, and again after a foreign size on the next tap, key or
-   * button press.
-   */
-  onControlSize: (cols: number, rows: number) => void;
-  /** Leaving the session: release the asserted size back to the host. */
-  onReleaseSize: () => void;
-  /**
-   * The Close button's second tap: send kill{req,id} for the open
-   * session. False when nothing went out — the route says "Not
-   * connected" and re-arms the confirm.
-   */
-  onKill: (req: string) => boolean;
-  onLeaveSession: () => void;
-  /** The route mounted on a visible page: send attach for the open session. */
-  onAttach: (id: string) => void;
-  /** The route unmounted or the page hid: send detach for the open session. */
-  onDetach: (id: string) => void;
-}
+import type {
+  SessionRouteCallbacks,
+  SessionRouteDeps,
+  SessionRouteHooks,
+} from "./session-route-types.js";
 
-export interface SessionRouteHooks {
-  header: () => string;
-  banner: () => string;
-  wireBanner: () => void;
-  /** The shell's current route name ("sessions", "session", …). */
-  route: () => string;
-  /** Open the prompt builder sheet (shell-owned dialogs). */
-  openBuilder: () => void;
-  /** Open the quick prompts sheet (shell-owned); the Quick tool taps it. */
-  openQuickPrompts?: () => void;
-  /** Open the copy sheet over the terminal's buffer text. */
-  openCopy: (bufferText: (maxLines: number) => string) => void;
-}
-
-export interface SessionRouteDeps {
-  terminalFactory: TerminalFactory;
-  /** The session shelf; without it (or without the feature) no UI. */
-  shelf: ShelfHandle | null;
-  /** The session list: opening a session clears its owner notification. */
-  store?: SessionStore;
-  /** The host catalog: its quick_prompts flag gates the Quick tool. */
-  catalog?: CatalogStore | null;
-  /** Guests never see the mic; the owner shell leaves this unset. */
-  guest?: boolean;
-  /** The one attachment path: finished uploads and attach taps queue here. */
-  attachments?: AttachPending;
-}
+export type { SessionRouteCallbacks, SessionRouteDeps, SessionRouteHooks };
 
 export class SessionRoute {
   private root: HTMLElement;
@@ -138,6 +88,10 @@ export class SessionRoute {
   private keyBarDispose: (() => void) | null = null;
   private termControls: TermControls | null = null;
   private readonly dictate: SessionDictation;
+  // The tunnel screen: owner only, so a guest's route holds null and no
+  // Web UI is ever mounted for them. Lives across renders; the side
+  // panel (or the phone overlay) lends it a slot on open.
+  private readonly tunnelView: WebView | null;
   // The open session has exited: its text is held in the bar, not typed in.
   private exited = false;
   private paneTapDispose: (() => void) | null = null;
@@ -183,6 +137,11 @@ export class SessionRoute {
     });
     this.callbacks = callbacks;
     this.hooks = hooks;
+    // Owner only: a guest's route never builds the screen, so mounting
+    // stays impossible even where a caller forgets the guest check.
+    this.tunnelView = this.guest
+      ? null
+      : new WebView({ send: (data) => this.callbacks.onTunnelSend?.(data) ?? false });
     this.dictate = new SessionDictation({
       send: (req, mime, dataB64) => this.callbacks.onTranscribe?.(req, mime, dataB64) ?? false,
       cancel: (req) => this.callbacks.onTranscribeCancel?.(req) ?? false,
@@ -205,12 +164,21 @@ export class SessionRoute {
   /** True for a guest's route: a guest may watch, never type an attachment. */
   get isGuest(): boolean { return this.guest; }
 
+  /**
+   * The tunnel screen, or null for a guest's route. The session chrome
+   * mounts it into the side panel's Web entry on phone and computer alike.
+   */
+  get webView(): WebView | null { return this.tunnelView; }
+
   /** Enter the route for one session; the shell paints after. */
   open(id: string, name: string): void {
     // Switching sessions detaches the old one first. The first attach
     // waits for render(): the snapshot must not arrive before the
     // terminal exists. Hidden pages wait for the show instead.
     this.detachNow();
+    // A screen of the old session never follows into the new one: its
+    // tunnel closes with it.
+    this.tunnelView?.close();
     this.exited = false;
     this.sessionId = id;
     this.sessionName = name;
@@ -222,6 +190,8 @@ export class SessionRoute {
     this.teardown();
     // Teardown first: its release goes out while still attached.
     this.detachNow();
+    // Leaving the session closes the tunnel with the screen.
+    this.tunnelView?.close();
     this.dictate.onLeave();
     globalThis.document.removeEventListener("visibilitychange", this.onVisibility);
     this.sessionId = null;
@@ -358,8 +328,11 @@ export class SessionRoute {
     // A tap on a control is not typing: the phone keyboard stays closed,
     // and a fine pointer takes the focus back unless a sheet opened. One
     // delegated listener covers the whole session view and goes with
-    // teardown.
-    this.dropFocusDispose = wireControlFocus(this.root, () => this.terminalView);
+    // teardown — the view's main, not the pane host, since the computer
+    // layout re-parents the controls into the session chrome above it.
+    const focusMain = this.root.closest("main.session-view");
+    const focusRoot = focusMain instanceof HTMLElement ? focusMain : this.root;
+    this.dropFocusDispose = wireControlFocus(focusRoot, () => this.terminalView);
     const controls = wireTermControls({
       root: this.root,
       sessionId: () => this.sessionId,
@@ -482,6 +455,7 @@ export class SessionRoute {
     this.unsubscribeCatalog = null;
     this.teardown();
     this.detachNow();
+    this.tunnelView?.close();
     this.dictate.onLeave();
     globalThis.document.removeEventListener("visibilitychange", this.onVisibility);
   }

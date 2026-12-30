@@ -60,8 +60,9 @@ for (const viewport of VIEWPORTS) {
     expect(headerRow!.hostLeft).toBeGreaterThanOrEqual(headerRow!.brandRight);
     expect(headerRow!.overlap).toBeGreaterThan(0);
     // The control group rides at the row's right edge (margin-left:auto on
-    // the first control): the last control ends near the inner row's edge.
-    expect(headerRow!.innerRight - headerRow!.lastRight).toBeLessThanOrEqual(24);
+    // the first control): the last control ends at the desktop's 2rem
+    // gutter, so near the inner row's edge within that padding.
+    expect(headerRow!.innerRight - headerRow!.lastRight).toBeLessThanOrEqual(40);
 
     // The tab row offers Overview and Files: no Sessions or Graphs tabs.
     await expect(page.locator('[data-tab="sessions"]')).toHaveText("Overview");
@@ -129,6 +130,74 @@ for (const viewport of VIEWPORTS) {
       (specs?.x ?? 0) + 2,
     );
     await expect(page.locator("#spec-list .spec-row")).toHaveCount(4);
+    await expectNoSidewaysScroll(page, viewport.width);
+  });
+
+  test(`the home reads as a flat desktop tool at ${viewport.label}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: viewport.width, height: viewport.height });
+    await page.goto("/fake.html");
+    await expect(page.locator('[data-session="smoke"]')).toBeVisible();
+    await expect(page.locator(".graph-row")).toHaveCount(5);
+
+    // Sessions and graphs are flat rows: no card fill, border or shadow.
+    for (const selector of [".session-row[data-session]", ".graph-row[data-graph]"]) {
+      await expect(page.locator(selector).first()).toHaveCSS(
+        "background-color",
+        "rgba(0, 0, 0, 0)",
+      );
+      await expect(page.locator(selector).first()).toHaveCSS("border-top-width", "0px");
+      await expect(page.locator(selector).first()).toHaveCSS("box-shadow", "none");
+    }
+
+    // New session is a row in the list, not a button in the head.
+    await expect(page.locator(".sessions-head #session-new")).toHaveCount(0);
+    await expect(page.locator("#session-list li #session-new.rail-row")).toHaveCount(1);
+    await expect(page.locator("#session-new")).toContainText("New session");
+
+    // Overview and Files are text tabs without boxes.
+    const tab = page.locator('.tab-switch [data-tab="sessions"]');
+    await expect(tab).toHaveCSS("border-top-width", "0px");
+    await expect(tab).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+
+    // The top bar controls are borderless with their names on hover.
+    await expect(page.locator(".topbar .host")).toHaveCSS("border-top-width", "0px");
+    await expect(page.locator(".topbar .host")).toHaveAttribute("title", "Host status");
+    await expect(page.locator(".topbar .gear")).toHaveCSS("border-top-width", "0px");
+    await expect(page.locator(".topbar .gear")).toHaveAttribute("title", "Settings");
+    await expect(page.locator(".topbar #conn-disconnect")).toHaveCSS("border-top-width", "0px");
+    await expect(page.locator(".topbar #conn-disconnect")).toHaveAttribute("title", "Disconnect");
+    if ((await page.locator("#notif-bell").count()) > 0) {
+      await expect(page.locator("#notif-bell")).toHaveAttribute("title", "Notifications");
+    }
+    if ((await page.locator(".topbar .login").count()) > 0) {
+      await expect(page.locator(".topbar .login")).toHaveAttribute("title", "Account");
+    }
+
+    // The header stays under 100 px with the wordmark on one line.
+    const headerBox = await page.locator(".topbar").boundingBox();
+    expect(headerBox).not.toBeNull();
+    expect(headerBox!.height).toBeLessThan(100);
+    await expect(page.locator("#brand-home")).toHaveCSS("white-space", "nowrap");
+
+    // Headings and rows wear the interface sans, never the phone serif.
+    const faces = await page.evaluate(() => {
+      const pick = (selector: string): string => {
+        const el = document.querySelector(selector);
+        return el ? getComputedStyle(el).fontFamily : "";
+      };
+      return {
+        heading: pick("#home-pane-overview #session-list .sessions-head h2"),
+        group: pick("#home-pane-overview #session-list .session-group"),
+        row: pick(".session-row[data-session] .session-name"),
+        graph: pick(".graph-row[data-graph] .graph-name"),
+      };
+    });
+    for (const face of [faces.heading, faces.group, faces.row, faces.graph]) {
+      expect(face).toContain("system-ui");
+      expect(face).not.toContain("Garamond");
+    }
     await expectNoSidewaysScroll(page, viewport.width);
   });
 

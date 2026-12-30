@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
-// The computer layout's right panel: Files or Graphs beside the terminal
-// in a 1280 px or wider window, covering it below that. Opening one
-// replaces the other; its button closes it. Owner only — a guest never
-// sees the shelf or the graphs list beside the terminal.
+// The computer layout's right panel: Files, Graphs or Web beside the
+// terminal in a 1280 px or wider window, covering it below that. Opening
+// one replaces the other; its button closes it. Owner only — a guest
+// never sees the shelf, the graphs list or the tunnel beside the terminal.
 
 import { icon } from "./icons-dom.js";
 
-export type SidePanelKind = "files" | "graphs";
+export type SidePanelKind = "files" | "graphs" | "web";
 
 export interface SidePanelCallbacks {
   /** The panel opened for kind: paint kind's content into slot. */
@@ -59,11 +59,17 @@ export class SidePanel {
     if (opener !== undefined) {
       this.opener = opener ?? null;
     }
+    // A new kind paints into an empty slot: Graphs must never show under
+    // Files, nor Files under Graphs. Clearing here is the single choke
+    // point every kind passes through, before its own onOpen paints.
+    if (this.openKind !== kind) {
+      this.slot.replaceChildren();
+    }
     this.openKind = kind;
     this.aside.hidden = false;
     const title = this.aside.querySelector("#side-panel-title");
     if (title) {
-      title.textContent = kind === "files" ? "Files" : "Graphs";
+      title.textContent = kind === "files" ? "Files" : kind === "graphs" ? "Graphs" : "Web";
     }
     this.callbacks.onOpen(kind, this.slot);
     this.aside.querySelector<HTMLElement>("#side-panel-close")?.focus();

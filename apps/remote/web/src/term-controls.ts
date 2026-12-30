@@ -88,10 +88,70 @@ export function termControlsHtml(quick = false, dictate = false): string {
         >${icon("keyboard")}<span>Keys</span></button>
         <button type="button" id="term-quickinput" aria-label="Quick prompts" title="Quick prompts"${quick ? "" : " hidden"}>${icon("pencilRuler")}<span>Quick</span></button>
         <button type="button" id="term-builder" aria-label="Builder" title="Builder">${icon("blocks")}<span>Builder</span></button>
-        <button type="button" id="term-copy" aria-label="Copy text" title="Copy text from the terminal">${icon("copy")}</button>
+        <button type="button" id="term-copy" aria-label="Copy text" title="Copy text from the terminal (Ctrl+Shift+C)" aria-keyshortcuts="Control+Shift+C">${icon("copy")}</button>
         <button type="button" id="term-dictate" aria-label="Dictate" title="Dictate" aria-pressed="false"${dictate ? "" : " hidden"}>${icon("mic")}</button>
-        <button type="button" id="term-paste" aria-label="Paste text" title="Paste text">${icon("clipboardPaste")}</button>${fullscreen}
+        <button type="button" id="term-paste" aria-label="Paste text" title="Paste text (Ctrl+V)" aria-keyshortcuts="Control+V Meta+V">${icon("clipboardPaste")}</button>${fullscreen}
       </div>`;
+}
+
+/**
+ * The computer layout's topbar order for the terminal controls: smaller
+ * and larger text, the Keys switch, Quick, Builder, Attach, copy,
+ * dictate, paste and fullscreen. Every id stays owned by termControlsHtml
+ * (Attach is created beside it by the upload view); the desktop chrome
+ * only re-parents the buttons, so the wired handlers follow them.
+ */
+export const DESKTOP_TOOL_IDS = [
+  "term-zoom-out",
+  "term-zoom-in",
+  "term-keys",
+  "term-quickinput",
+  "term-builder",
+  "term-attach",
+  "term-copy",
+  "term-dictate",
+  "term-paste",
+  "term-fullscreen",
+] as const;
+
+/**
+ * Move the terminal controls into the desktop topbar (host): the bottom
+ * row hides in the computer layout while every action stays wired — the
+ * listeners sit on the buttons themselves, so re-parenting keeps them.
+ * A no-op for buttons already there or not rendered yet. Returns true
+ * while at least one button is in the host.
+ */
+export function moveControlsToBar(root: ParentNode, host: HTMLElement): boolean {
+  let moved = false;
+  for (const id of DESKTOP_TOOL_IDS) {
+    const button =
+      root.querySelector<HTMLElement>(`#${id}`) ?? host.querySelector<HTMLElement>(`#${id}`);
+    if (button === null || button.parentElement === host) {
+      moved = moved || (button !== null && button.parentElement === host);
+      continue;
+    }
+    host.append(button);
+    moved = true;
+  }
+  return moved;
+}
+
+/**
+ * Move the terminal controls back into the bottom row: the computer
+ * layout no longer applies (a narrower or touch window), so the phone
+ * row owns them again in their original order.
+ */
+export function restoreControlsToBar(root: ParentNode): void {
+  const row = root.querySelector<HTMLElement>(".term-controls");
+  if (!row) {
+    return;
+  }
+  for (const id of DESKTOP_TOOL_IDS) {
+    const button = root.querySelector<HTMLElement>(`#${id}`);
+    if (button !== null && button.parentElement !== row) {
+      row.append(button);
+    }
+  }
 }
 
 /**
@@ -379,8 +439,12 @@ export function wireTermControls(deps: TermControlsDeps): TermControls {
   // narrowest width (the text cannot get bigger), − at the widest (it
   // cannot get smaller).
   function paintZoomLimits(cols: number, max: number): void {
-    const zoomIn = root.querySelector<HTMLButtonElement>("#term-zoom-in");
-    const zoomOut = root.querySelector<HTMLButtonElement>("#term-zoom-out");
+    // The computer layout re-parents the buttons into the topbar, outside
+    // the route root: look them up document-wide so the clamps keep
+    // painting there.
+    const scope = root.ownerDocument ?? root;
+    const zoomIn = scope.querySelector<HTMLButtonElement>("#term-zoom-in");
+    const zoomOut = scope.querySelector<HTMLButtonElement>("#term-zoom-out");
     if (zoomIn !== null) {
       zoomIn.disabled = cols <= OWNED_MIN_COLS;
     }

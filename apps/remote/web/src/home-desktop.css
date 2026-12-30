@@ -138,3 +138,109 @@
     align-items: start;
   }
 }
+
+/* The home as a desktop tool: one sans interface face, flat rows, text
+ * tabs, borderless header controls and a header under 100 px. Variable
+ * overrides only, scoped to the computer query, so the phone layout keeps
+ * its serif headings, cards and boxed controls. #fondo and --home-bg
+ * stay exactly as they are: the machines' background does not change. */
+@media (min-width: 1024px) and (pointer: fine) {
+  /* One sans interface face, like the session view's desktop tool. */
+  main.sessions {
+    --font-body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    font-family: var(--font-body);
+  }
+
+  main.sessions h2,
+  main.sessions h3,
+  main.sessions .session-name,
+  main.sessions .graph-name {
+    font-family: var(--font-body);
+    font-weight: 400;
+  }
+
+  /* Graph rows read like session rows: the same 0.85rem regular names
+   * with the status as an icon plus a coloured word, never a box. */
+  main.sessions .graph-name {
+    font-size: 0.85rem;
+  }
+
+  main.sessions .status-chip {
+    background: none;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    padding: 0;
+  }
+
+  /* The Overview columns wear the small muted label, not the title
+   * scale: Sessions and Graphs match their Agents and Terminals groups. */
+  #home-pane-overview .sessions-head h2,
+  #home-pane-overview .session-group {
+    font-size: 0.85rem;
+    font-weight: 400;
+    color: var(--muted);
+  }
+
+  /* The wordmark stays on one line, smaller, so the header stays short.
+   * The art itself shrinks (the button's max-height alone would only
+   * clip layout while the 145 px SVG kept painting over the tabs).
+   * Signed-out views keep the full banner: the sign-in screen wears it
+   * at its 145 px scale. */
+  body:not([data-view="signin"]) .topbar .topbar-inner .brand-home {
+    white-space: nowrap;
+    scale: 0.8;
+    max-height: 40px;
+    transform-origin: left center;
+  }
+
+  body:not([data-view="signin"]) .topbar .topbar-inner .brand-home svg {
+    width: auto;
+    height: 32px;
+  }
+
+  .topbar .topbar-inner {
+    padding: 0.4rem 2rem;
+    min-height: 0;
+  }
+
+  /* Overview and Files are text tabs, never boxes. */
+  main.sessions .tab-switch button {
+    background: none;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    min-height: 2rem;
+    flex: none;
+    padding: 0.25rem 0.5rem;
+    font-family: var(--font-body);
+    font-size: 0.85rem;
+    letter-spacing: normal;
+    text-transform: none;
+    color: var(--muted);
+  }
+
+  main.sessions .tab-switch button[aria-selected="true"] {
+    color: var(--home-ink);
+    box-shadow: inset 0 -2px 0 var(--muted);
+  }
+
+  /* Borderless header controls on the home route: chips and icon
+   * buttons read as text and icons, colour marks only hover. */
+  body[data-view="sessions"] .topbar .chip,
+  body[data-view="sessions"] .topbar #conn-disconnect,
+  body[data-view="sessions"] .topbar .gear,
+  body[data-view="sessions"] .topbar .notif-bell {
+    background: none !important;
+    border: 0;
+    box-shadow: none;
+  }
+
+  body[data-view="sessions"] .topbar #conn-disconnect:hover,
+  body[data-view="sessions"] .topbar .gear:hover,
+  body[data-view="sessions"] .topbar .notif-bell:hover,
+  body[data-view="sessions"] .topbar .login:hover,
+  body[data-view="sessions"] .topbar .host:hover {
+    color: var(--home-ink);
+  }
+}

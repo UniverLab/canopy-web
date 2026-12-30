@@ -7,6 +7,7 @@
 // shelf-controller.ts and the delete controls in shelf-delete.ts.
 
 import type { ShelfItem } from "./protocol.js";
+import { icon } from "./icons-dom.js";
 import { Sheet } from "./sheet.js";
 import { extensionLabel, previewKind } from "./preview.js";
 import { ShelfDeleteUi, createCellDelete, metaLine } from "./shelf-delete.js";
@@ -158,10 +159,16 @@ function buildShelfCell(owner: ShelfGridOwner, item: ShelfItem, hooks: ShelfCell
   cell.addEventListener("click", () => hooks.onTap(item));
   holder.append(cell);
 
+  // Download beside Delete: an icon button with its name on hover and
+  // for readers, so a tap on its centre can never land on Delete. The
+  // label stays for the phone's boxed control; the computer layout shows
+  // the icon only (see session-desktop.css).
   const download = document.createElement("a");
   download.className = "shelf-download";
   download.dataset.fileId = item.file_id;
-  download.textContent = "Download";
+  download.title = `Download ${item.name}`;
+  download.setAttribute("aria-label", `Download ${item.name}`);
+  download.innerHTML = `${icon("arrowDown")}<span class="shelf-download-label">Download</span>`;
   download.download = item.name;
   if (url !== null) {
     download.href = url;

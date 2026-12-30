@@ -119,6 +119,16 @@ export interface NotificationFrames {
   handleState: (state: NotificationsState) => void;
 }
 
+/**
+ * The tunnel screen's slice of the frame flow; absent on the guest view
+ * (which never mounts the screen) and in most tests. Consumes the
+ * tunnel_list, the fetch answers and the req errors of its own
+ * round-trips; anything else falls through to the generic error below.
+ */
+export interface TunnelFrames {
+  handleFrame: (frame: unknown) => boolean;
+}
+
 /** The push controller's slice of the frame flow; absent without a host. */
 export interface PushFrames {
   /** A push_key reply; true when it answered a pending key request. */
@@ -144,6 +154,8 @@ export interface FrameRouterDeps {
   metrics?: MetricsStore;
   /** The push control; absent in tests that do not exercise it. */
   push?: PushFrames;
+  /** The tunnel screen; absent on the guest view and in most tests. */
+  tunnel?: TunnelFrames;
   /** The notification centre; absent on the guest view and in most tests. */
   notifications?: NotificationFrames;
   /** A denied guest attach; absent outside the guest view. */
@@ -151,7 +163,7 @@ export interface FrameRouterDeps {
 }
 
 export function createFrameRouter(deps: FrameRouterDeps): FrameRouter {
-  const { store, controller, shell, catalog, shelf, graphs, metrics, push, notifications, onForbidden } = deps;
+  const { store, controller, shell, catalog, shelf, graphs, metrics, push, tunnel, notifications, onForbidden } = deps;
 
   function handleSnapshot(snapshot: JoinedSnapshot): void {
     shell.ensureTerminal(snapshot.id, snapshot.cols, snapshot.rows);
@@ -229,6 +241,12 @@ export function createFrameRouter(deps: FrameRouterDeps): FrameRouter {
     const graphState = parseGraphState(frame);
     if (graphState) {
       graphs?.handleGraphState(graphState);
+      return;
+    }
+    // The phone tunnel: the list, the fetch answers, the close notice and
+    // the plain error of a refused round-trip. The screen only consumes
+    // its own req errors; anything else keeps falling through.
+    if (tunnel?.handleFrame(frame)) {
       return;
     }
     // Host metrics pushes while watched; a host that sends none changes

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// The Files tab on the home and in the session: three tabs in order,
+// The Files tab on the home and in the session: four tabs in order,
 // the unseen badge clearing when Files shows, uploads from the page,
 // and no Files surface for guests or without the shelf.
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -250,7 +250,7 @@ describe("session files pane", () => {
       const tabs = [...root.querySelectorAll('.pane-tabs [role="tab"]')].map(
         (tab) => tab.textContent?.replace(/[0-9]/g, "") ?? "",
       );
-      expect(tabs).toEqual(["Files", "Session", "Graphs"]);
+      expect(tabs).toEqual(["Files", "Session", "Graphs", "Web"]);
 
       // Session is the middle pane: a left swipe reaches Graphs.
       swipe(root, 300, 100);

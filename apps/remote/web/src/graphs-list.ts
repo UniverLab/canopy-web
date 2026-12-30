@@ -136,7 +136,7 @@ function row(summary: GraphSummary): string {
   const spec = summary.current_spec === "" ? "" : `<span class="graph-spec">${esc(summary.current_spec)}</span>`;
   const workdir = summary.workdir === "" ? "" : `<span class="graph-workdir">${esc(summary.workdir)}</span>`;
   return (
-    `<li><button type="button" class="graph-row" data-graph="${esc(summary.id)}">` +
+    `<li><button type="button" class="graph-row rail-row" data-graph="${esc(summary.id)}">` +
     `<span class="graph-main">` +
     `<span class="graph-name">${esc(summary.name || summary.id)}</span>` +
     spec +

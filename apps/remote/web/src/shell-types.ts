@@ -96,6 +96,8 @@ export interface ShellCallbacks {
   onWatchMetrics?: () => void;
   /** Stop watching: hiding the page, entering the terminal, leaving. */
   onUnwatchMetrics?: () => void;
+  /** Send one phone-tunnel frame; false when nothing went out. */
+  onTunnelSend?: (data: string) => boolean;
 }
 
 export interface Shell {
@@ -160,6 +162,11 @@ export interface Shell {
   sheetQuickPrompts: (req: string, items: QuickPrompt[]) => void;
   sheetOk: (req: string) => void;
   sheetError: (message: string, req: string | null, code: string) => void;
+  /**
+   * The tunnel screen's frame sink (owner only; null on the guest view).
+   * The frame router feeds it tunnel_list and the fetch answers.
+   */
+  tunnelFrames: { handleFrame: (frame: unknown) => boolean } | null;
   dispose: () => void;
 }
 

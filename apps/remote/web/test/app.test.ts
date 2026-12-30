@@ -125,6 +125,13 @@ describe("createShell", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-10-27T00:00:00.000Z"));
+    // Phone refit path with a wide panel: happy-dom defaults to a wide
+    // window that matches the computer query, but these shell size tests
+    // cover the phone refit (the computer layout is covered by
+    // terminal-desktop-fit.test.ts). A fine pointer without the desktop
+    // width keeps the phone refit while the wide-panel width rules still
+    // read the fitted cols, never the phone default.
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(pointer: fine)" }));
     localStorage.clear();
     root = document.createElement("div");
     document.body.appendChild(root);
@@ -233,6 +240,7 @@ describe("createShell", () => {
     root.remove();
     document.body.innerHTML = "";
     localStorage.clear();
+    vi.unstubAllGlobals();
     vi.useRealTimers();
   });
 

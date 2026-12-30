@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   classifyTouchGesture,
   computeFitScale,
@@ -31,7 +31,6 @@ class FakeHandle implements TerminalHandle {
   cols: number;
   rows: number;
   alternate = false;
-  baseScale?: number;
   resizes: { cols: number; rows: number }[] = [];
   private inputListeners: ((text: string) => void)[] = [];
   private binaryListeners: ((data: string) => void)[] = [];
@@ -132,6 +131,10 @@ class FakeHandle implements TerminalHandle {
 }
 
 function setup() {
+  // Phone layout: happy-dom's viewport matches the computer query, so pin
+  // the phone path — the computer layout is covered by
+  // terminal-desktop-fit.test.ts.
+  vi.stubGlobal("matchMedia", () => ({ matches: false }));
   const parent = document.createElement("div");
   document.body.appendChild(parent);
   const handles: FakeHandle[] = [];
@@ -367,6 +370,7 @@ function touchMove(target: Element, type: string, clientY: number): void {
 describe("TerminalView", () => {
   afterEach(() => {
     document.body.innerHTML = "";
+    vi.unstubAllGlobals();
   });
 
   it("mounts with the snapshot size and forwards input", () => {
@@ -746,11 +750,9 @@ describe("TerminalView", () => {
     view.mount(parent, 80, 24);
     const handle = handles[0]!;
     layOut(parent, handle, 400, 320);
-    // 400 / 8 and 320 / 16, whatever size the host had.
+    // 400 / 8 and 320 / 16, whatever size the host had. The terminal
+    // draws unscaled, so the measured cell is the cell — no base scale.
     expect(view.ownedSize()).toEqual({ cols: 50, rows: 20 });
-    // The DPR-1 double-size face shows at its base scale, not its own size.
-    handle.baseScale = 0.5;
-    expect(view.ownedSize()).toEqual({ cols: 100, rows: 40 });
     view.dispose();
   });
 

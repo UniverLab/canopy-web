@@ -102,6 +102,7 @@ test("the session reads Files, Session, Graphs and swipes one pane at a time", a
     "pane-tab-files",
     "pane-tab-session",
     "pane-tab-graphs",
+    "pane-tab-web",
   ]);
 
   // The session opens on its Session pane; a right swipe reveals Files.

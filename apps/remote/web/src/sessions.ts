@@ -4,7 +4,7 @@
 // the Sessions route uses. An exited session keeps its row with a dead
 // dot until the host removes it.
 
-import { formatLastOutput, statusDot, workdirBasename } from "./protocol.js";
+import { formatLastOutput, shortAge, statusDot, workdirBasename } from "./protocol.js";
 import type { SessionItem } from "./protocol.js";
 import { icon } from "./icons-dom.js";
 import { sessionTitle } from "./titles.js";
@@ -169,6 +169,10 @@ export function renderSessions(
   guest = false,
   ownerTitle = false,
 ): void {
+  // On the computer Overview the rows wear the session rail's flat shape:
+  // the status dot first, then the kind icon, then name and age. The
+  // phone and guest lists keep the card rows above.
+  const flat = ownerTitle && !guest;
   const row = (item: SessionItem): string => {
     const cliModel = [item.cli, item.model].filter((part) => part !== "").join(" · ");
     const base = workdirBasename(item.workdir);
@@ -179,6 +183,18 @@ export function renderSessions(
     // that is not a terminal reads as an agent, like the TUI's hub.
     const mark =
       statusDot(item.status) === "dead" ? "square" : item.kind === "terminal" ? "squareTerminal" : "bot";
+    if (flat) {
+      return (
+        `<li><button type="button" class="session-row rail-row" data-session="${esc(item.id)}">` +
+        `<span class="dot dot-${esc(statusDot(item.status))}" title="${esc(item.status)}" aria-hidden="true"></span>` +
+        `<span class="rail-kind session-kind" data-kind="${mark}" aria-hidden="true">${icon(mark)}</span>` +
+        `<span class="session-name">${esc(item.name || item.id)}` +
+        (sub === "" ? "" : ` <span class="session-sub">${esc(sub)}</span>`) +
+        `</span>` +
+        `<span class="session-age">${esc(shortAge(nowMs, item.lastOutputAt))}</span>` +
+        `</button></li>`
+      );
+    }
     return (
       `<li><button type="button" class="session-row" data-session="${esc(item.id)}">` +
       `<span class="session-kind" data-kind="${mark}" aria-hidden="true">${icon(mark)}</span>` +
@@ -206,12 +222,21 @@ export function renderSessions(
       ? "No sessions shared with you."
       : "No sessions on this host."
     : "Connecting to the host…";
-  const newButton = guest
-    ? ""
-    : `<button type="button" id="session-new">${icon("plus")}<span>New session</span></button>`;
+  // On the computer Overview New session is a row like the rail's own:
+  // the first flat line of the list, never a button above it.
+  const newRow = flat
+      ? `<ul class="session-list"><li><button type="button" id="session-new" class="session-row rail-row">` +
+        `<span class="rail-icon" aria-hidden="true">${icon("plus")}</span>` +
+        `<span class="session-name">New session</span></button></li></ul>`
+      : "";
+  const newButton =
+    guest || flat
+      ? ""
+      : `<button type="button" id="session-new">${icon("plus")}<span>New session</span></button>`;
   root.innerHTML =
     `<div class="sessions-head">${heading}${newButton}</div>` +
     takeSessionGoneNote() +
+    newRow +
     (items.length === 0
       ? `<p class="empty">${empty}</p>`
       : `${group("Agents", agents)}${group("Terminals", terminals)}`);
