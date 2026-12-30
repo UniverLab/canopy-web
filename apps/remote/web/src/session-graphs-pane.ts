@@ -138,6 +138,30 @@ export class SessionGraphsPane {
   }
 
   /**
+   * The Web tab shows only while the tunnel has something to show: a
+   * forwarded port or an open page. Hiding it takes no space in the tab
+   * row and never moves focus or the active tab. When it hides while
+   * its panel is still open, the panel closes through onWebClose.
+   */
+  syncWebTab(visible: boolean): void {
+    const tab = this.chrome?.querySelector<HTMLElement>("#pane-tab-web");
+    if (tab) {
+      tab.hidden = !visible;
+    }
+    if (!visible && this.isWebPanelOpen()) {
+      this.callbacks.onWebClose?.();
+    }
+  }
+
+  /** True while the Web panel shows: the phone overlay or the tab state. */
+  private isWebPanelOpen(): boolean {
+    if (document.querySelector("#web-overlay") !== null) {
+      return true;
+    }
+    return this.chrome?.querySelector("#pane-tab-web")?.getAttribute("aria-selected") === "true";
+  }
+
+  /**
    * Paint the pane layout into `root`: the session-view main holding
    * the shared header row (menu, back, title, close and the three
    * tabs), the session, graphs and files sections. On a touch screen's
@@ -155,10 +179,12 @@ export class SessionGraphsPane {
       (pane === "files" ? `<span class="files-badge" id="pane-files-badge" hidden></span>` : "") +
       `</button>`;
     // The tunnel entry: a tab, not a swipe pane — the phone and the
-    // computer open the same side panel. Owner only: the guest view
-    // never mounts this chrome, so the tab is never offered to guests.
+    // computer open the same side panel. Hidden until the tunnel has
+    // something to show; the chrome hides it again after every mount.
+    // Owner only: the guest view never mounts this chrome, so the tab
+    // is never offered to guests.
     const webTab =
-      `<button type="button" role="tab" id="pane-tab-web" aria-selected="false" aria-label="Web">` +
+      `<button type="button" role="tab" id="pane-tab-web" aria-selected="false" aria-label="Web" hidden>` +
       `<span class="tab-icon" aria-hidden="true">${icon("maximize")}</span>` +
       `<span class="tab-label">Web</span>` +
       `</button>`;

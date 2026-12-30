@@ -127,6 +127,7 @@ export class WebView {
   private supported = true;
   private frame: HTMLIFrameElement | null = null;
   private ownedUrls: string[] = [];
+  private readonly changeListeners = new Set<() => void>();
   // Every mount bumps the generation: late fetches from a closed screen
   // never paint into whatever the slot holds now.
   private generation = 0;
@@ -144,6 +145,24 @@ export class WebView {
   /** True while a page (not the ports list) shows. */
   get isPageOpen(): boolean {
     return this.openPort !== null;
+  }
+
+  /**
+   * Follow the tunnel: the listener runs after every change to the
+   * ports or the open page, even with no slot mounted (render is a
+   * no-op then, the notice is not). Returns its own unsubscribe.
+   */
+  onChange(listener: () => void): () => void {
+    this.changeListeners.add(listener);
+    return () => {
+      this.changeListeners.delete(listener);
+    };
+  }
+
+  private notify(): void {
+    for (const listener of [...this.changeListeners]) {
+      listener();
+    }
   }
 
   /** The greeting carries what the host speaks: without "tunnel" the tab
@@ -566,6 +585,9 @@ export class WebView {
   }
 
   private render(): void {
+    // The notice goes out even with no slot: the tab follows the tunnel
+    // without the screen mounted, so it appears without opening Web.
+    this.notify();
     const slot = this.slot;
     if (!slot) {
       return;

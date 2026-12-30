@@ -614,6 +614,15 @@ export const DESKTOP_HOME_BUDGET = 512;
  * bundle.
  */
 export const SHELF_HTML_THUMB_BUDGET = 512;
+/**
+ * Allowance for the web-tab visibility spec (the tab stays hidden until
+ * the tunnel lists a port or opens a page, follows later ports without a
+ * remount, and closes its panel when the last port leaves): measured +226 B
+ * gzip over the allowed total (main 245 362 vs 245 136), JS only. Added in
+ * the feature commit like SHELF_HTML_THUMB_BUDGET: the tab wiring rides
+ * the main bundle.
+ */
+export const WEB_TAB_BUDGET = 512;
 /** The one string only the PDF reader chunk ships. */
 export const PDF_MARKER = "canopy-pdf-reader";
 /** The one class only the PDF reader's stylesheet carries. */

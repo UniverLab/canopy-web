@@ -104,6 +104,8 @@ test("the session reads Files, Session, Graphs and swipes one pane at a time", a
     "pane-tab-graphs",
     "pane-tab-web",
   ]);
+  // The Web tab is in the row but hidden: the smoke session forwards nothing.
+  await expect(page.locator("#pane-tab-web")).toBeHidden();
 
   // The session opens on its Session pane; a right swipe reveals Files.
   await swipeRight(page, "#session-pane-h");

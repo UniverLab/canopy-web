@@ -105,6 +105,8 @@ describe("session graphs pane", () => {
         tab.getAttribute("id"),
       );
       expect(tabs).toEqual(["pane-tab-files", "pane-tab-session", "pane-tab-graphs", "pane-tab-web"]);
+      // The Web tab mounts hidden: it shows only with a port or open page.
+      expect(root.querySelector("#pane-tab-web")?.hasAttribute("hidden")).toBe(true);
       // Every tab names itself for screen readers, icons or not.
       for (const tab of chrome?.querySelectorAll('[role="tab"]') ?? []) {
         expect(tab.getAttribute("aria-label")).toMatch(/Session|Graphs|Files|Web/);
