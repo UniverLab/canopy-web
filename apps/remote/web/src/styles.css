@@ -1911,17 +1911,6 @@ label > textarea {
   color: var(--err-label);
 }
 
-.preset-preview {
-  color: var(--muted);
-  font-size: 0.85rem;
-  white-space: pre-wrap;
-  margin: 0.25rem 0 0.75rem;
-}
-
-.preset-preview:empty {
-  display: none;
-}
-
 .builder-form h3 {
   margin: 1rem 0 0.5rem;
   font-family: var(--font-mono);
@@ -1932,44 +1921,11 @@ label > textarea {
   color: var(--surface-ink-dim);
 }
 
-.builder-section-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-/* Each section is a raised card; the fields inside span its content
- * width (label > input/select/textarea above). */
-.builder-section {
-  background: var(--surface-bg-raise);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-  padding: 0.6rem 0.85rem;
-  margin-bottom: var(--gap);
-}
-
-.section-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--gap);
-}
-
-.section-actions button {
-  min-height: 2.25rem;
-  padding: 0.25rem 0.6rem;
-}
-
 .builder-skills {
   border: 1px solid var(--line);
   border-radius: var(--radius);
   padding: 0.5rem 0.75rem;
   margin: 0.75rem 0;
-}
-
-.skill-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem 1rem;
 }
 
 .skill {
@@ -2805,13 +2761,6 @@ label > textarea {
   to {
     transform: rotate(360deg);
   }
-}
-
-.graph-progress {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 0.2rem;
 }
 
 .graph-count {

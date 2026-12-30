@@ -256,35 +256,16 @@ main.sessions .swipe-pane:not([hidden]):has(.shelf-hive:not(:empty)) > #home-fil
   min-height: 0;
 }
 
-/* The home tab's Send chooser: one finger-size row per admitting session. */
-.send-picker-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 40;
-  display: grid;
-  place-items: center;
-  padding: 1rem;
-  background: rgb(0 0 0 / 0.45);
-}
-
+/* The home tab's Send chooser wears the shared sheet; only its rows differ. */
 .send-picker {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
-  padding: 1rem;
-  border: 1px solid var(--tint-line);
-  border-radius: var(--radius-card);
-  background: var(--surface-bg-raise);
-}
-
-.send-picker h3 {
-  margin: 0;
-  font-size: 0.9rem;
+  padding-top: 1rem;
 }
 
 .send-picker-row,
 .send-picker-cancel {
   min-height: 44px;
-  padding: 0.3rem 0.8rem;
   text-align: left;
 }

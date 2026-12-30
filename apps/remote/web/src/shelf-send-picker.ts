@@ -24,9 +24,9 @@ export interface SendPicker {
  */
 export function openSendPicker(parent: HTMLElement, opts: SendPickerOptions): SendPicker {
   const overlay = document.createElement("div");
-  overlay.className = "send-picker-overlay";
+  overlay.className = "sheet-overlay send-picker-overlay";
   const dialog = document.createElement("div");
-  dialog.className = "send-picker";
+  dialog.className = "sheet send-picker";
   dialog.setAttribute("role", "dialog");
   const label = `Send ${opts.item.name} to session`;
   dialog.setAttribute("aria-label", label);

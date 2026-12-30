@@ -17,15 +17,16 @@
   left: 50%;
   translate: -50% 0;
   z-index: 1;
-  background: transparent;
-  border: 1px solid var(--tint-line);
+  background: var(--surface-bg-raise);
+  border: 1px solid var(--surface-ink);
   border-radius: var(--radius);
-  color: var(--muted);
+  color: var(--surface-ink);
   font-family: var(--font-mono);
-  font-size: 0.72rem;
+  font-size: 0.8rem;
   letter-spacing: 0.04em;
-  padding: 0.3rem 0.65rem;
+  padding: 0.35rem 0.8rem;
   min-height: 0;
+  cursor: pointer;
 }
 
 #shelf-viewer-run[hidden] {
@@ -38,9 +39,12 @@
   left: 50%;
   translate: -50% 0;
   margin: 0;
+  padding: 0.25rem 0.6rem;
+  border-radius: var(--radius);
+  background: var(--surface-bg-raise);
   font-family: var(--font-mono);
   font-size: 0.85rem;
-  color: var(--muted);
+  color: var(--surface-ink);
   white-space: nowrap;
   z-index: 1;
 }
