@@ -109,7 +109,10 @@
     height: calc(100dvh - 16rem);
   }
 
+  /* The stage gives the size. With the drawing's own proportions still
+   * on, a wide graph at this height grew past the stage, over the specs. */
   main.graph-view figure.plate.is-live {
+    aspect-ratio: auto;
     max-height: none;
     height: 100%;
   }

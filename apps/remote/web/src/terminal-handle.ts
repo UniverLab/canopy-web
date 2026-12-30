@@ -6,6 +6,7 @@
 import "@xterm/xterm/css/xterm.css";
 import { Terminal } from "@xterm/xterm";
 import { bufferLinesToText, handleCopyKeydown } from "./term-copy.js";
+import { handleNewlineKeydown } from "./term-newline.js";
 import {
   TERMINAL_DPR_1_LIMIT,
   TERMINAL_FONT_FAMILY,
@@ -114,8 +115,13 @@ export function createXtermHandle(
     });
   }
   // Ctrl+Shift+C with a selection copies instead of reaching the session;
-  // every other key (plain Ctrl+C included) still goes through.
-  terminal.attachCustomKeyEventHandler((ev) => handleCopyKeydown(ev, () => terminal.getSelection()));
+  // Shift+Enter starts a new line; every other key (plain Ctrl+C
+  // included) still goes through.
+  terminal.attachCustomKeyEventHandler(
+    (ev) =>
+      handleCopyKeydown(ev, () => terminal.getSelection()) &&
+      handleNewlineKeydown(ev, (data) => terminal.input(data)),
+  );
   // Test hook: the fake host's e2e reads the active buffer through it —
   // buffer reads work under WebGL too, where the DOM carries no row text.
   (host as unknown as { __xterm?: Terminal }).__xterm = terminal;

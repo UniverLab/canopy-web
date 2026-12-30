@@ -93,3 +93,48 @@ test("the pointer over the terminal never takes the size back; a click does", as
   await expect.poll(async () => (await grid(page)).cols).toBe(mine.cols);
   await expectInStep(page);
 });
+
+test("a long Files list scrolls in its panel and the terminal keeps its height", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1716, height: 950 });
+  await page.goto("/fake.html");
+  await page.locator('[data-session="smoke"]').click();
+  await expect(page.locator("#term-pane")).toBeVisible();
+  await page.locator("#pane-tab-files").click();
+  await expect(page.locator("#side-panel")).toBeVisible();
+  const before = await page.locator("#term-pane").boundingBox();
+  await page.evaluate(() => {
+    const tall = document.createElement("div");
+    tall.style.cssText = "flex:none;height:4000px";
+    document.querySelector("#side-panel-body")?.append(tall);
+  });
+  const after = await page.locator("#term-pane").boundingBox();
+  expect(after?.height).toBe(before?.height);
+  const sizes = await page.evaluate(() => {
+    const panel = document.querySelector("#side-panel") as HTMLElement;
+    return {
+      page: document.documentElement.scrollHeight - window.innerHeight,
+      panel: panel.scrollHeight - panel.clientHeight,
+    };
+  });
+  expect(sizes.page).toBeLessThanOrEqual(0);
+  expect(sizes.panel).toBeGreaterThan(1000);
+});
+
+test("Shift+Enter starts a new line and Enter submits", async ({ page }) => {
+  await page.setViewportSize({ width: 1716, height: 950 });
+  await page.goto("/fake.html");
+  await page.locator('[data-session="smoke"]').click();
+  const keys = page.locator(".xterm-helper-textarea");
+  await keys.focus();
+  await page.evaluate(() => window.__fake.clearSent());
+  await keys.press("Shift+Enter");
+  await keys.press("Enter");
+  const input = await page.evaluate(() =>
+    (window.__fake.sent() as { t?: string; data?: string }[])
+      .filter((frame) => frame.t === "input")
+      .map((frame) => atob(frame.data ?? "")),
+  );
+  expect(input).toEqual(["\x1b\r", "\r"]);
+});
