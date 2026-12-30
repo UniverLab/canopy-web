@@ -80,30 +80,31 @@ describe("terminalFontGate", () => {
 });
 
 // The DPR gate carves out the ~1-DPR displays only: the default size
-// (14, the measured face size) stays for DPR 2+, where the WebGL backing
-// store already rasterises every glyph at twice the density, and only a
-// display below the limit opens at the double size.
+// (14) stays for DPR 2+, where the backing store already rasterises
+// every glyph at twice the density, and only a display below the limit
+// opens at 16 — the final-size face the computer layout draws unscaled.
 describe("terminalFontSizeForDpr", () => {
-  it("defaults to 14: the measured size stays the default", () => {
+  it("defaults to 14, with 16 at DPR 1", () => {
     expect(TERMINAL_FONT_SIZE).toBe(14);
-    expect(TERMINAL_FONT_SIZE_DPR1).toBe(28);
+    expect(TERMINAL_FONT_SIZE_DPR1).toBe(16);
+    expect(TERMINAL_FONT_SPEC).toBe('16px "JetBrains Mono"');
   });
 
-  it("opens at the double size at DPR 1 and below", () => {
-    expect(terminalFontSizeForDpr(1)).toBe(TERMINAL_FONT_SIZE_DPR1);
-    expect(terminalFontSizeForDpr(0.5)).toBe(TERMINAL_FONT_SIZE_DPR1);
+  it("opens at 16 at DPR 1 and below", () => {
+    expect(terminalFontSizeForDpr(1)).toBe(16);
+    expect(terminalFontSizeForDpr(0.5)).toBe(16);
   });
 
-  it("opens at the double size when the DPR is unknown or broken", () => {
-    expect(terminalFontSizeForDpr(undefined)).toBe(TERMINAL_FONT_SIZE_DPR1);
-    expect(terminalFontSizeForDpr(null)).toBe(TERMINAL_FONT_SIZE_DPR1);
-    expect(terminalFontSizeForDpr(0)).toBe(TERMINAL_FONT_SIZE_DPR1);
+  it("opens at 16 when the DPR is unknown or broken", () => {
+    expect(terminalFontSizeForDpr(undefined)).toBe(16);
+    expect(terminalFontSizeForDpr(null)).toBe(16);
+    expect(terminalFontSizeForDpr(0)).toBe(16);
   });
 
-  it("keeps the double size at fractional DPRs just below the limit", () => {
+  it("keeps 16 at fractional DPRs just below the limit", () => {
     // A 1.05 DPR (105 % browser zoom over a 1-DPR display) is still DPR 1's
     // thin raster; 1.1 is not.
-    expect(terminalFontSizeForDpr(TERMINAL_DPR_1_LIMIT)).toBe(TERMINAL_FONT_SIZE_DPR1);
+    expect(terminalFontSizeForDpr(TERMINAL_DPR_1_LIMIT)).toBe(16);
     expect(terminalFontSizeForDpr(TERMINAL_DPR_1_LIMIT + 0.001)).toBe(TERMINAL_FONT_SIZE);
   });
 

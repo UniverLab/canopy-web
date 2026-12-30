@@ -1,38 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0
-// The host PTY on the phone: an xterm.js terminal created once with the
-// snapshot's cols and rows, then resized to the grid that fits this
-// panel and asserted to the host — fitted exactly once. .term-host
-// keeps xterm's natural pixel size and transform:scale(s) does the
-// fitting; the surrounding .term-scale is the visual box (natural × s)
-// and .term-fit holds it. The pane itself is the scroller
-// (overflow:auto), so a wide session pans inside the terminal card and
-// the page never scrolls sideways. The +/− buttons resize the PTY by a
-// step of columns, output follows the bottom unless the user scrolled
-// up, and tapping the terminal focuses xterm's hidden textarea so the
-// soft keyboard opens and typed characters come back through onData as
-// input.
-//
-// The fitted scale is paneWidth / terminalWidth while the normal buffer
-// is active; a fullscreen app switches xterm to the alternate buffer, and
-// then the whole frame — every row and column — fits the panel with
-// min(panelW/naturalW, panelH/naturalH) and follow-bottom switches off
-// until the app exits back to the shell. The scale always measures the
-// real .xterm-screen, never the .xterm wrapper. The terminal fits its
-// panel on open, on panel resize and on buffer change. Every refit
-// anchors the pane at scrollLeft 0, so the line start stays visible and a
-// stale scroll never clips the left edge.
-//
-// The grid is computed from the panel (ownedSize): the local terminal is
-// resized to it and always width-fitted, so the columns fill the panel at
-// every size.
+// An xterm.js terminal opened once with the snapshot's grid, then kept
+// fitted to its panel. On the phone .term-host carries transform:scale(s)
+// in the .term-scale box; on the computer layout there is no transform and
+// the grid fits by columns, so the mouse maps exact cells. The pane
+// scrolls; the +/− buttons step the PTY width, output follows the bottom
+// unless the user scrolled up, and a tap focuses xterm's textarea for the
+// soft keyboard. Fullscreen fits the whole frame with follow off.
 
 import { AltScroll } from "./terminal-alt-scroll.js";
 import { openPhoneKeyboard } from "./phone-keyboard.js";
 import { AppCursorTracker } from "./terminal-app-cursor.js";
 import { BracketedPasteTracker } from "./terminal-bracketed.js";
 import { GuestSelect } from "./terminal-guest-select.js";
-import { ownedSizeOf, rowsForFit } from "./terminal-grid-fit.js";
+import { ownedSizeOf, refitDesktopLayout, rowsForFit } from "./terminal-grid-fit.js";
 import type { GridGeometry } from "./terminal-grid-fit.js";
+import { isDesktopLayout } from "./terminal-prefs.js";
 import { terminalFontGate } from "./terminal-font.js";
 import type { TerminalFactory, TerminalHandle } from "./terminal-handle.js";
 import {
@@ -151,7 +133,9 @@ export class TerminalView {
 
   // The scaffold: .term-pane (sizes and scrolls) > .term-fit (width
   // 100 %) > .term-scale (the visual box) > .term-host (xterm's natural
-  // pixel size, shrunk by one transform:scale). The terminal opens only
+  // pixel size). On the phone one transform:scale on the host shrinks it
+  // into the visual box; on the computer layout there is no transform and
+  // the grid fits by columns. The terminal opens only
   // once the real face is loaded, or the 1.5 s fallback fired.
   mount(parent: HTMLElement, cols: number, rows: number): void {
     this.dispose();
@@ -429,6 +413,17 @@ export class TerminalView {
     // Both renderers size .xterm-screen in layout px (a CSS transform does
     // not affect offsetHeight), so this is the unscaled row height.
     const rowHeight = this.rows > 0 ? naturalHeight / this.rows : FALLBACK_ROW_HEIGHT;
+    // The computer layout draws at its final size: no transform, fit by
+    // columns so the mouse maps unscaled cells and selection is exact.
+    if (isDesktopLayout()) {
+      this.cols = refitDesktopLayout({
+        fit, scaler, host, pane: this.pane,
+        fitWidth: fit.clientWidth, naturalWidth, naturalHeight, rowHeight,
+        cols: this.cols, rows: this.rows, alternate: this.alternate,
+        resize: (cols, rows) => this.handle?.resize?.(cols, rows),
+      });
+      return;
+    }
     // The normal buffer fits the width; the alternate (fullscreen) buffer
     // fits the whole frame into the fit box (its height is the visible
     // height, capped at 60vh by the stylesheet). Before any layout the

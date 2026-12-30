@@ -8,30 +8,27 @@
 
 export const TERMINAL_FONT_FAMILY = '"JetBrains Mono", "Canopy Symbols", ui-monospace, monospace';
 export const TERMINAL_FONT_SIZE = 14;
-// DPR-1 fallback size: at devicePixelRatio 1 the WebGL backing store is the
-// CSS size with no supersampling, so JetBrains Mono's cells hold only
-// 14 device px and a hyphen rasterises as a single ~1 px row — it reads
-// as a space (audit U5, 2026-11-01: at DPR 1 the VIA-TECLADO hyphen cell
-// kept 5 pixels above half foreground brightness where letters kept
-// 22-32). Opening the terminal at double size rasterises the glyphs at
-// twice the resolution and the fit-to-width scale (one transform, never
-// two) brings the visual size back down, so a hyphen renders from a
-// ~2 px-thick raster instead. DPR 2+ already renders fine and the
-// browser zoom re-rasterises on its own, so those keep the default size.
-export const TERMINAL_FONT_SIZE_DPR1 = 28;
+// The computer layout draws the terminal at its final size (no
+// transform), so the DPR-1 face is the CSS size it shows at: 16 px, one
+// step above the 14 px default, keeps the hyphen legible (audit U5,
+// 2026-11-01) while the operating system smooths the glyphs on the DOM
+// renderer. DPR 2+ keeps the 14 px default.
+export const TERMINAL_FONT_SIZE_DPR1 = 16;
+/** Deprecated alias: the DPR-1 face size (16), kept for its import sites. */
+export const TERMINAL_FONT_SIZE_DESKTOP_DPR1 = TERMINAL_FONT_SIZE_DPR1;
 // A DPR at or below 1.05 counts as DPR 1: common desktop monitors and the
 // window sizes of a zoomed-out browser tab land here, and fractional
 // scales above it (125 %, 150 %) already rasterise a thicker stroke.
 export const TERMINAL_DPR_1_LIMIT = 1.05;
-export const TERMINAL_FONT_SPEC = `${TERMINAL_FONT_SIZE}px "JetBrains Mono"`;
+export const TERMINAL_FONT_SPEC = `${TERMINAL_FONT_SIZE_DPR1}px "JetBrains Mono"`;
 // A sample from the symbols face's own range: the load below only counts
 // when the browser matched this text to the Canopy Symbols face.
 export const TERMINAL_SYMBOL_SPEC = `${TERMINAL_FONT_SIZE}px "Canopy Symbols"`;
 export const TERMINAL_SYMBOL_SAMPLE = "⏵";
 
-// The size createXtermHandle opens with: the double-size fallback at DPI 1,
-// the measured default everywhere else. An unknown or invalid DPR counts
-// as DPR 1: the thinnest known case decides, and legible beats sharp.
+// The size createXtermHandle opens with: 16 px at DPR 1 and below, 14 px
+// everywhere else. An unknown or invalid DPR counts as DPR 1: the
+// thinnest known case decides, and legible beats sharp.
 export function terminalFontSizeForDpr(dpr: number | undefined | null): number {
   if (!(dpr != null && dpr > TERMINAL_DPR_1_LIMIT)) {
     return TERMINAL_FONT_SIZE_DPR1;

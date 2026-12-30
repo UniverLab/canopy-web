@@ -7,10 +7,11 @@ import "@xterm/xterm/css/xterm.css";
 import { Terminal } from "@xterm/xterm";
 import { bufferLinesToText, handleCopyKeydown } from "./term-copy.js";
 import {
+  TERMINAL_DPR_1_LIMIT,
   TERMINAL_FONT_FAMILY,
-  TERMINAL_FONT_SIZE,
   terminalFontSizeForDpr,
 } from "./terminal-font.js";
+import { isDesktopLayout } from "./terminal-prefs.js";
 import { THEME } from "./terminal-theme.js";
 
 export interface TerminalHandle {
@@ -55,11 +56,6 @@ export interface TerminalHandle {
    * size is fixed at open.
    */
   setFontSize?: (px: number) => void;
-  /**
-   * The scale that shows the opened face at TERMINAL_FONT_SIZE CSS px: the
-   * DPR-1 double-size face renders at 0.5. Absent means 1.
-   */
-  baseScale?: number;
   dispose: () => void;
 }
 
@@ -70,11 +66,10 @@ export function createXtermHandle(
   cols: number,
   rows: number,
 ): TerminalHandle {
-  // DPR-gated size: at DPR 1 the WebGL backing store is the CSS size and
-  // 14 px glyphs rasterise a hyphen into a single ~1 px row that reads
-  // away; double the source size and let the fit scale bring it back
+  // The computer layout draws at its final size (no transform), so the
+  // face opens at its CSS size: 16 px at DPR 1, 14 px elsewhere
   // (see terminal-font.ts). The size is fixed at open — a later browser
-  // zoom lands as layout and the fit scale absorbs it, no re-open.
+  // zoom lands as layout and the column fit absorbs it, no re-open.
   const dpr = typeof devicePixelRatio === "number" ? devicePixelRatio : undefined;
   const fontSize = terminalFontSizeForDpr(dpr);
   const terminal = new Terminal({
@@ -88,24 +83,36 @@ export function createXtermHandle(
     // Box drawing and block elements are drawn by the renderer, so a
     // canopy TUI's frames never depend on a font's glyph metrics.
     customGlyphs: true,
+    // Opaque: at DPR 1 on the computer layout the DOM renderer stays and
+    // the operating system smooths its glyphs against this background.
+    allowTransparency: false,
     theme: { ...THEME },
   });
   terminal.open(host);
   // The WebGL renderer loads after the first frame: the terminal is already
   // on screen and working on the DOM renderer while its chunk is fetched.
   // A failed load or a context loss leaves xterm's DOM renderer running.
+  // On the computer layout at DPR 1 the DOM renderer stays: it gets the
+  // operating system's text smoothing and an exact mouse map, while the
+  // opaque background keeps box drawing continuous.
+  const dprAtMostOne = !(dpr != null && dpr > TERMINAL_DPR_1_LIMIT);
+  const domStays = dprAtMostOne && isDesktopLayout();
   let disposed = false;
-  requestAnimationFrame(() => {
-    void import("./terminal-webgl.js")
-      .then(({ attachWebgl }) => {
-        if (!disposed) {
-          attachWebgl(terminal);
-        }
-      })
-      .catch(() => {
-        // The chunk did not load: xterm keeps the DOM renderer.
-      });
-  });
+  if (domStays) {
+    // No WebGL attach: the DOM renderer is the renderer.
+  } else {
+    requestAnimationFrame(() => {
+      void import("./terminal-webgl.js")
+        .then(({ attachWebgl }) => {
+          if (!disposed) {
+            attachWebgl(terminal);
+          }
+        })
+        .catch(() => {
+          // The chunk did not load: xterm keeps the DOM renderer.
+        });
+    });
+  }
   // Ctrl+Shift+C with a selection copies instead of reaching the session;
   // every other key (plain Ctrl+C included) still goes through.
   terminal.attachCustomKeyEventHandler((ev) => handleCopyKeydown(ev, () => terminal.getSelection()));
@@ -157,7 +164,6 @@ export function createXtermHandle(
     setFontSize: (px) => {
       terminal.options.fontSize = px;
     },
-    baseScale: TERMINAL_FONT_SIZE / fontSize,
     dispose: () => {
       disposed = true;
       terminal.dispose();
