@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { OWNER_PAIR_RETURN_KEY, resumeOwnerPairReturn } from "../src/entry-path.js";
 import { connectFailMessage } from "../src/peer.js";
 import { consumePairFragment, createApp } from "../src/ui.js";
 import type { AppUi, PairSubmit } from "../src/ui.js";
@@ -175,5 +176,32 @@ describe("createApp", () => {
     app.setConnectionState(`failed: ${connectFailMessage("unknown_device")}`);
     query<HTMLButtonElement>("#conn-pair-again").click();
     expect(pairAgains).toBe(1);
+  });
+
+  it("stashes the live code when leaving for sign-in", () => {
+    sessionStorage.clear();
+    try {
+      app.showPair();
+      app.setOnlineHosts([{ host_id: "h1", label: "Host one" }]);
+      query<HTMLInputElement>("#pair-code").value = "7K3QH-M9P2X";
+      query<HTMLAnchorElement>('a[href="/auth/login"]').click();
+      expect(sessionStorage.getItem(OWNER_PAIR_RETURN_KEY)).not.toBeNull();
+      expect(resumeOwnerPairReturn(Date.now())).toBe("7K3QH-M9P2X");
+    } finally {
+      sessionStorage.clear();
+    }
+  });
+
+  it("stashes nothing on the way to sign-in with a blank code", () => {
+    sessionStorage.clear();
+    try {
+      app.showPair();
+      app.setOnlineHosts([{ host_id: "h1", label: "Host one" }]);
+      query<HTMLInputElement>("#pair-code").value = "   ";
+      query<HTMLAnchorElement>('a[href="/auth/login"]').click();
+      expect(sessionStorage.getItem(OWNER_PAIR_RETURN_KEY)).toBeNull();
+    } finally {
+      sessionStorage.clear();
+    }
   });
 });

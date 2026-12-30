@@ -56,8 +56,12 @@ export function redirectUnknownRoute(
 
 /** Where a guest link waits out the GitHub sign-in round trip (this tab). */
 export const GUEST_RETURN_KEY = "canopy.remote.guestReturn";
+/** Where an owner's pairing code waits out the GitHub sign-in round trip (this tab). */
+export const OWNER_PAIR_RETURN_KEY = "canopy.remote.ownerPairReturn";
 /** A remembered guest link older than this is ignored: 15 minutes. */
 export const GUEST_RETURN_TTL_MS = 15 * 60 * 1000;
+/** A remembered pairing code older than this is ignored: the sign-in trip shares the guest lifetime. */
+export const OWNER_PAIR_RETURN_TTL_MS = GUEST_RETURN_TTL_MS;
 const GUEST_PATH = /^\/g\/[1-9][0-9]*\/[0-9a-f]{16}\/?$/;
 
 /** The sessionStorage slice the return trip needs. */
@@ -139,4 +143,65 @@ export function resumeGuestReturn(
   }
   history.replaceState(null, "", path);
   return true;
+}
+
+/**
+ * Remember the owner's pairing code before leaving for GitHub sign-in: the
+ * OAuth callback lands on `/`, which would otherwise drop a `/pair#CODE`
+ * deep link the fragment erase already consumed. Only the code is kept, in
+ * this tab's sessionStorage — never in a URL, a cookie or a log line.
+ */
+export function rememberOwnerPairReturn(
+  code: string,
+  nowMs = Date.now(),
+  storage: ReturnStorage | null = sessionStore(),
+): void {
+  if (typeof code !== "string" || code.trim() === "") {
+    return;
+  }
+  try {
+    storage?.setItem(OWNER_PAIR_RETURN_KEY, JSON.stringify({ code, at: nowMs }));
+  } catch {
+    // Without storage the owner types the code again after signing in.
+  }
+}
+
+/**
+ * Take back the remembered pairing code after sign-in, and forget it at
+ * once: a second read finds nothing. A stale, malformed or blank entry is
+ * dropped and reads as absent.
+ */
+export function resumeOwnerPairReturn(
+  nowMs = Date.now(),
+  storage: ReturnStorage | null = sessionStore(),
+): string | null {
+  let raw: string | null;
+  try {
+    raw = storage?.getItem(OWNER_PAIR_RETURN_KEY) ?? null;
+    if (raw !== null) {
+      storage?.removeItem(OWNER_PAIR_RETURN_KEY);
+    }
+  } catch {
+    return null;
+  }
+  if (raw === null) {
+    return null;
+  }
+  let entry: unknown;
+  try {
+    entry = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  const { code, at } = (entry ?? {}) as { code?: unknown; at?: unknown };
+  if (
+    typeof code !== "string" ||
+    code.trim() === "" ||
+    typeof at !== "number" ||
+    nowMs - at < 0 ||
+    nowMs - at > OWNER_PAIR_RETURN_TTL_MS
+  ) {
+    return null;
+  }
+  return code;
 }

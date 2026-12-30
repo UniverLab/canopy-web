@@ -7,6 +7,7 @@
 
 import { armSessionHint, takeSessionExpiredNotice } from "./auth.js";
 import { renderHostOptions } from "./chrome.js";
+import { rememberOwnerPairReturn } from "./entry-path.js";
 import { REMOTE_FOOTER } from "./footer.js";
 import { renderHomeStoryHtml, wireHomeStory } from "./home-story.js";
 import type { OnlineHost } from "./relay.js";
@@ -49,6 +50,12 @@ function esc(text: string): string {
 }
 
 export function renderSignIn(root: HTMLElement, hooks: EntryViewHooks): void {
+  // A session that died mid-pair still holds the form's draft in the shell:
+  // keep the live code for the sign-in trip back. Blank drafts store
+  // nothing, and the key is never cleared here.
+  if (hooks.draft().code.trim() !== "") {
+    rememberOwnerPairReturn(hooks.draft().code);
+  }
   // One-time: an expired session arms it on the way out, the first paint
   // after that shows it, and every later visit reads clean.
   const expired = takeSessionExpiredNotice();
