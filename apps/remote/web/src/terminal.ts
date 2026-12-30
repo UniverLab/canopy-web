@@ -27,6 +27,7 @@ import {
 import { Fling } from "./terminal-fling.js";
 import type { FlingSample, TermSize, TouchGestureKind } from "./terminal-geometry.js";
 import { swipeHoldsSize } from "./swipe-lock.js";
+import { bindPointerCorrection } from "./terminal-touch-cell.js";
 
 // Re-exported from the split modules so the terminal keeps one import.
 export {
@@ -184,6 +185,9 @@ export class TerminalView {
     fit.addEventListener("touchmove", (ev) => this.onTouchMove(ev), { passive: false, capture: true });
     fit.addEventListener("touchend", (ev) => this.onTouchEnd(ev), { passive: true });
     fit.addEventListener("touchcancel", () => this.onTouchCancel(), { passive: true });
+    // The phone scales the host: correct the pointer so reports name the
+    // cell under the finger (a no-op on the computer layout, scale 1).
+    bindPointerCorrection(fit);
     const refit = () => {
       this.refit();
       this.pinToBottom();
