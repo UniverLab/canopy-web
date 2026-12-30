@@ -605,6 +605,15 @@ export const DESKTOP_TOOLS_BUDGET = 512;
  * main bundle.
  */
 export const DESKTOP_HOME_BUDGET = 512;
+/**
+ * Allowance for the shelf HTML-thumbnail spec (the shared thumbnail module,
+ * the cell mount with its error fallback, the eager and observer fetch for
+ * HTML up to 512 KiB, and the thumbnail stylesheet): measured +184 B gzip
+ * over the pre-change main (main 244 568 → 244 752), JS and CSS. Added in
+ * the feature commit like DESKTOP_HOME_BUDGET: the thumbnails ride the main
+ * bundle.
+ */
+export const SHELF_HTML_THUMB_BUDGET = 512;
 /** The one string only the PDF reader chunk ships. */
 export const PDF_MARKER = "canopy-pdf-reader";
 /** The one class only the PDF reader's stylesheet carries. */

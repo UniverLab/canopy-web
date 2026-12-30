@@ -13,6 +13,7 @@ import { extensionLabel, previewKind } from "./preview.js";
 import { ShelfDeleteUi, createCellDelete, metaLine } from "./shelf-delete.js";
 import type { DeleteSource, ViewerCurrent } from "./shelf-delete.js";
 import { captureAnchor, restoreAnchor, scrollerOf } from "./shelf-anchor.js";
+import { mountHtmlThumb, shouldFetchHtmlThumb } from "./shelf-html-thumb.js";
 import {
   buildOrderButton,
   orderShelfItems,
@@ -64,9 +65,13 @@ export const SHELF_VIEW_KEY = "shelf-view";
 /** Files at or under this size are fetched eagerly for local preview. */
 export const EAGER_PREVIEW_BYTES = 256 * 1024;
 
-/** Without a user action, only images and small files are downloaded. */
+/** Without a user action, only images, small files and HTML thumbnails come down. */
 function shouldAutoFetch(item: ShelfItem): boolean {
-  return previewKind(item.mime, item.name) === "image" || item.size <= EAGER_PREVIEW_BYTES;
+  return (
+    previewKind(item.mime, item.name) === "image" ||
+    item.size <= EAGER_PREVIEW_BYTES ||
+    shouldFetchHtmlThumb(item)
+  );
 }
 
 export function storedViewMode(): ShelfViewMode {
@@ -142,6 +147,9 @@ function buildShelfCell(owner: ShelfGridOwner, item: ShelfItem, hooks: ShelfCell
   mark.className = "shelf-mark";
   mark.textContent = extensionLabel(item.name);
   thumb.append(img, mark);
+  // An HTML file small enough to fetch shows the start of its page, in the
+  // same isolation as the viewer frame; anything else keeps the icon mark.
+  if (url !== null && shouldFetchHtmlThumb(item)) mountHtmlThumb(thumb, cell, url);
 
   const text = document.createElement("span");
   text.className = "shelf-text";
@@ -312,6 +320,10 @@ export class ShelfSheet {
           img.hidden = false;
           el.querySelector(".shelf-cell")?.classList.add("loaded");
         }
+      } else if (item && shouldFetchHtmlThumb(item)) {
+        const thumb = el.querySelector(".shelf-thumb");
+        const cellEl = el.querySelector(".shelf-cell");
+        if (thumb && cellEl) mountHtmlThumb(thumb, cellEl, url);
       }
       const link = el.querySelector<HTMLAnchorElement>(".shelf-download");
       if (link) {
@@ -484,9 +496,9 @@ export class ShelfSheet {
     this.viewer?.setItems(this.items);
     this.observe();
     // Small files come down before anybody taps them, so the preview is
-    // local the moment its cell is.
+    // local the moment its cell is — as do HTML files earning a thumbnail.
     for (const item of this.items) {
-      if (item.size <= EAGER_PREVIEW_BYTES) {
+      if (item.size <= EAGER_PREVIEW_BYTES || shouldFetchHtmlThumb(item)) {
         this.owner.ensure(item);
       }
     }

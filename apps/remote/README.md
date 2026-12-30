@@ -328,7 +328,8 @@ and Graphs, and inside a session as the first pane, before Session. Terminal ses
 contribute none of their files to the union. New arrivals badge the
 Files tab until it is shown, which clears the badge. A List/Mosaic switch above the grid
 changes the layout and the choice is remembered on the device. A **Newest first** / **Oldest first** button beside it shows the order in use and switches it; switching goes back to the top of the list without downloading anything again. The order is remembered on the device, and a file that arrives keeps the place you are reading. An **Upload** button above the grid sends files (on a phone it shares a row with the order and view buttons, with the same gap the home's tabs use) to the host — or to the open session from its Files pane — on hosts that speak `shelf_upload`. To give the open session a file that is already on the shelf, open it from the session's Files pane and tap **Attach to session** beside Download: the viewer closes, the session shows, and the file's reference is typed into the input once the terminal attaches, followed by one space and never submitted. A file uploaded from the session's own paperclip, drop or paste is typed into that session by itself when it finishes (once, with the same trailing space), and waits for the session if it is not attached yet. Files uploaded from the Files pane show an **Attach** chip there instead; tapping it shows the session and types the reference the same way. No chip is offered once the session has ended or when you are a guest of it; the file stays on the shelf and nothing is typed. Small
-files (256 KiB or less) are fetched ahead so their previews are local;
+files (256 KiB or less) are fetched ahead so their previews are local,
+as are HTML files of 512 KiB or less for their thumbnails;
 larger images load as their cells come into view, and other larger files
 download when opened or when Download is tapped. A reconnect re-asks for
 downloads still in flight and continues each from the first part it is
@@ -341,7 +342,9 @@ with its own name in every shelf list, wrapped in full so
 files sharing a caption or differing only at the end stay distinguishable.
 When a file has a caption, it appears below the name as a quieter
 secondary line (not shown when empty or blank). Thumbnail and viewer
-images use the file name as their alternative text. The viewer plays videos (centered and fitted inside the stage without
+images use the file name as their alternative text. An HTML file of
+512 KiB or less shows the start of its page as its thumbnail; a larger
+or unloadable one keeps its extension chip. The viewer plays videos (centered and fitted inside the stage without
 scrolling) and audio with the native controls, animates GIFs, renders
 markdown as formatted text (links open in a new tab), and shows HTML
 pages sandboxed with no scripts; an HTML page with a script or an `on*`

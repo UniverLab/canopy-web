@@ -17,6 +17,7 @@
 import type { ShelfItem } from "./protocol.js";
 import { previewKind } from "./preview.js";
 import type { PreviewKind } from "./preview.js";
+import { HTML_FRAME_CSP } from "./shelf-html-thumb.js";
 import { createViewerDelete, deleteLabel, metaLine } from "./shelf-delete.js";
 import { buildViewerBar } from "./shelf-viewer-bar.js";
 import type { DeleteSource } from "./shelf-delete.js";
@@ -147,11 +148,7 @@ export class ShelfViewer {
     // Belt and braces behind the sandbox: no scripts, no storage, no
     // top navigation — and no network either, while inline styles and
     // embedded data: images keep working.
-    frame.setAttribute(
-      "csp",
-      "default-src 'none'; img-src data:; style-src 'unsafe-inline'; " +
-        "style-src-attr 'unsafe-inline'; style-src-elem 'unsafe-inline'",
-    );
+    frame.setAttribute("csp", HTML_FRAME_CSP);
     frame.hidden = true;
     const text = document.createElement("pre");
     text.className = "viewer-text";

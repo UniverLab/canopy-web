@@ -10,6 +10,7 @@
 import "./files-toolbar.css";
 import type { ShelfItem } from "./protocol.js";
 import { previewKind } from "./preview.js";
+import { mountHtmlThumb, shouldFetchHtmlThumb } from "./shelf-html-thumb.js";
 import { ShelfDeleteUi } from "./shelf-delete.js";
 import { syncEmptyShelfHive } from "./hive-empty-shelf.js";
 import type { HiveLoadingHandle } from "./hive-loading.js";
@@ -226,6 +227,10 @@ export class ShelfPage {
           img.hidden = false;
           el.querySelector(".shelf-cell")?.classList.add("loaded");
         }
+      } else if (item && shouldFetchHtmlThumb(item)) {
+        const thumb = el.querySelector(".shelf-thumb");
+        const cellEl = el.querySelector(".shelf-cell");
+        if (thumb && cellEl) mountHtmlThumb(thumb, cellEl, url);
       }
       const link = el.querySelector<HTMLAnchorElement>(".shelf-download");
       if (link) {
@@ -387,7 +392,7 @@ export class ShelfPage {
     this.viewer?.setItems(this.items);
     this.observe();
     for (const item of this.items) {
-      if (item.size <= EAGER_PREVIEW_BYTES) {
+      if (item.size <= EAGER_PREVIEW_BYTES || shouldFetchHtmlThumb(item)) {
         this.owner.ensure(item);
       }
     }
@@ -419,7 +424,11 @@ export class ShelfPage {
     }
     if (typeof IntersectionObserver === "undefined") {
       for (const item of this.items) {
-        if (previewKind(item.mime, item.name) === "image" || item.size <= EAGER_PREVIEW_BYTES) {
+        if (
+          previewKind(item.mime, item.name) === "image" ||
+          item.size <= EAGER_PREVIEW_BYTES ||
+          shouldFetchHtmlThumb(item)
+        ) {
           this.owner.ensure(item);
         }
       }
@@ -436,7 +445,9 @@ export class ShelfPage {
           const item = this.items.find((row) => row.file_id === cell.dataset.fileId);
           if (
             item &&
-            (previewKind(item.mime, item.name) === "image" || item.size <= EAGER_PREVIEW_BYTES)
+            (previewKind(item.mime, item.name) === "image" ||
+              item.size <= EAGER_PREVIEW_BYTES ||
+              shouldFetchHtmlThumb(item))
           ) {
             this.owner.ensure(item);
           }
@@ -447,7 +458,12 @@ export class ShelfPage {
     this.observer = observer;
     for (const cell of grid.querySelectorAll<HTMLElement>(".shelf-item")) {
       const item = this.items.find((row) => row.file_id === cell.dataset.fileId);
-      if (item && (previewKind(item.mime, item.name) === "image" || item.size <= EAGER_PREVIEW_BYTES)) {
+      if (
+        item &&
+        (previewKind(item.mime, item.name) === "image" ||
+          item.size <= EAGER_PREVIEW_BYTES ||
+          shouldFetchHtmlThumb(item))
+      ) {
         observer.observe(cell);
       }
     }
