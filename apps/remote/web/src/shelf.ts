@@ -98,14 +98,22 @@ export function buildShelfSection(
   return section;
 }
 
-/** The union as sections: Yours and From agent. */
+/** The union as sections: Yours and From agent. A section with no files
+ * is left out entirely, so the "Yours" heading never stands over nothing. */
 export function renderShelfSections(owner: ShelfGridOwner, items: ShelfItem[], hooks: ShelfCellHooks): HTMLElement[] {
   if (items.length === 0) {
     return [];
   }
   const yours = items.filter((item) => owner.isYours(item));
   const agent = items.filter((item) => !owner.isYours(item));
-  return [buildShelfSection(owner, "From agent", agent, hooks), buildShelfSection(owner, "Yours", yours, hooks)];
+  const sections: HTMLElement[] = [];
+  if (agent.length > 0) {
+    sections.push(buildShelfSection(owner, "From agent", agent, hooks));
+  }
+  if (yours.length > 0) {
+    sections.push(buildShelfSection(owner, "Yours", yours, hooks));
+  }
+  return sections;
 }
 
 function buildShelfCell(owner: ShelfGridOwner, item: ShelfItem, hooks: ShelfCellHooks): HTMLElement {
@@ -162,7 +170,11 @@ function buildShelfCell(owner: ShelfGridOwner, item: ShelfItem, hooks: ShelfCell
   // Download beside Delete: an icon button with its name on hover and
   // for readers, so a tap on its centre can never land on Delete. The
   // label stays for the phone's boxed control; the computer layout shows
-  // the icon only (see session-desktop.css).
+  // the icon only (see session-desktop.css). Both ride one actions row
+  // under the cell, outside the thumbnail; the phone keeps Delete as the
+  // corner control through absolute positioning (see shelf.css).
+  const actions = document.createElement("span");
+  actions.className = "shelf-actions";
   const download = document.createElement("a");
   download.className = "shelf-download";
   download.dataset.fileId = item.file_id;
@@ -174,13 +186,14 @@ function buildShelfCell(owner: ShelfGridOwner, item: ShelfItem, hooks: ShelfCell
     download.href = url;
   }
   download.addEventListener("click", (ev) => hooks.onDownload(item, ev));
-  holder.append(download);
+  actions.append(download);
   const onDelete = owner.onDelete;
   if (onDelete) {
-    holder.append(
+    actions.append(
       createCellDelete(item, (cellItem) => onDelete(cellItem, "cell"), owner.isDeletePending(item.file_id)),
     );
   }
+  holder.append(actions);
   return holder;
 }
 

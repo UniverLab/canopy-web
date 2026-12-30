@@ -13,6 +13,8 @@ import { ShelfController } from "../src/shelf-controller.js";
 import { HOME_TAB_KEY } from "../src/graph-route.js";
 import { SessionStore } from "../src/sessions.js";
 import { WAIT_MS, ViewerDownload } from "../src/shelf-viewer-download.js";
+import { renderShelfSections } from "../src/shelf.js";
+import type { ShelfCellHooks, ShelfGridOwner } from "../src/shelf.js";
 
 const CALLBACKS: ShellCallbacks = {
   onPair: () => {},
@@ -1155,5 +1157,46 @@ describe("viewer download wait", () => {
       expect(document.querySelector(".viewer-download-layer")).not.toBeNull();
       shelf.close();
     });
+  });
+});
+
+describe("shelf sections", () => {
+  const hooks: ShelfCellHooks = {
+    onTap: () => {},
+    onDownload: () => {},
+  };
+
+  function owner(isYours: (item: ShelfItem) => boolean): ShelfGridOwner {
+    return {
+      blobUrl: () => null,
+      isYours,
+      onDelete: null,
+      isDeletePending: () => false,
+    };
+  }
+
+  function titles(sections: HTMLElement[]): (string | null | undefined)[] {
+    return sections.map((section) => section.querySelector(".shelf-section-title")?.textContent);
+  }
+
+  it("omits the Yours heading when the shelf holds agent files only", () => {
+    const sections = renderShelfSections(
+      owner(() => false),
+      [shelfItem({ file_id: "a", name: "a.png" }), shelfItem({ file_id: "b", name: "b.png" })],
+      hooks,
+    );
+    expect(titles(sections)).toEqual(["From agent"]);
+    expect(sections).toHaveLength(1);
+    expect(sections[0]?.querySelectorAll(".shelf-cell")).toHaveLength(2);
+  });
+
+  it("shows the Yours heading when the owner has a file of their own", () => {
+    const sections = renderShelfSections(
+      owner((item) => item.file_id === "mine"),
+      [shelfItem({ file_id: "a", name: "a.png" }), shelfItem({ file_id: "mine", name: "mine.png" })],
+      hooks,
+    );
+    expect(titles(sections)).toEqual(["From agent", "Yours"]);
+    expect(sections).toHaveLength(2);
   });
 });

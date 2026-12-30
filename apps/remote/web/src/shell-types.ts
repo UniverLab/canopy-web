@@ -139,6 +139,8 @@ export interface Shell {
   killError: (req: string | null, message: string) => boolean;
   /** The host greets: the graph view's pause/continue gate follows hello. */
   graphHello: (features: string[]) => void;
+  /** The host greets: the Web tab follows the tunnel feature. */
+  webHello: (features: string[]) => void;
   /** The host greets: the New dialog offers Resume only when it does. */
   resumeHello: (features: string[]) => void;
   /** The host's recorded conversations answer the Resume pane's request. */

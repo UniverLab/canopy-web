@@ -2662,8 +2662,9 @@ label > textarea {
   background: var(--tint-info);
 }
 
-/* One graph row: name, current spec and workdir on the left, the status
- * chip and the done/total fraction with its thin bar on the right. */
+/* One graph row: the name, the status chip and the done/total fraction
+ * share the top line, the current spec and workdir sit below it, and the
+ * thin bar rides the row's side. */
 .graph-list {
   list-style: none;
   margin: 0;
@@ -2689,6 +2690,19 @@ label > textarea {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  flex: 1;
+}
+
+/* The row's top line: the name, the status chip and the fraction read as
+ * one line, like the session rows carry their state beside their name. */
+.graph-top {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.graph-top .graph-name {
   flex: 1;
 }
 
@@ -2793,6 +2807,12 @@ label > textarea {
   white-space: nowrap;
   font-size: 0.8rem;
   color: var(--muted);
+  /* Always rendered, empty when the graph shows none: the fixed line
+   * keeps every row the same height. The line height matches the
+   * minimum, so a line of text measures exactly what an empty line
+   * reserves. */
+  line-height: 1.1;
+  min-height: 1.1em;
 }
 
 .graph-spec[hidden] {

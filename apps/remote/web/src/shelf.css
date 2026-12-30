@@ -66,6 +66,14 @@
   flex-shrink: 0;
 }
 
+/* The Download/Delete row under a cell: transparent on the phone, so the
+ * two controls lay out exactly as before — Download in flow under the
+ * cell, Delete absolute in the thumbnail's corner (see styles.css). The
+ * computer layout turns the row into a real flex row instead. */
+.shelf-actions {
+  display: contents;
+}
+
 /* The retry on a failed upload row: same hand size as the dismiss. */
 .upload-retry {
   min-height: 2rem;

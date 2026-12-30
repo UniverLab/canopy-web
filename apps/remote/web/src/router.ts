@@ -88,6 +88,8 @@ export interface RouterShell {
   killError?: (req: string | null, message: string) => boolean;
   /** The host greets: the graph view's pause/continue gate. */
   graphHello?: (features: string[]) => void;
+  /** The host greets: the Web tab follows the tunnel feature. */
+  webHello?: (features: string[]) => void;
   /** The host greets: the New dialog's Resume offer follows the feature. */
   resumeHello?: (features: string[]) => void;
   /** The host's recorded conversations answered resumable_list. */
@@ -304,6 +306,7 @@ export function createFrameRouter(deps: FrameRouterDeps): FrameRouter {
       catalog.setInstalledHarnesses(hello.harnesses);
       shelf?.handleHello(hello.features);
       shell.graphHello?.(hello.features);
+      shell.webHello?.(hello.features);
       shell.resumeHello?.(hello.features);
       shell.dirHello?.(hello.features);
       shell.pushHello?.(hello.features);

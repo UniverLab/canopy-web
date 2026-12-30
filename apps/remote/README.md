@@ -136,7 +136,8 @@ page inside the Remote: its CSS, images, fonts and scripts load
 through the tunnel, links stay in the viewer, and closing the screen
 closes the tunnel. The page runs isolated from the Remote — it reads
 neither its storage, cookies nor session — and guests see neither the
-tab nor the screen. In a narrower window the
+tab nor the screen. When the host is too old to offer the tunnel, the
+tab says to update Canopy on the host instead of listing ports. In a narrower window the
 panel covers the terminal, as on a phone. Rail rows and panel buttons
 work with the keyboard and show a visible focus, and the terminal
 refits once when the rail or panel finishes opening or closing. The

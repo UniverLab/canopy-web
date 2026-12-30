@@ -689,6 +689,9 @@ export function createShell(
     graphHello(features: string[]): void {
       graphRoute.handleHello(features);
     },
+    webHello(features: string[]): void {
+      sessionRoute.webView?.handleHello(features);
+    },
     resumeHello(features: string[]): void {
       newDialog.setHasResume(features.includes("session_resume"));
     },

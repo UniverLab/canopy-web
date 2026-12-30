@@ -214,6 +214,7 @@ main.session-view > .desktop-body,
 
   main.session-view > .rail .rail-list .rail-row,
   #home-pane-overview .rail-row,
+  #home-pane-overview .graph-row,
   #side-panel-body .graph-row {
     min-height: 28px;
     background: none;
@@ -228,7 +229,8 @@ main.session-view > .desktop-body,
 
   main.session-view > .rail .rail-list .rail-row .session-name,
   #home-pane-overview .rail-row .session-name,
-  #home-pane-overview .rail-row .graph-name {
+  #home-pane-overview .rail-row .graph-name,
+  #home-pane-overview .graph-row .graph-name {
     flex: 1;
     min-width: 0;
   }
@@ -618,6 +620,36 @@ main.session-view > .desktop-body,
 
   #side-panel-body .shelf-download-label {
     display: none;
+  }
+
+  /* The home Files tab keeps its thumbnail mosaic, but Delete leaves the
+   * thumbnail's corner for an actions row beside Download: a borderless
+   * icon with no box behind it, so the two boxes never intersect. The
+   * phone keeps the corner control through absolute positioning. */
+  .shelf-page .shelf-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+  }
+
+  .shelf-page .shelf-delete.shelf-delete {
+    position: static;
+    background: none;
+    border: 0;
+    border-radius: 4px;
+    box-shadow: none;
+    padding: 0.25rem;
+    min-height: 2rem;
+    min-width: 2rem;
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--muted);
+  }
+
+  .shelf-page .shelf-delete.shelf-delete:hover {
+    color: var(--home-ink, var(--ink));
   }
 
   /* The host forwards its box: the panel itself is the body's flex item,

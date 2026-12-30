@@ -234,4 +234,103 @@ for (const viewport of VIEWPORTS) {
     }
     await expectNoSidewaysScroll(page, viewport.width);
   });
+
+  test(`home graph rows share one height with state beside the name at ${viewport.label}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: viewport.width, height: viewport.height });
+    await page.goto("/fake.html");
+    await expect(page.locator(".graph-row")).toHaveCount(5);
+
+    // Every row the same height, whether or not it shows a spec line.
+    const heights = await page
+      .locator("#home-pane-overview .graph-row")
+      .evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height));
+    expect(heights.length).toBeGreaterThan(1);
+    const specs = await page
+      .locator("#home-pane-overview .graph-spec")
+      .evaluateAll((els) => els.map((el) => el.textContent));
+    expect(specs.some((text) => text !== "")).toBe(true);
+    expect(specs.some((text) => text === "")).toBe(true);
+    for (const height of heights) {
+      expect(Math.abs(height - heights[0]!)).toBeLessThanOrEqual(1);
+    }
+
+    // The state sits on the name's line, in the home and in the panel.
+    const homeOffsets = await page.evaluate(() => {
+      const rows = [...document.querySelectorAll("#home-pane-overview .graph-row")];
+      return rows.map((row) => {
+        const name = row.querySelector(".graph-name")?.getBoundingClientRect() ?? null;
+        const chip = row.querySelector(".status-chip")?.getBoundingClientRect() ?? null;
+        if (!name || !chip) {
+          return null;
+        }
+        return Math.abs(chip.top - name.top);
+      });
+    });
+    expect(homeOffsets.length).toBeGreaterThan(0);
+    for (const offset of homeOffsets) {
+      expect(offset).not.toBeNull();
+      expect(offset!).toBeLessThanOrEqual(2);
+    }
+
+    await page.locator('[data-session="smoke"]').click();
+    await page.locator("#pane-tab-graphs").click();
+    const panel = page.locator("#side-panel-body");
+    await expect(panel.locator(".graph-row").first()).toBeVisible();
+    const panelOffsets = await panel.evaluate((body) => {
+      const rows = [...body.querySelectorAll(".graph-row")];
+      return rows.map((row) => {
+        const name = row.querySelector(".graph-name")?.getBoundingClientRect() ?? null;
+        const chip = row.querySelector(".status-chip")?.getBoundingClientRect() ?? null;
+        if (!name || !chip) {
+          return null;
+        }
+        return Math.abs(chip.top - name.top);
+      });
+    });
+    expect(panelOffsets.length).toBeGreaterThan(0);
+    for (const offset of panelOffsets) {
+      expect(offset).not.toBeNull();
+      expect(offset!).toBeLessThanOrEqual(2);
+    }
+    await expectNoSidewaysScroll(page, viewport.width);
+  });
+
+  test(`home Files delete sits beside Download apart from the thumbnail at ${viewport.label}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: viewport.width, height: viewport.height });
+    await page.goto("/fake.html");
+    await expect(page.locator('[data-session="smoke"]')).toBeVisible();
+    await page.locator('[data-tab="files"]').click();
+    const item = page.locator(".shelf-page .shelf-item").first();
+    await expect(item.locator(".shelf-thumb")).toBeVisible();
+    const del = item.locator("button.shelf-delete");
+    await expect(del).toBeVisible();
+    await expect(del.locator("svg")).toBeVisible();
+    // The delete box never intersects the thumbnail box.
+    const boxes = await item.evaluate((el) => {
+      const rect = (target: Element | null): { left: number; right: number; top: number; bottom: number } => {
+        const box = target?.getBoundingClientRect() ?? new DOMRect();
+        return { left: box.left, right: box.right, top: box.top, bottom: box.bottom };
+      };
+      return {
+        thumb: rect(el.querySelector(".shelf-thumb")),
+        del: rect(el.querySelector("button.shelf-delete")),
+        down: rect(el.querySelector("a.shelf-download")),
+      };
+    });
+    const intersects = !(
+      boxes.del.right <= boxes.thumb.left ||
+      boxes.thumb.right <= boxes.del.left ||
+      boxes.del.bottom <= boxes.thumb.top ||
+      boxes.thumb.bottom <= boxes.del.top
+    );
+    expect(intersects).toBe(false);
+    // Borderless icon with no box behind it.
+    await expect(del).toHaveCSS("border-top-width", "0px");
+    await expect(del).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expectNoSidewaysScroll(page, viewport.width);
+  });
 }

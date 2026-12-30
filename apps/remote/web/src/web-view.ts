@@ -121,6 +121,10 @@ export class WebView {
   private page: OpenPage | null = null;
   private loading = false;
   private error: string | null = null;
+  // Whether the host speaks tunnel_ports: an older host does not, and the
+  // tab says so instead of loading forever. True until a greeting says
+  // otherwise, so the screen keeps its old shape before the first hello.
+  private supported = true;
   private frame: HTMLIFrameElement | null = null;
   private ownedUrls: string[] = [];
   // Every mount bumps the generation: late fetches from a closed screen
@@ -142,15 +146,42 @@ export class WebView {
     return this.openPort !== null;
   }
 
+  /** The greeting carries what the host speaks: without "tunnel" the tab
+   * names the old host instead of loading forever. A reconnect to a newer
+   * host brings the list back with the next mount. */
+  handleHello(features: string[]): void {
+    const next = features.includes("tunnel");
+    if (next === this.supported) {
+      return;
+    }
+    this.supported = next;
+    if (!next) {
+      this.fetcher.cancelAll();
+      this.revokeUrls();
+      this.ports = [];
+      this.pendingReq = null;
+      this.pendingOpen = null;
+      this.openPort = null;
+      this.page = null;
+      this.frame = null;
+      this.loading = false;
+      this.error = null;
+    }
+    this.render();
+  }
+
   mount(slot: HTMLElement): void {
     this.unmount();
     this.slot = slot;
     this.generation += 1;
     globalThis.window?.addEventListener("message", this.onMessage);
-    this.requestPorts();
+    if (this.supported) {
+      this.requestPorts();
+    }
     // A re-mount with a page still open (layout change) refetches it, so
     // the screen never shows a stale document against a live tunnel.
-    if (this.openPort !== null) {
+    // Nothing to refetch on an old host: it never offered the tunnel.
+    if (this.openPort !== null && this.supported) {
       this.loading = true;
       void this.fetchPage(this.openPort, this.page?.path ?? "/");
     }
@@ -239,8 +270,12 @@ export class WebView {
     return false;
   }
 
-  /** Ask the host for the forwarded ports. */
+  /** Ask the host for the forwarded ports. Sends nothing when the host
+   * never offered the tunnel: an old host would only answer an error. */
   requestPorts(): void {
+    if (!this.supported) {
+      return;
+    }
     const req = newReqId();
     this.pendingReq = req;
     // A Refresh while an open is still in flight must not cancel it: the
@@ -250,6 +285,9 @@ export class WebView {
 
   /** Open one port: forward it, then fetch its root page through it. */
   openPortView(port: number): void {
+    if (!this.supported) {
+      return;
+    }
     this.error = null;
     this.page = null;
     this.openPort = port;
@@ -550,6 +588,15 @@ export class WebView {
     title.className = "pane-h";
     title.textContent = "Web";
     list.append(title);
+    // An old host never offered the tunnel: name the update instead of a
+    // loading state that never ends or a ports list that stays empty.
+    if (!this.supported) {
+      const note = document.createElement("p");
+      note.className = "web-update";
+      note.textContent = "Update Canopy on the host to a newer version to open local web pages.";
+      list.append(note);
+      return list;
+    }
     if (this.error) {
       const note = document.createElement("p");
       note.className = "web-error";
