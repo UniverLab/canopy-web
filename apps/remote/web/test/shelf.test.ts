@@ -868,6 +868,8 @@ describe("shelf surfaces", () => {
     // Delete is its own button with its own name: never the download tap.
     const del = holder?.querySelector<HTMLButtonElement>("button.shelf-del");
     expect(del?.type).toBe("button");
+    expect(del?.querySelector("svg")).not.toBeNull();
+    expect(del?.innerHTML).toContain("M3 6h18");
     expect(del?.getAttribute("title")).toBe("Delete gradient.png");
     expect(del?.getAttribute("aria-label")).toBe("Delete gradient.png");
   });

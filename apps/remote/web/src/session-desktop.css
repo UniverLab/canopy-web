@@ -581,7 +581,7 @@ main.session-view > .desktop-body,
 
   /* The panel's file rows: the thumbnail stays at the left of the row
    * while Download and Delete ride side by side as borderless icon
-   * buttons. The corner × leaves absolute flow for the static row, and
+   * buttons. The corner delete leaves absolute flow for the static row, and
    * the flex gap keeps the two boxes disjoint, so a Download tap can
    * never land on Delete. The text label hides: the name rides the
    * hover title and the aria-label instead. */

@@ -61,6 +61,13 @@ describe("viewer bar: Delete keeps its label and name while pending", () => {
     expect(button?.querySelector(".btn-label")?.textContent).toBe("Delete");
   });
 
+  it("draws the Delete button as a trash can, never the backspace arrow", () => {
+    const { actions } = buildViewerBar();
+    const button = createViewerDelete(actions, () => item, () => {});
+    expect(button?.innerHTML).toContain("M3 6h18");
+    expect(button?.innerHTML).not.toContain("m12 9 6 6");
+  });
+
   it("repaints the label and the name together, and back", () => {
     const { actions } = buildViewerBar();
     const button = createViewerDelete(actions, () => item, () => {});
@@ -99,6 +106,41 @@ describe("viewer bar styles: the phone rows and the icon labels", () => {
     expect(text).toMatch(
       /\.viewer-bar \.viewer-name,\s*\.viewer-bar \.viewer-caption,\s*\.viewer-bar \.viewer-meta\s*\{[^}]*white-space:\s*nowrap[^}]*text-overflow:\s*ellipsis/,
     );
+  });
+});
+
+describe("viewer Delete styling: Download's face, a label gap, room before Close", () => {
+  it("gives Delete the same typeface and size as Download", () => {
+    const bar = css("shelf-viewer-bar.css");
+    const delStart = bar.lastIndexOf(".viewer-delete {");
+    expect(delStart).toBeGreaterThanOrEqual(0);
+    const delBlock = bar.slice(delStart, bar.indexOf("}", delStart));
+    expect(delBlock).toContain("font-family: var(--font-mono);");
+    expect(delBlock).toContain("font-size: 0.8rem;");
+    const styles = css("styles.css");
+    const downStart = styles.indexOf(".viewer-download {");
+    expect(downStart).toBeGreaterThanOrEqual(0);
+    const downBlock = styles.slice(downStart, styles.indexOf("}", downStart));
+    expect(downBlock).toContain("font-family: var(--font-mono);");
+    expect(downBlock).toContain("font-size: 0.8rem;");
+  });
+
+  it("spaces the icon from its label and Delete from Close", () => {
+    const bar = css("shelf-viewer-bar.css");
+    const labelStart = bar.indexOf(".viewer-delete .btn-label {");
+    expect(labelStart).toBeGreaterThanOrEqual(0);
+    expect(bar.slice(labelStart, bar.indexOf("}", labelStart))).toContain("margin-left: 0.35rem;");
+    const delStart = bar.lastIndexOf(".viewer-delete {");
+    expect(bar.slice(delStart, bar.indexOf("}", delStart))).toContain("margin-right: 0.5rem;");
+  });
+
+  it("draws the grid cell's trash icon at 16 px", () => {
+    const shelf = css("shelf.css");
+    const iconStart = shelf.indexOf(".shelf-delete svg {");
+    expect(iconStart).toBeGreaterThanOrEqual(0);
+    const iconBlock = shelf.slice(iconStart, shelf.indexOf("}", iconStart));
+    expect(iconBlock).toContain("width: 1rem;");
+    expect(iconBlock).toContain("height: 1rem;");
   });
 });
 

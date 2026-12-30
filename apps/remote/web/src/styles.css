@@ -2296,7 +2296,7 @@ label > textarea {
   min-width: 0;
 }
 
-/* The grid cell's × : a small corner control, danger-tinted on hover. */
+/* The grid cell's trash icon: a small corner control, danger-tinted on hover. */
 .shelf-delete {
   position: absolute;
   top: 0.15rem;

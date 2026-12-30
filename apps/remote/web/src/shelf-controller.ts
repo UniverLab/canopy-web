@@ -484,7 +484,7 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
     this.requested.clear();
     this.clearAttempts();
     this.settledDeletes.clear();
-    // Ahead of the reset's re-render, so no disabled × from the old
+    // Ahead of the reset's re-render, so no disabled delete from the old
     // connection survives into the new one (this also clears its line).
     for (const fileId of this.pendingDeletes) {
       for (const surface of this.surfaces()) {

@@ -120,7 +120,8 @@ describe("shelf delete", () => {
     root.querySelector<HTMLButtonElement>(".shelf-cell")?.click();
 
     const button = document.querySelector<HTMLButtonElement>("#shelf-delete");
-    expect(button?.textContent).toBe("Delete");
+    expect(button?.querySelector("svg")).not.toBeNull();
+    expect(button?.querySelector(".btn-label")?.textContent).toBe("Delete");
     button?.click();
     // Immediate, no confirm: the frame carries the viewed file.
     expect(deleteReqs(sent)).toHaveLength(1);
@@ -151,7 +152,11 @@ describe("shelf delete", () => {
     });
     expect(root.querySelectorAll(".shelf-delete")).toHaveLength(2);
     const cross = cellCross(root, "f1");
-    expect(cross?.textContent).toBe("×");
+    expect(cross?.querySelector("svg")).not.toBeNull();
+    // The trash can, not the backspace arrow: Trash2's lid bar.
+    expect(cross?.innerHTML).toContain("M3 6h18");
+    expect(cross?.innerHTML).not.toContain("m12 9 6 6");
+    expect(cross?.textContent).not.toContain("×");
     expect(cross?.getAttribute("aria-label")).toBe("Delete gradient.png");
 
     cross?.click();
@@ -235,7 +240,7 @@ describe("shelf delete", () => {
     expect(root.querySelector('[data-sheet="shelf"]')).toBeNull();
     expect(root.querySelector(".shelf-delete")).toBeNull();
 
-    // A sheet built without the feature renders no × and no viewer button.
+    // A sheet built without the feature renders no delete control and no viewer button.
     const sheet = new ShelfSheet({
       items: () => [shelfItem()],
       ensure: () => {},

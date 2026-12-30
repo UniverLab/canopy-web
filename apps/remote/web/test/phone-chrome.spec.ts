@@ -61,6 +61,7 @@ test.describe("the viewer bar on a phone", () => {
       await openViewer(page, LONG_PAGE_NAME);
       await page.setViewportSize({ width, height: 700 });
       await expect(page.locator("#shelf-attach")).toBeVisible();
+      await expect(page.locator("#shelf-delete svg")).toBeVisible();
 
       const bar = await box(page.locator("#shelf-viewer .viewer-bar"));
       expect(bar.height).toBeLessThanOrEqual(130);

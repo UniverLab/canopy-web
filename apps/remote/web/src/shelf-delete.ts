@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // The shelf's delete half: the date helpers the grid and the viewer share
 // (moved here intact — shelf.ts sits at the gate's size limit) plus the
-// delete controls both surfaces render — a small × on every grid cell, a
-// Delete button in the viewer bar, and the one inline error line. Names go
-// in as text nodes, like everywhere else on the shelf.
+// delete controls both surfaces render — a small trash icon on every grid
+// cell, a Delete button in the viewer bar, and the one inline error line.
+// Names go in as text nodes, like everywhere else on the shelf.
 
 import type { ShelfItem } from "./protocol.js";
+import { icon } from "./icons-dom.js";
 import { labelledButtonHtml } from "./shelf-viewer-bar.js";
 
 /** The `from · age` line under a file's name, in the grid and the viewer. */
@@ -35,7 +36,7 @@ export function deleteLabel(item: ShelfItem): string {
   return item.name !== "" ? item.name : item.file_id;
 }
 
-/** Who asked for a delete: a grid cell's × or the viewer's Delete button. */
+/** Who asked for a delete: a grid cell's trash icon or the viewer's Delete button. */
 export type DeleteSource = "viewer" | "cell";
 
 /** How long the list's notice stays before it leaves on its own. */
@@ -63,12 +64,12 @@ export interface DeletePendingView {
 }
 
 /**
- * The grid cell's Delete control: a small × in the corner on the phone,
- * a borderless icon button beside Download on the computer layout (see
- * session-desktop.css). Immediate, no confirm: the shelf is a transient
- * tray of copies, and the host evicts under retention and cap anyway.
- * The shelf-del class names the desktop row button; shelf-delete keeps
- * the phone corner and the unit tests.
+ * The grid cell's Delete control: a small trash icon in the corner on the
+ * phone, a borderless icon button beside Download on the computer layout
+ * (see session-desktop.css). Immediate, no confirm: the shelf is a
+ * transient tray of copies, and the host evicts under retention and cap
+ * anyway. The shelf-del class names the desktop row button; shelf-delete
+ * keeps the phone corner and the unit tests.
  */
 export function createCellDelete(
   item: ShelfItem,
@@ -81,7 +82,7 @@ export function createCellDelete(
   button.dataset.fileId = item.file_id;
   button.title = `Delete ${deleteLabel(item)}`;
   button.setAttribute("aria-label", `Delete ${deleteLabel(item)}`);
-  button.textContent = "×";
+  button.innerHTML = icon("trash");
   button.disabled = pending;
   button.addEventListener("click", () => onDelete(item));
   return button;
@@ -104,7 +105,7 @@ export function createViewerDelete(
   button.className = "viewer-delete";
   button.id = "shelf-delete";
   button.setAttribute("aria-label", "Delete");
-  button.innerHTML = labelledButtonHtml("deleteLeft", "Delete");
+  button.innerHTML = labelledButtonHtml("trash", "Delete");
   button.addEventListener("click", () => {
     const item = current();
     if (item) {

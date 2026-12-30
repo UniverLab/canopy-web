@@ -175,6 +175,12 @@
   display: none;
 }
 
+/* The grid cell's trash icon draws at the same 16 px as the other icons. */
+.shelf-delete svg {
+  width: 1rem;
+  height: 1rem;
+}
+
 /* The empty shelf's comb: a flex child that takes the space left under the
  * controls and any upload rows, never less than 320 px. */
 .shelf-hive {

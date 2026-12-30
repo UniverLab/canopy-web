@@ -106,7 +106,8 @@ describe("viewer delete: the attempt", () => {
     tapDelete(h);
 
     expect(viewerDelete().disabled).toBe(true);
-    expect(viewerDelete().textContent).toBe("Deleting…");
+    expect(viewerDelete().querySelector("svg")).not.toBeNull();
+    expect(viewerDelete().querySelector(".btn-label")?.textContent).toBe("Deleting…");
   });
 
   it("fails after 10 seconds with the no-answer line, and the button works again", () => {
@@ -120,7 +121,7 @@ describe("viewer delete: the attempt", () => {
 
     expect(viewerError()).toBe(NO_ANSWER);
     expect(viewerDelete().disabled).toBe(false);
-    expect(viewerDelete().textContent).toBe("Delete");
+    expect(viewerDelete().querySelector(".btn-label")?.textContent).toBe("Delete");
     expect(document.querySelector("#shelf-viewer")).not.toBeNull();
   });
 
@@ -174,7 +175,7 @@ describe("viewer delete: the attempt", () => {
 
     expect(viewerError()).toBeNull();
     expect(viewerDelete().disabled).toBe(false);
-    expect(viewerDelete().textContent).toBe("Delete");
+    expect(viewerDelete().querySelector(".btn-label")?.textContent).toBe("Delete");
   });
 });
 
@@ -400,7 +401,7 @@ describe("viewer delete on the Files page", () => {
     h.root.querySelector<HTMLButtonElement>('.shelf-cell[data-file-id="f1"]')?.click();
 
     tapDelete(h);
-    expect(viewerDelete().textContent).toBe("Deleting…");
+    expect(viewerDelete().querySelector(".btn-label")?.textContent).toBe("Deleting…");
     vi.advanceTimersByTime(10000);
     expect(viewerError()).toBe(NO_ANSWER);
     expect(viewerDelete().disabled).toBe(false);

@@ -384,6 +384,7 @@ for (const viewport of VIEWPORTS) {
     const del = row.locator("button.shelf-del");
     await expect(download).toBeVisible();
     await expect(del).toBeVisible();
+    await expect(del.locator("svg")).toBeVisible();
     // Each control names the file on hover and for readers.
     await expect(download).toHaveAttribute("title", /.+/);
     await expect(download).toHaveAttribute("aria-label", /.+/);

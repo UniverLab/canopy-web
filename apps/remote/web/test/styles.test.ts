@@ -144,6 +144,21 @@ describe("web/src/styles.css", () => {
     expect(docStageBlock).toContain("touch-action: pan-y;");
   });
 
+  it("fits viewer images and videos to the free stage with no scrollbar", () => {
+    const bar = readFileSync(resolveFromRoot("apps/remote/web/src/shelf-viewer-bar.css"), "utf8");
+    for (const selector of [".viewer-img,", ".viewer-video {"]) {
+      expect(bar, selector).toContain(selector);
+    }
+    const mediaStart = bar.indexOf(".viewer-img,");
+    expect(mediaStart).toBeGreaterThanOrEqual(0);
+    const mediaBlock = bar.slice(mediaStart, bar.indexOf("}", mediaStart));
+    expect(mediaBlock).toContain("width: auto;");
+    expect(mediaBlock).toContain("height: auto;");
+    expect(mediaBlock).toContain("max-width: 100%;");
+    expect(mediaBlock).toContain("max-height: 100%;");
+    expect(mediaBlock).toContain("object-fit: contain;");
+  });
+
   it("reveals toolbar tool names on press and keyboard focus, and fits one row on phones", () => {
     const tooltipStart = styles.indexOf(".term-controls button:active::after");
     expect(tooltipStart).toBeGreaterThanOrEqual(0);

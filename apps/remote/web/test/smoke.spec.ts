@@ -810,6 +810,7 @@ test("shelf badge, page and viewer at 390x844", async ({ page }, testInfo) => {
   await page.locator('#files-pane .shelf-cell[title="layout.svg"]').click();
   await expect(page.locator("#shelf-viewer")).toBeVisible();
   await expect(page.locator("#shelf-viewer-img")).toBeVisible();
+  await expect(page.locator("#shelf-delete svg")).toBeVisible();
   await expect(page.locator("#shelf-count")).toHaveText("3 / 5");
   const viewerShot = await page.screenshot({
     path: testInfo.outputPath("shelf-viewer-390x844.png"),
@@ -834,6 +835,7 @@ test("shelf grid, arrow steps and list counts at 1280x900", async ({ page }, tes
   expect(await gridColumns(page)).toBe(1);
   await expect(page.locator('#side-panel .shelf-cell[title="gradient.png"] img')).toBeVisible();
   await expect(page.locator('#side-panel .shelf-cell[title="layout.svg"] img')).toBeVisible();
+  await expect(page.locator("#side-panel button.shelf-del svg").first()).toBeVisible();
   expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
 
   // The viewer steps with the arrow keys and downloads the blob URL.
