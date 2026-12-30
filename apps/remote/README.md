@@ -217,6 +217,11 @@ keyboard, or fullscreen re-sends the refitted rows; leaving the session
 sends `resize_release`. The width is remembered per session on that
 device. When another client resizes the session, this device follows in
 place and takes its own size back on the next tap, key, or button press.
+On a computer (1024 px and wider with a mouse or trackpad) the same buttons
+change the text size by 1 px, from 9 to 28, remembered in the browser: the
+terminal always fills its panel, so larger text means fewer columns. Moving
+the pointer over the terminal never takes the size; a click or a key does.
+
 Guests never send a size: they follow the host's columns and rows, and their text-size buttons change only the font on that device.
 While following output, resizing, reconnecting, or opening and closing
 the phone keyboard keeps the terminal's last row in view.

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // The computer layout draws the terminal at its final size: no CSS
-// transform anywhere, and the grid fits by columns so the mouse maps
-// unscaled cells and the selection is exact. The terminal also reaches
+// transform anywhere, so the mouse maps unscaled cells and the selection
+// is exact, and the layout never changes the grid the session draws at. The terminal also reaches
 // the right and bottom edges of its area: the desktop sheet zeroes the
 // phone card's padding, margin and frame around the panes, the pane,
 // the fit and the scale.
@@ -9,13 +9,9 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  desktopColsForWidth,
-  refitDesktopLayout,
-} from "../src/terminal-grid-fit.js";
+import { refitDesktopLayout } from "../src/terminal-grid-fit.js";
 import { TerminalView } from "../src/terminal.js";
 import type { TerminalFactory, TerminalHandle } from "../src/terminal.js";
-import { OWNED_MAX_COLS, OWNED_MIN_COLS } from "../src/terminal-geometry.js";
 
 const DESKTOP_QUERY = "(min-width: 1024px) and (pointer: fine)";
 
@@ -92,28 +88,8 @@ function boxes(parent: HTMLElement) {
   return { fit, scaler, host };
 }
 
-describe("desktopColsForWidth", () => {
-  it("fits columns to the available width", () => {
-    // 1000 px at a 10 px cell: 100 columns.
-    expect(desktopColsForWidth(1000, 10, 80)).toBe(100);
-  });
-
-  it("clamps to the owned column bounds", () => {
-    expect(desktopColsForWidth(10, 10, 80)).toBe(OWNED_MIN_COLS);
-    expect(desktopColsForWidth(100_000, 10, 80)).toBe(OWNED_MAX_COLS);
-    expect(OWNED_MIN_COLS).toBe(40);
-    expect(OWNED_MAX_COLS).toBe(120);
-  });
-
-  it("keeps the current count while unmeasured", () => {
-    expect(desktopColsForWidth(0, 10, 80)).toBe(80);
-    expect(desktopColsForWidth(1000, 0, 80)).toBe(80);
-    expect(desktopColsForWidth(1000, 10, 0)).toBe(0);
-  });
-});
-
 describe("refitDesktopLayout", () => {
-  it("leaves no transform and resizes by columns", () => {
+  it("leaves no transform and fills the panel", () => {
     const fit = document.createElement("div");
     const scaler = document.createElement("div");
     const host = document.createElement("div");
@@ -125,15 +101,11 @@ describe("refitDesktopLayout", () => {
     try {
       host.style.transform = "scale(0.5)";
       scaler.style.transform = "scale(0.5)";
-      const resizes: { cols: number; rows: number }[] = [];
-      const cols = refitDesktopLayout({
+      refitDesktopLayout({
         fit, scaler, host, pane,
         fitWidth: 1000, naturalWidth: 800, naturalHeight: 384, rowHeight: 16,
-        cols: 80, rows: 24, alternate: false,
-        resize: (nextCols, nextRows) => resizes.push({ cols: nextCols, rows: nextRows }),
+        alternate: false,
       });
-      expect(cols).toBe(100);
-      expect(resizes).toEqual([{ cols: 100, rows: 24 }]);
       expect(host.style.transform).toBe("");
       expect(scaler.style.transform).toBe("");
       expect(fit.style.transform).toBe("");
@@ -233,7 +205,7 @@ describe("TerminalView on the computer layout", () => {
     vi.unstubAllGlobals();
   });
 
-  it("applies no transform and fits by columns", () => {
+  it("applies no transform and keeps the session's grid", () => {
     stubDesktopLayout();
     const { parent, view, handles } = setupView();
     view.mount(parent, 80, 24);
@@ -244,14 +216,30 @@ describe("TerminalView on the computer layout", () => {
     Object.defineProperty(host, "scrollWidth", { value: 800, configurable: true });
     Object.defineProperty(host, "scrollHeight", { value: 384, configurable: true });
     view.refit();
-    // The grid fits the width by columns (1000 / 10), never by scale.
-    expect(view.size).toEqual({ cols: 100, rows: 24 });
-    expect(handles[0]?.resizes).toEqual([{ cols: 100, rows: 24 }]);
+    // The program draws at the PTY's columns: a layout never changes them.
+    expect(view.size).toEqual({ cols: 80, rows: 24 });
+    expect(handles[0]?.resizes).toEqual([]);
     // Neither the host nor its ancestors carry a transform.
     expect(host.style.transform).toBe("");
     expect(scaler.style.transform).toBe("");
     expect(fit.style.transform).toBe("");
     expect(fit.dataset.scale).toBe("1");
+    view.dispose();
+  });
+
+  it("keeps a session wider than 120 columns at its own width", () => {
+    stubDesktopLayout();
+    const { parent, view, handles } = setupView();
+    view.mount(parent, 210, 40);
+    const { fit, host } = boxes(parent);
+    Object.defineProperty(fit, "clientWidth", { value: 1000, configurable: true });
+    Object.defineProperty(host, "scrollWidth", { value: 2100, configurable: true });
+    Object.defineProperty(host, "scrollHeight", { value: 640, configurable: true });
+    view.refit();
+    expect(view.size).toEqual({ cols: 210, rows: 40 });
+    expect(handles[0]?.resizes).toEqual([]);
+    // Wider than the panel: the whole grid stays reachable by scrolling.
+    expect(host.style.width).toBe("2100px");
     view.dispose();
   });
 

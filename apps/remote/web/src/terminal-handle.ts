@@ -11,7 +11,7 @@ import {
   TERMINAL_FONT_FAMILY,
   terminalFontSizeForDpr,
 } from "./terminal-font.js";
-import { isDesktopLayout } from "./terminal-prefs.js";
+import { isDesktopLayout, readDesktopFontSize } from "./terminal-prefs.js";
 import { THEME } from "./terminal-theme.js";
 
 export interface TerminalHandle {
@@ -71,7 +71,7 @@ export function createXtermHandle(
   // (see terminal-font.ts). The size is fixed at open — a later browser
   // zoom lands as layout and the column fit absorbs it, no re-open.
   const dpr = typeof devicePixelRatio === "number" ? devicePixelRatio : undefined;
-  const fontSize = terminalFontSizeForDpr(dpr);
+  const fontSize = (isDesktopLayout() ? readDesktopFontSize() : null) ?? terminalFontSizeForDpr(dpr);
   const terminal = new Terminal({
     cols,
     rows,

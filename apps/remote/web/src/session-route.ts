@@ -527,12 +527,14 @@ export class SessionRoute {
       // armed and the bar untouched — otherwise the focus-in report
       // from tapping the terminal would spend the latch first.
       onUserInput: (text) => {
-        // Typed input re-asserts this device's size before it goes out.
-        this.termControls?.assertNow();
         if (isTerminalReport(text)) {
           this.callbacks.onTerminalInput(new TextEncoder().encode(text));
           return;
         }
+        // Typed input re-asserts this device's size before it goes out. A
+        // report never does: the pointer passing over the terminal must
+        // not take the size from the computer the person is typing on.
+        this.termControls?.assertNow();
         const bytes = textBytesWithModifiers(text, this.latches.snapshot());
         if (this.latches.hasLatch) {
           this.latches.release();
@@ -544,7 +546,7 @@ export class SessionRoute {
         this.callbacks.onTerminalInput(bytes);
       },
       // Binary input is mouse reports: never typing, sent unchanged.
-      onBinaryInput: (data) => { this.termControls?.assertNow(); this.callbacks.onTerminalInput(binaryBytes(data)); },
+      onBinaryInput: (data) => this.callbacks.onTerminalInput(binaryBytes(data)),
       onFollowChange: () => this.syncLatest(),
     });
     this.terminalView = view;
