@@ -358,9 +358,9 @@ export class TerminalView {
    * A guest's own text size in CSS px: the grid is never touched, and the
    * view stops fitting the width. Applies at once, or on open.
    */
-  setFontSize(px: number): void {
+  setFontSize(px: number, fitNatural = true): void {
     this.fontSize = px;
-    this.fitNatural = true;
+    this.fitNatural = fitNatural;
     this.handle?.setFontSize?.(px);
     this.refit();
     // The renderer may apply the face a frame later: measure again then.
@@ -413,14 +413,13 @@ export class TerminalView {
     // Both renderers size .xterm-screen in layout px (a CSS transform does
     // not affect offsetHeight), so this is the unscaled row height.
     const rowHeight = this.rows > 0 ? naturalHeight / this.rows : FALLBACK_ROW_HEIGHT;
-    // The computer layout draws at its final size: no transform, fit by
-    // columns so the mouse maps unscaled cells and selection is exact.
+    // The computer layout draws at its final size: no transform, so the
+    // mouse maps unscaled cells and selection is exact.
     if (isDesktopLayout()) {
-      this.cols = refitDesktopLayout({
+      refitDesktopLayout({
         fit, scaler, host, pane: this.pane,
         fitWidth: fit.clientWidth, naturalWidth, naturalHeight, rowHeight,
-        cols: this.cols, rows: this.rows, alternate: this.alternate,
-        resize: (cols, rows) => this.handle?.resize?.(cols, rows),
+        alternate: this.alternate,
       });
       return;
     }
