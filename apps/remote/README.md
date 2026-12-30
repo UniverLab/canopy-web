@@ -113,8 +113,12 @@ dictate, Quick, Builder, copy, paste, text size, fullscreen and the
 Keys switch ride the topbar as small borderless icons, each naming
 itself
 (and its shortcut, where one exists) on hover, and every action stays
-reachable there. A 280 px rail on the left lists the sessions as flat
-one-line rows — status dot, name, elapsed time, the folder dimmed —
+reachable there. The topbar menu, back and close, the rail-collapse
+toggle and the panel close are the same borderless icons, the toggle
+lined up with the rail rows. A 280 px rail on the left lists the
+sessions as flat
+one-line rows — status dot, agent-or-terminal icon, name, short elapsed
+time (`2 min`), the folder dimmed —
 with New session and Home (Back and Home for a guest) as rows with an
 icon, not buttons; the open row carries a thin left stripe and a
 barely different background. A row opens that session in place, and a
@@ -122,7 +126,10 @@ button collapses the rail — the choice is remembered per browser. A
 guest's rail holds only the shared sessions and starts collapsed
 while one is shared. At 1280 px and wider the Files and Graphs tabs
 open a 420 px panel on the right with the terminal still usable: one
-replaces the other and its button closes it. In a narrower window the
+replaces the other and its button closes it. The panel shows one title
+with its close icon at the far right, and its graphs and files as flat
+rows — name, current step, status and progress — with colour marking
+only the status. In a narrower window the
 panel covers the terminal, as on a phone. Rail rows and panel buttons
 work with the keyboard and show a visible focus, and the terminal
 refits once when the rail or panel finishes opening or closing. The
