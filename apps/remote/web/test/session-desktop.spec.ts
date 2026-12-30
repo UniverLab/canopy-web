@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // The computer layout: at 1024 px and wider with a fine pointer the open
-// session fills the window — the terminal takes all the width and all the
-// height the top row and the control row leave, the page never scrolls
-// and the control row stays visible. Covered for the owner and the guest
-// at 1280x800 and 1920x1080. On top of that the session view carries a
-// 280 px session rail on the left and, in a 1280 px or wider window, a
-// 420 px Files/Graphs panel on the right with the terminal still usable.
+// session fills the window like a desktop tool — the terminal takes all
+// the width and all the height the thin topbar leaves, the page never
+// scrolls and no bottom bar renders. The topbar carries the session name,
+// the Files, Session and Graphs text tabs and the terminal tools as
+// borderless icons; the rail beside it is a flat list of one-line rows.
+// Covered for the owner and the guest at 1280x800 and 1920x1080. In a
+// 1280 px or wider window a 420 px Files/Graphs panel docks at the
+// terminal's right with the terminal still usable.
 import { expect, test, type Page } from "@playwright/test";
 
 const VIEWPORTS = [
@@ -25,19 +27,15 @@ interface SessionGeometry {
   paneTop: number;
   paneBottom: number;
   topH: number;
-  controlsTop: number;
-  controlsBottom: number;
   pageScroll: number;
 }
 
 async function sessionGeometry(page: Page, topSelector: string): Promise<SessionGeometry> {
   return page.evaluate((selector: string) => {
     const pane = document.querySelector(".term-pane") as HTMLElement;
-    const controls = document.querySelector(".term-controls") as HTMLElement;
     const top = document.querySelector(selector) as HTMLElement;
     const doc = document.scrollingElement ?? document.documentElement;
     const paneBox = pane.getBoundingClientRect();
-    const controlsBox = controls.getBoundingClientRect();
     const topBox = top.getBoundingClientRect();
     return {
       winW: window.innerWidth,
@@ -47,28 +45,22 @@ async function sessionGeometry(page: Page, topSelector: string): Promise<Session
       paneTop: paneBox.top,
       paneBottom: paneBox.bottom,
       topH: topBox.height,
-      controlsTop: controlsBox.top,
-      controlsBottom: controlsBox.bottom,
       pageScroll: doc.scrollHeight - doc.clientHeight,
     };
   }, topSelector);
 }
 
-/** The terminal spans the window's width and the leftover height. */
+/** The terminal takes the window's width and the height the topbar leaves. */
 function expectFillsWindow(geometry: SessionGeometry): void {
   // The window width, inside the main's 1 rem padding each side.
   expect(geometry.paneLeft).toBeLessThanOrEqual(20);
   expect(geometry.winW - geometry.paneRight).toBeLessThanOrEqual(20);
-  // The window height left by the top row and the control row: the pane
-  // ends where the controls begin, inside gaps and padding.
-  expect(geometry.paneBottom).toBeLessThanOrEqual(geometry.controlsTop + 1);
-  expect(geometry.controlsTop - geometry.paneBottom).toBeLessThanOrEqual(48);
-  expect(geometry.winH - geometry.controlsBottom).toBeLessThanOrEqual(24);
+  // No bottom bar: the pane ends at the window's bottom edge.
+  expect(geometry.winH - geometry.paneBottom).toBeLessThanOrEqual(24);
   // The pane is most of the window, not the phone's 40 dvh card.
   expect(geometry.paneBottom - geometry.paneTop).toBeGreaterThan(geometry.winH / 2);
-  // The page never scrolls and the control row stays on screen.
+  // The page never scrolls.
   expect(geometry.pageScroll).toBeLessThanOrEqual(1);
-  expect(geometry.controlsBottom).toBeLessThanOrEqual(geometry.winH + 1);
 }
 
 /** The terminal fills the window beside the open 280 px rail. */
@@ -77,12 +69,45 @@ function expectFillsBesideRail(geometry: SessionGeometry, railRight: number): vo
   expect(geometry.paneLeft).toBeGreaterThan(200);
   expect(Math.abs(geometry.paneLeft - railRight)).toBeLessThanOrEqual(32);
   expect(geometry.winW - geometry.paneRight).toBeLessThanOrEqual(20);
-  expect(geometry.paneBottom).toBeLessThanOrEqual(geometry.controlsTop + 1);
-  expect(geometry.controlsTop - geometry.paneBottom).toBeLessThanOrEqual(48);
-  expect(geometry.winH - geometry.controlsBottom).toBeLessThanOrEqual(24);
+  expect(geometry.winH - geometry.paneBottom).toBeLessThanOrEqual(24);
   expect(geometry.paneBottom - geometry.paneTop).toBeGreaterThan(geometry.winH / 2);
   expect(geometry.pageScroll).toBeLessThanOrEqual(1);
-  expect(geometry.controlsBottom).toBeLessThanOrEqual(geometry.winH + 1);
+}
+
+/** The bottom bar is gone: every control rides the topbar as icons. */
+async function expectTopbarTools(page: Page, bar: string): Promise<void> {
+  await expect(page.locator(".term-controls")).toBeHidden();
+  const tools = page.locator(`${bar} .desktop-tools`);
+  await expect(tools).toBeVisible();
+  for (const id of ["term-zoom-out", "term-zoom-in", "term-keys", "term-copy", "term-paste"]) {
+    const button = tools.locator(`#${id}`);
+    await expect(button).toBeVisible();
+    await expect(button).toHaveAttribute("title", /.+/);
+  }
+  // The rest ride the bar too whenever they exist: Attach, Quick,
+  // Builder, dictate and fullscreen keep their wiring up here.
+  for (const id of ["term-attach", "term-quickinput", "term-builder", "term-dictate", "term-fullscreen"]) {
+    if ((await page.locator(`#${id}`).count()) > 0) {
+      await expect(tools.locator(`#${id}`)).toHaveCount(1);
+    }
+  }
+  // Nothing stays behind: the hidden bottom row keeps no buttons at all.
+  await expect(page.locator(".term-controls button")).toHaveCount(0);
+  // The tools are borderless icons: the text labels stay for readers only.
+  await expect(tools.locator("#term-keys span")).toBeHidden();
+  // The terminal reaches the edges of its area: square, no frame.
+  expect(await page.evaluate(() => getComputedStyle(document.querySelector(".term-pane") as HTMLElement).borderRadius)).toBe(
+    "0px",
+  );
+  // One sans interface face, JetBrains Mono for technical text: the
+  // phone's serif never shows in the computer layout.
+  const faces = await page.evaluate(() => ({
+    body: getComputedStyle(document.querySelector("main.session-view") as HTMLElement).fontFamily,
+    title: getComputedStyle(document.querySelector(".session-title") as HTMLElement).fontFamily,
+  }));
+  expect(faces.body).not.toMatch(/Garamond|Georgia|Old Standard/);
+  expect(faces.body).toMatch(/system-ui/);
+  expect(faces.title).toContain("JetBrains Mono");
 }
 
 async function railBox(page: Page): Promise<{ left: number; right: number; width: number }> {
@@ -113,15 +138,16 @@ for (const viewport of VIEWPORTS) {
   test(`owner session fills the window at ${viewport.label}`, async ({ page }) => {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     await openOwner(page);
-    // One top row outside the header: the session chrome, no topbar.
+    // One thin topbar above the panes, no app topbar: the name, the text
+    // tabs and the tools; the bottom bar is gone.
     await expect(page.locator(".session-chrome")).toBeVisible();
     await expect(page.locator(".topbar")).toHaveCount(0);
+    await expect(page.locator("#pane-tab-files .tab-icon")).toBeHidden();
+    await expect(page.locator("#pane-tab-graphs")).toHaveText("Graphs");
+    await expectTopbarTools(page, ".session-chrome");
     expectFillsBesideRail(await sessionGeometry(page, ".session-chrome"), (await railBox(page)).right);
-    // The control row is on screen with the key bar hidden behind Keys.
-    await expect(page.locator(".term-controls")).toBeVisible();
+    // The key bar stays hidden behind Keys, remembered apart from the phone.
     await expect(page.locator("#keybar")).toBeHidden();
-    await expect(page.locator("#term-keys")).toHaveAttribute("aria-pressed", "false");
-    // Keys shows the bar and remembers apart from the phone's choice.
     await page.locator("#term-keys").click();
     await expect(page.locator("#keybar")).toBeVisible();
     expect(await page.evaluate(() => localStorage.getItem("canopy.remote.term.keybar.desktop"))).toBe("1");
@@ -137,20 +163,36 @@ for (const viewport of VIEWPORTS) {
       .toContain("xterm-helper-textarea");
   });
 
-  test(`owner rail lists sessions and opens one in place at ${viewport.label}`, async ({ page }) => {
+  test(`owner rail is a flat list and opens a session in place at ${viewport.label}`, async ({
+    page,
+  }) => {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     await openOwner(page);
-    // The rail is 280 px wide, grouped as Agents and Terminals.
+    // The rail is 280 px wide with one flat list: no groups, no cards.
     const rail = await railBox(page);
     expect(Math.abs(rail.width - 280)).toBeLessThanOrEqual(2);
-    await expect(page.locator(".rail .session-group")).toHaveText(["Agents", "Terminals"]);
-    // The open session is marked, with the same row the list shows.
+    await expect(page.locator(".rail .session-group")).toHaveCount(0);
+    await expect(page.locator(".rail .rail-list")).toHaveCount(1);
+    // New session and Home ride the list as icon rows, not large buttons.
+    await expect(page.locator("#rail-new")).toBeVisible();
+    await expect(page.locator("#rail-new")).toHaveClass(/rail-row/);
+    await expect(page.locator("#rail-new")).toContainText("New session");
+    await expect(page.locator(".rail [data-rail-home]")).toBeVisible();
+    await expect(page.locator(".rail [data-rail-home]")).toHaveClass(/rail-row/);
+    // The open session is one line — dot, name, age — with the folder
+    // dimmed beside the name and no kind icon or second line.
     const open = page.locator('.rail-row[aria-current="true"]');
     await expect(open).toHaveAttribute("data-session", "smoke");
-    await expect(open.locator(".session-name")).toHaveText("smoke");
-    // New session and a way home ride the owner's column.
-    await expect(page.locator("#rail-new")).toBeVisible();
-    await expect(page.locator(".rail [data-rail-home]")).toBeVisible();
+    await expect(open.locator(".session-name")).toContainText("smoke");
+    await expect(open.locator(".session-kind")).toHaveCount(0);
+    await expect(open.locator(".session-main")).toHaveCount(0);
+    // The active row carries the stripe, not a card outline.
+    const mark = await open.evaluate((el) => {
+      const style = getComputedStyle(el);
+      return { shadow: style.boxShadow, background: style.backgroundColor };
+    });
+    expect(mark.shadow).toContain("inset");
+    expect(mark.background).not.toBe("rgba(0, 0, 0, 0)");
     // A row opens that session in the same view: the view stays mounted
     // while the title converges on the new session.
     await page.locator('.rail-row[data-session="shell"]').click();
@@ -232,7 +274,7 @@ for (const viewport of VIEWPORTS) {
   test(`guest session fills the window at ${viewport.label}`, async ({ page }) => {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     await openGuest(page);
-    // One top row: back, name, state and settings; brand and footer out.
+    // One thin top row: back, name, tools and settings; brand and footer out.
     await expect(page.locator(".session-bar")).toBeVisible();
     await expect(page.locator("#session-back")).toBeVisible();
     await expect(page.locator(".session-bar .session-title")).toHaveText("smoke");
@@ -243,9 +285,8 @@ for (const viewport of VIEWPORTS) {
     await expect(page.locator(".topbar")).toBeHidden();
     await expect(page.locator("#brand-home")).toBeHidden();
     await expect(page.locator("footer.look-colophon")).toBeHidden();
+    await expectTopbarTools(page, ".session-bar");
     expectFillsWindow(await sessionGeometry(page, ".session-bar"));
-    await expect(page.locator(".term-controls")).toBeVisible();
-    await expect(page.locator("#keybar")).toBeHidden();
     // A guest never sends a size, even when the window changes: the grid
     // stays the host's.
     await page.evaluate(() => window.__fake.clearSent());
@@ -266,10 +307,11 @@ for (const viewport of VIEWPORTS) {
     // One shared session: the column starts collapsed.
     await expect(page.locator("main.session-view")).toHaveClass(/rail-collapsed/);
     await expect(page.locator(".rail .rail-row")).toHaveCount(0);
-    // Expanding shows the shared sessions only, with no way to spawn.
+    // Expanding shows the shared sessions flat with no way to spawn.
     await page.locator(".rail-toggle").click();
     await expect(page.locator("main.session-view")).not.toHaveClass(/rail-collapsed/);
     await expect(page.locator('.rail-row[aria-current="true"]')).toHaveAttribute("data-session", "smoke");
+    await expect(page.locator(".rail .session-group")).toHaveCount(0);
     await expect(page.locator("#rail-new")).toHaveCount(0);
     await expect(page.locator(".rail [data-rail-home]")).toBeVisible();
     expect(await page.evaluate(() => localStorage.getItem("canopy.remote.rail.collapsed.guest"))).toBe("0");
@@ -280,12 +322,26 @@ for (const viewport of VIEWPORTS) {
 test("guest rail opens with several shared sessions", async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
   await openGuest(page, "screen=guest&grant=smoke,shell");
-  // More than one shared: the column starts open, grouped as the list.
+  // More than one shared: the column starts open with a flat list.
   await expect(page.locator("main.session-view")).not.toHaveClass(/rail-collapsed/);
-  await expect(page.locator(".rail .session-group")).toHaveText(["Agents", "Terminals"]);
+  await expect(page.locator(".rail .session-group")).toHaveCount(0);
   await page.locator('.rail-row[data-session="shell"]').click();
   await expect(page.locator(".session-bar .session-title")).toHaveText("shell");
   await expect(page.locator('.rail-row[aria-current="true"]')).toHaveAttribute("data-session", "shell");
+});
+
+test("guest tools follow the window across the breakpoint", async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await openGuest(page);
+  await expectTopbarTools(page, ".session-bar");
+  // A narrower touch-width window returns the tools to the bottom row.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator(".session-bar .desktop-tools #term-copy")).toHaveCount(0);
+  await expect(page.locator(".term-controls")).toBeVisible();
+  await expect(page.locator(".term-controls #term-copy")).toBeVisible();
+  // Widening again rides them back up into the thin topbar.
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await expectTopbarTools(page, ".session-bar");
 });
 
 test("owner session tab closes the side panel", async ({ page }) => {

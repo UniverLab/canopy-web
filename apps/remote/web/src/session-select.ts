@@ -39,7 +39,9 @@ export function wireControlFocus(
   terminalView: () => FocusableTerminal | null,
   options?: ControlFocusOptions,
 ): () => void {
-  const selector = `.term-controls button, #term-latest, #term-copy-float${options?.extraSelector === undefined ? "" : `, ${options.extraSelector}`}`;
+  // The computer layout re-parents the controls into the topbar tools:
+  // they behave like the bottom row they came from.
+  const selector = `.term-controls button, .desktop-tools button, #term-latest, #term-copy-float${options?.extraSelector === undefined ? "" : `, ${options.extraSelector}`}`;
   const onControlClick = (ev: Event): void => {
     const target = ev.target;
     if (!(target instanceof Element)) {

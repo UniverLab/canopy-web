@@ -37,7 +37,8 @@ import type { GuestTermControls } from "./guest-term-controls.js";
 import { termCopyFloatHtml } from "./term-copy.js";
 import { TerminalView, createXtermHandle } from "./terminal.js";
 import type { TerminalFactory } from "./terminal.js";
-import { pointerIsFine } from "./terminal-prefs.js";
+import { moveControlsToBar, restoreControlsToBar } from "./term-controls.js";
+import { isDesktopLayout, pointerIsFine } from "./terminal-prefs.js";
 import { GuestRail } from "./guest-rail.js";
 import { remoteTitle, sessionTitle } from "./titles.js";
 
@@ -404,6 +405,41 @@ export function createGuestView(
     onHome: () => callbacks.onLeaveSession(),
   });
 
+  // The computer layout's thin topbar: the controls ride the session
+  // bar instead of the hidden bottom row, keeping their guest wiring.
+  // The mode follows the window after mount too: a widen moves them up
+  // and a shrink returns them to the bottom row, mirroring the owner.
+  function syncGuestDesktopTools(): void {
+    if (route !== "session") {
+      return;
+    }
+    if (!isDesktopLayout()) {
+      restoreControlsToBar(root);
+      return;
+    }
+    const bar = root.querySelector<HTMLElement>(".session-view.guest .session-bar");
+    let tools = bar?.querySelector<HTMLElement>(":scope > .desktop-tools") ?? null;
+    if (bar && !tools) {
+      tools = document.createElement("div");
+      tools.className = "desktop-tools";
+      tools.setAttribute("role", "toolbar");
+      tools.setAttribute("aria-label", "Terminal tools");
+      bar.append(tools);
+    }
+    if (tools) {
+      moveControlsToBar(root, tools);
+    }
+  }
+
+  try {
+    if (typeof globalThis.matchMedia === "function") {
+      const desktopQuery = globalThis.matchMedia("(min-width: 1024px) and (pointer: fine)");
+      desktopQuery.addEventListener?.("change", syncGuestDesktopTools);
+    }
+  } catch {
+    // No layout listener: the paint-time sync below still applies.
+  }
+
   function paintSession(): void {
     route = "session";
     document.title = sessionTitle(sessionName === "" ? sessionId : sessionName);
@@ -476,6 +512,9 @@ export function createGuestView(
         return true;
       },
     });
+    // The computer layout's thin topbar carries the controls; a repaint
+    // recreates the bottom row, so every session paint re-applies the move.
+    syncGuestDesktopTools();
     const bar = root.querySelector<HTMLElement>("#keybar");
     if (bar) {
       keyBarDispose?.();

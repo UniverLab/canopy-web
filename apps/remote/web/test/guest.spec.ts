@@ -175,8 +175,11 @@ async function openSmokeSession(page: import("@playwright/test").Page): Promise<
 }
 
 async function controlOrder(page: import("@playwright/test").Page): Promise<string[]> {
+  // The computer layout re-parents the controls into the session bar's
+  // topbar tools; the phone row keeps them. Read whichever holds them.
+  const scope = (await page.locator(".desktop-tools").count()) > 0 ? ".desktop-tools" : ".term-controls";
   return page
-    .locator(".term-controls button:not([hidden])")
+    .locator(`${scope} button:not([hidden])`)
     .evaluateAll((els) => els.map((el) => el.id));
 }
 

@@ -13,6 +13,7 @@ import type { SyncView } from "./graphs-sync.js";
 import { SessionGraphsPane } from "./session-graphs-pane.js";
 import type { SessionGraphsPaneCallbacks } from "./session-graphs-pane.js";
 import { switchSessionPane } from "./session-pane-switch.js";
+import { moveControlsToBar, restoreControlsToBar } from "./term-controls.js";
 import { paintSessionGraphs } from "./session-graphs-paint.js";
 import { renderRail } from "./session-rail.js";
 import type { SessionRoute } from "./session-route.js";
@@ -68,7 +69,9 @@ export class SessionDesktop {
     if (next) {
       this.mountDesktopSession();
       this.paintRail();
+      this.mountDesktopTools();
     } else {
+      restoreControlsToBar(this.deps.root);
       this.sidePanel.close();
     }
   };
@@ -172,12 +175,44 @@ export class SessionDesktop {
     if (this.deps.shelf) {
       this.mountPageUploads(hosts.filesHost);
     }
+    this.mountDesktopTools();
   }
 
   /** A repaint while the view stays mounted: chrome and graphs follow. */
   paint(): void {
     this.paintGraphs();
     this.paintRail();
+    this.mountDesktopTools();
+  }
+
+  /**
+   * The computer layout's thin topbar tools: the terminal controls ride
+   * the session chrome instead of the hidden bottom row, in topbar order.
+   * The buttons keep their ids and handlers; only their parent changes.
+   * A re-render recreates the bottom row, so every fill and repaint
+   * re-applies the move.
+   */
+  private mountDesktopTools(): void {
+    if (!this.deps.isSessionRoute() || !this.desktopMode) {
+      return;
+    }
+    const chrome = this.deps.root.querySelector<HTMLElement>(".session-chrome");
+    let tools = chrome?.querySelector<HTMLElement>(":scope > .desktop-tools") ?? null;
+    if (chrome && !tools) {
+      tools = document.createElement("div");
+      tools.className = "desktop-tools";
+      tools.setAttribute("role", "toolbar");
+      tools.setAttribute("aria-label", "Terminal tools");
+      const close = chrome.querySelector(":scope > #session-close");
+      if (close) {
+        close.before(tools);
+      } else {
+        chrome.append(tools);
+      }
+    }
+    if (tools) {
+      moveControlsToBar(this.deps.root, tools);
+    }
   }
 
   /** The side panel's open kind, for the shell's on-screen checks. */

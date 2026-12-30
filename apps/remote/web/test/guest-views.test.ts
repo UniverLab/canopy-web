@@ -383,8 +383,11 @@ describe("guest session view", () => {
       const paste = root.querySelector<HTMLButtonElement>("#term-paste");
       expect(copy).not.toBeNull();
       expect(paste).not.toBeNull();
-      // The row keeps the owner's order: Copy sits before Paste.
-      const order = [...root.querySelectorAll(".term-controls button")].map((button) => button.id);
+      // The row keeps the owner's order: Copy sits before Paste. The
+      // computer layout re-parents the controls into the topbar tools,
+      // so read whichever holds them (mirrors guest.spec.ts controlOrder).
+      const scope = root.querySelector(".desktop-tools") ? ".desktop-tools" : ".term-controls";
+      const order = [...root.querySelectorAll(`${scope} button`)].map((button) => button.id);
       expect(order.indexOf("term-copy")).toBeGreaterThan(-1);
       expect(order.indexOf("term-paste")).toBeGreaterThan(order.indexOf("term-copy"));
       paste?.click();

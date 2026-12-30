@@ -472,6 +472,14 @@ const GUEST_DESKTOP_BUDGET = 256;
  */
 const GUEST_RAIL_BUDGET = 512;
 /**
+ * Allowance for the guest's desktop topbar tools (the guest view moves
+ * the terminal controls into the session bar under the computer layout
+ * and back on shrink, mirroring the owner): measured +21 B gzip over
+ * the allowed guest total (10 453 vs 10 432), JS only. Added in the
+ * feature commit like DESKTOP_TOOLS_BUDGET: the move rides that chunk.
+ */
+const GUEST_DESKTOP_TOOLS_BUDGET = 512;
+/**
  * Allowance for the swipe tutorial (the first-run layer, its inline hand and
  * arrow, its gesture and the settings row that re-arms it). Measured: the main
  * bundle was 28 B gzip over the allowance before this line was added (213 346
@@ -600,6 +608,14 @@ const WEBGL_MARKER = "Webgl2 is only supported on Safari 16 and above";
  * measures the true delta.
  */
 const SESSION_ATTACH_BUDGET = 1_024;
+/**
+ * Allowance for the desktop topbar tools (the Attach paperclip riding the
+ * topbar beside Builder, the late-created paperclip's move into the bar,
+ * and the copy/paste shortcut hints on hover): measured +28 B gzip over
+ * the allowed total (main 238 508 vs 238 480), JS only. Added in the fix
+ * commit like SESSION_ATTACH_BUDGET: the tree sat on the allowed total.
+ */
+const DESKTOP_TOOLS_BUDGET = 512;
 /** The one string only the PDF reader chunk ships. */
 const PDF_MARKER = "canopy-pdf-reader";
 /** The one class only the PDF reader's stylesheet carries. */
@@ -790,6 +806,7 @@ describe("the remote's bundle", () => {
         OFFLINE_FILES_BUDGET +
         MIC_LEVEL_BUDGET +
         SESSION_ATTACH_BUDGET +
+        DESKTOP_TOOLS_BUDGET +
         EARLY_INSTALL_BUDGET,
     );
     expect(guestJs, JSON.stringify(report)).toBeLessThanOrEqual(
@@ -800,7 +817,8 @@ describe("the remote's bundle", () => {
         GUEST_HIVE_BUDGET +
         GUEST_CONTROLS_BUDGET +
         GUEST_DESKTOP_BUDGET +
-        GUEST_RAIL_BUDGET,
+        GUEST_RAIL_BUDGET +
+        GUEST_DESKTOP_TOOLS_BUDGET,
     );
     expect(editorJs, JSON.stringify(report)).toBeLessThanOrEqual(EDITOR_BUDGET);
     expect(editorCss, JSON.stringify(report)).toBeLessThanOrEqual(EDITOR_CSS_BUDGET);

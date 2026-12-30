@@ -192,47 +192,166 @@ main.session-view > .desktop-body,
     width: 2.75rem;
   }
 
-  /* The rail's rows are the sessions list's rows: same card, same gap,
-   * grouped under the same headings. */
+  /* The rail's rows are flat compact lines, not cards: one 28 px line
+   * of status dot, name and age, truncating instead of wrapping. */
   main.session-view > .rail .rail-list {
     list-style: none;
     margin: 0;
     padding: 0;
     display: flex;
     flex-direction: column;
-    gap: var(--gap);
-  }
-
-  main.session-view > .rail .rail-actions {
-    display: flex;
-    flex-direction: column;
-    gap: var(--gap);
-    margin-bottom: var(--gap);
+    gap: 0;
   }
 
   main.session-view > .rail .rail-row,
   main.session-view > .rail .rail-toggle,
-  main.session-view > .rail .rail-new,
-  main.session-view > .rail .rail-home,
   #side-panel-close {
     min-height: 2.75rem;
   }
 
+  main.session-view > .rail .rail-list .rail-row {
+    min-height: 28px;
+    background: none;
+    border: 0;
+    border-radius: 0;
+    padding: 2px 8px 2px 6px;
+    gap: 8px;
+    font-size: 0.85rem;
+    font-weight: 400;
+  }
+
+  main.session-view > .rail .rail-list .rail-row .session-name {
+    flex: 1;
+    min-width: 0;
+  }
+
+  main.session-view > .rail .rail-list .rail-row .rail-icon {
+    display: inline-flex;
+    flex: none;
+    color: var(--muted);
+  }
+
+  main.session-view > .rail .rail-list .rail-row .session-sub {
+    color: var(--muted);
+    font-size: 0.85em;
+    font-weight: 400;
+  }
+
+  /* The open row: a thin left stripe and a barely different background,
+   * never a card outline. */
   main.session-view > .rail .rail-row[aria-current="true"] {
-    outline: 2px solid var(--accent, currentColor);
-    outline-offset: -2px;
+    outline: none;
+    background: var(--surface-bg-raise);
+    box-shadow: inset 2px 0 0 var(--muted);
   }
 
   :is(
     main.session-view > .rail .rail-row,
     main.session-view > .rail .rail-toggle,
-    main.session-view > .rail .rail-new,
-    main.session-view > .rail .rail-home,
+    main.session-view .desktop-tools button,
     #side-panel-close,
     .pane-tabs button
   ):focus-visible {
-    outline: 2px solid var(--accent, currentColor);
+    outline: 2px solid var(--teal);
     outline-offset: 2px;
+  }
+
+  /* One thin topbar: the session name on the left, Files, Session and
+   * Graphs as text tabs without boxes, the terminal tools as small
+   * borderless icons at the right. The bottom row is gone in the
+   * computer layout: its buttons ride this bar instead. */
+  main.session-view .session-chrome,
+  main.session-view.guest .session-bar {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 2.5rem;
+    padding: 0 0.5rem;
+  }
+
+  main.session-view .session-chrome .pane-tabs {
+    display: flex;
+    gap: 0.25rem;
+  }
+
+  main.session-view .session-chrome .pane-tabs button {
+    background: none;
+    border: 0;
+    border-radius: 0;
+    padding: 0.25rem 0.5rem;
+    min-height: 2rem;
+    min-width: 0;
+    font-family: var(--font-body);
+    font-size: 0.85rem;
+    letter-spacing: normal;
+    text-transform: none;
+    color: var(--muted);
+    box-shadow: none;
+  }
+
+  main.session-view .session-chrome #session-menu,
+  main.session-view .session-chrome #session-back,
+  main.session-view .session-chrome #session-close,
+  main.session-view.guest .session-bar #session-back {
+    min-width: 2rem;
+    min-height: 2rem;
+  }
+
+  main.session-view .session-chrome .pane-tabs button .tab-icon {
+    display: none;
+  }
+
+  main.session-view .session-chrome .pane-tabs button[aria-selected="true"] {
+    color: var(--home-ink);
+    box-shadow: inset 0 -2px 0 var(--muted);
+  }
+
+  main.session-view .desktop-tools {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    margin-left: auto;
+  }
+
+  main.session-view .desktop-tools button {
+    background: none;
+    border: 0;
+    border-radius: 4px;
+    padding: 0.25rem;
+    min-height: 2rem;
+    min-width: 2rem;
+    color: var(--muted);
+    box-shadow: none;
+  }
+
+  main.session-view .desktop-tools button:hover {
+    color: var(--home-ink);
+  }
+
+  main.session-view .desktop-tools button span {
+    display: none;
+  }
+
+  main.session-view .desktop-tools button[hidden] {
+    display: none;
+  }
+
+  main.session-view .desktop-tools button:disabled {
+    opacity: 0.4;
+  }
+
+  main.session-view .term-controls {
+    display: none;
+  }
+
+  /* The terminal reaches the edges of its area: no rounded corners and
+   * no frame around the fit, the pane or the scale. */
+  main.session-view .term-fit,
+  main.session-view .term-pane,
+  main.session-view .term-scale {
+    border: 0;
+    border-radius: 0;
+    margin: 0;
   }
 
   /* The top row stacks the chrome over the connection and spawn notices;
@@ -295,6 +414,27 @@ main.session-view > .desktop-body,
 
   #desktop-sidepanel:has(> #side-panel[hidden]) {
     display: none;
+  }
+}
+
+/* The computer layout reads as a desktop tool: one sans interface face,
+ * JetBrains Mono for technical text, neutral accents with green kept for
+ * status and focus. Variable overrides only, scoped to the session view,
+ * so the phone layout and the home and graph screens keep their look. */
+@media (min-width: 1024px) and (pointer: fine) {
+  main.session-view {
+    --font-body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --accent: var(--surface-ink-dim);
+    /* The variable alone changes nothing: the family's computed value is
+     * inherited from the body, so the view itself takes the sans face
+     * and every descendant without its own face inherits it. */
+    font-family: var(--font-body);
+  }
+
+  main.session-view .session-name {
+    font-family: var(--font-body);
+    font-weight: 400;
   }
 }
 

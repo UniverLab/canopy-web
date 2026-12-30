@@ -56,7 +56,7 @@ describe("renderRail", () => {
     globalThis.localStorage?.clear();
   });
 
-  it("groups agents above terminals in name order", () => {
+  it("lists sessions flat in name order with no groups", () => {
     const { root } = render(
       [
         item({ id: "t2", name: "zeta", kind: "terminal" }),
@@ -66,12 +66,27 @@ describe("renderRail", () => {
       ],
       null,
     );
-    const groups = [...root.querySelectorAll(".session-group")].map((el) => el.textContent);
-    expect(groups).toEqual(["Agents", "Terminals"]);
-    const rows = [...root.querySelectorAll<HTMLElement>(".rail-row")].map(
-      (el) => el.getAttribute("data-session"),
+    expect(root.querySelectorAll(".session-group")).toHaveLength(0);
+    expect(root.querySelectorAll(".rail-list")).toHaveLength(1);
+    const rows = [...root.querySelectorAll<HTMLElement>(".rail-list .rail-row")].map(
+      (el) => el.getAttribute("data-session") ?? el.textContent,
     );
-    expect(rows).toEqual(["a1", "a2", "t1", "t2"]);
+    // New session and Home ride the same flat list first, then the
+    // sessions in name order across kinds.
+    expect(rows).toEqual(["New session", "⌂Home", "t1", "a1", "a2", "t2"]);
+  });
+
+  it("renders one-line rows with no kind icon or second line", () => {
+    const { root } = render([item({ id: "a1", name: "build", workdir: "/home/u/proj" })], null);
+    const row = root.querySelector<HTMLElement>('.rail-row[data-session="a1"]');
+    expect(row).not.toBeNull();
+    expect(row?.querySelector(".session-kind")).toBeNull();
+    expect(row?.querySelector(".session-main")).toBeNull();
+    // Dot, name and age on one line; the folder rides the same line dimmed.
+    expect(row?.querySelector(".dot-run")).not.toBeNull();
+    expect(row?.querySelector(".session-name")?.childNodes[0]?.textContent?.trim()).toBe("build");
+    expect(row?.querySelector(".session-sub")?.textContent).toBe("proj");
+    expect(row?.querySelector(".session-age")).not.toBeNull();
   });
 
   it("marks the open session and opens a row on click", () => {
@@ -86,29 +101,39 @@ describe("renderRail", () => {
     expect(rows.seen.opened).toEqual(["a1"]);
   });
 
-  it("rows and buttons are keyboard-native buttons with a visible focus", () => {
+  it("rows are keyboard-native buttons with a visible focus", () => {
     const { root } = render([item()], null);
-    for (const el of root.querySelectorAll(".rail-row, .rail-toggle, .rail-new, .rail-home")) {
+    for (const el of root.querySelectorAll(".rail-row, .rail-toggle")) {
       expect(el.tagName).toBe("BUTTON");
       expect((el as HTMLButtonElement).type).toBe("button");
     }
     expect(root.querySelector(".rail-toggle")?.getAttribute("aria-expanded")).toBe("true");
   });
 
-  it("shows New session and Home for the owner", () => {
+  it("shows New session and Home as icon rows for the owner", () => {
     const { root, seen } = render([item()], null);
-    expect(root.querySelector("#rail-new")).not.toBeNull();
-    root.querySelector<HTMLElement>("#rail-new")?.click();
+    const make = root.querySelector<HTMLElement>("#rail-new");
+    expect(make).not.toBeNull();
+    expect(make?.classList.contains("rail-row")).toBe(true);
+    expect(make?.textContent).toContain("New session");
+    make?.click();
     expect(seen.news).toBe(1);
-    root.querySelector<HTMLElement>("[data-rail-home]")?.click();
+    const home = root.querySelector<HTMLElement>("[data-rail-home]");
+    expect(home?.classList.contains("rail-row")).toBe(true);
+    home?.click();
     expect(seen.homes).toBe(1);
   });
 
   it("hides New session for a guest but keeps a way home", () => {
     const { root, seen } = render([item()], null, { guest: true });
     expect(root.querySelector("#rail-new")).toBeNull();
-    expect(root.querySelectorAll("[data-rail-home], [data-rail-sessions]")).not.toHaveLength(0);
-    root.querySelector<HTMLElement>("[data-rail-home]")?.click();
+    const back = root.querySelector<HTMLElement>("[data-rail-home]");
+    const home = root.querySelector<HTMLElement>("[data-rail-sessions]");
+    expect(back?.classList.contains("rail-row")).toBe(true);
+    expect(back?.textContent).toContain("Back");
+    expect(home?.classList.contains("rail-row")).toBe(true);
+    expect(home?.textContent).toContain("Home");
+    back?.click();
     expect(seen.homes).toBe(1);
   });
 

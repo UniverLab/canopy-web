@@ -9,9 +9,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { icon } from "../src/icons-dom.js";
 import {
+  DESKTOP_TOOL_IDS,
   SIZE_DEBOUNCE_MS,
   isPhoneLayout,
   latestHidden,
+  moveControlsToBar,
+  restoreControlsToBar,
   termControlsHtml,
   termLatestHtml,
   wireTermControls,
@@ -121,7 +124,7 @@ describe("term fullscreen button", () => {
     expect(copy?.nextElementSibling?.id).toBe("term-dictate");
     expect(copy?.nextElementSibling?.nextElementSibling).toBe(paste);
     expect(paste?.getAttribute("aria-label")).toBe("Paste text");
-    expect(paste?.getAttribute("title")).toBe("Paste text");
+    expect(paste?.getAttribute("title")).toBe("Paste text (Ctrl+V)");
     expect(paste?.querySelector("svg")?.outerHTML).toBe(rendered("clipboardPaste"));
 
     paste?.click();
@@ -719,5 +722,48 @@ describe("the latest button", () => {
     expect(latestHidden(false, true, 0)).toBe(true);
     expect(latestHidden(false, true, 1)).toBe(false);
     expect(latestHidden(true, true, 3)).toBe(false);
+  });
+});
+
+describe("desktop topbar tools", () => {
+  const cleanups: (() => void)[] = [];
+
+  afterEach(() => {
+    for (const cleanup of cleanups.splice(0)) {
+      cleanup();
+    }
+    document.body.innerHTML = "";
+    localStorage.clear();
+  });
+
+  it("carries the upload paperclip between Builder and Copy and restores it", () => {
+    cleanups.push(stubFullscreenEnabled(false), stubMatchMedia(false));
+    const root = document.createElement("div");
+    document.body.appendChild(root);
+    root.innerHTML = termControlsHtml();
+    // The upload view's paperclip, created beside the row after the fact.
+    const attach = document.createElement("button");
+    attach.type = "button";
+    attach.id = "term-attach";
+    root.querySelector("#term-builder")?.insertAdjacentElement("afterend", attach);
+    const host = document.createElement("div");
+    host.className = "desktop-tools";
+    root.append(host);
+    expect(DESKTOP_TOOL_IDS).toContain("term-attach");
+    expect(moveControlsToBar(root, host)).toBe(true);
+    const order = [...host.querySelectorAll("button")].map((button) => button.id);
+    expect(order.indexOf("term-attach")).toBeGreaterThan(order.indexOf("term-builder"));
+    expect(order.indexOf("term-attach")).toBeLessThan(order.indexOf("term-copy"));
+    restoreControlsToBar(root);
+    expect(root.querySelector(".term-controls #term-attach")).not.toBeNull();
+  });
+
+  it("names the copy and paste shortcuts on hover", () => {
+    cleanups.push(stubFullscreenEnabled(false), stubMatchMedia(false));
+    const root = document.createElement("div");
+    document.body.appendChild(root);
+    root.innerHTML = termControlsHtml();
+    expect(root.querySelector("#term-copy")?.getAttribute("title")).toContain("Ctrl+Shift+C");
+    expect(root.querySelector("#term-paste")?.getAttribute("title")).toContain("Ctrl+V");
   });
 });
