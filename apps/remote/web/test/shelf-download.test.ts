@@ -136,6 +136,7 @@ describe("ShelfViewer while a file downloads", () => {
       pin: () => undefined,
       unpin: () => undefined,
       onClose: () => undefined,
+      canAutoRun: () => false,
       onDelete: null,
       isDeletePending: () => false,
     });

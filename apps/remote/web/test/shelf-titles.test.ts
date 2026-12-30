@@ -95,6 +95,7 @@ function viewerHarness(items: ShelfItem[]): {
     pin: () => {},
     unpin: () => {},
     onClose: () => {},
+    canAutoRun: () => false,
     onDelete: () => {},
     isDeletePending: () => false,
   });
@@ -165,8 +166,10 @@ describe("shelf file titles and captions", () => {
       expect(text?.querySelector(".shelf-meta")?.textContent).toContain("muse");
 
       const holder = cell.closest(".shelf-item");
-      const download = holder?.querySelector<HTMLAnchorElement>(".shelf-download");
-      expect(download?.download).toBe(item.name);
+      // The row carries no Download: that control lives in the viewer.
+      expect(holder?.querySelector(".shelf-download")).toBeNull();
+      expect(holder?.querySelector("button.shelf-send")).not.toBeNull();
+      expect(holder?.querySelector("button.shelf-del")).not.toBeNull();
     }
   });
 

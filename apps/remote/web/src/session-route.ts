@@ -172,6 +172,7 @@ export class SessionRoute {
 
   /** Enter the route for one session; the shell paints after. */
   open(id: string, name: string): void {
+
     // Switching sessions detaches the old one first. The first attach
     // waits for render(): the snapshot must not arrive before the
     // terminal exists. Hidden pages wait for the show instead.
@@ -182,6 +183,9 @@ export class SessionRoute {
     this.exited = false;
     this.sessionId = id;
     this.sessionName = name;
+    // Ask for the ports now so the Web tab appears without opening Web;
+    // a guest's route holds no screen, so guests never see the tab.
+    this.tunnelView?.requestPorts();
     globalThis.document.addEventListener("visibilitychange", this.onVisibility);
   }
 

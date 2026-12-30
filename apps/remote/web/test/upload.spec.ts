@@ -73,9 +73,15 @@ test("uploads txt, pdf and zip and downloads the same bytes", async ({ page }) =
   for (const fixture of fixtures) {
     const cell = yours.locator(`.shelf-cell[title="${fixture.name}"]`);
     await expect(cell).toBeVisible();
-    const item = cell.locator("xpath=..");
-    const download = item.locator(".shelf-download");
-    // The bytes may still be in transit: the link fetches on the tap.
+  }
+  // The rows carry no Download: it lives in the viewer.
+  await expect(yours.locator(".shelf-download")).toHaveCount(0);
+  // Each file opens in the viewer, where Download saves the same bytes.
+  for (const fixture of fixtures) {
+    const cell = yours.locator(`.shelf-cell[title="${fixture.name}"]`);
+    await cell.click();
+    const download = page.locator("#shelf-viewer #shelf-download");
+    await expect(download).toBeVisible();
     const event = page.waitForEvent("download");
     await download.click();
     const saved = await event;
@@ -83,6 +89,8 @@ test("uploads txt, pdf and zip and downloads the same bytes", async ({ page }) =
     expect(path).not.toBeNull();
     expect(readFileSync(path as string).equals(fixture.buffer)).toBe(true);
     await expect(download).toHaveAttribute("href", /^blob:/);
+    await page.locator("#shelf-viewer-close").click();
+    await expect(page.locator("#shelf-viewer")).toHaveCount(0);
   }
 });
 

@@ -10,6 +10,7 @@
 import "./files-toolbar.css";
 import type { ShelfItem } from "./protocol.js";
 import { previewKind } from "./preview.js";
+import { mountHtmlThumb, shouldFetchHtmlThumb } from "./shelf-html-thumb.js";
 import { ShelfDeleteUi } from "./shelf-delete.js";
 import { syncEmptyShelfHive } from "./hive-empty-shelf.js";
 import type { HiveLoadingHandle } from "./hive-loading.js";
@@ -33,6 +34,12 @@ import type { ShelfOrder } from "./shelf-order.js";
 import { ShelfViewer } from "./shelf-viewer.js";
 import type { ShelfAttach } from "./shelf-viewer-attach.js";
 
+/** The row's Send button: direct for a session surface, the session chooser for home. */
+export interface ShelfPageSend {
+  canSend: (fileId: string) => boolean;
+  onSend: (item: ShelfItem) => void;
+}
+
 /** What the page needs: the sheet owner's read side, without the sheet. */
 export interface ShelfPageOwner {
   items: () => ShelfItem[];
@@ -54,6 +61,10 @@ export interface ShelfPageOwner {
   uploadTarget: () => string | null;
   /** Offers "Attach to session" in the viewer; absent on the home page. */
   attach?: ShelfAttach;
+  /** True while a session is open that admits attachments for this file. */
+  canSend: (fileId: string) => boolean;
+  /** Send one file to the session; null hides the Send button. */
+  onSend: ((item: ShelfItem) => void) | null;
 }
 
 /** The Files page: the union shelf as a page, with the sheet's viewer. */
@@ -74,7 +85,6 @@ export class ShelfPage {
   private viewer: ShelfViewer | null = null;
   private items: ShelfItem[] = [];
   private cellFocus: Element | null = null;
-  private readonly pending = new Set<string>();
   private viewMode: ShelfViewMode = "mosaic";
   private viewToggle: HTMLButtonElement | null = null;
   private uploadInput: HTMLInputElement | null = null;
@@ -191,7 +201,6 @@ export class ShelfPage {
     this.viewToggle = null;
     this.orderButton = null;
     this.uploadInput = null;
-    this.pending.clear();
   }
 
   /** A store change: the grid follows the list while mounted. */
@@ -226,19 +235,10 @@ export class ShelfPage {
           img.hidden = false;
           el.querySelector(".shelf-cell")?.classList.add("loaded");
         }
-      }
-      const link = el.querySelector<HTMLAnchorElement>(".shelf-download");
-      if (link) {
-        link.href = url;
-        link.download = item?.name ?? link.download;
-      }
-    }
-    if (this.pending.delete(fileId)) {
-      for (const link of this.grid?.querySelectorAll<HTMLAnchorElement>(".shelf-download") ?? []) {
-        if (link.dataset.fileId === fileId) {
-          link.click();
-          break;
-        }
+      } else if (item && shouldFetchHtmlThumb(item)) {
+        const thumb = el.querySelector(".shelf-thumb");
+        const cellEl = el.querySelector(".shelf-cell");
+        if (thumb && cellEl) mountHtmlThumb(thumb, cellEl, url);
       }
     }
     this.viewer?.applyBlob(fileId);
@@ -379,7 +379,7 @@ export class ShelfPage {
     grid.append(
       ...renderShelfSections(this.gridOwner(), this.items, {
         onTap: (item) => this.openViewer(item),
-        onDownload: (item, ev) => this.download(item, ev),
+        onSend: (item) => this.owner.onSend?.(item),
       }),
     );
     restoreAnchor(scroller, grid, anchor);
@@ -387,7 +387,7 @@ export class ShelfPage {
     this.viewer?.setItems(this.items);
     this.observe();
     for (const item of this.items) {
-      if (item.size <= EAGER_PREVIEW_BYTES) {
+      if (item.size <= EAGER_PREVIEW_BYTES || shouldFetchHtmlThumb(item)) {
         this.owner.ensure(item);
       }
     }
@@ -399,16 +399,8 @@ export class ShelfPage {
       isYours: (item) => this.owner.isYours(item),
       onDelete: this.owner.onDelete,
       isDeletePending: (fileId) => this.deleteUi.isPending(fileId),
+      canSend: (fileId) => this.owner.canSend(fileId),
     };
-  }
-
-  private download(item: ShelfItem, ev: Event): void {
-    if (this.owner.blobUrl(item.file_id) !== null) {
-      return;
-    }
-    ev.preventDefault();
-    this.pending.add(item.file_id);
-    this.owner.ensure(item);
   }
 
   /** Thumbnails and small files arrive when a cell comes near the viewport. */
@@ -419,7 +411,11 @@ export class ShelfPage {
     }
     if (typeof IntersectionObserver === "undefined") {
       for (const item of this.items) {
-        if (previewKind(item.mime, item.name) === "image" || item.size <= EAGER_PREVIEW_BYTES) {
+        if (
+          previewKind(item.mime, item.name) === "image" ||
+          item.size <= EAGER_PREVIEW_BYTES ||
+          shouldFetchHtmlThumb(item)
+        ) {
           this.owner.ensure(item);
         }
       }
@@ -436,7 +432,9 @@ export class ShelfPage {
           const item = this.items.find((row) => row.file_id === cell.dataset.fileId);
           if (
             item &&
-            (previewKind(item.mime, item.name) === "image" || item.size <= EAGER_PREVIEW_BYTES)
+            (previewKind(item.mime, item.name) === "image" ||
+              item.size <= EAGER_PREVIEW_BYTES ||
+              shouldFetchHtmlThumb(item))
           ) {
             this.owner.ensure(item);
           }
@@ -447,7 +445,12 @@ export class ShelfPage {
     this.observer = observer;
     for (const cell of grid.querySelectorAll<HTMLElement>(".shelf-item")) {
       const item = this.items.find((row) => row.file_id === cell.dataset.fileId);
-      if (item && (previewKind(item.mime, item.name) === "image" || item.size <= EAGER_PREVIEW_BYTES)) {
+      if (
+        item &&
+        (previewKind(item.mime, item.name) === "image" ||
+          item.size <= EAGER_PREVIEW_BYTES ||
+          shouldFetchHtmlThumb(item))
+      ) {
         observer.observe(cell);
       }
     }
@@ -470,6 +473,7 @@ export class ShelfPage {
       unpin: (fileId) => this.owner.unpin?.(fileId),
       onDelete: this.owner.onDelete,
       isDeletePending: (fileId) => this.deleteUi.isPending(fileId),
+      canAutoRun: (item) => !this.owner.isYours(item),
       attach: this.owner.attach,
       onClose: () => {
         if (this.viewer === viewer) {

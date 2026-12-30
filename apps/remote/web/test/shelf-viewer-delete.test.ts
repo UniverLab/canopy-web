@@ -106,7 +106,8 @@ describe("viewer delete: the attempt", () => {
     tapDelete(h);
 
     expect(viewerDelete().disabled).toBe(true);
-    expect(viewerDelete().textContent).toBe("Deleting…");
+    expect(viewerDelete().querySelector("svg")).not.toBeNull();
+    expect(viewerDelete().querySelector(".btn-label")?.textContent).toBe("Deleting…");
   });
 
   it("fails after 10 seconds with the no-answer line, and the button works again", () => {
@@ -120,7 +121,7 @@ describe("viewer delete: the attempt", () => {
 
     expect(viewerError()).toBe(NO_ANSWER);
     expect(viewerDelete().disabled).toBe(false);
-    expect(viewerDelete().textContent).toBe("Delete");
+    expect(viewerDelete().querySelector(".btn-label")?.textContent).toBe("Delete");
     expect(document.querySelector("#shelf-viewer")).not.toBeNull();
   });
 
@@ -174,7 +175,7 @@ describe("viewer delete: the attempt", () => {
 
     expect(viewerError()).toBeNull();
     expect(viewerDelete().disabled).toBe(false);
-    expect(viewerDelete().textContent).toBe("Delete");
+    expect(viewerDelete().querySelector(".btn-label")?.textContent).toBe("Delete");
   });
 });
 
@@ -387,6 +388,30 @@ function pageHarness(): Harness {
   return { root, shelf, sent };
 }
 
+describe("viewer delete: the trash icon for every file type", () => {
+  const kinds: [string, string, string][] = [
+    ["an image", "gradient.png", "image/png"],
+    ["a video", "clip.mp4", "video/mp4"],
+    ["an audio note", "hum.m4a", "audio/mp4"],
+    ["an html page", "page.html", "text/html"],
+    ["a pdf", "paper.pdf", "application/pdf"],
+    ["a text note", "notes.txt", "text/plain"],
+  ];
+
+  it.each(kinds)("shows the trash icon, never backspace, for %s", (_label, name, mime) => {
+    const h = pageHarness();
+    h.shelf.handleList({ req: null, id: "s1", items: [shelfItem({ name, mime })] });
+    h.root.querySelector<HTMLButtonElement>('.shelf-cell[data-file-id="f1"]')?.click();
+    const button = viewerDelete();
+    // The trash Lucide path, on the button itself and in its icon.
+    expect(button.querySelector("svg")).not.toBeNull();
+    expect(button.innerHTML).toContain("M3 6h18");
+    // The keyboard's backspace icon never appears on the viewer.
+    expect(button.innerHTML).not.toContain("m12 9 6 6");
+    document.querySelector<HTMLButtonElement>("#shelf-viewer-close")?.click();
+  });
+});
+
 describe("viewer delete on the Files page", () => {
   const kinds: [string, string, string][] = [
     ["an image", "gradient.png", "image/png"],
@@ -400,7 +425,7 @@ describe("viewer delete on the Files page", () => {
     h.root.querySelector<HTMLButtonElement>('.shelf-cell[data-file-id="f1"]')?.click();
 
     tapDelete(h);
-    expect(viewerDelete().textContent).toBe("Deleting…");
+    expect(viewerDelete().querySelector(".btn-label")?.textContent).toBe("Deleting…");
     vi.advanceTimersByTime(10000);
     expect(viewerError()).toBe(NO_ANSWER);
     expect(viewerDelete().disabled).toBe(false);

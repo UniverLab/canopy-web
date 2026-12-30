@@ -35,6 +35,12 @@ describe("key bar bytes", () => {
     expect(isLatchKey("tab")).toBe(false);
   });
 
+  it("reserves deleteLeft for the Backspace key alone", () => {
+    expect(KEY_DEFS.filter((def) => def.icon === "deleteLeft").map((def) => def.id)).toEqual([
+      "backspace",
+    ]);
+  });
+
   it("defines twelve keys in two rows of six", () => {
     expect(KEY_DEFS.map((def) => def.id)).toEqual([
       "esc",

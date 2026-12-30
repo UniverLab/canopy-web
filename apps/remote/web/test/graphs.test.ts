@@ -198,6 +198,21 @@ describe("renderGraphsList", () => {
     ).toBe("25%");
   });
 
+  it("keeps the spec line and the top line when the graph shows no spec", () => {
+    const root = document.createElement("div");
+    renderGraphsList(root, [summary({ current_spec: "" })], {
+      onOpen: () => {},
+    }, true);
+    const row = root.querySelector(".graph-row") as HTMLElement;
+    // The spec span stays in the DOM, empty, so the row keeps its height.
+    expect(row.querySelector(".graph-spec")?.textContent).toBe("");
+    // The name, the chip and the fraction share the top line.
+    const top = row.querySelector(".graph-top") as HTMLElement;
+    expect(top.querySelector(".graph-name")?.textContent).toBe("palette-loop");
+    expect(top.querySelector(".status-chip")?.getAttribute("data-status")).toBe("running");
+    expect(top.querySelector(".graph-count")?.textContent).toBe("1/4");
+  });
+
   it("fills the bar from node progress while the count stays on specs", () => {
     const root = document.createElement("div");
     renderGraphsList(root, [summary({ node_done: 3, node_total: 6 })], {

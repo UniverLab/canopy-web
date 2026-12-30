@@ -240,6 +240,63 @@ describe("terminal pane text paste", () => {
     expect(retried).toEqual(["u1"]);
   });
 
+  it("draws the dismiss and cancel controls as trash cans that keep their names", () => {
+    const shelf = stubShelf({
+      uploads: () => [
+        {
+          id: "u1",
+          name: "a.txt",
+          size: 10,
+          status: "uploading",
+          progress: 0.5,
+          error: null,
+          fileId: null,
+          path: null,
+          taken: false,
+          origin: "files",
+          sessionId: null,
+        },
+        {
+          id: "u2",
+          name: "b.txt",
+          size: 10,
+          status: "error",
+          progress: 0.5,
+          error: "gone",
+          fileId: null,
+          path: null,
+          taken: false,
+          origin: "files",
+          sessionId: null,
+        },
+      ],
+    });
+    const root = document.createElement("div");
+    root.className = "session-view";
+    const tray = document.createElement("div");
+    tray.id = "upload-tray";
+    root.append(tray);
+    document.body.appendChild(root);
+    mountUploads({
+      root,
+      shelf,
+      sessionId: () => "s1",
+      origin: "files",
+      typeText: () => {},
+      bracketedPasteOn: () => false,
+    });
+    const controls = [...tray.querySelectorAll<HTMLButtonElement>(".upload-cancel")];
+    expect(controls).toHaveLength(2);
+    for (const control of controls) {
+      expect(control.querySelector("svg")).not.toBeNull();
+      expect(control.innerHTML).toContain("M3 6h18");
+      expect(control.innerHTML).not.toContain("m12 9 6 6");
+      expect(control.textContent).not.toContain("×");
+    }
+    expect(controls[0]?.getAttribute("aria-label")).toBe("Cancel upload of a.txt");
+    expect(controls[1]?.getAttribute("aria-label")).toBe("Dismiss b.txt");
+  });
+
   it("pastes on Ctrl+V through the clipboard, without a carriage return", async () => {
     const typed: string[] = [];
     hadClipboard = "clipboard" in navigator;

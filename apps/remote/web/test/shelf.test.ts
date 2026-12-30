@@ -13,6 +13,9 @@ import { ShelfController } from "../src/shelf-controller.js";
 import { HOME_TAB_KEY } from "../src/graph-route.js";
 import { SessionStore } from "../src/sessions.js";
 import { WAIT_MS, ViewerDownload } from "../src/shelf-viewer-download.js";
+import { ShelfViewer } from "../src/shelf-viewer.js";
+import { renderShelfSections } from "../src/shelf.js";
+import type { ShelfCellHooks, ShelfGridOwner } from "../src/shelf.js";
 
 const CALLBACKS: ShellCallbacks = {
   onPair: () => {},
@@ -579,18 +582,24 @@ describe("preview by sniffed mime", () => {
     expect(document.querySelector("#shelf-delete")).not.toBeNull();
   });
 
-  it("shows html inside a sandboxed frame with an opaque origin", async () => {
+  it("shows a guest html file inside a sandboxed frame with an opaque origin", async () => {
     const harness = shellHarness();
     openFile(
       harness,
-      shelfItem({ file_id: "html", name: "page.html", mime: "text/html", caption: null }),
+      shelfItem({ file_id: "html", name: "page.html", mime: "text/html", caption: null, origin: "device" }),
       new TextEncoder().encode("<b>hi</b><script>alert(1)</script>"),
     );
+    await tick();
     await tick();
     const frame = document.querySelector<HTMLIFrameElement>("#shelf-viewer-html");
     expect(frame?.hidden).toBe(false);
     expect(frame?.getAttribute("sandbox")).toBe("");
     expect(frame?.getAttribute("src")).toMatch(/^blob:/);
+    // A guest file stays still: no running frame, Enable JS offered.
+    expect(document.querySelector("#shelf-viewer-run-frame")).toBeNull();
+    expect(document.querySelector<HTMLButtonElement>("#shelf-viewer-run")?.textContent).toBe(
+      "Enable JS",
+    );
     // The frame's own policy blocks its network while inline styles
     // and embedded data: images keep working.
     const csp = frame?.getAttribute("csp") ?? "";
@@ -718,6 +727,27 @@ describe("preview by sniffed mime", () => {
     expect(document.querySelector<HTMLElement>("#shelf-viewer-card")?.hidden).toBe(true);
   });
 
+  it("auto-runs a scripted page the owner's session sent, with no click", async () => {
+    const harness = shellHarness();
+    openFile(
+      harness,
+      shelfItem({ file_id: "own", name: "page.html", mime: "text/html", caption: null }),
+      new TextEncoder().encode("<b>hi</b><script>alert(1)</script>"),
+    );
+    await tick();
+    await tick();
+    const frame = document.querySelector<HTMLIFrameElement>("#shelf-viewer-run-frame");
+    expect(frame).not.toBeNull();
+    expect(frame?.getAttribute("sandbox")).toBe("allow-scripts");
+    expect(frame?.getAttribute("src")).toBe("/run/");
+    expect(document.querySelector<HTMLButtonElement>("#shelf-viewer-run")?.textContent).toBe(
+      "Disable JS",
+    );
+    expect(document.querySelector<HTMLElement>("#shelf-viewer-run-note")?.textContent).toBe(
+      "This page runs without internet access",
+    );
+  });
+
   it("frames the extension's html when the host is silent", async () => {
     const harness = shellHarness();
     openFile(
@@ -731,6 +761,52 @@ describe("preview by sniffed mime", () => {
     expect(frame?.getAttribute("sandbox")).toBe("");
     expect(frame?.getAttribute("src")).toMatch(/^blob:/);
     expect(document.querySelector<HTMLElement>("#shelf-viewer-card")?.hidden).toBe(true);
+  });
+});
+
+describe("viewer auto-run", () => {
+  const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+
+  it("runs an owner file on open and closes over a blocked frame", async () => {
+    const onClose = vi.fn();
+    const parent = document.createElement("div");
+    document.body.appendChild(parent);
+    const viewer = new ShelfViewer({
+      ensure: () => {},
+      blobUrl: () => "blob:run",
+      blob: () =>
+        new Blob(["<!doctype html><p>hi</p><script>document.title = 'x'</script>"], {
+          type: "text/html",
+        }),
+      pin: () => {},
+      unpin: () => {},
+      canAutoRun: () => true,
+      onClose,
+      onDelete: null,
+      isDeletePending: () => false,
+    });
+    viewer.open(
+      [shelfItem({ file_id: "h", name: "page.html", mime: "text/html", caption: null })],
+      0,
+      parent,
+    );
+    await tick();
+    await tick();
+    const frame = document.querySelector<HTMLIFrameElement>("#shelf-viewer-run-frame");
+    expect(frame).not.toBeNull();
+    expect(frame?.getAttribute("sandbox")).toBe("allow-scripts");
+    expect(document.querySelector<HTMLButtonElement>("#shelf-viewer-run")?.textContent).toBe(
+      "Disable JS",
+    );
+    // The page blocks its frame: closing still takes the viewer down.
+    Object.defineProperty(frame as HTMLIFrameElement, "contentWindow", {
+      value: null,
+      configurable: true,
+    });
+    viewer.close();
+    expect(document.querySelector("#shelf-viewer")).toBeNull();
+    expect(document.querySelector("#shelf-viewer-run-frame")).toBeNull();
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -849,7 +925,7 @@ describe("shelf surfaces", () => {
     expect(cell?.querySelector(".shelf-caption")?.textContent).toBe(caption);
   });
 
-  it("gives every file row separate labelled Download and Delete buttons behind the thumbnail", () => {
+  it("gives every file row separate labelled Send and Delete buttons, never Download", () => {
     const { root, shelf } = shellHarness();
     shelf.handleHello(["shelf"]);
     shelf.open(root);
@@ -861,13 +937,20 @@ describe("shelf surfaces", () => {
     expect(
       holder?.querySelector(".shelf-cell")?.firstElementChild?.classList.contains("shelf-thumb"),
     ).toBe(true);
-    const download = holder?.querySelector<HTMLAnchorElement>("a.shelf-download");
-    expect(download?.getAttribute("title")).toBe("Download gradient.png");
-    expect(download?.getAttribute("aria-label")).toBe("Download gradient.png");
-    expect(download?.querySelector("svg")).not.toBeNull();
-    // Delete is its own button with its own name: never the download tap.
+    // Download lives in the viewer now, never in the row.
+    expect(holder?.querySelector(".shelf-download")).toBeNull();
+    // Send is its own button with its own name, hidden with no session.
+    const send = holder?.querySelector<HTMLButtonElement>("button.shelf-send");
+    expect(send?.type).toBe("button");
+    expect(send?.hidden).toBe(true);
+    expect(send?.querySelector("svg")).not.toBeNull();
+    expect(send?.getAttribute("title")).toBe("Send gradient.png to session");
+    expect(send?.getAttribute("aria-label")).toBe("Send gradient.png to session");
+    // Delete is its own button with its own name: never the send tap.
     const del = holder?.querySelector<HTMLButtonElement>("button.shelf-del");
     expect(del?.type).toBe("button");
+    expect(del?.querySelector("svg")).not.toBeNull();
+    expect(del?.innerHTML).toContain("M3 6h18");
     expect(del?.getAttribute("title")).toBe("Delete gradient.png");
     expect(del?.getAttribute("aria-label")).toBe("Delete gradient.png");
   });
@@ -1153,5 +1236,47 @@ describe("viewer download wait", () => {
       expect(document.querySelector(".viewer-download-layer")).not.toBeNull();
       shelf.close();
     });
+  });
+});
+
+describe("shelf sections", () => {
+  const hooks: ShelfCellHooks = {
+    onTap: () => {},
+    onSend: () => {},
+  };
+
+  function owner(isYours: (item: ShelfItem) => boolean): ShelfGridOwner {
+    return {
+      blobUrl: () => null,
+      isYours,
+      onDelete: null,
+      isDeletePending: () => false,
+      canSend: () => false,
+    };
+  }
+
+  function titles(sections: HTMLElement[]): (string | null | undefined)[] {
+    return sections.map((section) => section.querySelector(".shelf-section-title")?.textContent);
+  }
+
+  it("omits the Yours heading when the shelf holds agent files only", () => {
+    const sections = renderShelfSections(
+      owner(() => false),
+      [shelfItem({ file_id: "a", name: "a.png" }), shelfItem({ file_id: "b", name: "b.png" })],
+      hooks,
+    );
+    expect(titles(sections)).toEqual(["From agent"]);
+    expect(sections).toHaveLength(1);
+    expect(sections[0]?.querySelectorAll(".shelf-cell")).toHaveLength(2);
+  });
+
+  it("shows the Yours heading when the owner has a file of their own", () => {
+    const sections = renderShelfSections(
+      owner((item) => item.file_id === "mine"),
+      [shelfItem({ file_id: "a", name: "a.png" }), shelfItem({ file_id: "mine", name: "mine.png" })],
+      hooks,
+    );
+    expect(titles(sections)).toEqual(["From agent", "Yours"]);
+    expect(sections).toHaveLength(2);
   });
 });

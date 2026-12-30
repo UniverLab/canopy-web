@@ -64,7 +64,9 @@ reloading; the pane follows the finger past a short lock and springs
 back when the swipe is abandoned (or returns at once with reduced
 motion). The Files/Session/Graphs tabs in the shared header row offer
 the same switch, and only the visible session stays attached; the Web
-tab opens the local page viewer described below instead of a pane; on a
+tab, shown only while the tunnel has something to show (a forwarded
+port or an open page), opens the local page viewer described below
+instead of a pane; on a
 computer they drive the side panel described below instead. Returning
 to the session keeps its terminal mounted, showing the last screen at
 once until the fresh state replaces it. The terminal keeps its size for
@@ -106,8 +108,9 @@ without sliding the row; pressing or focusing a tool reveals its name.
 
 On a computer (1024 px and wider with a mouse or trackpad), the open
 session fills the window like a desktop tool: one thin topbar carries
-the session name on the left with Files, Session, Graphs and Web as
-text tabs, and the terminal takes all the width and all the height the bar
+the session name on the left with Files, Session and Graphs as
+text tabs (plus Web while the tunnel has something to show),
+and the terminal takes all the width and all the height the bar
 leaves, reaching the edges of its area with square corners and no
 frame. The page never scrolls and there is no bottom bar: Attach,
 dictate, Quick, Builder, copy, paste, text size, fullscreen and the
@@ -130,13 +133,19 @@ tabs open a 420 px panel on the right with the terminal still usable:
 one replaces the other and its button closes it. The panel shows one
 title with its close icon at the far right, and its graphs and files
 as flat rows — name, current step, status and progress — with colour
-marking only the status. The Web tab lists the host-local ports the
+marking only the status. The Web tab appears only while the tunnel
+has something to show — a forwarded port or an open page — and takes
+no space in the tab row otherwise. It appears and disappears by
+itself, without reloading and without moving the active tab or focus;
+when it disappears while open, the view returns to the previous tab
+(or Session). When shown, the Web tab lists the host-local ports the
 owner forwarded (`canopy remote forward <port>`) and opens one as a
 page inside the Remote: its CSS, images, fonts and scripts load
 through the tunnel, links stay in the viewer, and closing the screen
 closes the tunnel. The page runs isolated from the Remote — it reads
 neither its storage, cookies nor session — and guests see neither the
-tab nor the screen. In a narrower window the
+tab nor the screen. When the host is too old to offer the tunnel, the
+tab says to update Canopy on the host instead of listing ports. In a narrower window the
 panel covers the terminal, as on a phone. Rail rows and panel buttons
 work with the keyboard and show a visible focus, and the terminal
 refits once when the rail or panel finishes opening or closing. The
@@ -332,9 +341,13 @@ and Graphs, and inside a session as the first pane, before Session. Terminal ses
 contribute none of their files to the union. New arrivals badge the
 Files tab until it is shown, which clears the badge. A List/Mosaic switch above the grid
 changes the layout and the choice is remembered on the device. A **Newest first** / **Oldest first** button beside it shows the order in use and switches it; switching goes back to the top of the list without downloading anything again. The order is remembered on the device, and a file that arrives keeps the place you are reading. An **Upload** button above the grid sends files (on a phone it shares a row with the order and view buttons, with the same gap the home's tabs use) to the host — or to the open session from its Files pane — on hosts that speak `shelf_upload`. To give the open session a file that is already on the shelf, open it from the session's Files pane and tap **Attach to session** beside Download: the viewer closes, the session shows, and the file's reference is typed into the input once the terminal attaches, followed by one space and never submitted. A file uploaded from the session's own paperclip, drop or paste is typed into that session by itself when it finishes (once, with the same trailing space), and waits for the session if it is not attached yet. Files uploaded from the Files pane show an **Attach** chip there instead; tapping it shows the session and types the reference the same way. No chip is offered once the session has ended or when you are a guest of it; the file stays on the shelf and nothing is typed. Small
-files (256 KiB or less) are fetched ahead so their previews are local;
+files (256 KiB or less) are fetched ahead so their previews are local,
+as are HTML files of 512 KiB or less for their thumbnails;
 larger images load as their cells come into view, and other larger files
-download when opened or when Download is tapped. A reconnect re-asks for
+download when opened. Each row carries **Send to session** beside **Delete**,
+both at finger size: Send shows only while a session admits attachments
+(on the home tab it asks which session takes the file), Delete needs no
+session. Download lives in the viewer. A reconnect re-asks for
 downloads still in flight and continues each from the first part it is
 missing, keeping the parts already received. A file that changed on the
 shelf (its name, type, size or creation time) downloads from the start,
@@ -345,11 +358,13 @@ with its own name in every shelf list, wrapped in full so
 files sharing a caption or differing only at the end stay distinguishable.
 When a file has a caption, it appears below the name as a quieter
 secondary line (not shown when empty or blank). Thumbnail and viewer
-images use the file name as their alternative text. The viewer plays videos (centered and fitted inside the stage without
+images use the file name as their alternative text. An HTML file of
+512 KiB or less shows the start of its page as its thumbnail; a larger
+or unloadable one keeps its extension chip. The viewer plays videos (centered and fitted inside the stage without
 scrolling) and audio with the native controls, animates GIFs, renders
 markdown as formatted text (links open in a new tab), and shows HTML
 pages sandboxed with no scripts; an HTML page with a script or an `on*`
-attribute gets a Run button, and Run plays it in a second frame (see
+attribute gets an Enable JS button, and Enable JS plays it in a second frame (see
 "Running an HTML page" below); PDFs show their pages one below the
 other, fitted to the width, with the current page and the total shown,
 pinch and double-tap zoom, and scrolling to move around a zoomed page
@@ -397,11 +412,14 @@ file by itself. Names longer than the line are cut with an ellipsis.
 
 ### Running an HTML page
 
-An HTML file with a `<script>` element or an `on*` attribute shows a **Run**
-button over its still view; any other HTML opens as before, with no button.
-**Run** replaces the still view with the running page, which fills the viewer;
-the button then reads **Stop** and goes back to the still view. Closing the
-viewer or moving to another file removes the running page.
+An HTML file with a `<script>` element or an `on*` attribute shows an
+**Enable JS** button over its still view; any other HTML opens as before,
+with no button. A file the owner's session sent starts running as soon as it
+opens; a file a guest or this device uploaded stays still until **Enable JS**
+is tapped. Enabling replaces the still view with the running page, which
+fills the viewer; the button then reads **Disable JS** and goes back to the
+still view. Closing the viewer or moving to another file removes the
+running page.
 
 The isolation comes from two frames. The still view keeps its empty sandbox
 and no scripts. The running page lives in an iframe with
@@ -417,7 +435,7 @@ Scrolling and touches inside the page stay with the page; the previous,
 next, download, delete and close controls keep working.
 
 A page that needs the network shows what it could load and the viewer says
-"This page runs without internet access" under **Stop**. If the running frame
+"This page runs without internet access" under **Disable JS**. If the running frame
 does not answer within five seconds, the viewer returns to the still view
 and says "This page could not be run.".
 

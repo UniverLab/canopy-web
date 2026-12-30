@@ -7,12 +7,13 @@
 // shelf-controller.ts and the delete controls in shelf-delete.ts.
 
 import type { ShelfItem } from "./protocol.js";
-import { icon } from "./icons-dom.js";
+import { buildCellActions } from "./shelf-cell-actions.js";
 import { Sheet } from "./sheet.js";
 import { extensionLabel, previewKind } from "./preview.js";
-import { ShelfDeleteUi, createCellDelete, metaLine } from "./shelf-delete.js";
+import { ShelfDeleteUi, metaLine } from "./shelf-delete.js";
 import type { DeleteSource, ViewerCurrent } from "./shelf-delete.js";
 import { captureAnchor, restoreAnchor, scrollerOf } from "./shelf-anchor.js";
+import { mountHtmlThumb, shouldFetchHtmlThumb } from "./shelf-html-thumb.js";
 import {
   buildOrderButton,
   orderShelfItems,
@@ -38,6 +39,10 @@ export interface SheetOwner {
   /** True for a file this device uploaded on this connection. */
   isYours: (item: ShelfItem) => boolean;
   onDelete: ((item: ShelfItem, source: DeleteSource) => void) | null;
+  /** True while a session is open that admits attachments for this file. */
+  canSend: (fileId: string) => boolean;
+  /** Send one file to the session; null hides the Send button. */
+  onSend: ((item: ShelfItem) => void) | null;
   onClosed: () => void;
 }
 
@@ -47,12 +52,14 @@ export interface ShelfGridOwner {
   isYours: (item: ShelfItem) => boolean;
   onDelete: ((item: ShelfItem, source: DeleteSource) => void) | null;
   isDeletePending: (fileId: string) => boolean;
+  /** True while a session is open that admits attachments for this file. */
+  canSend: (fileId: string) => boolean;
 }
 
 /** What a grid cell does: the sheet and the page open their own viewer. */
 export interface ShelfCellHooks {
   onTap: (item: ShelfItem) => void;
-  onDownload: (item: ShelfItem, ev: Event) => void;
+  onSend: (item: ShelfItem) => void;
 }
 
 /** The sheet's two layouts: thumbnails, or one row per file. */
@@ -64,9 +71,13 @@ export const SHELF_VIEW_KEY = "shelf-view";
 /** Files at or under this size are fetched eagerly for local preview. */
 export const EAGER_PREVIEW_BYTES = 256 * 1024;
 
-/** Without a user action, only images and small files are downloaded. */
+/** Without a user action, only images, small files and HTML thumbnails come down. */
 function shouldAutoFetch(item: ShelfItem): boolean {
-  return previewKind(item.mime, item.name) === "image" || item.size <= EAGER_PREVIEW_BYTES;
+  return (
+    previewKind(item.mime, item.name) === "image" ||
+    item.size <= EAGER_PREVIEW_BYTES ||
+    shouldFetchHtmlThumb(item)
+  );
 }
 
 export function storedViewMode(): ShelfViewMode {
@@ -98,14 +109,22 @@ export function buildShelfSection(
   return section;
 }
 
-/** The union as sections: Yours and From agent. */
+/** The union as sections: Yours and From agent. A section with no files
+ * is left out entirely, so the "Yours" heading never stands over nothing. */
 export function renderShelfSections(owner: ShelfGridOwner, items: ShelfItem[], hooks: ShelfCellHooks): HTMLElement[] {
   if (items.length === 0) {
     return [];
   }
   const yours = items.filter((item) => owner.isYours(item));
   const agent = items.filter((item) => !owner.isYours(item));
-  return [buildShelfSection(owner, "From agent", agent, hooks), buildShelfSection(owner, "Yours", yours, hooks)];
+  const sections: HTMLElement[] = [];
+  if (agent.length > 0) {
+    sections.push(buildShelfSection(owner, "From agent", agent, hooks));
+  }
+  if (yours.length > 0) {
+    sections.push(buildShelfSection(owner, "Yours", yours, hooks));
+  }
+  return sections;
 }
 
 function buildShelfCell(owner: ShelfGridOwner, item: ShelfItem, hooks: ShelfCellHooks): HTMLElement {
@@ -134,6 +153,9 @@ function buildShelfCell(owner: ShelfGridOwner, item: ShelfItem, hooks: ShelfCell
   mark.className = "shelf-mark";
   mark.textContent = extensionLabel(item.name);
   thumb.append(img, mark);
+  // An HTML file small enough to fetch shows the start of its page, in the
+  // same isolation as the viewer frame; anything else keeps the icon mark.
+  if (url !== null && shouldFetchHtmlThumb(item)) mountHtmlThumb(thumb, cell, url);
 
   const text = document.createElement("span");
   text.className = "shelf-text";
@@ -159,28 +181,10 @@ function buildShelfCell(owner: ShelfGridOwner, item: ShelfItem, hooks: ShelfCell
   cell.addEventListener("click", () => hooks.onTap(item));
   holder.append(cell);
 
-  // Download beside Delete: an icon button with its name on hover and
-  // for readers, so a tap on its centre can never land on Delete. The
-  // label stays for the phone's boxed control; the computer layout shows
-  // the icon only (see session-desktop.css).
-  const download = document.createElement("a");
-  download.className = "shelf-download";
-  download.dataset.fileId = item.file_id;
-  download.title = `Download ${item.name}`;
-  download.setAttribute("aria-label", `Download ${item.name}`);
-  download.innerHTML = `${icon("arrowDown")}<span class="shelf-download-label">Download</span>`;
-  download.download = item.name;
-  if (url !== null) {
-    download.href = url;
-  }
-  download.addEventListener("click", (ev) => hooks.onDownload(item, ev));
-  holder.append(download);
-  const onDelete = owner.onDelete;
-  if (onDelete) {
-    holder.append(
-      createCellDelete(item, (cellItem) => onDelete(cellItem, "cell"), owner.isDeletePending(item.file_id)),
-    );
-  }
+  // Send beside Delete, one shared row under the cell: Send shows only
+  // while a session admits attachments, and its box never touches
+  // Delete's (see shelf.css). Download lives in the viewer, never here.
+  holder.append(buildCellActions(owner, item, hooks));
   return holder;
 }
 
@@ -199,7 +203,6 @@ export class ShelfSheet {
   private items: ShelfItem[] = [];
   private sheetFocus: Element | null = null;
   private cellFocus: Element | null = null;
-  private readonly pending = new Set<string>();
   private viewMode: ShelfViewMode = "mosaic";
   private viewToggle: HTMLButtonElement | null = null;
   private order: ShelfOrder = "newest";
@@ -299,19 +302,10 @@ export class ShelfSheet {
           img.hidden = false;
           el.querySelector(".shelf-cell")?.classList.add("loaded");
         }
-      }
-      const link = el.querySelector<HTMLAnchorElement>(".shelf-download");
-      if (link) {
-        link.href = url;
-        link.download = item?.name ?? link.download;
-      }
-    }
-    if (this.pending.delete(fileId)) {
-      for (const link of this.grid?.querySelectorAll<HTMLAnchorElement>(".shelf-download") ?? []) {
-        if (link.dataset.fileId === fileId) {
-          link.click();
-          break;
-        }
+      } else if (item && shouldFetchHtmlThumb(item)) {
+        const thumb = el.querySelector(".shelf-thumb");
+        const cellEl = el.querySelector(".shelf-cell");
+        if (thumb && cellEl) mountHtmlThumb(thumb, cellEl, url);
       }
     }
     this.viewer?.applyBlob(fileId);
@@ -471,9 +465,9 @@ export class ShelfSheet {
     this.viewer?.setItems(this.items);
     this.observe();
     // Small files come down before anybody taps them, so the preview is
-    // local the moment its cell is.
+    // local the moment its cell is — as do HTML files earning a thumbnail.
     for (const item of this.items) {
-      if (item.size <= EAGER_PREVIEW_BYTES) {
+      if (item.size <= EAGER_PREVIEW_BYTES || shouldFetchHtmlThumb(item)) {
         this.owner.ensure(item);
       }
     }
@@ -486,23 +480,15 @@ export class ShelfSheet {
       isYours: (item) => this.owner.isYours(item),
       onDelete: this.owner.onDelete,
       isDeletePending: (fileId) => this.deleteUi.isPending(fileId),
+      canSend: (fileId) => this.owner.canSend(fileId),
     };
   }
 
   private cellHooks(): ShelfCellHooks {
     return {
       onTap: (item) => this.openViewer(item),
-      onDownload: (item, ev) => this.download(item, ev),
+      onSend: (item) => this.owner.onSend?.(item),
     };
-  }
-
-  private download(item: ShelfItem, ev: Event): void {
-    if (this.owner.blobUrl(item.file_id) !== null) {
-      return;
-    }
-    ev.preventDefault();
-    this.pending.add(item.file_id);
-    this.owner.ensure(item);
   }
 
   /** Thumbnails and small files arrive when a cell comes near the viewport. */
@@ -561,6 +547,7 @@ export class ShelfSheet {
       unpin: (fileId) => this.owner.unpin?.(fileId),
       onDelete: this.owner.onDelete,
       isDeletePending: (fileId) => this.deleteUi.isPending(fileId),
+      canAutoRun: (item) => !this.owner.isYours(item),
       onClose: () => {
         if (this.viewer === viewer) {
           this.viewer = null;

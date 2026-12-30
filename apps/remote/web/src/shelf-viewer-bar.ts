@@ -23,7 +23,7 @@ export interface ViewerBar {
 }
 
 /** An icon and a text label; the label hides on a phone. */
-export function labelledButtonHtml(name: "arrowDown" | "paperclip" | "deleteLeft", text: string): string {
+export function labelledButtonHtml(name: "arrowDown" | "paperclip" | "trash", text: string): string {
   return `${icon(name)}<span class="btn-label">${text}</span>`;
 }
 

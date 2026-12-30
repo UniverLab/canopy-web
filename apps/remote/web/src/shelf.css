@@ -62,9 +62,12 @@
   -webkit-line-clamp: 1;
 }
 
-.shelf-list .shelf-download {
+.shelf-list .shelf-actions {
   flex-shrink: 0;
 }
+
+/* The Send/Delete row under a cell: one shared flex row in the mosaic and
+ * the list alike, twelve pixels between the two finger-size buttons. */
 
 /* The retry on a failed upload row: same hand size as the dismiss. */
 .upload-retry {
@@ -175,6 +178,12 @@
   display: none;
 }
 
+/* The grid cell's trash icon draws at the same 16 px as the other icons. */
+.shelf-delete svg {
+  width: 1rem;
+  height: 1rem;
+}
+
 /* The empty shelf's comb: a flex child that takes the space left under the
  * controls and any upload rows, never less than 320 px. */
 .shelf-hive {
@@ -245,4 +254,18 @@ main.sessions .swipe-pane:not([hidden]):has(.shelf-hive:not(:empty)) > #home-fil
   flex-direction: column;
   flex: 1 1 auto;
   min-height: 0;
+}
+
+/* The home tab's Send chooser wears the shared sheet; only its rows differ. */
+.send-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding-top: 1rem;
+}
+
+.send-picker-row,
+.send-picker-cancel {
+  min-height: 44px;
+  text-align: left;
 }

@@ -56,7 +56,7 @@ function progressRow(task: UploadTaskView, shelf: ShelfHandle, render: () => voi
     dismiss.type = "button";
     dismiss.className = "upload-cancel";
     dismiss.setAttribute("aria-label", `Dismiss ${task.name}`);
-    dismiss.textContent = "×";
+    dismiss.innerHTML = icon("trash");
     dismiss.addEventListener("click", () => {
       shelf.cancelUpload(task.id);
       render();
@@ -87,7 +87,7 @@ function progressRow(task: UploadTaskView, shelf: ShelfHandle, render: () => voi
   cancel.type = "button";
   cancel.className = "upload-cancel";
   cancel.setAttribute("aria-label", `Cancel upload of ${task.name}`);
-  cancel.textContent = "×";
+  cancel.innerHTML = icon("trash");
   cancel.addEventListener("click", () => {
     shelf.cancelUpload(task.id);
     render();

@@ -5,6 +5,12 @@
 .viewer-bar-head,
 .viewer-bar-actions { display: contents; }
 
+/* Above the running page's frame, so Close stays clickable while it runs. */
+.viewer-bar {
+  position: relative;
+  z-index: 2;
+}
+
 #shelf-prev { order: 1; }
 .viewer-caption-block { order: 2; }
 .viewer-count { order: 3; }
@@ -13,6 +19,37 @@
 .viewer-attach { order: 6; }
 .viewer-delete { order: 7; }
 #shelf-viewer-close { order: 8; }
+
+/* Delete wears Download's face so the two actions read as peers, with a
+ * gap after its icon and room before Close so it is never mis-tapped. */
+.viewer-delete {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0.4rem 0.75rem;
+  border-radius: var(--radius);
+  background: var(--tint-info);
+  color: var(--ink);
+  border: 1px solid var(--tint-line);
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  margin-right: 0.5rem;
+}
+
+.viewer-delete .btn-label {
+  margin-left: 0.35rem;
+}
+
+/* Media fits the free stage, keeping its ratio, never scrolling. */
+.viewer-img,
+.viewer-video {
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
 
 .viewer-bar .btn-label,
 .viewer-bar .viewer-count { white-space: nowrap; }

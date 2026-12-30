@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // Running an HTML file that has scripts. The still view stays the default:
-// a file with a <script> element or an on* attribute gets a Run button over
-// it. Run swaps the still view for an iframe with sandbox="allow-scripts" on
-// /run/ (its own policy, public/_headers), and hands it the HTML by
-// postMessage once the frame says it is listening. Stop, a file change or a
-// close removes the frame; the Remote's origin never reaches the page.
+// a file with a <script> element or an on* attribute gets an Enable JS
+// button over it. Enabling swaps the still view for an iframe with
+// sandbox="allow-scripts" on /run/ (its own policy, public/_headers), and
+// hands it the HTML by postMessage once the frame says it is listening.
+// Disable JS, a file change or a close removes the frame; the Remote's
+// origin never reaches the page.
 
 import "./shelf-viewer-run.css";
 
@@ -26,7 +27,7 @@ export function htmlRunnable(html: string): boolean {
   );
 }
 
-/** The Run/Stop button and the running frame, on top of the viewer's still view. */
+/** The Enable/Disable JS button and the running frame, on top of the still view. */
 export class ViewerRun {
   private stage: HTMLElement | null = null;
   private still: HTMLElement | null = null;
@@ -42,7 +43,7 @@ export class ViewerRun {
     const button = document.createElement("button");
     button.type = "button";
     button.id = "shelf-viewer-run";
-    button.textContent = "Run";
+    button.textContent = "Enable JS";
     button.hidden = true;
     button.addEventListener("click", () => this.toggle());
     const note = document.createElement("p");
@@ -61,7 +62,7 @@ export class ViewerRun {
    * button comes back once the text shows scripts and the file is still the
    * one on screen (`stillShown`).
    */
-  offer(blob: Blob | null, stillShown: () => boolean): void {
+  offer(blob: Blob | null, stillShown: () => boolean, autoRun = false): void {
     this.stop();
     if (this.button) {
       this.button.hidden = true;
@@ -76,6 +77,9 @@ export class ViewerRun {
       this.html = html;
       if (this.button) {
         this.button.hidden = false;
+      }
+      if (autoRun) {
+        this.run();
       }
     });
   }
@@ -99,7 +103,7 @@ export class ViewerRun {
       this.note.hidden = true;
     }
     if (this.button) {
-      this.button.textContent = "Run";
+      this.button.textContent = "Enable JS";
     }
   }
 
@@ -126,7 +130,8 @@ export class ViewerRun {
     stage.append(frame);
     this.frame = frame;
     if (this.button) {
-      this.button.textContent = "Stop";
+      this.button.textContent = "Disable JS";
+      this.button.focus();
     }
     if (this.note) {
       this.note.textContent = RUN_NOTE;

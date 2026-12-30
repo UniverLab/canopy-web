@@ -7,8 +7,12 @@
 /** Reduced-motion readers get at most one level report per this many ms. */
 export const REDUCED_MOTION_INTERVAL_MS = 250;
 
-/** Levels under this read as silence, so a quiet room keeps the band still. */
-const SILENCE_FLOOR = 0.03;
+/**
+ * The decibel window the bar shows: -55 dBFS reads 0 (a quiet room keeps
+ * the band still) and -15 dBFS reads 1, clamped on both ends.
+ */
+const DB_FLOOR = -55;
+const DB_RANGE = 40;
 
 type AudioCtor = new () => AudioContext;
 
@@ -27,7 +31,7 @@ function prefersReducedMotion(): boolean {
   }
 }
 
-/** RMS of the samples around 128, scaled to 0..1; below the floor reads 0. */
+/** RMS of the samples around 128 on a decibel scale; silence reads 0. */
 export function levelOf(samples: Uint8Array): number {
   if (samples.length === 0) {
     return 0;
@@ -37,8 +41,12 @@ export function levelOf(samples: Uint8Array): number {
     const deviation = (sample - 128) / 128;
     sum += deviation * deviation;
   }
-  const level = Math.min(1, Math.max(0, Math.sqrt(sum / samples.length) * 4));
-  return level < SILENCE_FLOOR ? 0 : level;
+  const rms = Math.sqrt(sum / samples.length);
+  if (!(rms > 0)) {
+    return 0;
+  }
+  const db = 20 * Math.log10(rms);
+  return Math.min(1, Math.max(0, (db - DB_FLOOR) / DB_RANGE));
 }
 
 /**
@@ -56,6 +64,10 @@ export class MicLevel {
   private frame: number | null = null;
   private lastReportAt = 0;
   private stopped = false;
+  // The level on screen: rises at once, falls over about half a second so
+  // the bar answers speech without jumping between syllables.
+  private displayed = 0;
+  private prevAt = 0;
 
   constructor(stream: MediaStream, onLevel: (level: number) => void) {
     this.onLevel = onLevel;
@@ -69,7 +81,7 @@ export class MicLevel {
       this.context = new Ctor();
       this.source = this.context.createMediaStreamSource(stream);
       this.analyser = this.context.createAnalyser();
-      this.analyser.fftSize = 256;
+      this.analyser.fftSize = 2048;
       this.samples = new Uint8Array(this.analyser.fftSize);
       this.source.connect(this.analyser);
     } catch {
@@ -129,7 +141,15 @@ export class MicLevel {
       return;
     }
     this.analyser.getByteTimeDomainData(this.samples);
+    const instant = levelOf(this.samples);
+    if (instant >= this.displayed) {
+      this.displayed = instant;
+    } else {
+      const dt = Math.min(100, Math.max(0, now - this.prevAt));
+      this.displayed = Math.max(0, this.displayed - dt / 500);
+    }
+    this.prevAt = now;
     this.lastReportAt = now;
-    this.onLevel(levelOf(this.samples));
+    this.onLevel(this.displayed);
   }
 }

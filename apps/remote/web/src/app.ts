@@ -13,6 +13,7 @@ import { syncHeaderFondo } from "./fondo.js";
 import { renderHosts, renderPair, renderSignIn } from "./entry-views.js";
 import type { EntryViewHooks, PairDraft } from "./entry-views.js";
 import { GraphRoute } from "./graph-route.js";
+import type { GraphRouteHooks } from "./graph-route.js";
 import { hostStatusHooks, refreshHostStatus } from "./host-status.js";
 import { mountMorphSlot, type RemoteIconName, type MorphSlot } from "./icons-dom.js";
 import { InstallControl } from "./install-control.js";
@@ -31,7 +32,7 @@ import { SessionRoute } from "./session-route.js";
 import { SettingsRoute } from "./settings-route.js";
 import { createXtermHandle } from "./terminal.js";
 import { TermCopySheet } from "./term-copy.js";
-import { createAttachments } from "./attach-wiring.js";
+import { createAttachments, homeFilesSend } from "./attach-wiring.js";
 import { SessionDesktop } from "./session-desktop.js";
 import { isDesktopLayout } from "./terminal-prefs.js";
 import { shellTitle } from "./titles.js";
@@ -334,6 +335,30 @@ export function createShell(
 
   // The home tabs, the graph route and the watch lifecycle live in the
   // graph route; the shell only lends it render() and the route setters.
+  const graphHooks: GraphRouteHooks = {
+    listSessions: () => store.list(), sessionsLoaded: () => store.loaded(),
+    connecting: awaitingList,
+    leaveStage: () => {
+      offlineHome.release();
+      render();
+    },
+    openSession: (id) => callbacks.onOpenSession(id),
+    newSession: () => openNew(),
+    render: () => render(),
+    openGraph: (id, name) => openGraph(id, name),
+    graphsView: () => deps?.graphsSync?.view(),
+    leaveToSessions: () => {
+      route = "sessions";
+      beginRoute();
+      render();
+    },
+    header: () => header(),
+    banner: () => connBanner(),
+    wireBanner: () => wireConnBanner(),
+    connectionState: () => connectionState,
+    route: () => route,
+    ...hostStatusHooks(root, () => ({ login, hostId, hostLabel, online })),
+  };
   const graphRoute = new GraphRoute(
     root,
     deps?.graphs ?? null,
@@ -344,30 +369,7 @@ export function createShell(
       onUnwatchGraph: () => callbacks.onUnwatchGraph(),
       onGraphControl: (req, id, action) => callbacks.onGraphControl(req, id, action),
     },
-    {
-      listSessions: () => store.list(), sessionsLoaded: () => store.loaded(),
-      connecting: awaitingList,
-      leaveStage: () => {
-        offlineHome.release();
-        render();
-      },
-      openSession: (id) => callbacks.onOpenSession(id),
-      newSession: () => openNew(),
-      render: () => render(),
-      openGraph: (id, name) => openGraph(id, name),
-      graphsView: () => deps?.graphsSync?.view(),
-      leaveToSessions: () => {
-        route = "sessions";
-        beginRoute();
-        render();
-      },
-      header: () => header(),
-      banner: () => connBanner(),
-      wireBanner: () => wireConnBanner(),
-      connectionState: () => connectionState,
-      route: () => route,
-      ...hostStatusHooks(root, () => ({ login, hostId, hostLabel, online })),
-    },
+    graphHooks,
   );
   offlineHome.attach(root); // after graphRoute: attach reconciles at once
   const settingsRoute = new SettingsRoute(root, deps?.push ?? null, {
@@ -405,6 +407,14 @@ export function createShell(
   );
   const sendText = (text: string): void => callbacks.onKeyPress(new TextEncoder().encode(text));
   const attachments = createAttachments({ route: () => sessionRoute, store, shelf, typeText: sendText, repaintFiles: () => desktop.renderPageUploads() });
+  // The home Files tab has no open session: its row's Send asks which
+  // admitting session takes the file through the chooser instead.
+  graphHooks.filesSend = homeFilesSend({
+    store,
+    attachments,
+    openSession: (id) => callbacks.onOpenSession(id),
+    host: root,
+  });
   desktop.bindFileSenders(attachments, sendText);
   const sessionRoute = new SessionRoute(
     root,
@@ -688,6 +698,9 @@ export function createShell(
     },
     graphHello(features: string[]): void {
       graphRoute.handleHello(features);
+    },
+    webHello(features: string[]): void {
+      sessionRoute.webView?.handleHello(features);
     },
     resumeHello(features: string[]): void {
       newDialog.setHasResume(features.includes("session_resume"));

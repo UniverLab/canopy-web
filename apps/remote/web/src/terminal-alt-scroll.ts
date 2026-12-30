@@ -8,6 +8,7 @@
 
 import { AltSteps, isKeySequence } from "./terminal-alt-steps.js";
 import { TOUCH_ALT_ROWS_PER_STEP } from "./terminal-geometry.js";
+import { unscalePointer } from "./terminal-touch-cell.js";
 import { dispatchWheelSteps, WHEEL_STEPS_PER_FRAME } from "./terminal-wheel.js";
 
 export class AltScroll {
@@ -106,7 +107,12 @@ export class AltScroll {
     }
     this.dispatching = true;
     try {
-      dispatchWheelSteps(target, steps, x, y);
+      // The wheel's client point back in the host's unscaled space: the
+      // touch travelled in scaled finger space, and xterm maps with its
+      // natural cell size. Synthetic events bypass the fit's pointer binder
+      // (it only corrects trusted events), so the mapping happens here.
+      const point = unscalePointer(x, y, target, Number(target.closest<HTMLElement>(".term-fit")?.dataset.scale));
+      dispatchWheelSteps(target, steps, point.x, point.y);
     } finally {
       this.dispatching = false;
     }

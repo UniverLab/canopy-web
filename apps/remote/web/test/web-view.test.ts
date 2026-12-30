@@ -283,3 +283,64 @@ describe("the tunnel screen and the guest", () => {
     }
   });
 });
+
+describe("the tunnel screen on an old host", () => {
+  it("names the update instead of loading forever or an empty list", () => {
+    const harness = setup();
+    try {
+      harness.view.handleHello([]);
+      harness.view.mount(harness.root);
+      // Nothing goes out: the host never offered the tunnel.
+      expect(harness.sent().filter((frame) => frame.t === "tunnel_ports")).toHaveLength(0);
+      expect(harness.root.querySelector(".web-update")?.textContent).toContain("Update Canopy");
+      expect(harness.root.querySelector(".web-empty")).toBeNull();
+      expect(harness.root.querySelector(".web-loading")).toBeNull();
+      expect(harness.root.querySelector(".web-row")).toBeNull();
+    } finally {
+      harness.cleanup();
+    }
+  });
+
+  it("drops an open page for the update message when the host turns out old", () => {
+    const harness = setup();
+    try {
+      harness.view.handleHello(["tunnel"]);
+      harness.view.mount(harness.root);
+      harness.view.openPortView(FAKE_TUNNEL_PORT);
+      expect(harness.root.querySelector(".web-screen")).not.toBeNull();
+      harness.view.handleHello([]);
+      expect(harness.root.querySelector(".web-update")?.textContent).toContain("Update Canopy");
+      expect(harness.root.querySelector(".web-screen")).toBeNull();
+    } finally {
+      harness.cleanup();
+    }
+  });
+
+  it("lists ports once the host speaks the tunnel", async () => {
+    const harness = setup();
+    try {
+      harness.view.handleHello(["tunnel"]);
+      harness.view.mount(harness.root);
+      expect(harness.sent().filter((frame) => frame.t === "tunnel_ports")).toHaveLength(1);
+      await settle(harness);
+      expect(harness.root.querySelector(".web-update")).toBeNull();
+      expect(harness.root.querySelector(".web-row")?.textContent).toContain(`127.0.0.1:${FAKE_TUNNEL_PORT}`);
+    } finally {
+      harness.cleanup();
+    }
+  });
+
+  it("keeps the no-ports message when the tunnel offers nothing", async () => {
+    const harness = setup();
+    try {
+      harness.view.handleHello(["tunnel"]);
+      harness.view.mount(harness.root);
+      await settle(harness);
+      harness.view.handleFrame({ t: "tunnel_list", req: "stale", ports: [] });
+      expect(harness.root.querySelector(".web-update")).toBeNull();
+      expect(harness.root.querySelector(".web-empty")?.textContent).toContain("No forwarded ports");
+    } finally {
+      harness.cleanup();
+    }
+  });
+});

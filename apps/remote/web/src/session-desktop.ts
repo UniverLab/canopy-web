@@ -57,6 +57,7 @@ export class SessionDesktop {
   // revert's own pane change must not close the panel being toggled.
   private reverting = false;
   private sessionPane: SessionGraphsPane | null = null;
+  private webUnsub: (() => void) | null = null;
   private readonly sidePanel: SidePanel;
   /** The panel kind showing now, so close drops the tunnel screen with it. */
   private panelKind: SidePanelKind | null = null;
@@ -147,6 +148,8 @@ export class SessionDesktop {
     this.desktopQuery = null;
     this.webOverlay?.remove();
     this.webOverlay = null;
+    this.webUnsub?.();
+    this.webUnsub = null;
   }
 
   private watchDesktopLayout(): void {
@@ -178,6 +181,47 @@ export class SessionDesktop {
   mountChrome(): void {
     this.desktopMode = isDesktopLayout();
     this.mountDesktopSession();
+    this.wireWebTab();
+    // A fresh chrome hides the tab by default: sync it at once so ports
+    // (or an open page) already held by the route's screen show it
+    // without waiting for the next tunnel frame.
+    this.refreshWebTab();
+  }
+
+  /**
+   * The Web tab follows the tunnel: a forwarded port or an open page
+   * shows it on phone and computer alike. Once per shell: the route's
+   * screen lives across renders. Not in the constructor: the route it
+   * reads is built after this shell, so wiring there would read it
+   * before it exists.
+   */
+  private wireWebTab(): void {
+    if (this.webUnsub !== null) {
+      return;
+    }
+    const view = this.route().webView;
+    if (!view) {
+      return;
+    }
+    this.webUnsub = view.onChange(() => this.refreshWebTab());
+  }
+
+  /**
+   * The tunnel changed: the tab follows it in place. Appearing only
+   * unhides the tab, never touching the active tab, the selection or
+   * the focus. Disappearing while Web is open closes its panel first
+   * (while its tab still takes focus) and returns focus to Session.
+   */
+  private refreshWebTab(): void {
+    const view = this.route().webView;
+    const visible = !!view && (view.listedPorts.length > 0 || view.isPageOpen);
+    if (!visible && this.sidePanel.pane === "web") {
+      this.closeWeb();
+      this.sessionPane?.syncWebTab(false);
+      this.deps.root.querySelector<HTMLElement>("#pane-tab-session")?.focus();
+      return;
+    }
+    this.sessionPane?.syncWebTab(visible);
   }
 
   /** The route rendered into the chrome: lift the flash, fill rail and panes. */

@@ -90,14 +90,18 @@ function stepBar(states: NodeStateWord[]): string {
   return `<span class="progress step-bar" role="img" aria-label="${esc(stepBarLabel(states))}">${segments}</span>`;
 }
 
-/** The done/total fraction and the bar behind it, as one fragment. The
- * text always counts specs; the bar fills from the running spec's node
- * progress when the host sends it, falling back to done/total. */
-function progress(summary: GraphSummary): string {
-  const count = `<span class="graph-count">${summary.done}/${summary.total}</span>`;
+/** The done/total fraction: it rides the row's top line beside the name,
+ * the way the session rows carry their state and age beside theirs. */
+function count(summary: GraphSummary): string {
+  return `<span class="graph-count">${summary.done}/${summary.total}</span>`;
+}
+
+/** The bar behind the fraction, as one fragment. It fills from the running
+ * spec's node progress when the host sends it, falling back to done/total. */
+function bar(summary: GraphSummary): string {
   const steps = summary.node_states;
   if (steps !== undefined && summary.node_total !== undefined && summary.node_total > 0 && steps.length === summary.node_total) {
-    return count + stepBar(steps);
+    return stepBar(steps);
   }
   // Invalid counters read as absent, exactly like the parser treats them:
   // only non-negative integers steer the bar.
@@ -112,12 +116,11 @@ function progress(summary: GraphSummary): string {
     nodeTotal >= 0;
   if (nodesValid) {
     if (nodeTotal === 0) {
-      return count;
+      return "";
     }
     const clamped = Math.min(nodeDone, nodeTotal);
     const percent = Math.min(100, Math.round((clamped / nodeTotal) * 100));
     return (
-      count +
       `<span class="progress" role="presentation">` +
       `<span class="progress-fill" style="width:${percent}%"></span></span>`
     );
@@ -126,26 +129,32 @@ function progress(summary: GraphSummary): string {
   const done = Math.min(Math.max(summary.done, 0), total);
   const percent = total === 0 ? 0 : Math.min(100, Math.round((done / total) * 100));
   return (
-    count +
     `<span class="progress" role="presentation">` +
     `<span class="progress-fill" style="width:${percent}%"></span></span>`
   );
 }
 
+/** One row: the name, the status chip and the fraction share the top line,
+ * like the session rows; the spec line below is always present (empty when
+ * the graph shows none) so every row keeps the same height. */
 function row(summary: GraphSummary): string {
-  const spec = summary.current_spec === "" ? "" : `<span class="graph-spec">${esc(summary.current_spec)}</span>`;
+  const spec = `<span class="graph-spec">${esc(summary.current_spec)}</span>`;
   const workdir = summary.workdir === "" ? "" : `<span class="graph-workdir">${esc(summary.workdir)}</span>`;
+  const side = bar(summary);
+  const progress = side === "" ? "" : `<span class="graph-side">${side}</span>`;
   return (
     `<li><button type="button" class="graph-row rail-row" data-graph="${esc(summary.id)}">` +
     `<span class="graph-main">` +
+    `<span class="graph-top">` +
     `<span class="graph-name">${esc(summary.name || summary.id)}</span>` +
+    statusChip(summary) +
+    count(summary) +
+    `</span>` +
     spec +
     workdir +
     `</span>` +
-    `<span class="graph-side">` +
-    statusChip(summary) +
-    `<span class="graph-progress">${progress(summary)}</span>` +
-    `</span></button></li>`
+    progress +
+    `</button></li>`
   );
 }
 

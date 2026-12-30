@@ -61,6 +61,7 @@ test.describe("the viewer bar on a phone", () => {
       await openViewer(page, LONG_PAGE_NAME);
       await page.setViewportSize({ width, height: 700 });
       await expect(page.locator("#shelf-attach")).toBeVisible();
+      await expect(page.locator("#shelf-delete svg")).toBeVisible();
 
       const bar = await box(page.locator("#shelf-viewer .viewer-bar"));
       expect(bar.height).toBeLessThanOrEqual(130);
@@ -92,7 +93,7 @@ test.describe("the viewer bar on a phone", () => {
   }
 
   for (const width of VIEWER_WIDTHS) {
-    test(`at ${width} px the Run button of an HTML file ends where the bar begins`, async ({ page }) => {
+    test(`at ${width} px the JS button of an HTML file ends where the bar begins`, async ({ page }) => {
       await page.setViewportSize({ width, height: 700 });
       await openViewer(page, RUN_PROBE_NAME);
       const run = await box(page.locator("#shelf-viewer-run"));

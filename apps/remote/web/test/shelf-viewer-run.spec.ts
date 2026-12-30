@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // The running page's isolation in a real browser, through the viewer itself:
 // fake.html?runfile=1 puts two HTML files on the smoke shelf (fake-host.ts),
-// one with scripts and one without. The Run button starts the page in the
-// viewer's frame (sandbox="allow-scripts", src="/run/"), which is served with
-// the production /run/* policy from public/_headers. The probes must fail
-// where the isolation says they fail, and Stop or a file change must remove
-// the frame.
+// one with scripts and one without. The page with scripts starts in the
+// viewer's frame (sandbox="allow-scripts", src="/run/") as soon as it opens,
+// which is served with the production /run/* policy from public/_headers.
+// The probes must fail where the isolation says they fail, and Disable JS
+// or a file change must remove the frame.
 import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { RUN_PROBE_NAME, STILL_PAGE_NAME } from "./fixtures/run-html.js";
@@ -46,11 +46,10 @@ async function openShelfFile(page: import("@playwright/test").Page, name: string
   await expect(page.locator("#shelf-viewer")).toBeVisible();
 }
 
-test("a page with scripts runs in the viewer: the animation moves and the probes fail", async ({ page }) => {
+test("a page with scripts runs on open: the animation moves and the probes fail", async ({ page }) => {
   await openShelfFile(page, RUN_PROBE_NAME);
   await expect(page.locator("#shelf-viewer-run")).toBeVisible();
-  await page.locator("#shelf-viewer-run").click();
-  await expect(page.locator("#shelf-viewer-run")).toHaveText("Stop");
+  await expect(page.locator("#shelf-viewer-run")).toHaveText("Disable JS");
   await expect(page.locator("#shelf-viewer-run-frame")).toBeVisible();
 
   const frame = page.frameLocator("#shelf-viewer-run-frame");
@@ -75,27 +74,64 @@ test("a page with scripts runs in the viewer: the animation moves and the probes
   expect(probes.origin).toBe("null");
 });
 
-test("Stop removes the running frame and brings the still view back", async ({ page }) => {
+test("Disable JS removes the running frame and brings the still view back", async ({ page }) => {
   await openShelfFile(page, RUN_PROBE_NAME);
-  await page.locator("#shelf-viewer-run").click();
   await expect(page.locator("#shelf-viewer-run-frame")).toHaveCount(1);
   await page.locator("#shelf-viewer-run").click();
   await expect(page.locator("#shelf-viewer-run-frame")).toHaveCount(0);
-  await expect(page.locator("#shelf-viewer-run")).toHaveText("Run");
+  await expect(page.locator("#shelf-viewer-run")).toHaveText("Enable JS");
   await expect(page.locator("#shelf-viewer-html")).toBeVisible();
 });
 
 test("changing file removes the running frame", async ({ page }) => {
   await openShelfFile(page, RUN_PROBE_NAME);
-  await page.locator("#shelf-viewer-run").click();
   await expect(page.locator("#shelf-viewer-run-frame")).toHaveCount(1);
   await page.locator('#shelf-viewer [aria-label="Next file"]').click();
   await expect(page.locator("#shelf-viewer-run-frame")).toHaveCount(0);
 });
 
-test("an HTML file without scripts has no Run button", async ({ page }) => {
+test("an HTML file without scripts has no Enable JS button", async ({ page }) => {
   await openShelfFile(page, STILL_PAGE_NAME);
   await expect(page.locator("#shelf-viewer-html")).toBeVisible();
   await expect(page.locator("#shelf-viewer-run")).toBeHidden();
   await expect(page.locator("#shelf-viewer-run-frame")).toHaveCount(0);
+});
+
+/** WCAG contrast of each named control's text on its own opaque background. */
+async function contrastOf(page: import("@playwright/test").Page, selector: string): Promise<number> {
+  return page.evaluate((sel) => {
+    const el = document.querySelector<HTMLElement>(sel);
+    if (!el) {
+      throw new Error(`no ${sel}`);
+    }
+    const style = getComputedStyle(el);
+    const parse = (css: string): number[] => (css.match(/[\d.]+/g) ?? []).map(Number);
+    const lum = ([r, g, b]: number[]): number => {
+      const f = (v: number): number => {
+        const c = v / 255;
+        return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+      };
+      return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+    };
+    const bg = parse(style.backgroundColor);
+    if (bg.length === 4 && bg[3] < 1) {
+      throw new Error(`${sel} background is not solid: ${style.backgroundColor}`);
+    }
+    const hi = Math.max(lum(parse(style.color)), lum(bg));
+    const lo = Math.min(lum(parse(style.color)), lum(bg));
+    return (hi + 0.05) / (lo + 0.05);
+  }, selector);
+}
+
+test("the Enable and Disable JS controls and the note read on a white page", async ({ page }) => {
+  await openShelfFile(page, RUN_PROBE_NAME);
+  await expect(page.locator("#shelf-viewer-run")).toHaveText("Disable JS");
+  await expect(page.locator("#shelf-viewer-run-note")).toBeVisible();
+  expect(await contrastOf(page, "#shelf-viewer-run")).toBeGreaterThanOrEqual(4.5);
+  expect(await contrastOf(page, "#shelf-viewer-run-note")).toBeGreaterThanOrEqual(4.5);
+  await page.locator("#shelf-viewer-run").click();
+  await expect(page.locator("#shelf-viewer-run")).toHaveText("Enable JS");
+  expect(await contrastOf(page, "#shelf-viewer-run")).toBeGreaterThanOrEqual(4.5);
+  const border = await page.locator("#shelf-viewer-run").evaluate((el) => getComputedStyle(el).borderTopWidth);
+  expect(border).not.toBe("0px");
 });
