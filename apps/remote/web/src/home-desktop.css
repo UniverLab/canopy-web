@@ -182,21 +182,18 @@
     color: var(--muted);
   }
 
-  /* The wordmark stays on one line, smaller, so the header stays short.
+  /* The wordmark stays on one line at a size that reads from the desk.
    * The art itself shrinks (the button's max-height alone would only
    * clip layout while the 145 px SVG kept painting over the tabs).
    * Signed-out views keep the full banner: the sign-in screen wears it
    * at its 145 px scale. */
   body:not([data-view="signin"]) .topbar .topbar-inner .brand-home {
     white-space: nowrap;
-    scale: 0.8;
-    max-height: 40px;
-    transform-origin: left center;
   }
 
   body:not([data-view="signin"]) .topbar .topbar-inner .brand-home svg {
     width: auto;
-    height: 32px;
+    height: 56px;
   }
 
   .topbar .topbar-inner {
