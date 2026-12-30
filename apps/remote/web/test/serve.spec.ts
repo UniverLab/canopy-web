@@ -164,7 +164,7 @@ test("serves the installable manifest and its icons at their sizes", async ({
   // iOS ignores the manifest and installs this instead of the tab favicon.
   await expect(page.locator('link[rel="apple-touch-icon"]')).toHaveAttribute(
     "href",
-    "/icons/icon-192.png",
+    "/icons/icon-192-maskable.png",
   );
   // The full-bleed PNGs are "any"; the padded ones are "maskable", so the
   // launcher fills its shape with air around the mark instead of cropping
