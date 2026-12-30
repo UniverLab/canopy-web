@@ -4,7 +4,8 @@ Reach your Canopy sessions from a browser at remote.univerlab.org: pair
 once with the code `canopy` shows, pick a host, and drive its sessions —
 or watch its graphs — over an encrypted peer-to-peer link. `web/` is the
 browser app, `worker/` the blind signaling relay that introduces the two
-ends (see its own README).
+ends (see its own README). A pairing link opened while signed out keeps
+its code through the GitHub sign-in and fills the pairing form on return.
 
 ## Before signing in
 
