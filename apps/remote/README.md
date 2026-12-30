@@ -63,7 +63,8 @@ between the session, its host's graphs list and the files page without
 reloading; the pane follows the finger past a short lock and springs
 back when the swipe is abandoned (or returns at once with reduced
 motion). The Files/Session/Graphs tabs in the shared header row offer
-the same switch, and only the visible session stays attached; on a
+the same switch, and only the visible session stays attached; the Web
+tab opens the local page viewer described below instead of a pane; on a
 computer they drive the side panel described below instead. Returning
 to the session keeps its terminal mounted, showing the last screen at
 once until the fresh state replaces it. The terminal keeps its size for
@@ -105,8 +106,8 @@ without sliding the row; pressing or focusing a tool reveals its name.
 
 On a computer (1024 px and wider with a mouse or trackpad), the open
 session fills the window like a desktop tool: one thin topbar carries
-the session name on the left with Files, Session and Graphs as text
-tabs, and the terminal takes all the width and all the height the bar
+the session name on the left with Files, Session, Graphs and Web as
+text tabs, and the terminal takes all the width and all the height the bar
 leaves, reaching the edges of its area with square corners and no
 frame. The page never scrolls and there is no bottom bar: Attach,
 dictate, Quick, Builder, copy, paste, text size, fullscreen and the
@@ -124,12 +125,18 @@ icon, not buttons; the open row carries a thin left stripe and a
 barely different background. A row opens that session in place, and a
 button collapses the rail — the choice is remembered per browser. A
 guest's rail holds only the shared sessions and starts collapsed
-while one is shared. At 1280 px and wider the Files and Graphs tabs
-open a 420 px panel on the right with the terminal still usable: one
-replaces the other and its button closes it. The panel shows one title
-with its close icon at the far right, and its graphs and files as flat
-rows — name, current step, status and progress — with colour marking
-only the status. In a narrower window the
+while one is shared. At 1280 px and wider the Files, Graphs and Web
+tabs open a 420 px panel on the right with the terminal still usable:
+one replaces the other and its button closes it. The panel shows one
+title with its close icon at the far right, and its graphs and files
+as flat rows — name, current step, status and progress — with colour
+marking only the status. The Web tab lists the host-local ports the
+owner forwarded (`canopy remote forward <port>`) and opens one as a
+page inside the Remote: its CSS, images, fonts and scripts load
+through the tunnel, links stay in the viewer, and closing the screen
+closes the tunnel. The page runs isolated from the Remote — it reads
+neither its storage, cookies nor session — and guests see neither the
+tab nor the screen. In a narrower window the
 panel covers the terminal, as on a phone. Rail rows and panel buttons
 work with the keyboard and show a visible focus, and the terminal
 refits once when the rail or panel finishes opening or closing. The

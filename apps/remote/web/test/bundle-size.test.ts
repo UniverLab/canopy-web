@@ -38,6 +38,7 @@ import {
   SHELF_INLINE_BUDGET, SHELF_UNION_BUDGET, SIGNIN_BUTTON_BUDGET, SWITCH_WIDTH_BUDGET,
   SWIPE_TUTORIAL_BUDGET, TAIL_PIN_BUDGET, TURN_FALLBACK_BUDGET, TYPED_PASTE_BUDGET,
   UNIT_GLOW_BUDGET, UPLOAD_BUDGET, WALK_BUDGET, WALK_TIMELINE_BUDGET, WEBGL_BUDGET, WEBGL_MARKER,
+  WEB_VIEW_BUDGET,
 } from "./bundle-budgets.js";
 
 const WEB = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -112,6 +113,16 @@ describe("the remote's bundle", () => {
     for (const name of pdfFiles) {
       pdfJs += gzipSync(readFileSync(path.join(assets, name))).length;
     }
+    // The tunnel screen rides the main bundle (owner only): the guest
+    // chunk must not carry it.
+    const tunnelFiles = filesOf(assets, ".js").filter((name) =>
+      readFileSync(path.join(assets, name), "utf8").includes("tunnel-nav"),
+    );
+    expect(tunnelFiles.length, "the tunnel screen must ride the main bundle").toBeGreaterThan(0);
+    expect(
+      tunnelFiles.filter((name) => guestFiles.includes(name)),
+      "the guest chunk must not carry the tunnel screen",
+    ).toEqual([]);
     // The WebGL renderer rides its own lazy chunk, fetched after first paint.
     const webglFiles = filesOf(assets, ".js").filter((name) =>
       readFileSync(path.join(assets, name), "utf8").includes(WEBGL_MARKER),
@@ -231,6 +242,7 @@ describe("the remote's bundle", () => {
         SESSION_ATTACH_BUDGET +
         DESKTOP_TOOLS_BUDGET +
         DESKTOP_HOME_BUDGET +
+        WEB_VIEW_BUDGET +
         EARLY_INSTALL_BUDGET,
     );
     expect(guestJs, JSON.stringify(report)).toBeLessThanOrEqual(

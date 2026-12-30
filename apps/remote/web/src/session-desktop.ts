@@ -58,6 +58,10 @@ export class SessionDesktop {
   private reverting = false;
   private sessionPane: SessionGraphsPane | null = null;
   private readonly sidePanel: SidePanel;
+  /** The panel kind showing now, so close drops the tunnel screen with it. */
+  private panelKind: SidePanelKind | null = null;
+  /** The phone's overlay host for the side panel; null on the computer. */
+  private webOverlay: HTMLElement | null = null;
   private desktopQuery: MediaQueryList | null = null;
 
   private readonly onDesktopChange = (): void => {
@@ -66,24 +70,37 @@ export class SessionDesktop {
       return;
     }
     this.desktopMode = next;
+    // The panel lives in the layout: a mode change drops its DOM (the
+    // forward survives in the route's screen, reopening resumes it).
+    this.closeWeb();
     if (next) {
       this.mountDesktopSession();
       this.paintRail();
       this.mountDesktopTools();
     } else {
       restoreControlsToBar(this.deps.root);
-      this.sidePanel.close();
     }
   };
 
   constructor(private readonly deps: SessionDesktopDeps) {
     this.sidePanel = new SidePanel({
       onOpen: (kind, slot) => {
+        this.panelKind = kind;
+        if (kind !== "web") {
+          // Leaving the Web entry drops its listener and DOM; the
+          // forward survives in the route's screen for the next open.
+          this.route().webView?.unmount();
+        }
         if (kind === "graphs") {
           this.panelUploads = null;
           this.deps.shelf?.closePage();
           this.paintGraphs(slot);
           this.deps.onGraphsRequest();
+        } else if (kind === "web") {
+          // Owner only: the route holds no screen for a guest, so the
+          // Web tab that opens this never shows for them.
+          this.panelUploads = null;
+          this.route().webView?.mount(slot);
         } else {
           const shelf = this.deps.shelf;
           const attachments = this.attachments;
@@ -107,6 +124,16 @@ export class SessionDesktop {
       onClose: () => {
         this.panelUploads = null;
         this.deps.shelf?.closePage();
+        if (this.panelKind === "web") {
+          this.route().webView?.unmount();
+        }
+        this.panelKind = null;
+        // The phone's overlay host goes with the panel; the computer's
+        // docked host stays for the next open.
+        if (!this.desktopMode) {
+          this.webOverlay?.remove();
+          this.webOverlay = null;
+        }
         this.syncPanelTabs(null);
         this.refitWhenSettled(this.deps.root.querySelector<HTMLElement>("#side-panel"));
       },
@@ -118,6 +145,8 @@ export class SessionDesktop {
   dispose(): void {
     this.desktopQuery?.removeEventListener?.("change", this.onDesktopChange);
     this.desktopQuery = null;
+    this.webOverlay?.remove();
+    this.webOverlay = null;
   }
 
   private watchDesktopLayout(): void {
@@ -291,6 +320,8 @@ export class SessionDesktop {
       onGraphsRequest: () => this.deps.onGraphsRequest(),
       onBack: () => this.deps.onLeaveSession(),
       onClose: () => this.route().tapClose(),
+      onWebToggle: () => this.toggleWeb(),
+      onWebClose: () => this.closeWeb(),
       isFilesAvailable: () => this.deps.shelf?.enabled() === true,
       hasSelection: () => this.deps.hasSelection(),
       onPaneChange: (pane) => {
@@ -368,6 +399,51 @@ export class SessionDesktop {
         .querySelector(`#pane-tab-${tab}`)
         ?.setAttribute("aria-selected", String(open ? pane === open : pane === "session"));
     }
+    this.deps.root
+      .querySelector("#pane-tab-web")
+      ?.setAttribute("aria-selected", String(open === "web"));
+  }
+
+  /** The Web tab: the same side panel on phone and computer alike. */
+  private toggleWeb(): void {
+    if (this.sidePanel.pane === "web") {
+      this.closeWeb();
+      return;
+    }
+    this.openWeb();
+  }
+
+  private openWeb(): void {
+    // The terminal stays visible and attached behind the panel, exactly
+    // like the Graphs and Files tabs: back on the session pane first.
+    this.reverting = true;
+    try {
+      this.sessionPane?.setPane("session");
+    } finally {
+      this.reverting = false;
+    }
+    if (this.desktopMode) {
+      this.sidePanel.open("web", this.deps.root.querySelector<HTMLElement>("#pane-tab-web"));
+      return;
+    }
+    // A phone has no docked panel: the same aside mounts as an overlay.
+    const overlay = document.createElement("div");
+    overlay.id = "web-overlay";
+    overlay.setAttribute("role", "dialog");
+    overlay.setAttribute("aria-label", "Web");
+    this.deps.root.append(overlay);
+    this.webOverlay = overlay;
+    this.sidePanel.mount(overlay);
+    this.sidePanel.open("web", this.deps.root.querySelector<HTMLElement>("#pane-tab-web"));
+  }
+
+  /** Closing drops the DOM and the listener, never the forward: reopening
+   * resumes the same page. Only the screen's own Close ends the tunnel. */
+  private closeWeb(): void {
+    this.sidePanel.close();
+    this.route().webView?.unmount();
+    this.webOverlay?.remove();
+    this.webOverlay = null;
   }
 
   // Shape the mounted swipe view for the computer layout: the rail spans

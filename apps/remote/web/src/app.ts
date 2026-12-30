@@ -420,6 +420,7 @@ export function createShell(
       onLeaveSession: () => callbacks.onLeaveSession(),
       onAttach: (id) => callbacks.onAttachSession?.(id),
       onDetach: (id) => callbacks.onDetachSession?.(id),
+      onTunnelSend: (data) => callbacks.onTunnelSend?.(data) ?? false,
     },
     {
       header: () => header(),
@@ -758,6 +759,7 @@ export function createShell(
         newDialog.handleError(message, req, code);
       }
     },
+    tunnelFrames: sessionRoute.webView,
     dispose(): void {
       globalThis.clearInterval(ticker);
       installControl.dispose();

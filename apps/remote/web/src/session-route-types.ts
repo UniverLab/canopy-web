@@ -38,6 +38,8 @@ export interface SessionRouteCallbacks {
   onAttach: (id: string) => void;
   /** The route unmounted or the page hid: send detach for the open session. */
   onDetach: (id: string) => void;
+  /** Send one phone-tunnel frame; false when nothing went out. */
+  onTunnelSend?: (data: string) => boolean;
 }
 
 export interface SessionRouteHooks {

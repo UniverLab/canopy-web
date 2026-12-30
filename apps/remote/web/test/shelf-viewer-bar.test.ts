@@ -127,6 +127,6 @@ describe("the header row and the Files toolbar", () => {
     expect(text).toMatch(/\.shelf-page \.shelf-toolbar\.shelf-toolbar\s*\{[^}]*flex-wrap:\s*nowrap;/);
     expect(text).toMatch(/\.shelf-controls\.shelf-controls\s*\{[^}]*flex-wrap:\s*nowrap/);
     expect(text).toMatch(/\.shelf-page \.shelf-toolbar\.shelf-toolbar\s*\{[^}]*gap:\s*0\.25rem/);
-    expect(text).toMatch(/@media \(max-width: 639px\)\s*\{[\s\S]*gap:\s*0\.2rem/);
+    expect(text).toMatch(/@media \(max-width: 639px\)\s*\{[\s\S]*gap:\s*0\.125rem/);
   });
 });

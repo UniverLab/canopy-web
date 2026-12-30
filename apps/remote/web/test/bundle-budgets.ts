@@ -578,6 +578,16 @@ export const WEBGL_MARKER = "Webgl2 is only supported on Safari 16 and above";
  */
 export const SESSION_ATTACH_BUDGET = 1_024;
 /**
+ * Allowance for the web-tunnel spec (the tunnel frames and fetch
+ * assembler, the ports list and the sandboxed page screen with its
+ * absolute-path asset inlining, and the Web tab): measured +4 080 B
+ * gzip over the pre-change main. Added in the feature commit like
+ * SESSION_ATTACH_BUDGET: the screen, its rewriter and the tab all ride
+ * the main bundle, and the designer's 1 024 B ceiling could not hold
+ * them. The deterministic gate measures the true delta.
+ */
+export const WEB_VIEW_BUDGET = 5_120;
+/**
  * Allowance for the desktop topbar tools (the Attach paperclip riding the
  * topbar beside Builder, the late-created paperclip's move into the bar,
  * and the copy/paste shortcut hints on hover): measured +28 B gzip over

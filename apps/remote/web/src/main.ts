@@ -314,6 +314,7 @@ async function main(): Promise<void> {
       onUnwatchMetrics: () => {
         metrics.unwatch();
       },
+      onTunnelSend: (data) => manager?.send(data) ?? false,
     },
     { catalog, shelf, graphs, graphsSync, metrics, push, notifications },
   );
@@ -332,7 +333,7 @@ async function main(): Promise<void> {
     shell.setPairedHosts(await listHosts());
   };
 
-  const router = createFrameRouter({ store, controller, shell, catalog, shelf, graphs, metrics, push, notifications });
+  const router = createFrameRouter({ store, controller, shell, catalog, shelf, graphs, metrics, push, tunnel: shell.tunnelFrames ?? undefined, notifications });
 
   function startSession(host: HostRecord): void {
     // Detach while the old connection is still open so the host sees it.

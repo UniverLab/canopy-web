@@ -44,6 +44,7 @@ import { termCopyFloatHtml, wireCopyFloat } from "./term-copy.js";
 import type { AttachPending } from "./attach-pending.js";
 import { mountUploads } from "./upload-view.js";
 import type { UploadView } from "./upload-view.js";
+import { WebView } from "./web-view.js";
 
 import type {
   SessionRouteCallbacks,
@@ -87,6 +88,10 @@ export class SessionRoute {
   private keyBarDispose: (() => void) | null = null;
   private termControls: TermControls | null = null;
   private readonly dictate: SessionDictation;
+  // The tunnel screen: owner only, so a guest's route holds null and no
+  // Web UI is ever mounted for them. Lives across renders; the side
+  // panel (or the phone overlay) lends it a slot on open.
+  private readonly tunnelView: WebView | null;
   // The open session has exited: its text is held in the bar, not typed in.
   private exited = false;
   private paneTapDispose: (() => void) | null = null;
@@ -132,6 +137,11 @@ export class SessionRoute {
     });
     this.callbacks = callbacks;
     this.hooks = hooks;
+    // Owner only: a guest's route never builds the screen, so mounting
+    // stays impossible even where a caller forgets the guest check.
+    this.tunnelView = this.guest
+      ? null
+      : new WebView({ send: (data) => this.callbacks.onTunnelSend?.(data) ?? false });
     this.dictate = new SessionDictation({
       send: (req, mime, dataB64) => this.callbacks.onTranscribe?.(req, mime, dataB64) ?? false,
       cancel: (req) => this.callbacks.onTranscribeCancel?.(req) ?? false,
@@ -154,12 +164,21 @@ export class SessionRoute {
   /** True for a guest's route: a guest may watch, never type an attachment. */
   get isGuest(): boolean { return this.guest; }
 
+  /**
+   * The tunnel screen, or null for a guest's route. The session chrome
+   * mounts it into the side panel's Web entry on phone and computer alike.
+   */
+  get webView(): WebView | null { return this.tunnelView; }
+
   /** Enter the route for one session; the shell paints after. */
   open(id: string, name: string): void {
     // Switching sessions detaches the old one first. The first attach
     // waits for render(): the snapshot must not arrive before the
     // terminal exists. Hidden pages wait for the show instead.
     this.detachNow();
+    // A screen of the old session never follows into the new one: its
+    // tunnel closes with it.
+    this.tunnelView?.close();
     this.exited = false;
     this.sessionId = id;
     this.sessionName = name;
@@ -171,6 +190,8 @@ export class SessionRoute {
     this.teardown();
     // Teardown first: its release goes out while still attached.
     this.detachNow();
+    // Leaving the session closes the tunnel with the screen.
+    this.tunnelView?.close();
     this.dictate.onLeave();
     globalThis.document.removeEventListener("visibilitychange", this.onVisibility);
     this.sessionId = null;
@@ -434,6 +455,7 @@ export class SessionRoute {
     this.unsubscribeCatalog = null;
     this.teardown();
     this.detachNow();
+    this.tunnelView?.close();
     this.dictate.onLeave();
     globalThis.document.removeEventListener("visibilitychange", this.onVisibility);
   }
