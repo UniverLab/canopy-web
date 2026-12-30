@@ -108,8 +108,9 @@ the session name on the left with Files, Session and Graphs as text
 tabs, and the terminal takes all the width and all the height the bar
 leaves, reaching the edges of its area with square corners and no
 frame. The page never scrolls and there is no bottom bar: Attach,
-dictate, Quick, Builder, copy, text size, fullscreen and the Keys
-switch ride the topbar as small borderless icons, each naming itself
+dictate, Quick, Builder, copy, paste, text size, fullscreen and the
+Keys switch ride the topbar as small borderless icons, each naming
+itself
 (and its shortcut, where one exists) on hover, and every action stays
 reachable there. A 280 px rail on the left lists the sessions as flat
 one-line rows — status dot, name, elapsed time, the folder dimmed —
