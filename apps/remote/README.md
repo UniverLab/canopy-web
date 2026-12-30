@@ -348,7 +348,7 @@ or unloadable one keeps its extension chip. The viewer plays videos (centered an
 scrolling) and audio with the native controls, animates GIFs, renders
 markdown as formatted text (links open in a new tab), and shows HTML
 pages sandboxed with no scripts; an HTML page with a script or an `on*`
-attribute gets a Run button, and Run plays it in a second frame (see
+attribute gets an Enable JS button, and Enable JS plays it in a second frame (see
 "Running an HTML page" below); PDFs show their pages one below the
 other, fitted to the width, with the current page and the total shown,
 pinch and double-tap zoom, and scrolling to move around a zoomed page
