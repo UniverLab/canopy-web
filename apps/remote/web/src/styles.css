@@ -1183,8 +1183,9 @@ label > textarea {
 .term-dictate-level {
   display: block;
   position: relative;
-  flex: 0 0 auto;
-  width: 48px;
+  flex: 1 1 40px;
+  min-width: 40px;
+  width: auto;
   height: 6px;
   border-radius: 3px;
   background: var(--line);
@@ -1221,6 +1222,8 @@ label > textarea {
   background: #fff;
   border-color: #fff;
   color: #000;
+  flex: none;
+  white-space: nowrap;
 }
 
 .term-dictate button[hidden] {

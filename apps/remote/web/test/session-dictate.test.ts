@@ -2,6 +2,8 @@
 // The session's Dictate button: a recording goes to the host as transcribe
 // parts, the text lands in the session where it started (never submitted),
 // Cancel and errors insert nothing, and a reply for another session is held.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DICTATION_MAX_SECONDS, micVisible } from "../src/dictation.js";
@@ -304,13 +306,13 @@ describe("the Dictate button's visibility", () => {
   });
 });
 
-/** The analyser's constant sample: 144 reads as a level of 0.5 (see mic-level). */
-let levelSample = 144;
+/** The analyser's constant sample: 130 reads about -36 dBFS, mid-bar (see mic-level). */
+let levelSample = 130;
 
 describe("the dictation bar's level band", () => {
   beforeEach(() => {
     FakeMediaRecorder.instances = [];
-    levelSample = 144;
+    levelSample = 130;
     vi.stubGlobal("MediaRecorder", FakeMediaRecorder);
     vi.stubGlobal("AudioContext", class {
       createMediaStreamSource() {
@@ -360,8 +362,44 @@ describe("the dictation bar's level band", () => {
     h.dictation.tap();
     await settle(() => h.dictation.recording);
     expect(visible(h.root, "#term-dictate-level")).toBe(true);
-    expect(fillTransform(h.root)).toBe("scaleX(0.5)");
+    const level = Number.parseFloat(fillTransform(h.root).replace("scaleX(", ""));
+    expect(level).toBeGreaterThan(0.4);
+    expect(level).toBeLessThan(0.6);
     h.dictation.discardRecording();
+  });
+
+  it("keeps the level band and Stop on one row at 360 px", () => {
+    const css = readFileSync(join(process.cwd(), "apps/remote/web/src/styles.css"), "utf8");
+    const style = document.createElement("style");
+    style.textContent = css;
+    document.head.appendChild(style);
+    const wrap = document.createElement("div");
+    wrap.style.width = "360px";
+    wrap.innerHTML = termDictateHtml();
+    document.body.appendChild(wrap);
+    const bar = wrap.querySelector<HTMLElement>("#term-dictate-bar");
+    const band = wrap.querySelector<HTMLElement>("#term-dictate-level");
+    const stop = wrap.querySelector<HTMLElement>("#term-dictate-stop");
+    expect(bar).not.toBeNull();
+    expect(band).not.toBeNull();
+    expect(stop).not.toBeNull();
+    if (bar === null || band === null || stop === null) {
+      return;
+    }
+    bar.hidden = false;
+    band.hidden = false;
+    stop.hidden = false;
+    // One flex row: the band and Stop are direct children of the same bar.
+    expect(band.parentElement).toBe(bar);
+    expect(stop.parentElement).toBe(bar);
+    expect(getComputedStyle(bar).display).toBe("flex");
+    // The band absorbs the free space; Stop keeps its width and never wraps.
+    const bandStyle = getComputedStyle(band);
+    expect(bandStyle.flexGrow).toBe("1");
+    expect(Number.parseFloat(bandStyle.minWidth)).toBeLessThanOrEqual(40);
+    const stopStyle = getComputedStyle(stop);
+    expect(stopStyle.flexShrink).toBe("0");
+    expect(stopStyle.whiteSpace).toBe("nowrap");
   });
 
   it("is hidden again with the fill at scaleX(0) after stop", async () => {

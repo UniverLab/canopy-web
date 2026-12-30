@@ -10,7 +10,7 @@ let wave: (i: number) => number = () => 128;
 
 /** An analyser that fills each read from `wave`. */
 class FakeAnalyser {
-  fftSize = 2048;
+  fftSize = 256;
   getByteTimeDomainData(buf: Uint8Array): void {
     for (let i = 0; i < buf.length; i += 1) {
       buf[i] = wave(i);
@@ -111,18 +111,56 @@ describe("mic level", () => {
     expect(levels).toEqual([0, 0]);
   });
 
-  it("reports 0 for a small deviation below the 0.03 threshold", () => {
-    wave = (i) => (i % 2 === 0 ? 128 : 129);
-    const levels: number[] = [];
-    new MicLevel(stream, (level) => levels.push(level));
-    runFrame();
-    expect(levels.every((level) => level === 0)).toBe(true);
+  it("asks the analyser for a 2048-sample window", () => {
+    new MicLevel(stream, () => undefined);
+    expect(lastContext().analyser.fftSize).toBe(2048);
+  });
+
+  it("maps -55 dBFS to 0 and -15 dBFS to 1", () => {
+    expect(levelOf(new Uint8Array(0))).toBe(0);
+    expect(levelOf(new Uint8Array(256).fill(128))).toBe(0);
+    // Alternating 128 +/- 23 reads about -15 dBFS: the top anchor.
+    const top = Array.from({ length: 256 }, (_, i) => (i % 2 === 0 ? 128 + 23 : 128 - 23));
+    expect(levelOf(new Uint8Array(top))).toBeCloseTo(1, 5);
+  });
+
+  it("maps a level between the anchors to the middle of the bar", () => {
+    // Alternating 128 +/- 2 reads about -36 dBFS: halfway through the window.
+    const mid = Array.from({ length: 2048 }, (_, i) => (i % 2 === 0 ? 128 + 2 : 128 - 2));
+    const level = levelOf(new Uint8Array(mid));
+    expect(level).toBeGreaterThan(0.4);
+    expect(level).toBeLessThan(0.6);
+  });
+
+  it("reads a 1-LSB toggling as a low level instead of snapping to silence", () => {
+    const alternating = Array.from({ length: 256 }, (_, i) => (i % 2 === 0 ? 128 : 129));
+    const level = levelOf(new Uint8Array(alternating));
+    expect(level).toBeGreaterThan(0);
+    expect(level).toBeLessThan(0.4);
   });
 
   it("maps the RMS of the deviation from 128 to 0..1", () => {
     const quarter = Array.from({ length: 256 }, (_, i) => (i % 2 === 0 ? 128 + 32 : 128 - 32));
     expect(levelOf(new Uint8Array(quarter))).toBeCloseTo(1, 5);
     expect(levelOf(new Uint8Array(256).fill(128))).toBe(0);
+  });
+
+  it("rises at once on a loud frame and falls softly over silence", () => {
+    wave = (i) => (i % 2 === 0 ? 0 : 255);
+    const levels: number[] = [];
+    new MicLevel(stream, (level) => levels.push(level));
+    expect(levels[0]).toBeGreaterThan(0.95);
+    wave = () => 128;
+    vi.advanceTimersByTime(16);
+    runFrame();
+    const falling = levels.at(-1) ?? 0;
+    expect(falling).toBeGreaterThan(0);
+    expect(falling).toBeLessThan(levels[0] ?? 1);
+    for (let frame = 0; frame < 40; frame += 1) {
+      vi.advanceTimersByTime(16);
+      runFrame();
+    }
+    expect(levels.at(-1)).toBe(0);
   });
 
   it("reports at most once every 250 ms under reduced motion", () => {
