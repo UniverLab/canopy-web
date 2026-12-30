@@ -297,7 +297,7 @@ for (const viewport of VIEWPORTS) {
     await expectNoSidewaysScroll(page, viewport.width);
   });
 
-  test(`home Files delete sits beside Download apart from the thumbnail at ${viewport.label}`, async ({
+  test(`home Files Send sits beside Delete apart from the thumbnail at ${viewport.label}`, async ({
     page,
   }) => {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
@@ -306,21 +306,40 @@ for (const viewport of VIEWPORTS) {
     await page.locator('[data-tab="files"]').click();
     const item = page.locator(".shelf-page .shelf-item").first();
     await expect(item.locator(".shelf-thumb")).toBeVisible();
+    // The row carries no Download: it lives in the viewer.
+    await expect(item.locator(".shelf-download")).toHaveCount(0);
+    const send = item.locator("button.shelf-send");
     const del = item.locator("button.shelf-delete");
     await expect(del).toBeVisible();
     await expect(del.locator("svg")).toBeVisible();
-    // The delete box never intersects the thumbnail box.
+    // Send rides the same row with its own names: the fake host lists a
+    // running session, so the home Send shows.
+    await expect(send).toBeVisible();
+    await expect(send).toHaveAttribute("title", /.+/);
+    await expect(send).toHaveAttribute("aria-label", /.+/);
+    // Neither control box intersects the thumbnail box.
     const boxes = await item.evaluate((el) => {
-      const rect = (target: Element | null): { left: number; right: number; top: number; bottom: number } => {
+      const rect = (target: Element | null): { left: number; right: number; top: number; bottom: number; width: number; height: number } => {
         const box = target?.getBoundingClientRect() ?? new DOMRect();
-        return { left: box.left, right: box.right, top: box.top, bottom: box.bottom };
+        return { left: box.left, right: box.right, top: box.top, bottom: box.bottom, width: box.width, height: box.height };
       };
       return {
         thumb: rect(el.querySelector(".shelf-thumb")),
+        send: rect(el.querySelector("button.shelf-send")),
         del: rect(el.querySelector("button.shelf-delete")),
-        down: rect(el.querySelector("a.shelf-download")),
       };
     });
+    // Both are finger-size boxes on their own, and they never overlap.
+    expect(boxes.send.width).toBeGreaterThanOrEqual(44);
+    expect(boxes.send.height).toBeGreaterThanOrEqual(44);
+    expect(boxes.del.width).toBeGreaterThanOrEqual(44);
+    expect(boxes.del.height).toBeGreaterThanOrEqual(44);
+    const disjoint =
+      boxes.send.right <= boxes.del.left ||
+      boxes.del.right <= boxes.send.left ||
+      boxes.send.bottom <= boxes.del.top ||
+      boxes.del.bottom <= boxes.send.top;
+    expect(disjoint).toBe(true);
     const intersects = !(
       boxes.del.right <= boxes.thumb.left ||
       boxes.thumb.right <= boxes.del.left ||

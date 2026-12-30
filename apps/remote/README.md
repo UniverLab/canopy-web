@@ -344,7 +344,10 @@ changes the layout and the choice is remembered on the device. A **Newest first*
 files (256 KiB or less) are fetched ahead so their previews are local,
 as are HTML files of 512 KiB or less for their thumbnails;
 larger images load as their cells come into view, and other larger files
-download when opened or when Download is tapped. A reconnect re-asks for
+download when opened. Each row carries **Send to session** beside **Delete**,
+both at finger size: Send shows only while a session admits attachments
+(on the home tab it asks which session takes the file), Delete needs no
+session. Download lives in the viewer. A reconnect re-asks for
 downloads still in flight and continues each from the first part it is
 missing, keeping the parts already received. A file that changed on the
 shelf (its name, type, size or creation time) downloads from the start,

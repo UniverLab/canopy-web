@@ -371,7 +371,7 @@ for (const viewport of VIEWPORTS) {
     await expect.poll(() => terminalText(page)).toContain("hello from the host");
   });
 
-  test(`owner panel file rows keep Download and Delete apart at ${viewport.label}`, async ({
+  test(`owner panel file rows keep Send and Delete apart at ${viewport.label}`, async ({
     page,
   }) => {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
@@ -380,49 +380,54 @@ for (const viewport of VIEWPORTS) {
     const body = page.locator("#side-panel-body");
     const row = body.locator(".shelf-item").first();
     await expect(row.locator(".shelf-cell")).toBeVisible();
-    const download = row.locator("a.shelf-download");
+    // Download lives in the viewer now, never in the row.
+    await expect(row.locator(".shelf-download")).toHaveCount(0);
+    const send = row.locator("button.shelf-send");
     const del = row.locator("button.shelf-del");
-    await expect(download).toBeVisible();
+    await expect(send).toBeVisible();
     await expect(del).toBeVisible();
     await expect(del.locator("svg")).toBeVisible();
     // Each control names the file on hover and for readers.
-    await expect(download).toHaveAttribute("title", /.+/);
-    await expect(download).toHaveAttribute("aria-label", /.+/);
+    await expect(send).toHaveAttribute("title", /.+/);
+    await expect(send).toHaveAttribute("aria-label", /.+/);
     await expect(del).toHaveAttribute("title", /.+/);
     await expect(del).toHaveAttribute("aria-label", /.+/);
-    // Borderless icon buttons side by side: the boxes never intersect.
+    // Finger-size borderless icon buttons side by side: 44 px boxes that
+    // never intersect.
     const boxes = await row.evaluate((item) => {
-      const rect = (el: Element | null): { left: number; right: number; top: number; bottom: number } => {
+      const rect = (el: Element | null): { left: number; right: number; top: number; bottom: number; width: number; height: number } => {
         const box = el?.getBoundingClientRect() ?? new DOMRect();
-        return { left: box.left, right: box.right, top: box.top, bottom: box.bottom };
+        return { left: box.left, right: box.right, top: box.top, bottom: box.bottom, width: box.width, height: box.height };
       };
       return {
-        down: rect(item.querySelector("a.shelf-download")),
+        send: rect(item.querySelector("button.shelf-send")),
         del: rect(item.querySelector("button.shelf-del")),
       };
     });
+    expect(boxes.send.width).toBeGreaterThanOrEqual(44);
+    expect(boxes.send.height).toBeGreaterThanOrEqual(44);
+    expect(boxes.del.width).toBeGreaterThanOrEqual(44);
+    expect(boxes.del.height).toBeGreaterThanOrEqual(44);
     const disjoint =
-      boxes.down.right <= boxes.del.left ||
-      boxes.del.right <= boxes.down.left ||
-      boxes.down.bottom <= boxes.del.top ||
-      boxes.del.bottom <= boxes.down.top;
+      boxes.send.right <= boxes.del.left ||
+      boxes.del.right <= boxes.send.left ||
+      boxes.send.bottom <= boxes.del.top ||
+      boxes.del.bottom <= boxes.send.top;
     expect(disjoint).toBe(true);
     // The thumbnail stays at the left of the row, ahead of both controls.
     const order = await row.evaluate((item) => {
       const cellThumb = item.querySelector(".shelf-cell .shelf-thumb")?.getBoundingClientRect().left ?? 0;
-      const downLeft = item.querySelector("a.shelf-download")?.getBoundingClientRect().left ?? 0;
+      const sendLeft = item.querySelector("button.shelf-send")?.getBoundingClientRect().left ?? 0;
       const delLeft = item.querySelector("button.shelf-del")?.getBoundingClientRect().left ?? 0;
-      return { cellThumb, downLeft, delLeft };
+      return { cellThumb, sendLeft, delLeft };
     });
-    expect(order.cellThumb).toBeLessThan(order.downLeft);
+    expect(order.cellThumb).toBeLessThan(order.sendLeft);
     expect(order.cellThumb).toBeLessThan(order.delLeft);
-    // A tap on Download's centre never deletes: no shelf_delete goes out
-    // and the row stays on screen.
+    // A tap on Send's centre never deletes: no shelf_delete goes out.
     await page.evaluate(() => window.__fake.clearSent());
-    await download.click();
+    await send.click();
     const sent = await page.evaluate(() => window.__fake.sent() as { t: string }[]);
     expect(sent.filter((frame) => frame.t === "shelf_delete")).toEqual([]);
-    await expect(body.locator(".shelf-item").first()).toBeVisible();
     await expect.poll(() => terminalText(page)).toContain("hello from the host");
   });
 
@@ -450,11 +455,13 @@ for (const viewport of VIEWPORTS) {
         await expect(control).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
       }
     }
-    await expect(panel.locator(".shelf-download").first()).toHaveCSS("border-top-width", "0px");
-    await expect(panel.locator(".shelf-download").first()).toHaveCSS(
+    await expect(panel.locator(".shelf-send").first()).toHaveCSS("border-top-width", "0px");
+    await expect(panel.locator(".shelf-send").first()).toHaveCSS(
       "background-color",
       "rgba(0, 0, 0, 0)",
     );
+    await expect(panel.locator(".shelf-send").first()).toHaveCSS("min-width", "44px");
+    await expect(panel.locator(".shelf-send").first()).toHaveCSS("min-height", "44px");
     // Graph names match the home list: 0.85rem regular, with the status
     // as an icon plus a coloured word and no box.
     await page.locator("#pane-tab-graphs").click();
@@ -567,11 +574,13 @@ test("owner home overview wears short ages and label headings", async ({ page })
       await expect(control).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     }
   }
-  await expect(files.locator(".shelf-download").first()).toHaveCSS("border-top-width", "0px");
-  await expect(files.locator(".shelf-download").first()).toHaveCSS(
+  await expect(files.locator(".shelf-send").first()).toHaveCSS("border-top-width", "0px");
+  await expect(files.locator(".shelf-send").first()).toHaveCSS(
     "background-color",
     "rgba(0, 0, 0, 0)",
   );
+  await expect(files.locator(".shelf-send").first()).toHaveCSS("min-width", "44px");
+  await expect(files.locator(".shelf-send").first()).toHaveCSS("min-height", "44px");
 });
 
 test("guest rail opens with several shared sessions", async ({ page }) => {

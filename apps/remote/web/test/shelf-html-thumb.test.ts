@@ -82,8 +82,9 @@ function cellFor(item: ShelfItem, urls: Map<string, string>): HTMLElement {
     isYours: () => true,
     onDelete: null,
     isDeletePending: () => false,
+    canSend: () => false,
   };
-  const hooks: ShelfCellHooks = { onTap: () => {}, onDownload: () => {} };
+  const hooks: ShelfCellHooks = { onTap: () => {}, onSend: () => {} };
   const [section] = renderShelfSections(owner, [item], hooks);
   const cell = section.querySelector<HTMLElement>(".shelf-cell");
   expect(cell).not.toBeNull();
@@ -231,6 +232,8 @@ describe("html thumbnail blob arrival", () => {
       blob: () => null,
       isYours: () => true,
       onDelete: null,
+      canSend: () => false,
+      onSend: null,
       onClosed: () => {},
     };
   }
@@ -245,6 +248,8 @@ describe("html thumbnail blob arrival", () => {
       blob: () => null,
       isYours: () => true,
       onDelete: null,
+      canSend: () => false,
+      onSend: null,
       uploadEnabled: () => false,
       startUploads: () => {},
       uploadTarget: () => null,
@@ -254,7 +259,7 @@ describe("html thumbnail blob arrival", () => {
   // happy-dom cannot load a blob: page inside a connected document, so it
   // drops the frame on append; the frame itself is covered detached below.
   // What the arrival path must still do — and only the html branch does —
-  // is mark the cell loaded and point the download at the blob.
+  // is mark the cell loaded and mount the thumbnail frame at the blob.
   it("marks the cell in the sheet when the blob arrives after render", () => {
     const root = document.createElement("div");
     document.body.appendChild(root);
@@ -267,9 +272,7 @@ describe("html thumbnail blob arrival", () => {
       expect(root.querySelector(".shelf-cell")?.classList.contains("loaded")).toBe(false);
       sheet.applyBlob("late", "blob:thumb-late");
       expect(root.querySelector(".shelf-cell")?.classList.contains("loaded")).toBe(true);
-      expect(
-        root.querySelector(".shelf-download")?.getAttribute("href"),
-      ).toBe("blob:thumb-late");
+      expect(root.querySelector(".shelf-download")).toBeNull();
     } finally {
       sheet.close();
     }
@@ -286,9 +289,7 @@ describe("html thumbnail blob arrival", () => {
       expect(root.querySelector(".shelf-cell")?.classList.contains("loaded")).toBe(false);
       page.applyBlob("late", "blob:thumb-late");
       expect(root.querySelector(".shelf-cell")?.classList.contains("loaded")).toBe(true);
-      expect(
-        root.querySelector(".shelf-download")?.getAttribute("href"),
-      ).toBe("blob:thumb-late");
+      expect(root.querySelector(".shelf-download")).toBeNull();
     } finally {
       page.unmount();
     }

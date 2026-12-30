@@ -581,74 +581,16 @@ main.session-view > .desktop-body,
     padding: 0;
   }
 
-  /* The panel's file rows: the thumbnail stays at the left of the row
-   * while Download and Delete ride side by side as borderless icon
-   * buttons. The corner delete leaves absolute flow for the static row, and
-   * the flex gap keeps the two boxes disjoint, so a Download tap can
-   * never land on Delete. The text label hides: the name rides the
-   * hover title and the aria-label instead. */
-  #side-panel-body .shelf-delete {
-    position: static;
-  }
-
-  #side-panel-body .shelf-download,
-  #side-panel-body .shelf-del {
-    background: none;
-    border: 0;
-    border-radius: 4px;
-    box-shadow: none;
-    padding: 0.25rem;
-    min-height: 2rem;
-    min-width: 2rem;
-    flex: none;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    color: var(--muted);
-    text-decoration: none;
-  }
-
-  #side-panel-body .shelf-download:hover,
+  /* The panel's and the home tab's file rows reuse the shared
+   * finger-size Send/Delete row (see styles.css): only the hover colour
+   * differs here. The shared rule keeps the two boxes disjoint, so a
+   * Send tap can never land on Delete. */
+  #side-panel-body .shelf-send:hover,
   #side-panel-body .shelf-del:hover {
     color: var(--home-ink);
   }
 
-  #side-panel-body .shelf-download .icon {
-    width: 16px;
-    height: 16px;
-  }
-
-  #side-panel-body .shelf-download-label {
-    display: none;
-  }
-
-  /* The home Files tab keeps its thumbnail mosaic, but Delete leaves the
-   * thumbnail's corner for an actions row beside Download: a borderless
-   * icon with no box behind it, so the two boxes never intersect. The
-   * phone keeps the corner control through absolute positioning. */
-  .shelf-page .shelf-actions {
-    display: flex;
-    align-items: center;
-    gap: 0.25rem;
-  }
-
-  .shelf-page .shelf-delete.shelf-delete {
-    position: static;
-    background: none;
-    border: 0;
-    border-radius: 4px;
-    box-shadow: none;
-    padding: 0.25rem;
-    min-height: 2rem;
-    min-width: 2rem;
-    flex: none;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    color: var(--muted);
-  }
-
-  .shelf-page .shelf-delete.shelf-delete:hover {
+  .shelf-page .shelf-delete:hover {
     color: var(--home-ink, var(--ink));
   }
 

@@ -154,14 +154,11 @@ describe("shelf automatic downloads", () => {
       finish("small-doc");
       finish("big-img");
 
-      // Tapping a large non-image's download control fetches it and populates its link.
-      const docLink = root.querySelector<HTMLAnchorElement>('.shelf-download[data-file-id="big-doc"]');
-      docLink?.click();
+      // Tapping a large non-image's cell opens the viewer, which fetches it.
+      root.querySelector<HTMLButtonElement>('.shelf-cell[data-file-id="big-doc"]')?.click();
       expect(gets()).toEqual(["small-doc", "big-img", "big-doc"]);
-      const clickSpy = vi.spyOn(docLink!, "click");
       finish("big-doc");
-      expect(docLink?.getAttribute("href")).toMatch(/^blob:/);
-      expect(clickSpy).toHaveBeenCalledTimes(1);
+      expect(document.querySelector("#shelf-viewer")).not.toBeNull();
 
       // Opening a large video in the viewer fetches it.
       root.querySelector<HTMLButtonElement>('.shelf-cell[data-file-id="big-vid"]')?.click();

@@ -28,6 +28,7 @@ import { newReqId } from "./protocol.js";
 import type { SessionItem } from "./protocol.js";
 import { renderSessions } from "./sessions.js";
 import type { ShelfHandle } from "./shelf-controller.js";
+import type { ShelfPageSend } from "./shelf-page.js";
 import { OfflineFiles } from "./offline-files.js";
 import { mountUploads } from "./upload-view.js";
 import type { UploadView } from "./upload-view.js";
@@ -92,6 +93,8 @@ export interface GraphRouteHooks {
   leaveStage?: () => void;
   /** Open a session from the Sessions tab (shell-owned). */
   openSession: (id: string) => void;
+  /** The home Files tab row's Send button; absent hides it. */
+  filesSend?: ShelfPageSend | null;
   /** Open the New dialog from the Sessions tab (shell-owned). */
   newSession: () => void;
   /** Full re-render of the current route (shell-owned). */
@@ -511,7 +514,7 @@ export class GraphRoute {
     }
     if (slot.querySelector(".shelf-page") === null) {
       slot.replaceChildren();
-      shelf.mountPage(slot, () => null);
+      shelf.mountPage(slot, () => null, undefined, this.hooks.filesSend ?? null);
       this.filesUploads =
         mountUploads({
           root: slot,

@@ -17,6 +17,8 @@ function owner(): ShelfPageOwner {
     blob: () => null,
     isYours: () => false,
     onDelete: null,
+    canSend: () => false,
+    onSend: null,
     uploadEnabled: () => true,
     startUploads: () => {},
     uploadTarget: () => null,
@@ -78,6 +80,8 @@ describe("empty shelf comb", () => {
       blob: () => null,
       isYours: () => false,
       onDelete: null,
+      canSend: () => false,
+      onSend: null,
       onClosed: () => {},
     };
     const sheet = new ShelfSheet(sheetOwner);

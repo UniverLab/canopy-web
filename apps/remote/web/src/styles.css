@@ -2311,22 +2311,42 @@ label > textarea {
   min-width: 0;
 }
 
-/* The grid cell's trash icon: a small corner control, danger-tinted on hover. */
+/* The row under a cell: Send beside Delete, each a borderless icon button
+ * at finger size, twelve pixels apart, so the two boxes never overlap. */
+.shelf-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.shelf-send,
 .shelf-delete {
-  position: absolute;
-  top: 0.15rem;
-  right: 0.15rem;
-  min-width: 2rem;
-  min-height: 2rem;
-  padding: 0 0.4rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0.25rem;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  box-shadow: none;
   line-height: 1;
   font-size: 1rem;
   color: var(--muted);
 }
 
+.shelf-send[hidden] {
+  display: none;
+}
+
+.shelf-send:hover {
+  color: var(--ink);
+}
+
 .shelf-delete:hover {
   color: var(--danger);
-  border-color: var(--danger);
 }
 
 .shelf-delete:disabled,
@@ -2349,21 +2369,6 @@ label > textarea {
 
 .shelf-delete-error[hidden] {
   display: none;
-}
-
-.shelf-download {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 2.75rem;
-  padding: 0.3rem 0.6rem;
-  border: 1px solid var(--tint-line);
-  border-radius: var(--radius);
-  background: var(--tint-info);
-  color: var(--ink);
-  font-family: var(--font-mono);
-  font-size: 0.75rem;
-  text-decoration: none;
 }
 
 /* Text and code in the viewer: a plain-text page, scrollable, never a

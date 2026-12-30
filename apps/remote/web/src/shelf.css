@@ -62,17 +62,12 @@
   -webkit-line-clamp: 1;
 }
 
-.shelf-list .shelf-download {
+.shelf-list .shelf-actions {
   flex-shrink: 0;
 }
 
-/* The Download/Delete row under a cell: transparent on the phone, so the
- * two controls lay out exactly as before — Download in flow under the
- * cell, Delete absolute in the thumbnail's corner (see styles.css). The
- * computer layout turns the row into a real flex row instead. */
-.shelf-actions {
-  display: contents;
-}
+/* The Send/Delete row under a cell: one shared flex row in the mosaic and
+ * the list alike, twelve pixels between the two finger-size buttons. */
 
 /* The retry on a failed upload row: same hand size as the dismiss. */
 .upload-retry {
@@ -259,4 +254,37 @@ main.sessions .swipe-pane:not([hidden]):has(.shelf-hive:not(:empty)) > #home-fil
   flex-direction: column;
   flex: 1 1 auto;
   min-height: 0;
+}
+
+/* The home tab's Send chooser: one finger-size row per admitting session. */
+.send-picker-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: rgb(0 0 0 / 0.45);
+}
+
+.send-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 1rem;
+  border: 1px solid var(--tint-line);
+  border-radius: var(--radius-card);
+  background: var(--surface-bg-raise);
+}
+
+.send-picker h3 {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.send-picker-row,
+.send-picker-cancel {
+  min-height: 44px;
+  padding: 0.3rem 0.8rem;
+  text-align: left;
 }

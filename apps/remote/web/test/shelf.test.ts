@@ -925,7 +925,7 @@ describe("shelf surfaces", () => {
     expect(cell?.querySelector(".shelf-caption")?.textContent).toBe(caption);
   });
 
-  it("gives every file row separate labelled Download and Delete buttons behind the thumbnail", () => {
+  it("gives every file row separate labelled Send and Delete buttons, never Download", () => {
     const { root, shelf } = shellHarness();
     shelf.handleHello(["shelf"]);
     shelf.open(root);
@@ -937,11 +937,16 @@ describe("shelf surfaces", () => {
     expect(
       holder?.querySelector(".shelf-cell")?.firstElementChild?.classList.contains("shelf-thumb"),
     ).toBe(true);
-    const download = holder?.querySelector<HTMLAnchorElement>("a.shelf-download");
-    expect(download?.getAttribute("title")).toBe("Download gradient.png");
-    expect(download?.getAttribute("aria-label")).toBe("Download gradient.png");
-    expect(download?.querySelector("svg")).not.toBeNull();
-    // Delete is its own button with its own name: never the download tap.
+    // Download lives in the viewer now, never in the row.
+    expect(holder?.querySelector(".shelf-download")).toBeNull();
+    // Send is its own button with its own name, hidden with no session.
+    const send = holder?.querySelector<HTMLButtonElement>("button.shelf-send");
+    expect(send?.type).toBe("button");
+    expect(send?.hidden).toBe(true);
+    expect(send?.querySelector("svg")).not.toBeNull();
+    expect(send?.getAttribute("title")).toBe("Send gradient.png to session");
+    expect(send?.getAttribute("aria-label")).toBe("Send gradient.png to session");
+    // Delete is its own button with its own name: never the send tap.
     const del = holder?.querySelector<HTMLButtonElement>("button.shelf-del");
     expect(del?.type).toBe("button");
     expect(del?.querySelector("svg")).not.toBeNull();
@@ -1237,7 +1242,7 @@ describe("viewer download wait", () => {
 describe("shelf sections", () => {
   const hooks: ShelfCellHooks = {
     onTap: () => {},
-    onDownload: () => {},
+    onSend: () => {},
   };
 
   function owner(isYours: (item: ShelfItem) => boolean): ShelfGridOwner {
@@ -1246,6 +1251,7 @@ describe("shelf sections", () => {
       isYours,
       onDelete: null,
       isDeletePending: () => false,
+      canSend: () => false,
     };
   }
 

@@ -51,20 +51,8 @@
 
   .shelf-page .shelf-upload.shelf-upload:hover,
   .shelf-page .shelf-controls .shelf-order-toggle:hover,
-  .shelf-page .shelf-controls .shelf-view-toggle:hover {
-    color: var(--home-ink);
-  }
-
-  .shelf-page .shelf-download.shelf-download {
-    background: none;
-    border: 0;
-    border-radius: 0;
-    box-shadow: none;
-    min-height: 2rem;
-    color: var(--muted);
-  }
-
-  .shelf-page .shelf-download.shelf-download:hover {
+  .shelf-page .shelf-controls .shelf-view-toggle:hover,
+  .shelf-page .shelf-send:hover {
     color: var(--home-ink);
   }
 }

@@ -7,8 +7,11 @@
 import { AttachPending } from "./attach-pending.js";
 import type { AttachTarget } from "./attach-pending.js";
 import type { ShelfHandle } from "./shelf-controller.js";
+import type { ShelfPageSend } from "./shelf-page.js";
+import { openSendPicker } from "./shelf-send-picker.js";
+import type { ShelfItem } from "./protocol.js";
 import type { SessionStore } from "./sessions.js";
-import { attachToSession, sessionAttach } from "./session-attach.js";
+import { attachToSession, listSendableSessions, sessionAttach } from "./session-attach.js";
 import type { SessionRoute } from "./session-route.js";
 import { mountUploads } from "./upload-view.js";
 import type { UploadView } from "./upload-view.js";
@@ -40,6 +43,38 @@ export function createAttachments(deps: AttachWiringDeps): AttachPending {
       deps.repaintFiles();
     },
   });
+}
+
+export interface HomeSendDeps {
+  store: Pick<SessionStore, "list">;
+  attachments: AttachPending;
+  /** Open the chosen session: the route's attach flushes the queue on arrival. */
+  openSession: (id: string) => void;
+  /** The dialog's parent, for the chooser overlay. */
+  host: HTMLElement;
+}
+
+/**
+ * The home Files tab's row Send: with no session open it asks which
+ * admitting session takes the file, queues it there through the attach
+ * flow, and opens that session. Hidden while no session admits a file.
+ */
+export function homeFilesSend(deps: HomeSendDeps): ShelfPageSend {
+  return {
+    canSend: () => listSendableSessions(deps.store, deps.attachments).length > 0,
+    onSend: (item: ShelfItem) => {
+      const sessions = listSendableSessions(deps.store, deps.attachments);
+      openSendPicker(deps.host, {
+        item,
+        sessions,
+        onPick: (sessionId) => {
+          deps.attachments.queue(sessionId, item.file_id, item.path ?? item.name);
+          deps.openSession(sessionId);
+          deps.attachments.flush(sessionId);
+        },
+      });
+    },
+  };
 }
 
 export interface FilesPageDeps {

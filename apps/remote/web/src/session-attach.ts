@@ -6,7 +6,8 @@
 // still running.
 
 import type { AttachPending } from "./attach-pending.js";
-import type { ShelfItem } from "./protocol.js";
+import type { SessionItem, ShelfItem } from "./protocol.js";
+import type { SessionStore } from "./sessions.js";
 import type { ShelfAttach } from "./shelf-viewer-attach.js";
 
 export interface SessionAttachDeps {
@@ -26,9 +27,43 @@ export function attachToSession(deps: SessionAttachDeps, id: string, path: strin
   if (openId === null) {
     return;
   }
-  deps.attachments.queue(openId, id, path);
+  attachToSessionId(deps, openId, id, path);
+}
+
+/**
+ * Queue one file for an explicit session: the home picker's path, where no
+ * session is open yet. The route's attach flushes it once the terminal is
+ * attached; until then it waits in the queue like any other attachment.
+ */
+export function attachToSessionId(
+  deps: SessionAttachDeps,
+  sessionId: string,
+  id: string,
+  path: string,
+): void {
+  deps.attachments.queue(sessionId, id, path);
   deps.showSession();
-  deps.attachments.flush(openId);
+  deps.attachments.flush(sessionId);
+}
+
+/**
+ * Every session that admits a file right now. The open one counts through
+ * the same offers() the viewer rule reads; with no session open offers()
+ * stays false everywhere, so any other session still around to take the
+ * file counts through the same status rule canOffer gates on — queued
+ * until its terminal attaches and flushes.
+ */
+export function listSendableSessions(
+  store: Pick<SessionStore, "list">,
+  attachments: AttachPending,
+): SessionItem[] {
+  const out: SessionItem[] = [];
+  for (const session of store.list()) {
+    if (attachments.offers(session.id) || session.status !== "exited") {
+      out.push(session);
+    }
+  }
+  return out;
 }
 
 /** The attach rule and the attach itself, for the Files page's viewer. */

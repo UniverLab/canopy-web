@@ -28,7 +28,7 @@ import { ShelfFileCache } from "./shelf-file-cache.js";
 import type { CachedFileScope } from "./shelf-file-cache.js";
 import { ShelfSheet } from "./shelf.js";
 import { ShelfPage } from "./shelf-page.js";
-import type { ShelfPageOwner } from "./shelf-page.js";
+import type { ShelfPageOwner, ShelfPageSend } from "./shelf-page.js";
 import type { ShelfAttach } from "./shelf-viewer-attach.js";
 import type { SessionStore } from "./sessions.js";
 import { UploadQueue } from "./upload.js";
@@ -46,11 +46,8 @@ export interface ShelfHandle {
   /** The relay link went down: a viewer delete still in flight fails at once. */
   connectionDropped: () => void;
   close: () => void;
-  /**
-   * Mount the Files page into a home slot or session pane (one at a time).
-   * `attach` adds "Attach to session" to its viewer; the home omits it.
-   */
-  mountPage: (host: HTMLElement, uploadTarget: () => string | null, attach?: ShelfAttach) => void;
+  /** Mount the Files page into a home slot or session pane; `attach` adds Attach, `send` is the row's Send. */
+  mountPage: (host: HTMLElement, uploadTarget: () => string | null, attach?: ShelfAttach, send?: ShelfPageSend | null) => void;
   /** Drop the Files page; the sheet picker is untouched. */
   closePage: () => void;
   /** The Files page shows now: arrivals land on screen, nothing stays unseen. */
@@ -280,13 +277,13 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
     return kinds;
   }
 
-  mountPage(host: HTMLElement, uploadTarget: () => string | null, attach?: ShelfAttach): void {
+  mountPage(host: HTMLElement, uploadTarget: () => string | null, attach?: ShelfAttach, send?: ShelfPageSend | null): void {
     if (!this.store.enabled) {
       return;
     }
     this.closePage();
     const page = new ShelfPage({
-      ...this.pageOwner(),
+      ...this.pageOwner(send ?? null, attach),
       uploadEnabled: () => this.uploadEnabled(),
       startUploads: (files, target) => this.startUploads(files, target, "files"),
       uploadTarget,
@@ -312,8 +309,11 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
     }
   }
 
-  private pageOwner(): Omit<ShelfPageOwner, "uploadEnabled" | "startUploads" | "uploadTarget"> {
+  private pageOwner(send: ShelfPageSend | null, attach?: ShelfAttach): Omit<ShelfPageOwner, "uploadEnabled" | "startUploads" | "uploadTarget"> {
     return {
+      // A session surface sends straight to its open session; the home tab goes through the chooser instead.
+      canSend: (fileId) => send?.canSend(fileId) ?? attach?.canAttach() ?? false,
+      onSend: send ? (item) => send.onSend(item) : attach ? (item) => attach.onAttach(item) : null,
       items: () => this.store.unionItems(this.sessionKinds()),
       ensure: (item) => this.fetcher.ensure(item),
       requestAll: () => this.requestShelves(false),
@@ -330,7 +330,7 @@ export class ShelfController implements ShelfHandle, ShelfFrames {
 
   private createSheet(): ShelfSheet {
     const sheet = new ShelfSheet({
-      ...this.pageOwner(),
+      ...this.pageOwner(null),
       onClosed: () => {
         if (this.sheet === sheet) {
           this.sheet = null;

@@ -74,6 +74,8 @@ function sheetOwner(items: ShelfItem[]): SheetOwner {
     blob: () => null,
     isYours: () => false,
     onDelete: null,
+    canSend: () => false,
+    onSend: null,
     onClosed: vi.fn<() => void>(),
   };
 }
@@ -292,6 +294,8 @@ describe("the Files page's order button", () => {
       blob: () => null,
       isYours: () => false,
       onDelete: null,
+      canSend: () => false,
+      onSend: null,
       uploadEnabled: () => false,
       startUploads: vi.fn<(files: File[], target: string | null) => void>(),
       uploadTarget: () => null,

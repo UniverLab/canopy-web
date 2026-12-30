@@ -250,6 +250,8 @@ describe("shelf delete", () => {
       blob: () => null,
       isYours: () => false,
       onDelete: null,
+      canSend: () => false,
+      onSend: null,
       onClosed: () => {},
     });
     owned.push(sheet);
