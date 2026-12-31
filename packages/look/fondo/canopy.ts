@@ -199,6 +199,31 @@ export const mount: MountFondo = (host: HTMLElement, opts: FondoOpts): Fondo => 
   let state: Uint8Array | null = null;
   let next: Uint8Array | null = null;
   let vis: Float32Array | null = null;
+  // The live set: indices whose visibility is still settling or whose
+  // state is lit. Every frame touches only these (dozens at most) instead
+  // of all 3696 cells, and the canvases repaint only while the set is
+  // non-empty — between ignitions the loop idles with no raster work.
+  const active: number[] = [];
+  let activeFlag: Uint8Array | null = null;
+  const markActive = (k: number): void => {
+    if (
+      k < 0 ||
+      activeFlag === null ||
+      state === null ||
+      k >= activeFlag.length ||
+      activeFlag[k] ||
+      !cells[k]
+    ) {
+      return;
+    }
+    activeFlag[k] = 1;
+    active.push(k);
+  };
+  // The lit/glow backing scale: the fixed HALO oversizes small screens
+  // (a 390px phone painted 906px-wide canvases), so the mount clamps the
+  // backing to the displayed size times dpr, never above HALO. Desktop
+  // headers keep HALO; phones raster ~2.4x fewer pixels per repaint.
+  let haloScale = HALO;
 
   let lastStep = 0;
   let lastInput = 0;
@@ -260,9 +285,12 @@ export const mount: MountFondo = (host: HTMLElement, opts: FondoOpts): Fondo => 
   const seed = (k: number) => {
     if (k < 0 || !cells[k] || !state) return;
     state[k] = ON;
+    markActive(k);
     const ns = cells[k].n;
     if (ns && ns.length) {
-      state[ns[(Math.random() * ns.length) | 0]] = ON;
+      const j = ns[(Math.random() * ns.length) | 0];
+      state[j] = ON;
+      markActive(j);
     }
   };
 
@@ -286,7 +314,12 @@ export const mount: MountFondo = (host: HTMLElement, opts: FondoOpts): Fondo => 
       next = tmp;
       lastStep = now;
       let alive = 0;
-      for (let k = 0; k < state.length; k++) if (state[k] === ON) alive++;
+      for (let k = 0; k < state.length; k++) {
+        if (state[k] === ON) alive++;
+        // Births land on cells no seed ever touched: admit them here, in
+        // the same scan that counts the living, so no extra pass is needed.
+        if (state[k] !== 0) markActive(k);
+      }
       if (
         alive < 2 &&
         now - lastInput > REVIVE_IDLE &&
@@ -302,16 +335,32 @@ export const mount: MountFondo = (host: HTMLElement, opts: FondoOpts): Fondo => 
     const steps = lastDraw ? Math.min((now - lastDraw) / 16.7, 6) : 1;
     lastDraw = now;
 
-    // Every non-null cell fades here, not just the built sprites: a cell
-    // still dark has no sprite yet, and skipping it would leave it dark
-    // forever.
+    // Only the live set fades here: every other cell is settled dark with
+    // a cached (or never built) sprite, so skipping it changes nothing.
+    // Fades snap to their target inside half a percent, which empties the
+    // set and idles the loop — without the snap the geometric tail would
+    // repaint forever.
     let litAny = false;
-    for (let k = 0; k < cells.length; k++) {
-      if (!cells[k]) continue;
+    for (let i = active.length - 1; i >= 0; i--) {
+      const k = active[i];
+      if (!cells[k]) {
+        active[i] = active[active.length - 1];
+        active.pop();
+        if (activeFlag) activeFlag[k] = 0;
+        continue;
+      }
       const target = state[k] === ON ? 0.55 : state[k] === DYING ? 0.18 : 0;
       const rate = target > vis[k] ? 0.5 : 0.08;
-      vis[k] += (target - vis[k]) * (1 - Math.pow(1 - rate, steps));
-      if (vis[k] >= 0.01) litAny = true;
+      let v = vis[k] + (target - vis[k]) * (1 - Math.pow(1 - rate, steps));
+      if (Math.abs(target - v) < 0.005) v = target;
+      vis[k] = v;
+      if (v >= 0.01) {
+        litAny = true;
+      } else if (state[k] === 0) {
+        active[i] = active[active.length - 1];
+        active.pop();
+        if (activeFlag) activeFlag[k] = 0;
+      }
     }
     // Nothing glows: clear once and leave both canvases alone until a cell lights.
     if (!litAny && blank) return;
@@ -319,7 +368,7 @@ export const mount: MountFondo = (host: HTMLElement, opts: FondoOpts): Fondo => 
 
     lc.globalCompositeOperation = 'source-over';
     lc.clearRect(0, 0, lit.width, lit.height);
-    drawCells(lc, store, cells, vis, HALO);
+    drawCells(lc, store, cells, vis, haloScale, active);
 
     tc.globalCompositeOperation = 'copy';
     tc.drawImage(lit, 0, 0, tiny.width, tiny.height);
@@ -344,6 +393,8 @@ export const mount: MountFondo = (host: HTMLElement, opts: FondoOpts): Fondo => 
     decodeImage(base + 'celdas.png'),
     decodeImage(base + 'panal.webp'),
   ]).then(async ([m, labels, img]) => {
+    // The fetch resolution settles on its own: no canvas work piles onto it.
+    await nextTask();
     map = m;
     cells = m.cells;
     comb = img;
@@ -355,10 +406,15 @@ export const mount: MountFondo = (host: HTMLElement, opts: FondoOpts): Fondo => 
     k.width = map!.w;
     k.height = map!.h;
     const kc = k.getContext('2d') as CanvasRenderingContext2D;
-    kc.drawImage(labels.source, 0, 0);
-    // The full-map blit above settles in its own task: the sliced decode
-    // starts after a yield, never in the blit's shadow.
-    await nextTask();
+    // The full-map blit arrives in strips, one per task: a single
+    // 1813x977 drawImage stalled a 4x-throttled phone past the longtask
+    // budget, so each strip settles before the next begins.
+    const BLIT_ROWS = 128;
+    for (let y = 0; y < map!.h; y += BLIT_ROWS) {
+      const count = Math.min(BLIT_ROWS, map!.h - y);
+      kc.drawImage(labels.source, 0, y, map!.w, count, 0, y, map!.w, count);
+      await nextTask();
+    }
     // The ids land in slices of at most ID_SLICE_ROWS rows per task;
     // `ready` flips only after the last slice.
     const rows: LabelRows = {
@@ -370,13 +426,39 @@ export const mount: MountFondo = (host: HTMLElement, opts: FondoOpts): Fondo => 
     // The last slice settles in its own task too: canvas sizing, the comb
     // glow and layout run after a yield, never piled onto the final slice.
     await nextTask();
-    lit.width = glow.width = combGlow.width = Math.round(map!.w * HALO);
-    lit.height = glow.height = combGlow.height = Math.round(map!.h * HALO);
+    // Back the lit/glow canvases at the displayed size, not the map size:
+    // a phone header shows a fraction of the 1813px map, so painting it at
+    // HALO wastes pixels on every frame. Never above HALO, never below a
+    // quarter (past that the cells turn to mush).
+    {
+      const sz = size();
+      const shown = Math.max(sz.w / map!.w, sz.h / map!.h);
+      haloScale = Math.max(0.25, Math.min(HALO, shown * sz.dpr));
+    }
+    lit.width = glow.width = combGlow.width = Math.round(map!.w * haloScale);
+    lit.height = glow.height = combGlow.height = Math.round(map!.h * haloScale);
     tiny.width = Math.max(1, Math.round(lit.width / BLUR_DOWN));
     tiny.height = Math.max(1, Math.round(lit.height / BLUR_DOWN));
+    // The comb glow and the layout blit each settle in their own task:
+    // back-to-back full-canvas draws shared one long task under throttle.
+    await nextTask();
     cg.drawImage(img.source, 0, 0, combGlow.width, combGlow.height);
+    await nextTask();
     layout();
-    for (let i = 0; i < 6; i++) seed((Math.random() * cells.length) | 0);
+    await nextTask();
+    activeFlag = new Uint8Array(cells.length);
+    // The first ignition's sprites are built here, one per yielded task,
+    // so the first frames draw cached sprites instead of stalling on six
+    // canvas creations inside a single animation frame.
+    for (let i = 0; i < 6; i++) {
+      seed((Math.random() * cells.length) | 0);
+      await nextTask();
+    }
+    // Sprite creation shares no task: each build settles before the next.
+    for (const k of [...active]) {
+      store.get(k);
+      await nextTask();
+    }
     ready = true;
   });
 

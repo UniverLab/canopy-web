@@ -405,6 +405,10 @@ describe("shelf delete", () => {
   });
 
   it("shows no uploader on the sessions home", () => {
+    // The Files tab is the phone layout: the test window reports a wide
+    // viewport with a fine pointer, which would hide the tab switch for
+    // the computer column instead.
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
     const { root, sessions, shelf, shell } = shellHarness();
     sessions.replace([session("s1", "build")]);
     shelf.handleHello(["shelf", "shelf_upload"]);

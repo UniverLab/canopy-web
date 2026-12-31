@@ -327,7 +327,8 @@ describe("account menu install entry", () => {
     fireInstallPrompt();
     const menu = root.querySelector(".account-menu") as HTMLElement;
     const ids = [...menu.querySelectorAll("button")].map((button) => button.id);
-    expect(ids[0]).toBe("install-menu");
+    expect(ids[0]).toBe("menu-disconnect");
+    expect(ids[1]).toBe("install-menu");
     expect(ids).toContain("signout-menu");
   });
 

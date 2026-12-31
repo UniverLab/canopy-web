@@ -1,0 +1,368 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* Shared computer frame: top bar + side column on every screen. */
+
+#menu-disconnect {
+  display: none;
+}
+
+@media (min-width: 1024px) and (pointer: fine) {
+  /* Sans tool: the bar and column sit outside the mains, and the graph,
+   * metrics and settings screens sit outside the frame, so set the face
+   * at the body. Home-story keeps its explicit Garamond/Old Standard
+   * faces (scoped under .home-story), designer-approved. */
+  body {
+    --font-body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --font-display: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --font-serif: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    font-family: var(--font-body);
+  }
+
+  .topbar,
+  .desktop-frame {
+    font-family: var(--font-body);
+  }
+
+  body h1,
+  body h2,
+  body h3,
+  body .look-colophon .colophon-title,
+  body .look-colophon .colophon-col a {
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+
+  /* Symmetric bar: equal gutters so both free spaces match. */
+  .topbar .topbar-inner {
+    padding: 0.4rem 2rem;
+  }
+
+  .topbar #brand-home {
+    padding: 0;
+    margin: 0;
+  }
+
+  .topbar .account > summary.login {
+    padding-left: 0;
+    padding-right: 0;
+    border: 0;
+  }
+
+  /* No Disconnect icon, no back arrow: menu + logo/Overview instead.
+   * The guest's way back is the rail's Home row, never the bar arrow. */
+  .topbar .topbar-inner #conn-disconnect,
+  .topbar .account-menu #forget-menu,
+  main.session-view .session-chrome button#session-back,
+  body main.session-view.guest .session-bar #session-back,
+  .graph-view .graph-bar #graph-back,
+  .metrics-view .metrics-bar #metrics-back,
+  main.settings-main #settings-view #settings-back {
+    display: none;
+  }
+
+  /* Menu Disconnect: computer only. */
+  .topbar .account-menu #menu-disconnect {
+    display: flex;
+  }
+
+  /* Menu host line. */
+  .topbar .account-host {
+    margin: 0;
+    font-size: 0.8rem;
+    color: var(--muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .topbar .account-host-state {
+    color: var(--home-ink);
+  }
+
+  .topbar .account-host-state::before {
+    content: " · ";
+    color: var(--muted);
+  }
+
+  /* Borderless controls, shared reset. The body prefix outranks the
+   * base .topbar .chip border whatever the stylesheet order. */
+  body .topbar .chip,
+  body .topbar .gear,
+  body .topbar .notif-bell,
+  body .topbar .metrics-strip,
+  .desktop-column #column-toggle,
+  .column-entry,
+  .column-new {
+    background: none;
+    border: 0;
+    box-shadow: none;
+  }
+
+  /* Frame: column left, content beside. */
+  .desktop-frame {
+    display: flex;
+    align-items: flex-start;
+    gap: 1rem;
+    max-width: 88rem;
+    margin: 0 auto;
+    padding-left: 2rem;
+    padding-right: 2rem;
+    min-height: 0;
+  }
+
+  .desktop-frame > .desktop-column {
+    flex: none;
+    width: 17.5rem;
+    position: sticky;
+    top: 0;
+    max-height: calc(100dvh - 6rem);
+    overflow-y: auto;
+  }
+
+  .desktop-frame > main {
+    flex: 1;
+    min-width: 0;
+    max-width: none;
+    margin: 0;
+    padding-left: 0;
+    padding-right: 0;
+  }
+
+  /* Column: entries then groups. */
+  .desktop-column {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    min-width: 0;
+  }
+
+  .desktop-column #column-toggle,
+  .column-new {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+    padding: 0.25rem;
+    border-radius: 0;
+    color: var(--muted);
+  }
+
+  .desktop-column #column-toggle {
+    align-self: flex-start;
+  }
+
+  .desktop-column #column-toggle .icon {
+    width: 20px;
+    height: 20px;
+  }
+
+  .column-entries {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+  }
+
+  .column-entry {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 2.75rem;
+    padding: 0.25rem 0.5rem;
+    border-radius: 0;
+    font-size: 0.9rem;
+    color: var(--home-ink);
+    text-align: left;
+  }
+
+  .column-entry[aria-current="page"] {
+    box-shadow: inset 0 -2px 0 var(--muted);
+  }
+
+  .column-icon {
+    display: inline-flex;
+    flex: none;
+    color: var(--muted);
+  }
+
+  .column-icon .icon,
+  .column-new .icon,
+  .card-kind .icon {
+    width: 16px;
+    height: 16px;
+  }
+
+  .column-group {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    min-width: 0;
+  }
+
+  .column-group-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+
+  .column-group-head h2 {
+    margin: 0;
+    font-size: 0.85rem;
+    font-weight: 400;
+  }
+
+
+  .column-cards {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+
+  .column-empty {
+    margin: 0;
+    font-size: 0.85rem;
+  }
+
+  /* Session card. */
+  .session-card {
+    display: flex;
+    align-items: stretch;
+    gap: 0.5rem;
+    width: 100%;
+    padding: 0.5rem 0.5rem 0.5rem 0;
+    background: none;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-card);
+    box-shadow: none;
+    text-align: left;
+    min-width: 0;
+  }
+
+  .session-card[aria-current="true"] {
+    border-color: var(--accent);
+  }
+
+  .card-stripe {
+    flex: none;
+    width: 4px;
+    border-radius: 2px;
+    background: var(--dot-unknown);
+  }
+
+  .card-stripe-working {
+    background: var(--dot-run);
+  }
+
+  .card-stripe-quiet {
+    background: var(--dot-idle);
+  }
+
+  .card-stripe-error {
+    background: var(--danger);
+  }
+
+  .card-stripe-disconnected {
+    background: var(--dot-dead);
+  }
+
+  .card-kind {
+    display: inline-flex;
+    flex: none;
+    align-self: flex-start;
+    color: var(--muted);
+  }
+
+  .card-text {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    min-width: 0;
+    flex: 1;
+    font-size: 0.85rem;
+  }
+
+  .card-line {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.5rem;
+    min-width: 0;
+  }
+
+  .card-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--home-ink);
+  }
+
+  .card-label,
+  .card-age,
+  .card-harness,
+  .card-workdir,
+  .column-empty,
+  .column-group-head h2 {
+    color: var(--muted);
+  }
+
+  .card-label,
+  .card-age,
+  .card-harness {
+    flex: none;
+  }
+
+  .card-workdir {
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    display: block;
+  }
+
+  /* Collapsed: icons only, names as hover labels. */
+  .desktop-column.column-collapsed {
+    align-items: flex-start;
+  }
+
+  .desktop-column.column-collapsed .column-label,
+  .desktop-column.column-collapsed .column-group-head h2,
+  .desktop-column.column-collapsed .card-text {
+    display: none;
+  }
+
+  .desktop-column.column-collapsed .column-entry,
+  .desktop-column.column-collapsed .column-new {
+    padding-left: 0.25rem;
+    padding-right: 0.25rem;
+  }
+
+  .desktop-column.column-collapsed .session-card {
+    border: 0;
+    padding: 0.25rem;
+    width: auto;
+  }
+
+  .desktop-column.column-collapsed .card-kind {
+    align-self: center;
+  }
+
+  /* Session route joins the frame. */
+  body[data-view="session"] #app {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+  }
+
+  body[data-view="session"] #app > .topbar {
+    flex: none;
+  }
+
+  body[data-view="session"] #app > main.session-view {
+    flex: 1;
+    min-height: 0;
+    height: auto;
+  }
+}

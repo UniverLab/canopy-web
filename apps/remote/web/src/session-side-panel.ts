@@ -34,7 +34,7 @@ export class SidePanel {
       `<aside class="side-panel" id="side-panel" hidden>` +
       `<div class="side-panel-bar">` +
       `<span class="side-panel-title" id="side-panel-title"></span>` +
-      `<button type="button" id="side-panel-close" aria-label="Close panel">${icon("x")}</button>` +
+      `<button type="button" id="side-panel-close" aria-label="Close panel">${icon("chevronRight")}</button>` +
       `</div>` +
       `<div class="side-panel-body" id="side-panel-body"></div>` +
       `</aside>`;

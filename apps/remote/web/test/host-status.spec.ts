@@ -35,8 +35,13 @@ for (const viewport of [
     await expect(page.locator(".settings-signin")).toContainText("sign-in lasts 30 days");
     await expect(page.locator(".settings-version")).toContainText("Remote app v");
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
-    // Back closes settings and returns to the session list.
-    await page.locator("#settings-back").click();
+    // Back closes settings and returns to the session list; the computer
+    // layout has no back arrow, so the logo goes Overview instead.
+    if (await page.locator("#settings-back").isVisible()) {
+      await page.locator("#settings-back").click();
+    } else {
+      await page.locator("#brand-home").click();
+    }
     await expect(page.locator("#session-list")).toBeVisible();
   });
 

@@ -333,7 +333,11 @@ test("draws the builder plate horizontal at 390 px, handlers below the flow", as
 
   // A reload remembers the choice: reopening the builder still shows errors.
   await page.reload();
-  await page.locator('[data-tab="graphs"]').click();
+  // The computer layout already shows the graphs in Overview: only the
+  // phone taps through the tab.
+  if ((await page.locator('[data-tab="graphs"]').count()) > 0) {
+    await page.locator('[data-tab="graphs"]').click();
+  }
   await page.locator('[data-graph="g-builder"]').click();
   await expect(page.locator("main.graph-view")).toBeVisible();
   await expect(page.locator("#graph-error-edges")).toBeChecked();

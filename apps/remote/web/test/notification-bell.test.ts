@@ -7,6 +7,7 @@ import type { NotificationItem } from "../src/notification-protocol.js";
 const base = {
   login: "octo",
   hostLabel: "demo host",
+  presence: "online" as const,
   connectionState: "connected",
   link: "wifi" as const,
   signOutError: null,

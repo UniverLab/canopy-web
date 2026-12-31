@@ -195,6 +195,38 @@ main.session-view > .desktop-body,
     width: 2.75rem;
   }
 
+  /* Collapsed, the shared column keeps its icons, stripes and hover
+   * labels like the Overview column: only the text labels hide, while
+   * the toggle pins to the view's left edge. */
+  main.session-view.rail-collapsed > .rail .desktop-column .column-label,
+  main.session-view.rail-collapsed > .rail .desktop-column .column-group-head h2,
+  main.session-view.rail-collapsed > .rail .desktop-column .card-text {
+    display: none;
+  }
+
+  main.session-view.rail-collapsed > .rail .desktop-column .column-entry,
+  main.session-view.rail-collapsed > .rail .desktop-column .column-new {
+    padding-left: 0.25rem;
+    padding-right: 0.25rem;
+  }
+
+  main.session-view.rail-collapsed > .rail .desktop-column .session-card {
+    border: 0;
+    padding: 0.25rem;
+    width: auto;
+  }
+
+  main.session-view.rail-collapsed > .rail .desktop-column .card-kind {
+    align-self: center;
+  }
+
+  main.session-view.rail-collapsed > .rail #column-toggle {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 2.75rem;
+  }
+
   /* The rail's rows are flat compact lines, not cards: one 28 px line
    * of status dot, name and age, truncating instead of wrapping. The
    * home Overview reuses the same rows, so its Sessions and Graphs
@@ -608,24 +640,11 @@ main.session-view > .desktop-body,
   }
 }
 
-/* The computer layout reads as a desktop tool: one sans interface face,
- * JetBrains Mono for technical text, neutral accents with green kept for
- * status and focus. Variable overrides only, scoped to the session view,
- * so the phone layout and the home and graph screens keep their look. */
+/* Sans comes from the shared frame's body rule; mono and accent stay. */
 @media (min-width: 1024px) and (pointer: fine) {
   main.session-view {
-    --font-body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
     --accent: var(--surface-ink-dim);
-    /* The variable alone changes nothing: the family's computed value is
-     * inherited from the body, so the view itself takes the sans face
-     * and every descendant without its own face inherits it. */
-    font-family: var(--font-body);
-  }
-
-  main.session-view .session-name {
-    font-family: var(--font-body);
-    font-weight: 400;
   }
 }
 

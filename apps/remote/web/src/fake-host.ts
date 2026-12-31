@@ -739,9 +739,7 @@ function main(): void {
     failNextKill: (code: string, message: string) => {
       killer.failNext(code, message);
     },
-    graphTick: () => {
-      fakeGraphs.tick();
-    },
+    graphTick: () => { fakeGraphs.tick(); },
     ...fakeGraphHooks(fakeGraphs),
     /** Send graph_control for the watched graph, straight at the host. */
     graphControl: createFakeControl(send, () => fakeGraphs.watchedId()),
@@ -752,9 +750,8 @@ function main(): void {
     resizeFromElsewhere: (cols: number, rows: number, id = "smoke") => {
       setPtySize(id, cols, rows);
     },
-    notifyBad: (payload) => {
-      deliver(payload);
-    },
+    notifyBad: (payload) => { deliver(payload); },
+    connection: (state: string) => { shell.setConnectionState(state); },
   };
 }
 
@@ -777,6 +774,7 @@ declare global {
       bufferLastLine?: () => string | null;
       failNextPrompt: (code: string, message: string) => void;
     notifyBad: (payload: unknown) => void;
+    connection?: (state: string) => void;
       /** Advance the running graph fixture one step and push its state. */
       graphTick: () => void;
       graphHold?: (kind: "list" | "graph", on: boolean) => void;

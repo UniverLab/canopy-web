@@ -11,7 +11,9 @@
   /* The home and graph mains escape the 48 rem measure: up to 88 rem
    * with a 2 rem gutter on each side. */
   main.sessions,
-  main.graph-view {
+  main.graph-view,
+  main.metrics-view,
+  main.settings-main {
     max-width: 88rem;
     margin: 0 auto;
     padding-left: 2rem;
@@ -148,20 +150,8 @@
  * its serif headings, cards and boxed controls. #fondo and --home-bg
  * stay exactly as they are: the machines' background does not change. */
 @media (min-width: 1024px) and (pointer: fine) {
-  /* One sans interface face, like the session view's desktop tool. */
-  main.sessions {
-    --font-body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-    font-family: var(--font-body);
-  }
-
-  main.sessions h2,
-  main.sessions h3,
-  main.sessions .session-name,
-  main.sessions .graph-name {
-    font-family: var(--font-body);
-    font-weight: 400;
-  }
-
+  /* Sans comes from the shared computer frame's body rule; flat rows
+   * keep their size here. */
   /* Graph rows read like session rows: the same 0.85rem regular names
    * with the status as an icon plus a coloured word, never a box. */
   main.sessions .graph-name {
@@ -199,43 +189,7 @@
     height: 56px;
   }
 
-  .topbar .topbar-inner {
-    padding: 0.4rem 2rem;
-    min-height: 0;
-  }
-
-  /* Overview and Files are text tabs, never boxes. */
-  main.sessions .tab-switch button {
-    background: none;
-    border: 0;
-    border-radius: 0;
-    box-shadow: none;
-    min-height: 2rem;
-    flex: none;
-    padding: 0.25rem 0.5rem;
-    font-family: var(--font-body);
-    font-size: 0.85rem;
-    letter-spacing: normal;
-    text-transform: none;
-    color: var(--muted);
-  }
-
-  main.sessions .tab-switch button[aria-selected="true"] {
-    color: var(--home-ink);
-    box-shadow: inset 0 -2px 0 var(--muted);
-  }
-
-  /* Borderless header controls on the home route: chips and icon
-   * buttons read as text and icons, colour marks only hover. */
-  body[data-view="sessions"] .topbar .chip,
-  body[data-view="sessions"] .topbar #conn-disconnect,
-  body[data-view="sessions"] .topbar .gear,
-  body[data-view="sessions"] .topbar .notif-bell {
-    background: none !important;
-    border: 0;
-    box-shadow: none;
-  }
-
+  /* Frame owns padding and borderless; hover keeps its ink. */
   body[data-view="sessions"] .topbar #conn-disconnect:hover,
   body[data-view="sessions"] .topbar .gear:hover,
   body[data-view="sessions"] .topbar .notif-bell:hover,

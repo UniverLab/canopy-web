@@ -147,6 +147,7 @@ export function createGuestView(
     return renderTopbar({
       login,
       hostLabel: "",
+      presence: connectionState === "connected" ? "online" : "offline",
       connectionState,
       link: connectionState === "connected" ? "wifi" : "wifiOff",
       signOutError,
@@ -165,6 +166,7 @@ export function createGuestView(
     });
     wireAccount(root, {
       onSignOut: () => callbacks.onSignOut(),
+      onDisconnect: () => callbacks.onLeaveSession(),
       onForget: () => callbacks.onForgetDevice(),
       onToggle: (open) => {
         accountOpen = open;

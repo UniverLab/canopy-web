@@ -54,7 +54,7 @@ async function expectInStep(page: Page): Promise<Grid> {
 test("a wide window draws the columns the host was told, and zoom keeps them in step", async ({ page }) => {
   await page.setViewportSize({ width: 2560, height: 950 });
   await page.goto("/fake.html");
-  await page.locator('[data-session="smoke"]').click();
+  await page.locator('#home-pane-overview [data-session="smoke"]').click();
   await expect.poll(() => page.evaluate(() => window.__fake.terminalText())).toContain("hello from the host");
   const start = await expectInStep(page);
   expect(start.cols).toBeGreaterThan(150);
@@ -73,7 +73,7 @@ test("a wide window draws the columns the host was told, and zoom keeps them in 
 test("the pointer over the terminal never takes the size back; a click does", async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 950 });
   await page.goto("/fake.html");
-  await page.locator('[data-session="smoke"]').click();
+  await page.locator('#home-pane-overview [data-session="smoke"]').click();
   await expect.poll(() => page.evaluate(() => window.__fake.terminalText())).toContain("hello from the host");
   const mine = await expectInStep(page);
   // The program listens to every mouse move, and the computer sets its size.
@@ -99,7 +99,7 @@ test("a long Files list scrolls in its panel and the terminal keeps its height",
 }) => {
   await page.setViewportSize({ width: 1716, height: 950 });
   await page.goto("/fake.html");
-  await page.locator('[data-session="smoke"]').click();
+  await page.locator('#home-pane-overview [data-session="smoke"]').click();
   await expect(page.locator("#term-pane")).toBeVisible();
   await page.locator("#pane-tab-files").click();
   await expect(page.locator("#side-panel")).toBeVisible();
@@ -125,7 +125,7 @@ test("a long Files list scrolls in its panel and the terminal keeps its height",
 test("Shift+Enter starts a new line and Enter submits", async ({ page }) => {
   await page.setViewportSize({ width: 1716, height: 950 });
   await page.goto("/fake.html");
-  await page.locator('[data-session="smoke"]').click();
+  await page.locator('#home-pane-overview [data-session="smoke"]').click();
   const keys = page.locator(".xterm-helper-textarea");
   await keys.focus();
   await page.evaluate(() => window.__fake.clearSent());

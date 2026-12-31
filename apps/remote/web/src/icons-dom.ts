@@ -48,9 +48,10 @@ import {
   menu,
   mic,
   minimize,
-  minus,
   paperclip,
   pause,
+  panelLeftClose,
+  panelLeftOpen,
   pencilRuler,
   play,
   plus,
@@ -64,6 +65,8 @@ import {
   wifiOff,
   x,
   zap,
+  zoomIn,
+  zoomOut,
 } from "../../../../packages/look/icons.js";
 
 const REMOTE_ICONS = {
@@ -95,9 +98,10 @@ const REMOTE_ICONS = {
   menu,
   mic,
   minimize,
-  minus,
   paperclip,
   pause,
+  panelLeftClose,
+  panelLeftOpen,
   pencilRuler,
   play,
   plus,
@@ -111,6 +115,8 @@ const REMOTE_ICONS = {
   wifiOff,
   x,
   zap,
+  zoomIn,
+  zoomOut,
 };
 
 /** The icons the remote draws: exactly the keys of its record. */

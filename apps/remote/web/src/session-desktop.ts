@@ -15,7 +15,7 @@ import type { SessionGraphsPaneCallbacks } from "./session-graphs-pane.js";
 import { switchSessionPane } from "./session-pane-switch.js";
 import { moveControlsToBar, restoreControlsToBar } from "./term-controls.js";
 import { paintSessionGraphs } from "./session-graphs-paint.js";
-import { renderRail } from "./session-rail.js";
+import { renderDesktopColumn, wireDesktopColumn } from "./desktop-frame.js";
 import type { SessionRoute } from "./session-route.js";
 import type { SessionStore } from "./sessions.js";
 import type { ShelfHandle } from "./shelf-controller.js";
@@ -36,6 +36,12 @@ export interface SessionDesktopDeps {
   onOpenSession: (id: string) => void;
   onLeaveSession: () => void;
   onOpenNew: () => void;
+  /** The Terminals + button's opener; the agent one reuses onOpenNew. */
+  onNewTerminal?: () => void;
+  /** False while the browser has no link to the host: every card waits. */
+  isConnected: () => boolean;
+  /** The breakpoint flipped: the shell repaints what the layout owns. */
+  onLayoutMode: () => void;
   onGraphsRequest: () => void;
   onOpenGraph: (id: string, name: string) => void;
 }
@@ -81,6 +87,7 @@ export class SessionDesktop {
     } else {
       restoreControlsToBar(this.deps.root);
     }
+    this.deps.onLayoutMode();
   };
 
   constructor(private readonly deps: SessionDesktopDeps) {
@@ -293,7 +300,7 @@ export class SessionDesktop {
     return this.sidePanel.pane;
   }
 
-  /** The store changed while the session shows: the rail follows in place. */
+  /** The store changed while the session shows: the column follows in place. */
   paintRail(): void {
     if (!this.deps.isSessionRoute() || !this.desktopMode) {
       return;
@@ -304,19 +311,33 @@ export class SessionDesktop {
     if (!main || !railHost) {
       return;
     }
+    // No back arrow on the computer layout: the way back is the logo or
+    // the column's Overview entry; the rail's Back and Home left with it.
+    // Collapsed, the rail column is 0 and the terminal takes the width.
+    const sessionRoute = this.route();
     const collapsed = readRailCollapsed();
     main.classList.toggle("rail-collapsed", collapsed);
-    const sessionRoute = this.route();
-    renderRail(railHost, this.deps.store.list(), sessionRoute.openId, {
+    railHost.innerHTML = renderDesktopColumn({
+      items: this.deps.store.list(),
+      exitCodeOf: (id) => this.deps.store.exitCode(id),
+      openId: sessionRoute.openId,
+      active: null,
       collapsed,
-      guest: false,
-      onOpen: (id) => {
+      connected: this.deps.isConnected(),
+      nowMs: Date.now(),
+    });
+    wireDesktopColumn(railHost, {
+      onOverview: () => this.deps.onLeaveSession(),
+      onFiles: () => {
+        this.sessionPane?.setPane("files");
+      },
+      onOpenSession: (id) => {
         if (id !== sessionRoute.openId) {
           this.deps.onOpenSession(id);
         }
       },
-      onNew: () => this.deps.onOpenNew(),
-      onHome: () => this.deps.onLeaveSession(),
+      onNewAgent: () => this.deps.onOpenNew(),
+      onNewTerminal: () => this.deps.onNewTerminal?.() ?? this.deps.onOpenNew(),
       onToggle: (next) => {
         writeRailCollapsed(next);
         this.paintRail();

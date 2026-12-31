@@ -72,7 +72,7 @@ export class SessionMenu {
         : `<ul class="session-menu-list session-list">${rows}</ul>`) +
       `<div class="sheet-actions session-menu-actions">` +
       `<button type="button" class="secondary" id="session-menu-new">${icon("plus")}<span>New session</span></button>` +
-      `<button type="button" class="secondary" id="session-menu-home">${icon("chevronLeft")}<span>Home</span></button>` +
+      `<button type="button" class="secondary" id="session-menu-home">${icon("house")}<span>Home</span></button>` +
       `</div>`;
     for (const button of body.querySelectorAll<HTMLButtonElement>("[data-session]")) {
       button.addEventListener("click", () => {

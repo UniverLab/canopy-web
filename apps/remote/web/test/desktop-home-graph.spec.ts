@@ -40,10 +40,9 @@ for (const viewport of VIEWPORTS) {
       const brand = document.getElementById("brand-home")?.getBoundingClientRect() ?? null;
       const host = document.querySelector(".topbar .host")?.getBoundingClientRect() ?? null;
       const inner = document.querySelector(".topbar .topbar-inner")?.getBoundingClientRect() ?? null;
-      const last =
-        document.querySelector(".topbar .disconnect")?.getBoundingClientRect() ??
-        document.querySelector(".topbar #conn-disconnect")?.getBoundingClientRect() ??
-        null;
+      // Disconnect left the bar for the user menu: the account menu's
+      // button ends the row at the desktop's gutter.
+      const last = document.querySelector(".topbar #account")?.getBoundingClientRect() ?? null;
       if (!brand || !host || !inner || !last) {
         return null;
       }
@@ -64,10 +63,11 @@ for (const viewport of VIEWPORTS) {
     // gutter, so near the inner row's edge within that padding.
     expect(headerRow!.innerRight - headerRow!.lastRight).toBeLessThanOrEqual(40);
 
-    // The tab row offers Overview and Files: no Sessions or Graphs tabs.
-    await expect(page.locator('[data-tab="sessions"]')).toHaveText("Overview");
-    await expect(page.locator('[data-tab="graphs"]')).toHaveCount(0);
-    await expect(page.locator('[data-tab="files"]')).toBeVisible();
+    // The side column owns navigation: Overview and Files entries, no
+    // tab switch on the computer layout.
+    await expect(page.locator(".tab-switch")).toHaveCount(0);
+    await expect(page.locator('.desktop-column [data-column="overview"]')).toHaveText("Overview");
+    await expect(page.locator('.desktop-column [data-column="files"]')).toHaveText("Files");
 
     // Overview paints both lists: the sessions and the five graphs.
     await expect(page.locator(".graph-row")).toHaveCount(5);
@@ -94,12 +94,12 @@ for (const viewport of VIEWPORTS) {
     expect(lists!.graphsBottom).toBeGreaterThan(lists!.sessionsTop);
     await expectNoSidewaysScroll(page, viewport.width);
 
-    // Files keeps its own tab: the flip shows the union page, and coming
-    // back restores Overview with both lists.
-    await page.locator('[data-tab="files"]').click();
+    // Files keeps its own entry: the flip shows the union page, and
+    // coming back restores Overview with both lists.
+    await page.locator('.desktop-column [data-column="files"]').click();
     await expect(page.locator(".shelf-page")).toBeVisible();
     await expect(page.locator("#home-pane-overview")).toBeHidden();
-    await page.locator('[data-tab="sessions"]').click();
+    await page.locator('.desktop-column [data-column="overview"]').click();
     await expect(page.locator('[data-session="smoke"]')).toBeVisible();
     await expect(page.locator(".graph-row")).toHaveCount(5);
     await expectNoSidewaysScroll(page, viewport.width);
@@ -163,18 +163,22 @@ for (const viewport of VIEWPORTS) {
     await expect(page.locator("#session-list li #session-new.rail-row")).toHaveCount(1);
     await expect(page.locator("#session-new")).toContainText("New session");
 
-    // Overview and Files are text tabs without boxes.
-    const tab = page.locator('.tab-switch [data-tab="sessions"]');
-    await expect(tab).toHaveCSS("border-top-width", "0px");
-    await expect(tab).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    // Overview and Files are text entries without boxes.
+    for (const entry of ['[data-column="overview"]', '[data-column="files"]']) {
+      const tab = page.locator(`.desktop-column ${entry}`);
+      await expect(tab).toHaveCSS("border-top-width", "0px");
+      await expect(tab).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    }
 
     // The top bar controls are borderless with their names on hover.
     await expect(page.locator(".topbar .host")).toHaveCSS("border-top-width", "0px");
     await expect(page.locator(".topbar .host")).toHaveAttribute("title", "Host status");
     await expect(page.locator(".topbar .gear")).toHaveCSS("border-top-width", "0px");
     await expect(page.locator(".topbar .gear")).toHaveAttribute("title", "Settings");
-    await expect(page.locator(".topbar #conn-disconnect")).toHaveCSS("border-top-width", "0px");
-    await expect(page.locator(".topbar #conn-disconnect")).toHaveAttribute("title", "Disconnect");
+    // Disconnect left the top bar for the user menu: the bar icon stays
+    // out of the computer layout while the menu carries the entry.
+    await expect(page.locator(".topbar #conn-disconnect")).toBeHidden();
+    await expect(page.locator(".topbar #menu-disconnect")).toHaveCount(1);
     if ((await page.locator("#notif-bell").count()) > 0) {
       await expect(page.locator("#notif-bell")).toHaveAttribute("title", "Notifications");
     }
@@ -281,7 +285,7 @@ for (const viewport of VIEWPORTS) {
       expect(offset!).toBeLessThanOrEqual(2);
     }
 
-    await page.locator('[data-session="smoke"]').click();
+    await page.locator('#home-pane-overview [data-session="smoke"]').click();
     await page.locator("#pane-tab-graphs").click();
     const panel = page.locator("#side-panel-body");
     await expect(panel.locator(".graph-row").first()).toBeVisible();
@@ -310,7 +314,7 @@ for (const viewport of VIEWPORTS) {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     await page.goto("/fake.html");
     await expect(page.locator('[data-session="smoke"]')).toBeVisible();
-    await page.locator('[data-tab="files"]').click();
+    await page.locator('.desktop-column [data-column="files"]').click();
     const item = page.locator(".shelf-page .shelf-item").first();
     await expect(item.locator(".shelf-thumb")).toBeVisible();
     // The row carries no Download: it lives in the viewer.

@@ -50,6 +50,10 @@ describe("sign out", () => {
 
   beforeEach(() => {
     vi.useFakeTimers();
+    // The session tests cover the phone's full screen (no header in the
+    // session): a fine pointer without the desktop width keeps that
+    // layout, whatever jsdom's own window matches.
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(pointer: fine)" }));
     root = document.createElement("div");
     document.body.appendChild(root);
     signedOut = 0;
@@ -193,6 +197,12 @@ describe("sign out", () => {
     expect(disconnects).toBe(1);
   });
 
+  it("detaches through the user menu Disconnect", () => {
+    shell.showSessions();
+    query<HTMLButtonElement>("#menu-disconnect").click();
+    expect(disconnects).toBe(1);
+  });
+
   it("shows a failure inline and stays signed in", () => {
     shell.setPairedHosts([{ host_id: "h1", label: "demo host" }]);
     shell.showHosts();
@@ -278,6 +288,7 @@ function signedInHeader(): string {
   return renderTopbar({
     login: "octo",
     hostLabel: "demo host",
+    presence: "online",
     connectionState: "connected",
     link: "wifi",
     signOutError: null,

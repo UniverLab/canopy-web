@@ -46,9 +46,10 @@ import {
   Menu,
   Mic,
   Minimize,
-  Minus,
   Pause,
   Paperclip,
+  PanelLeftClose,
+  PanelLeftOpen,
   PencilRuler,
   Play,
   Plus,
@@ -71,6 +72,8 @@ import {
   Workflow,
   X,
   Zap,
+  ZoomIn,
+  ZoomOut,
 } from "lucide";
 
 export {
@@ -108,9 +111,10 @@ export {
   Menu as menu,
   Mic as mic,
   Minimize as minimize,
-  Minus as minus,
   Pause as pause,
   Paperclip as paperclip,
+  PanelLeftClose as panelLeftClose,
+  PanelLeftOpen as panelLeftOpen,
   PencilRuler as pencilRuler,
   Play as play,
   Plus as plus,
@@ -133,4 +137,6 @@ export {
   Workflow as workflow,
   X as x,
   Zap as zap,
+  ZoomIn as zoomIn,
+  ZoomOut as zoomOut,
 };

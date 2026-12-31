@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-// The computer layout's session rail: a flat list of one-line rows beside
-// the open session. A row opens its session in place; the open one is
-// marked. The owner also gets New session and Home; a guest gets Back and
-// Home and only the sessions shared with them. Keyboard-native: every row
-// is a button.
+// The computer layout's session rail: rows beside the open session.
+// A row opens its session in place; the open one is marked. The owner
+// also gets New session and Home; a guest gets Home and only the
+// sessions shared with them. Every row is a button.
 
 import { statusDot, shortAge, workdirBasename } from "./protocol.js";
 import type { SessionItem } from "./protocol.js";
@@ -77,18 +76,16 @@ export function renderRail(
         ? `<li><p class="empty">No sessions shared with you.</p></li>`
         : `<li><p class="empty">No sessions on this host.</p></li>`
       : rows;
-  // New session, Back and Home ride the same flat list as icon rows, not
-  // buttons above it. Every action wears the kit's icon at the same size
-  // as the New session's plus, never a text glyph.
+  // New session and Home ride the same flat list as icon rows. No Back
+  // row anywhere: the logo or Home goes back on every layout.
   const actions = options.guest
-    ? `<li><button type="button" class="session-row rail-row" data-rail-home><span class="rail-icon" aria-hidden="true">${icon("chevronLeft")}</span><span class="session-name">Back</span></button></li>` +
-      `<li><button type="button" class="session-row rail-row" data-rail-sessions><span class="rail-icon" aria-hidden="true">${icon("house")}</span><span class="session-name">Home</span></button></li>`
+    ? `<li><button type="button" class="session-row rail-row" data-rail-sessions><span class="rail-icon" aria-hidden="true">${icon("house")}</span><span class="session-name">Home</span></button></li>`
     : `<li><button type="button" id="rail-new" class="session-row rail-row" data-rail-new><span class="rail-icon" aria-hidden="true">${icon("plus")}</span><span class="session-name">New session</span></button></li>` +
       `<li><button type="button" class="session-row rail-row" data-rail-home><span class="rail-icon" aria-hidden="true">${icon("house")}</span><span class="session-name">Home</span></button></li>`;
   root.innerHTML =
     `<nav class="rail-nav${options.collapsed ? " rail-collapsed-nav" : ""}" aria-label="Sessions">` +
     `<button type="button" class="rail-toggle" aria-expanded="${options.collapsed ? "false" : "true"}" aria-label="${options.collapsed ? "Expand sessions" : "Collapse sessions"}">` +
-    `<span class="rail-icon" aria-hidden="true">${icon(options.collapsed ? "chevronRight" : "chevronLeft")}</span></button>` +
+    `<span class="rail-icon" aria-hidden="true">${icon(options.collapsed ? "panelLeftOpen" : "panelLeftClose")}</span></button>` +
     (options.collapsed ? "" : `<ul class="rail-list">${actions}${empty}</ul>`) +
     `</nav>`;
   root.querySelector(".rail-toggle")?.addEventListener("click", () => {

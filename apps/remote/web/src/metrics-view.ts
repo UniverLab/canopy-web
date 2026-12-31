@@ -28,6 +28,8 @@ export interface MetricsViewArgs {
   header: string;
   /** The connection banner, "" while nothing is wrong. */
   banner: string;
+  /** The side column markup on the computer layout; "" on the phone. */
+  column?: string;
   frame: HostMetricsFrame | null;
   history: MetricsHistory | null;
   /** When the last frame arrived locally (epoch ms), or null. */
@@ -195,8 +197,7 @@ function paint(root: HTMLElement, args: MetricsViewArgs): void {
 }
 
 function viewHtml(args: MetricsViewArgs): string {
-  return (
-    `${args.header}` +
+  const body =
     `<main class="metrics-view">` +
     args.banner +
     `<div class="metrics-bar">` +
@@ -206,9 +207,18 @@ function viewHtml(args: MetricsViewArgs): string {
     `</div>` +
     `<p class="metrics-note" id="metrics-note" hidden></p>` +
     `<div id="metrics-body"></div>` +
-    `</main>` +
-    REMOTE_FOOTER
-  );
+    `</main>`;
+  if (args.column !== undefined && args.column !== "") {
+    return (
+      `${args.header}` +
+      `<div class="desktop-frame">` +
+      `<div id="desktop-column-host">${args.column}</div>` +
+      body +
+      `</div>` +
+      REMOTE_FOOTER
+    );
+  }
+  return `${args.header}` + body + REMOTE_FOOTER;
 }
 
 /** Mount the SysInfo view (or update it in place when it is already up). */

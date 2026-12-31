@@ -9,6 +9,7 @@
 // The frames are read from the fake host, never from elapsed time; the
 // waits below only let a settled layout land before the count is read.
 import { expect, test } from "@playwright/test";
+import { touchHold, touchRelease, touchSwipe } from "./touch-swipe.js";
 import type { Page } from "@playwright/test";
 
 test.use({ hasTouch: true });
@@ -65,10 +66,9 @@ async function centerOf(page: Page, selector: string): Promise<Point> {
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
 
-// One finger from `from` to `to` through CDP touch events. The held
-// committed swipes use two instant moves so the whole gesture stays well
-// inside the 500 ms swipe budget; the spring-back checks keep four moves
-// 30 ms apart, which also finish well inside it.
+// One finger from `from` to `to`, dispatched inside the page so no CDP
+// roundtrip lands mid-gesture: the whole gesture stays far inside the
+// swipe budget even on a loaded machine.
 // `whileHeld` runs with the finger still down at `to`, before the release:
 // the neighbouring pane is in the row then, so the drag's fit box is live.
 async function swipe(
@@ -76,29 +76,14 @@ async function swipe(
   from: Point,
   to: Point,
   whileHeld?: () => Promise<void>,
-  gapMs = 30,
 ): Promise<void> {
-  const cdp = await page.context().newCDPSession(page);
-  const steps = gapMs === 0 ? [0.5, 1] : [0.25, 0.5, 0.75, 1];
-  try {
-    await cdp.send("Input.dispatchTouchEvent", {
-      type: "touchStart",
-      touchPoints: [{ x: from.x, y: from.y, id: 1 }],
-    });
-    for (const step of steps) {
-      await cdp.send("Input.dispatchTouchEvent", {
-        type: "touchMove",
-        touchPoints: [
-          { x: from.x + (to.x - from.x) * step, y: from.y + (to.y - from.y) * step, id: 1 },
-        ],
-      });
-      if (gapMs > 0) await page.waitForTimeout(gapMs);
-    }
-    await whileHeld?.();
-    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-  } finally {
-    await cdp.detach().catch(() => {});
+  if (!whileHeld) {
+    await touchSwipe(page, from, to);
+    return;
   }
+  await touchHold(page, from, to);
+  await whileHeld();
+  await touchRelease(page, to);
 }
 
 // Short numbered lines (no wrap), so the tail sits on the last row.
@@ -134,7 +119,23 @@ test.beforeEach(async ({ page }) => {
     .toContain("hello from the host");
   // The terminal's initial fit is the first frame; counts start after it.
   await expect.poll(async () => (await resizeFrames(page)).length).toBeGreaterThanOrEqual(1);
+  await settleTermPane(page);
 });
+
+// The swipe yields to a sideways pan while the terminal has pan room, so a
+// swipe from the terminal first waits until the fitted terminal settles with
+// no horizontal overflow: under load the first fit can leave transient room
+// that would swallow the gesture instead of switching panes.
+async function settleTermPane(page: Page): Promise<void> {
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const pane = document.querySelector(".term-pane");
+        return pane ? pane.scrollWidth - pane.clientWidth : 99;
+      }),
+    )
+    .toBeLessThanOrEqual(1);
+}
 
 test("ten_short_drags_send_no_resize_frame", async ({ page }) => {
   await pushScrollback(page, 200);
@@ -164,12 +165,8 @@ test("committed_swipes_to_graphs_and_back_send_no_frame", async ({ page }) => {
   // size were not held. The frame count is read after the gesture settles
   // instead of inside it, keeping the swipe inside its time budget.
   const session = await centerOf(page, ".term-pane");
-  await swipe(
-    page,
-    session,
-    { x: session.x - 150, y: session.y },
-    () => page.waitForTimeout(200),
-    0,
+  await swipe(page, session, { x: session.x - 150, y: session.y }, () =>
+    page.waitForTimeout(200),
   );
   await settle(page);
   await expect(page.locator("#graphs-pane")).toBeVisible();
@@ -178,12 +175,8 @@ test("committed_swipes_to_graphs_and_back_send_no_frame", async ({ page }) => {
   expect(await resizeFrames(page)).toHaveLength(frames);
 
   const graphs = await centerOf(page, "#graphs-pane");
-  await swipe(
-    page,
-    graphs,
-    { x: graphs.x + 150, y: graphs.y },
-    () => page.waitForTimeout(200),
-    0,
+  await swipe(page, graphs, { x: graphs.x + 150, y: graphs.y }, () =>
+    page.waitForTimeout(200),
   );
   await settle(page);
   await expect(page.locator("#session-pane")).toBeVisible();

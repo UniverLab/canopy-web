@@ -96,10 +96,10 @@ test("opening a session, typing, resizing and listing graphs fires zero CSP viol
   // leg that pins `style-src-attr` (refused without it, and the bars lose
   // their widths). Bars ride node progress: palette-loop 0/6, quality-bubble
   // 3/3, canopy-builder 1/6, paused-sketch 1/2, failed-sketch 2/5.
-  await page.locator("#session-back").click();
-  // The computer layout folds Graphs into the Overview tab, which paints
-  // the same rows the style check reads.
-  await page.locator('[data-tab="sessions"]').click();
+  // The computer layout keeps Graphs in Overview with no back arrow: the
+  // logo goes home, where the same rows the style check reads already show.
+  await page.locator("#brand-home").click();
+  await expect(page.locator("main.sessions")).toBeVisible();
   await expect(page.locator(".graph-row")).toHaveCount(5);
   const widths = await page.locator(".progress-fill").evaluateAll((bars) =>
     bars.map((bar) => (bar as HTMLElement).style.width),

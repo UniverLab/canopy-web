@@ -22,6 +22,8 @@ export interface GraphViewArgs {
   header: string;
   /** The connection banner, "" while nothing is wrong. */
   banner: string;
+  /** The side column markup on the computer layout; "" on the phone. */
+  column?: string;
   id: string;
   name: string;
   summary: GraphSummary | null;
@@ -317,8 +319,7 @@ function paint(main: HTMLElement, args: GraphViewArgs): void {
 }
 
 function viewHtml(args: GraphViewArgs): string {
-  return (
-    `${args.header}` +
+  const body =
     `<main class="graph-view">` +
     args.banner +
     `<div class="graph-bar">` +
@@ -339,9 +340,18 @@ function viewHtml(args: GraphViewArgs): string {
     `<div class="graph-specs"><h2>Specs</h2>` +
     `<ol class="spec-list" id="spec-list"></ol></div>` +
     `</div>` +
-    `</main>` +
-    REMOTE_FOOTER
-  );
+    `</main>`;
+  if (args.column !== undefined && args.column !== "") {
+    return (
+      `${args.header}` +
+      `<div class="desktop-frame">` +
+      `<div id="desktop-column-host">${args.column}</div>` +
+      body +
+      `</div>` +
+      REMOTE_FOOTER
+    );
+  }
+  return `${args.header}` + body + REMOTE_FOOTER;
 }
 
 /** Mount the graph view (or update it in place when it is already up). */

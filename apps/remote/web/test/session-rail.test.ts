@@ -128,7 +128,7 @@ describe("renderRail", () => {
     expect(root.innerHTML).not.toContain("last output");
   });
 
-  it("wears kit icons on the toggle, Back and Home at the New session's size", () => {
+  it("wears kit icons on the toggle and Home at the New session's size", () => {
     const owner = render([item()], null);
     const toggle = owner.root.querySelector<HTMLElement>(".rail-toggle");
     expect(toggle?.querySelector("svg")).not.toBeNull();
@@ -136,8 +136,8 @@ describe("renderRail", () => {
     expect(owner.root.querySelector("#rail-new .rail-icon svg")).not.toBeNull();
     expect(owner.root.querySelector("[data-rail-home] .rail-icon svg")).not.toBeNull();
     // Home wears the kit's house from the same icon set, the same 16 px
-    // box as the plus; Back keeps the chevron. Paths compare by data: the
-    // live DOM writes <path></path> where the builder writes <path/>.
+    // box as the plus. Paths compare by data: the live DOM writes
+    // <path></path> where the builder writes <path/>.
     const drawn = (root: HTMLElement, selector: string): (string | null)[] =>
       [...root.querySelectorAll(`${selector} svg path`)].map((path) => path.getAttribute("d"));
     const kit = (name: Parameters<typeof icon>[0]): (string | null)[] => {
@@ -150,9 +150,9 @@ describe("renderRail", () => {
       owner.root.querySelector("#rail-new .rail-icon svg")?.getAttribute("width"),
     );
     const guest = render([item()], null, { guest: true });
-    expect(guest.root.querySelector("[data-rail-home] svg")).not.toBeNull();
+    expect(guest.root.querySelector("[data-rail-sessions] svg")).not.toBeNull();
     expect(drawn(guest.root, "[data-rail-sessions] .rail-icon")).toEqual(kit("house"));
-    expect(drawn(guest.root, "[data-rail-home] .rail-icon")).toEqual(kit("chevronLeft"));
+    expect(guest.root.querySelector("[data-rail-home]")).toBeNull();
     expect(guest.root.innerHTML).not.toMatch(/[«»←⌂]/);
   });
 
@@ -194,13 +194,11 @@ describe("renderRail", () => {
   it("hides New session for a guest but keeps a way home", () => {
     const { root, seen } = render([item()], null, { guest: true });
     expect(root.querySelector("#rail-new")).toBeNull();
-    const back = root.querySelector<HTMLElement>("[data-rail-home]");
+    expect(root.querySelector("[data-rail-home]")).toBeNull();
     const home = root.querySelector<HTMLElement>("[data-rail-sessions]");
-    expect(back?.classList.contains("rail-row")).toBe(true);
-    expect(back?.textContent).toContain("Back");
     expect(home?.classList.contains("rail-row")).toBe(true);
     expect(home?.textContent).toContain("Home");
-    back?.click();
+    home?.click();
     expect(seen.homes).toBe(1);
   });
 

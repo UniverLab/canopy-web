@@ -183,14 +183,25 @@ export function mountUploads(opts: UploadViewOptions): UploadView {
     if (!controls) {
       return;
     }
+    // The computer layout re-parents the paperclip into the session
+    // chrome's toolbar, outside this root: every lookup below spans that
+    // copy too, so a repaint after the move never makes two.
+    const barAttach = document.querySelector<HTMLElement>(".desktop-tools #term-attach");
     const enabled = shelf.uploadEnabled();
     if (!enabled) {
       root.querySelector("#term-attach")?.remove();
+      barAttach?.remove();
       input?.remove();
       input = null;
       return;
     }
-    if (!root.querySelector("#term-attach")) {
+    let attach = root.querySelector<HTMLElement>("#term-attach");
+    if (attach && barAttach && attach !== barAttach) {
+      // A repaint made two: the bar's copy stays reachable, this one goes.
+      attach.remove();
+      attach = null;
+    }
+    if (!attach && !barAttach) {
       const button = document.createElement("button");
       button.type = "button";
       button.id = "term-attach";
@@ -204,11 +215,14 @@ export function mountUploads(opts: UploadViewOptions): UploadView {
       } else {
         controls.append(button);
       }
+      attach = button;
     }
     // The computer layout hides the bottom row: a paperclip created after
     // the topbar move still rides the bar, so it stays reachable.
-    const tools = root.querySelector<HTMLElement>(".desktop-tools");
-    const attach = root.querySelector<HTMLElement>("#term-attach");
+    const tools =
+      root.querySelector<HTMLElement>(".desktop-tools") ??
+      document.querySelector<HTMLElement>(".desktop-tools");
+    attach ??= barAttach;
     if (tools && attach && attach.parentElement !== tools) {
       const copy = tools.querySelector("#term-copy");
       if (copy) {

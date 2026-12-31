@@ -193,7 +193,7 @@ export function createFrameRouter(deps: FrameRouterDeps): FrameRouter {
     }
     const exited = parseExited(frame);
     if (exited) {
-      store.markExited(exited.id);
+      store.markExited(exited.id, exited.code);
       controller.handleExited(exited.id, exited.code);
       return;
     }

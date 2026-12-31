@@ -106,29 +106,7 @@ On phones (up to 639 px wide), the toolbar row above the key bar shows
 every tool as an icon-only 44 px-tall button that fits across 360 px
 without sliding the row; pressing or focusing a tool reveals its name.
 
-On a computer (1024 px and wider with a mouse or trackpad), the open
-session fills the window like a desktop tool: one thin topbar carries
-the session name on the left with Files, Session and Graphs as
-text tabs (plus Web while the tunnel has something to show),
-and the terminal takes all the width and all the height the bar
-leaves, reaching the edges of its area with square corners and no
-frame. The page never scrolls and there is no bottom bar: Attach,
-dictate, Quick, Builder, copy, paste, text size, fullscreen and the
-Keys switch ride the topbar as small borderless icons, each naming
-itself
-(and its shortcut, where one exists) on hover, and every action stays
-reachable there. The topbar menu, back and close, the rail-collapse
-toggle and the panel close are the same borderless icons, the toggle
-lined up with the rail rows. A 280 px rail on the left lists the
-sessions as flat
-one-line rows — status dot, agent-or-terminal icon, name, short elapsed
-time (`2 min`), the folder dimmed —
-with New session and Home (Back and Home for a guest) as rows with an
-icon, not buttons; the open row carries a thin left stripe and a
-barely different background. A row opens that session in place, and a
-button collapses the rail — the choice is remembered per browser. A
-guest's rail holds only the shared sessions and starts collapsed
-while one is shared. At 1280 px and wider the Files, Graphs and Web
+On a computer (1024 px and wider with a mouse or trackpad), every screen — the open session included — shares one frame: a top bar and a side column. The top bar carries the logo, the host name with its CPU, MEM and GPU readings, the notifications bell, the settings button and the user menu button with the signed-in login; the logo goes to Overview and there is no back arrow. The user menu names the host and its connection state, then Disconnect, Install app and Sign out; Forget this device lives in Settings, not in the menu. The side column holds Overview and Files, then an Agents group with a + button that starts a new agent session and a Terminals group with a + button that starts a new terminal session. Each session is a card: a status stripe on the left edge and the session name, the harness name and the time since its last output, and the last two segments of its working directory in monospace; the open card is highlighted and each card reads Working, Quiet, Exited with code N or Disconnected in words as well as colour. A button collapses the column to icons with each name as a hover label — the choice is remembered per browser. The open session fills the height the bar leaves, reaching the edges of its area with square corners and no frame. The page never scrolls and there is no bottom bar: Attach, dictate, Quick, Builder, copy, paste, text size, fullscreen and the Keys switch ride the session chrome as small borderless icons, each naming itself (and its shortcut, where one exists) on hover, and every action stays reachable there. A guest's rail holds only the shared sessions and starts collapsed while one is shared. At 1280 px and wider the Files, Graphs and Web
 tabs open a 420 px panel on the right with the terminal still usable:
 one replaces the other and its button closes it. The panel shows one
 title with its close icon at the far right, and its graphs and files
@@ -146,9 +124,9 @@ closes the tunnel. The page runs isolated from the Remote — it reads
 neither its storage, cookies nor session — and guests see neither the
 tab nor the screen. When the host is too old to offer the tunnel, the
 tab says to update Canopy on the host instead of listing ports. In a narrower window the
-panel covers the terminal, as on a phone. Rail rows and panel buttons
+panel covers the terminal, as on a phone. Column cards and panel buttons
 work with the keyboard and show a visible focus, and the terminal
-refits once when the rail or panel finishes opening or closing. The
+refits once when the column or panel finishes opening or closing. The
 interface uses one sans face with JetBrains Mono for technical text,
 and green marks only status and focus. Guests see one top row with
 the way back, the session name, the connection state and settings, and their
@@ -443,7 +421,7 @@ and says "This page could not be run.".
 
 Every wait shows the same living honeycomb. It is already moving when it first paints and keeps moving while it is on screen; a tap or a drag adds its ripple to the motion without restarting it. On the home, while the first session list has not arrived, the honeycomb fills the area below the header with "Connecting to the host…" as its line, and Sessions, Graphs and the New session entry appear in one step when the first session list arrives. An offline or retrying home keeps that one honeycomb and changes only its line; offline with cached shelf files, it also shows one Files tab that opens the cached shelf. A Graphs list that is still loading fills the height below its heading down to the bottom of the screen. A shelf with no files shows the honeycomb in the file grid's place, with "No files on this shelf yet." as its line at its bottom left and the upload controls above it. The honeycomb starts below the controls and runs to the bottom of the screen (in a session's Files pane, in the home's Files section and in the Files sheet), never shorter than 320 px, and it follows a change of screen size or orientation. Upload rows in progress sit above it and take the space that is left; the honeycomb leaves when the first file appears and returns when the last file is deleted, and an upload row does not remove it. With reduced motion the honeycomb is a still scatter of softly lit cells, with no continuous animation. Each honeycomb is removed when its place is left, and none animates while the page is hidden.
 
-The home screen switches between three tabs — **Files**, **Sessions** and **Graphs**, in that order — and remembers the open one on the device across reloads. On a computer (1024 px and wider with a mouse or trackpad) the header stays on one row and the home offers **Overview** and **Files** instead: Overview shows Sessions and Graphs side by side, each with its own title and scroll. The computer home reads as a desktop tool: headings and rows wear the interface sans face, Sessions and Graphs are flat rows with no card, border or green fill — status dot or status text, name, dimmed detail and age or progress, with colour marking only status and focus — Overview and Files are text tabs without boxes, **New session** is a row with an icon rather than a button, and the top-bar controls (host status, notifications, settings, account, disconnect) are borderless icons or text that name themselves on hover. The header stays short with the wordmark on one line while the machines' background is unchanged; phones keep the card design. The Files tab shows the files page described below and carries the unseen-files count; when the host offers no files (guests never get any) the tab is hidden. Graphs lists
+The home screen switches between three tabs — **Files**, **Sessions** and **Graphs**, in that order — and remembers the open one on the device across reloads. On a computer (1024 px and wider with a mouse or trackpad) the header stays on one row and the home shares the computer frame: the top bar described above and a side column with **Overview** and **Files**, then **Agents** and **Terminals** groups with their own + buttons. Overview shows Sessions and Graphs side by side, each with its own title and scroll. The computer home reads as a desktop tool: headings and rows wear the interface sans face, Sessions and Graphs are flat rows with no card, border or green fill — status dot or status text, name, dimmed detail and age or progress, with colour marking only status and focus — and the top-bar controls (host status with metrics, notifications, settings, account) are borderless icons or text that name themselves on hover, with Disconnect in the account menu rather than the bar. The header stays short with the wordmark on one line while the machines' background is unchanged; phones keep the card design. The Files tab shows the files page described below and carries the unseen-files count; when the host offers no files (guests never get any) the tab is hidden. Graphs lists
 every graph running on the machine — name, status, `done/total` with a
 step bar that draws one segment per node of the running spec (passed
 nodes filled, the running node taller, a node waiting for approval
@@ -566,10 +544,7 @@ session. A prompt the browser offers while the page is still loading is kept,
 so the entry appears as soon as the signed-in screen does.
 
 The connected host's badge in the header names its state. From 360 px the
-header's controls (settings, account, bell, host and Disconnect) share one
-row under the logo, with the metrics below; a long account or host name is
-cut with an ellipsis. Below 640 px Disconnect shows only its icon, and
-screen readers still hear its name. When the host's
+header's controls share one row under the logo, with the metrics below; a long account or host name is cut with an ellipsis. On a phone that row is settings, account, bell, host and Disconnect, and below 640 px Disconnect shows only its icon while screen readers still hear its name. On a computer the row is ordered logo, host, metrics, bell, settings and the account menu, with Disconnect in the menu rather than the bar. When the host's
 sign-in expired, the sessions home says so above the session list: the fix
 is to run `canopy remote login` on the host, with a **Copy** button. That
 host is never offered for connection. A host whose relay socket just

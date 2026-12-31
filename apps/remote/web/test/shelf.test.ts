@@ -833,6 +833,10 @@ describe("shelf surfaces", () => {
   });
 
   it("counts unseen files on the Files tab and clears it when the page shows", () => {
+    // The Files tab is the phone layout: the test window reports a wide
+    // viewport with a fine pointer, which would hide the tab switch for
+    // the computer column instead.
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
     localStorage.removeItem(HOME_TAB_KEY);
     const { root, sessions, shelf, shell } = shellHarness();
     shelf.handleHello(["shelf"]);
@@ -1106,6 +1110,10 @@ describe("union shelf", () => {
   });
 
   it("badges the total unseen on the home tab and the session tab", () => {
+    // The Files tab is the phone layout: the test window reports a wide
+    // viewport with a fine pointer, which would hide the tab switch for
+    // the computer column instead.
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
     localStorage.removeItem(HOME_TAB_KEY);
     const { root, sessions, shelf, shell, sent } = shellHarness();
     sessions.replace([session("s1", "build")]);
@@ -1128,6 +1136,10 @@ describe("union shelf", () => {
   });
 
   it("marks every shelf seen when a Files page shows", () => {
+    // The Files tab is the phone layout: the test window reports a wide
+    // viewport with a fine pointer, which would hide the tab switch for
+    // the computer column instead.
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
     localStorage.removeItem(HOME_TAB_KEY);
     const { root, sessions, shelf, shell, sent } = shellHarness();
     sessions.replace([session("s1", "build")]);
@@ -1149,6 +1161,10 @@ describe("union shelf", () => {
   });
 
   it("keeps the Files tab up at zero files, beside the empty note", () => {
+    // The Files tab is the phone layout: the test window reports a wide
+    // viewport with a fine pointer, which would hide the tab switch for
+    // the computer column instead.
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
     localStorage.removeItem(HOME_TAB_KEY);
     const { root, sessions, shelf, shell, sent } = shellHarness();
     sessions.replace([]);

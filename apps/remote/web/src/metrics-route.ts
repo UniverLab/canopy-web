@@ -10,9 +10,12 @@
 import type { MetricsStore } from "./metrics-store.js";
 import { metricsStripHtml, renderMetricsView, updateMetricsView } from "./metrics-view.js";
 import type { MetricsViewArgs } from "./metrics-view.js";
+import { secondaryColumnHtml, wireSecondaryColumn } from "./desktop-overview.js";
+import type { SessionItem } from "./protocol.js";
+import { isDesktopLayout } from "./terminal-prefs.js";
 
 export interface MetricsReturn {
-  route: "sessions" | "session" | "graph";
+  route: "sessions" | "session" | "graph" | "settings";
   sessionId: string | null;
 }
 
@@ -34,8 +37,8 @@ export interface MetricsRouteChrome {
 export interface MetricsRouteHooks {
   /** Re-open a session from the SysInfo view (shell-owned re-attach). */
   openSession: (id: string) => void;
-  /** Leave the SysInfo view for the home tab or the graph (shell-owned). */
-  showReturn: (route: "sessions" | "graph") => void;
+  /** Leave the SysInfo view for the home tab, the graph or settings (shell-owned). */
+  showReturn: (route: "sessions" | "graph" | "settings") => void;
   /** Tear down the terminal widgets (shell-owned). */
   teardownSession: () => void;
   /** Show the SysInfo view over the captured return (shell-owned). */
@@ -44,6 +47,20 @@ export interface MetricsRouteHooks {
   chrome: () => MetricsRouteChrome;
   /** The shell's current route name ("sessions", "metrics", …). */
   route: () => string;
+  /** Sessions the side column lists. */
+  listSessions: () => SessionItem[];
+  /** Host exit code per session, or null. */
+  exitCodeOf?: (id: string) => number | null;
+  /** False while host link is down. */
+  connectionState: () => string;
+  /** Open the New dialog from the column's Agents +. */
+  newSession: () => void;
+  /** Terminals + opener. */
+  newTerminal?: () => void;
+  /** The column's Overview entry goes home. */
+  showOverview: () => void;
+  /** The column's Files entry opens the Files tab. */
+  showFiles: () => void;
 }
 
 export class MetricsRoute {
@@ -67,10 +84,19 @@ export class MetricsRoute {
     this.hooks = hooks;
   }
 
-  /** The strip shows on the home tab, the graph and the SysInfo view. */
+  /** The strip shows on the home tab, the graph and SysInfo everywhere;
+   * a session and settings join it on the computer layout only, where the
+   * spec puts CPU/MEM/GPU readings on every screen. The phone terminal
+   * keeps the whole viewport, like before. */
   onMetricsRoute(): boolean {
     const route = this.hooks.route();
-    return route === "sessions" || route === "graph" || route === "metrics";
+    if (route === "sessions" || route === "graph" || route === "metrics") {
+      return true;
+    }
+    if (route === "session" || route === "settings") {
+      return isDesktopLayout();
+    }
+    return false;
   }
 
   /** The strip markup for the header; "" where it must not show. */
@@ -91,7 +117,7 @@ export class MetricsRoute {
   // terminal; anything else (sign-in, pair, hosts) refuses. The session
   // stays attached and the graph stays watched underneath.
   openCurrent(route: string, sessionId: string | null): void {
-    if (route !== "sessions" && route !== "session" && route !== "graph") {
+    if (route !== "sessions" && route !== "session" && route !== "graph" && route !== "settings") {
       return;
     }
     this.ret = { route, sessionId: route === "session" ? sessionId : null };
@@ -116,14 +142,50 @@ export class MetricsRoute {
     this.hooks.showReturn(ret.route);
   }
 
+  /** The side column on the SysInfo screen. */
+  private columnHtml(): string {
+    return secondaryColumnHtml({
+      desktop: isDesktopLayout(),
+      listSessions: this.hooks.listSessions,
+      exitCodeOf: this.hooks.exitCodeOf,
+      connectionState: this.hooks.connectionState,
+    });
+  }
+
+  private wireColumn(): void {
+    wireSecondaryColumn(this.root, {
+      onOverview: () => this.hooks.showOverview(),
+      onFiles: () => this.hooks.showFiles(),
+      onOpenSession: (id) => this.hooks.openSession(id),
+      onNewAgent: () => this.hooks.newSession(),
+      onNewTerminal: () => this.hooks.newTerminal?.() ?? this.hooks.newSession(),
+      repaint: () => this.paintColumn(),
+    });
+  }
+
+  /** Repaint the SysInfo screen's column in place. */
+  paintColumn(): void {
+    if (this.hooks.route() !== "metrics" || !isDesktopLayout()) {
+      return;
+    }
+    const host = this.root.querySelector("#desktop-column-host");
+    if (!host) {
+      return;
+    }
+    host.innerHTML = this.columnHtml();
+    this.wireColumn();
+  }
+
   mount(): void {
     renderMetricsView(this.root, this.args());
+    this.wireColumn();
   }
 
   /** After a connection patch, the view's disconnect note follows. */
   syncConnection(): void {
     if (this.hooks.route() === "metrics") {
       updateMetricsView(this.root, this.args());
+      this.paintColumn();
     }
   }
 
@@ -170,6 +232,7 @@ export class MetricsRoute {
     this.stopStore = this.metrics?.subscribe(() => {
       if (this.hooks.route() === "metrics") {
         updateMetricsView(this.root, this.args());
+        this.paintColumn();
       }
       this.syncStrip();
     }) ?? null;
@@ -191,6 +254,7 @@ export class MetricsRoute {
     return {
       header: chrome.header,
       banner: chrome.banner,
+      column: this.columnHtml(),
       frame: this.metrics?.current() ?? null,
       history: this.metrics?.history() ?? null,
       receivedAt: this.metrics?.lastReceivedAt() ?? null,

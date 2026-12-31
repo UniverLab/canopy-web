@@ -38,7 +38,7 @@ function setup(desktopMode: boolean, guestLike: boolean): Harness {
   const route = { webView: guestLike ? null : view, setPaneVisible: () => {} } as unknown as SessionRoute;
   const desktop = new SessionDesktop({
     root,
-    store: { list: () => [] } as unknown as SessionStore,
+    store: { list: () => [], exitCode: () => null } as unknown as SessionStore,
     getSessionRoute: () => route,
     shelf: null,
     graphsStore: null,
@@ -48,6 +48,8 @@ function setup(desktopMode: boolean, guestLike: boolean): Harness {
     onOpenSession: () => {},
     onLeaveSession: () => {},
     onOpenNew: () => {},
+    isConnected: () => true,
+    onLayoutMode: () => {},
     onGraphsRequest: () => {},
     onOpenGraph: () => {},
   });

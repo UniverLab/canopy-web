@@ -9,6 +9,24 @@
 // continues through here: one request in flight, gated by the host's
 // hello, with the refusal landing on the view's note.
 
+import {
+  HOME_HOST_IDS,
+  HOME_PANE_IDS,
+  desktopOverviewShell,
+  overviewColumnHtml,
+  paintOverviewColumn,
+  wireOverviewColumn,
+} from "./desktop-overview.js";
+import type { OverviewColumnHooks } from "./desktop-overview.js";
+import {
+  HOME_TAB_KEY,
+  graphColumnMarkup,
+  paintGraphColumnHost,
+  renderHomePanes,
+  renderHomeTabSwitch,
+  wireGraphColumnHost,
+} from "./graph-route-shell.js";
+export { HOME_TAB_KEY };
 import type { GraphStore } from "./graph-store.js";
 import { mountHiveLoading } from "./hive-loading.js";
 import type { HiveLoadingHandle } from "./hive-loading.js";
@@ -36,25 +54,6 @@ import type { UploadView } from "./upload-view.js";
 /** The home screen's three tabs: sessions, graphs, or the files page. */
 export type HomeTab = "sessions" | "graphs" | "files";
 
-/** The localStorage key the home tab persists under across reloads. */
-export const HOME_TAB_KEY = "canopy.home-tab";
-
-/** Each home pane's section, and the host its list paints into. */
-const HOME_PANE_IDS: Record<HomeTab, string> = {
-  sessions: "home-pane-sessions",
-  graphs: "home-pane-graphs",
-  files: "home-pane-files",
-};
-const HOME_HOST_IDS: Record<HomeTab, string> = {
-  sessions: "session-list",
-  graphs: "home-graphs-host",
-  files: "home-files-host",
-};
-const HOME_PANE_LABELS: Record<HomeTab, string> = {
-  sessions: "Sessions",
-  graphs: "Graphs",
-  files: "Files",
-};
 
 /** The page's own scroll: the home scrolls the document, not a box. */
 function pageScrollTop(): number {
@@ -93,6 +92,10 @@ export interface GraphRouteHooks {
   leaveStage?: () => void;
   /** Open a session from the Sessions tab (shell-owned). */
   openSession: (id: string) => void;
+  /** The Terminals + button's opener, when the shell names one. */
+  newTerminal?: () => void;
+  /** The host-reported exit code per session, or null when unknown. */
+  exitCodeOf?: (id: string) => number | null;
   /** The home Files tab row's Send button; absent hides it. */
   filesSend?: ShelfPageSend | null;
   /** Open the New dialog from the Sessions tab (shell-owned). */
@@ -209,36 +212,13 @@ export class GraphRoute {
     return isDesktopLayout();
   }
 
-  /** The three-way switch: the selected tab carries the accent border. */
+  /** The phone's three-way switch: the selected tab carries the accent border. */
   tabSwitchHtml(): string {
-    const tab = this.effectiveTab();
-    const unseen = this.shelf?.unseenTotal() ?? 0;
-    if (this.desktopOverview()) {
-      // The computer layout renames the tabs: Overview holds Sessions
-      // and Graphs together, Files keeps its own tab.
-      const overviewSelected = tab === "sessions" || tab === "graphs";
-      return (
-        `<div class="tab-switch" role="tablist" aria-label="Home">` +
-        `<button type="button" role="tab" data-tab="sessions" aria-selected="${overviewSelected}">Overview</button>` +
-        (this.filesTabVisible()
-          ? `<button type="button" role="tab" data-tab="files" id="home-files-tab" aria-selected="${tab === "files"}">Files` +
-            `<span class="files-badge" id="home-files-badge"${unseen === 0 ? " hidden" : ""}>` +
-            `${unseen === 0 ? "" : unseen}</span></button>`
-          : "") +
-        `</div>`
-      );
-    }
-    return (
-      `<div class="tab-switch" role="tablist" aria-label="Home">` +
-      (this.filesTabVisible()
-        ? `<button type="button" role="tab" data-tab="files" id="home-files-tab" aria-selected="${tab === "files"}">Files` +
-          `<span class="files-badge" id="home-files-badge"${unseen === 0 ? " hidden" : ""}>` +
-          `${unseen === 0 ? "" : unseen}</span></button>`
-        : "") +
-      `<button type="button" role="tab" data-tab="sessions" aria-selected="${tab === "sessions"}">Sessions</button>` +
-      `<button type="button" role="tab" data-tab="graphs" aria-selected="${tab === "graphs"}">Graphs</button>` +
-      `</div>`
-    );
+    return renderHomeTabSwitch({
+      tab: this.effectiveTab(),
+      filesVisible: this.filesTabVisible(),
+      unseen: this.shelf?.unseenTotal() ?? 0,
+    });
   }
 
   wireTabSwitch(): void {
@@ -345,37 +325,47 @@ export class GraphRoute {
     this.disposeHomeSwipe?.();
     this.disposeHomeSwipe = null;
     this.stageShown = this.hooks.connecting?.() === true;
+    const desktop = this.desktopOverview();
+    const flashHtml =
+      flash === null ? "" : `<p class="flash-ok" role="status">${icon("check")}<span>${esc(flash)}</span></p>`;
+    const banner = this.hooks.banner();
+    const expired = this.hooks.expiredHtml?.() ?? "";
     if (this.stageShown) {
       // No list yet: one hive takes the area below the header, no tabs.
-      this.root.innerHTML = `
-    ${this.hooks.header()}
-    <main class="sessions">
-      ${this.hooks.banner()}
-      ${flash === null ? "" : `<p class="flash-ok" role="status">${icon("check")}<span>${esc(flash)}</span></p>`}
-      ${this.hooks.expiredHtml?.() ?? ""}
-      <div id="offline-files-tabs"></div>
-      <div id="offline-hive" class="home-stage"></div>
-      <section id="home-pane-files-offline" aria-label="Files" hidden><div id="offline-files-host"></div></section>
-    </main>
-    ${REMOTE_FOOTER}`;
+      const panes =
+        `<div id="offline-files-tabs"></div>` +
+        `<div id="offline-hive" class="home-stage"></div>` +
+        `<section id="home-pane-files-offline" aria-label="Files" hidden><div id="offline-files-host"></div></section>`;
+      this.root.innerHTML = desktop
+        ? desktopOverviewShell({
+            header: this.hooks.header(),
+            banner,
+            flash: flashHtml,
+            expired,
+            column: overviewColumnHtml(this.columnHooks()),
+            panes,
+          })
+        : `${this.hooks.header()}<main class="sessions">${banner}${flashHtml}${expired}${panes}</main>${REMOTE_FOOTER}`;
       this.hooks.wireBanner();
+      if (desktop) this.wireColumn();
       this.hooks.wireExpired?.();
       this.offlineFiles.refresh();
       return;
     }
-    this.root.innerHTML = `
-    ${this.hooks.header()}
-    <main class="sessions">
-      ${this.hooks.banner()}
-      ${this.tabSwitchHtml()}
-      ${flash === null ? "" : `<p class="flash-ok" role="status">${icon("check")}<span>${esc(flash)}</span></p>`}
-      ${this.hooks.expiredHtml?.() ?? ""}
-      <div id="offline-hive"></div>
-      ${this.homePanesHtml()}
-    </main>
-    ${REMOTE_FOOTER}`;
+    // The side column owns navigation on desktop, so the tab switch stays a phone control.
+    this.root.innerHTML = desktop
+      ? desktopOverviewShell({
+          header: this.hooks.header(),
+          banner,
+          flash: flashHtml,
+          expired,
+          column: overviewColumnHtml(this.columnHooks()),
+          panes: this.homePanesHtml(),
+        })
+      : `${this.hooks.header()}<main class="sessions">${banner}${this.tabSwitchHtml()}${flashHtml}${expired}<div id="offline-hive"></div>${this.homePanesHtml()}</main>${REMOTE_FOOTER}`;
     this.hooks.wireBanner();
-    this.wireTabSwitch();
+    if (desktop) this.wireColumn();
+    else this.wireTabSwitch();
     this.attachHomeSwipeRow();
     this.paintHome();
     this.hooks.wireExpired?.();
@@ -393,36 +383,11 @@ export class GraphRoute {
    * tab's list host, and only the shown tab's section is visible.
    */
   private homePanesHtml(): string {
-    const tab = this.effectiveTab();
-    if (this.desktopOverview()) {
-      // One Overview section holds both list hosts side by side; Files
-      // keeps its own tab. The swipe only ever flips Files and Overview.
-      const overviewHidden = tab === "files" ? " hidden" : "";
-      const filesHidden = tab === "files" ? "" : " hidden";
-      return (
-        `<div class="swipe-panes" data-pane="${tab === "files" ? "files" : "sessions"}">` +
-        `<section class="swipe-pane home-overview" id="home-pane-overview" aria-label="Overview"${overviewHidden}>` +
-        `<div class="home-overview-lists">` +
-        `<div id="${HOME_HOST_IDS["sessions"]}"></div>` +
-        `<div id="${HOME_HOST_IDS["graphs"]}"></div>` +
-        `</div></section>` +
-        (this.filesTabVisible()
-          ? `<section class="swipe-pane" id="${HOME_PANE_IDS["files"]}" aria-label="${HOME_PANE_LABELS["files"]}"${filesHidden}>` +
-            `<div id="${HOME_HOST_IDS["files"]}"></div></section>`
-          : "") +
-        `</div>`
-      );
-    }
-    const section = (pane: HomeTab): string =>
-      `<section class="swipe-pane" id="${HOME_PANE_IDS[pane]}" aria-label="${HOME_PANE_LABELS[pane]}"${tab === pane ? "" : " hidden"}>` +
-      `<div id="${HOME_HOST_IDS[pane]}"></div></section>`;
-    return (
-      `<div class="swipe-panes" data-pane="${tab}">` +
-      (this.filesTabVisible() ? section("files") : "") +
-      section("sessions") +
-      section("graphs") +
-      `</div>`
-    );
+    return renderHomePanes({
+      desktop: this.desktopOverview(),
+      tab: this.effectiveTab(),
+      filesVisible: this.filesTabVisible(),
+    });
   }
 
   /** The home's swipe rides the panes row; the disposer is kept for the next paint. */
@@ -445,6 +410,38 @@ export class GraphRoute {
     this.syncHomeFilesBadge();
   }
 
+  /** The column reads this route: entries flip tabs, cards open sessions. */
+  private columnHooks(): OverviewColumnHooks {
+    return {
+      ...this.hooks,
+      filesActive: () => this.effectiveTab() === "files",
+      showOverview: () => {
+        if (this.effectiveTab() === "files") this.selectHomeTab("sessions");
+      },
+      showFiles: () => this.selectHomeTab("files"),
+    };
+  }
+
+  private wireColumn(): void {
+    const host = this.root.querySelector("#desktop-column-host");
+    if (host) {
+      wireOverviewColumn(host, this.columnHooks(), () => this.paintColumn());
+    }
+  }
+
+  /** Repaint the mounted column in place, keeping the lists where they are. */
+  private paintColumn(): void {
+    paintOverviewColumn(this.root, this.columnHooks());
+  }
+
+  /** Repaint any mounted column (home stage, Overview, or graph) without touching lists. */
+  repaintColumns(): void {
+    if (this.desktopOverview()) {
+      paintOverviewColumn(this.root, this.columnHooks());
+    }
+    this.paintGraphColumn();
+  }
+
   /** Whichever home tab is up gets its list painted into its host. */
   paintHome(): void {
     if (this.stageShown && this.hooks.connecting?.() !== true) {
@@ -460,6 +457,8 @@ export class GraphRoute {
     if (this.stageShown) {
       return;
     }
+    // The column follows every list paint: cards, ages and statuses.
+    this.paintColumn();
     const tab = this.effectiveTab();
     if (this.desktopOverview() && tab !== "files") {
       // Overview paints both lists: Sessions and Graphs side by side.
@@ -645,6 +644,25 @@ export class GraphRoute {
     return this.graphs?.currentSummary()?.name || this.graphName;
   }
 
+  private graphColumnDeps() {
+    return {
+      desktop: this.desktopOverview(),
+      listSessions: this.hooks.listSessions,
+      exitCodeOf: this.hooks.exitCodeOf,
+      connectionState: this.hooks.connectionState,
+      onOverview: () => this.back(),
+      onFiles: () => { this.homeTab = "files"; },
+      onOpenSession: (id: string) => this.hooks.openSession(id),
+      onNewAgent: () => this.hooks.newSession(),
+      onNewTerminal: () => this.hooks.newTerminal?.() ?? this.hooks.newSession(),
+    };
+  }
+
+  /** Repaint the graph screen's column in place (cards, ages, statuses). */
+  paintGraphColumn(): void {
+    paintGraphColumnHost(this.root, this.hooks.route() === "graph", this.graphColumnDeps());
+  }
+
   args(): GraphViewArgs {
     const summary = this.graphs?.currentSummary() ?? null;
     // Until the watch's reply, the held drawing is last visit's: its live
@@ -653,6 +671,7 @@ export class GraphRoute {
     return {
       header: this.hooks.header(),
       banner: this.hooks.banner(),
+      column: graphColumnMarkup(this.graphColumnDeps()),
       id: this.graphId ?? "",
       name: this.displayName(),
       summary,
@@ -672,6 +691,7 @@ export class GraphRoute {
 
   mountGraph(): void {
     renderGraphView(this.root, this.args());
+    wireGraphColumnHost(this.root, this.graphColumnDeps(), () => this.paintGraphColumn());
     this.syncHive();
   }
 
@@ -679,6 +699,7 @@ export class GraphRoute {
   syncConnection(): void {
     if (this.hooks.route() === "graph") {
       updateGraphView(this.root, this.args());
+      this.paintGraphColumn();
       this.syncHive();
     }
   }
@@ -731,6 +752,7 @@ export class GraphRoute {
         }
       } else if (this.hooks.route() === "graph") {
         updateGraphView(this.root, this.args());
+        this.paintGraphColumn();
         // A push rewrites the stage's DOM: re-hold it with the hive until
         // the drawing lands, or drop the hive once it has.
         this.syncHive();

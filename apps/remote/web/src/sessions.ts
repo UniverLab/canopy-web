@@ -24,6 +24,10 @@ export function pageVisible(doc?: Document): boolean {
 export class SessionStore {
   private readonly items = new Map<string, SessionItem>();
   private readonly listeners = new Set<() => void>();
+  // The host-reported exit code per exited session: the side column's
+  // Error card reads "Exited with code N" from here. A fresh list
+  // replaces the rows but keeps a code its own exited frame reported.
+  private readonly exitCodes = new Map<string, number>();
   // False until the host's first sessions frame: an empty map before it
   // means "not heard yet", not "no sessions".
   private listed = false;
@@ -47,6 +51,11 @@ export class SessionStore {
     for (const item of items) {
       this.items.set(item.id, item);
     }
+    for (const id of [...this.exitCodes.keys()]) {
+      if (!this.items.has(id)) {
+        this.exitCodes.delete(id);
+      }
+    }
     this.notify();
   }
 
@@ -56,17 +65,26 @@ export class SessionStore {
   }
 
   remove(id: string): void {
+    this.exitCodes.delete(id);
     if (this.items.delete(id)) {
       this.notify();
     }
   }
 
-  markExited(id: string): void {
+  markExited(id: string, code?: number): void {
+    if (code !== undefined) {
+      this.exitCodes.set(id, code);
+    }
     const item = this.items.get(id);
     if (item && item.status !== "exited") {
       this.items.set(id, { ...item, status: "exited" });
       this.notify();
     }
+  }
+
+  /** The host-reported exit code, or null when no exited frame named one. */
+  exitCode(id: string): number | null {
+    return this.exitCodes.get(id) ?? null;
   }
 
   loaded(): boolean {

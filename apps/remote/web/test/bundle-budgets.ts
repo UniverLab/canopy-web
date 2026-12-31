@@ -623,6 +623,25 @@ export const SHELF_HTML_THUMB_BUDGET = 512;
  * the main bundle.
  */
 export const WEB_TAB_BUDGET = 512;
+/**
+ * PROVISIONAL allowance for the computer layout's shared frame (top bar on every
+ * screen, side column with session cards, user menu): measured +2 139 B gzip
+ * over the pre-redesign main cap (247 787 vs 245 648). The owner accepted it
+ * until the lazy-loading spec (PERF-1) moves the frame into computer-only
+ * chunks and lowers it to at most 1 024 B or removes it.
+ */
+export const DESKTOP_FRAME_BUDGET = 3_072;
+/** PROVISIONAL guest-chunk allowance for the same frame (guest 11 110 vs 10 944); PERF-1 lowers it. */
+export const GUEST_FRAME_BUDGET = 512;
+/**
+ * PROVISIONAL allowance for the frame follow-up (side column on graph,
+ * SysInfo and settings with the connecting stage, the settings metrics
+ * strip, the collapsed-rail icon fix, and the zoom/panel icon split):
+ * measured +65 B gzip over the pre-change main cap, plus 54 B for the
+ * account-menu Disconnect entry with host presence. Added like
+ * DESKTOP_FRAME_BUDGET; PERF-1 lowers it.
+ */
+export const DESKTOP_FRAME_FIX_BUDGET = 1024;
 /** The one string only the PDF reader chunk ships. */
 export const PDF_MARKER = "canopy-pdf-reader";
 /** The one class only the PDF reader's stylesheet carries. */

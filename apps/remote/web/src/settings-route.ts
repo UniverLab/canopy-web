@@ -7,7 +7,11 @@
 // while notifications could still be turned on for this host.
 
 import { hostHasMcp, wireAiChats } from "./ai-chats-section.js";
+import { FORGET_MESSAGE } from "./chrome.js";
+import { secondaryColumnHtml, wireSecondaryColumn } from "./desktop-overview.js";
 import { REMOTE_FOOTER } from "./footer.js";
+import type { SessionItem } from "./protocol.js";
+import { isDesktopLayout } from "./terminal-prefs.js";
 import { sharedInstallPromptStore } from "./install-banner.js";
 import { hostPresence } from "./host-status.js";
 import type { OnlineHost } from "./relay.js";
@@ -34,10 +38,28 @@ export interface SettingsRouteHooks {
   online: () => OnlineHost[];
   canInstall: () => boolean;
   install: () => void;
+  /** Forget this device from the settings screen (shell-owned). */
+  forget: () => void;
   /** Show the settings route (shell-owned route and render). */
   show: () => void;
   /** Settings closed: the sessions home comes back (shell-owned). */
   closed: () => void;
+  /** Sessions the side column lists. */
+  listSessions: () => SessionItem[];
+  /** Host exit code per session, or null. */
+  exitCodeOf?: (id: string) => number | null;
+  /** False while host link is down. */
+  connectionState: () => string;
+  /** Open a session from a card. */
+  openSession: (id: string) => void;
+  /** Open the New dialog from the column's Agents +. */
+  newSession: () => void;
+  /** Terminals + opener. */
+  newTerminal?: () => void;
+  /** The column's Overview entry goes home. */
+  showOverview: () => void;
+  /** The column's Files entry opens the Files tab. */
+  showFiles: () => void;
 }
 
 /** True when the address carries the settings query. */
@@ -161,18 +183,63 @@ export class SettingsRoute {
     this.root.querySelector("#settings-open")?.addEventListener("click", () => this.open());
   }
 
+  /** The side column on the settings screen. */
+  private columnHtml(): string {
+    return secondaryColumnHtml({
+      desktop: isDesktopLayout(),
+      listSessions: this.hooks.listSessions,
+      exitCodeOf: this.hooks.exitCodeOf,
+      connectionState: this.hooks.connectionState,
+    });
+  }
+
+  private wireColumn(): void {
+    wireSecondaryColumn(this.root, {
+      onOverview: () => this.hooks.showOverview(),
+      onFiles: () => this.hooks.showFiles(),
+      onOpenSession: (id) => this.hooks.openSession(id),
+      onNewAgent: () => this.hooks.newSession(),
+      onNewTerminal: () => this.hooks.newTerminal?.() ?? this.hooks.newSession(),
+      repaint: () => this.paintColumn(),
+    });
+  }
+
+  /** Repaint the settings screen's column in place. */
+  paintColumn(): void {
+    if (!this.active || !isDesktopLayout()) {
+      return;
+    }
+    const host = this.root.querySelector("#desktop-column-host");
+    if (!host) {
+      return;
+    }
+    host.innerHTML = this.columnHtml();
+    this.wireColumn();
+  }
+
   /** Paint the settings route: header, banner, the settings view, the footer. */
   mount(): void {
-    this.root.innerHTML = `
-    ${this.hooks.header()}
-    <main class="settings-main">
-      ${this.hooks.banner()}
-      ${renderSettings(this.model())}
-    </main>
-    ${REMOTE_FOOTER}`;
+    const column = this.columnHtml();
+    const main =
+      `<main class="settings-main">` +
+      `${this.hooks.banner()}` +
+      `${renderSettings(this.model())}` +
+      `</main>`;
+    this.root.innerHTML =
+      `${this.hooks.header()}` +
+      (column === ""
+        ? main
+        : `<div class="desktop-frame"><div id="desktop-column-host">${column}</div>${main}</div>`) +
+      `${REMOTE_FOOTER}`;
+    this.wireColumn();
     this.hooks.wireBanner();
     this.root.querySelector("#settings-back")?.addEventListener("click", () => this.close());
     this.root.querySelector("#settings-install")?.addEventListener("click", () => this.hooks.install());
+    this.root.querySelector("#settings-forget")?.addEventListener("click", () => {
+      if (globalThis.confirm(FORGET_MESSAGE)) {
+        this.hooks.forget();
+      }
+    });
     this.root.querySelector("#settings-swipe-tip")?.addEventListener("click", () => this.showSwipeTip());
     this.pushSection.wire();
     wireAiChats(this.root);

@@ -30,6 +30,20 @@ test("a trusted guest sees the granted session only", async ({ page }) => {
   await expect(page.locator("#session-new")).toHaveCount(0);
 });
 
+test("a guest on a computer keeps no back arrow", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/fake.html?screen=guest");
+  await page.locator('[data-session="smoke"]').click();
+  await expect(page.locator("#term-pane .xterm-screen")).toBeVisible();
+  // One shared session starts the rail collapsed; expanding it offers
+  // Home, never Back. The session bar's own back control hides with the
+  // rest of the phone chrome.
+  await page.locator(".rail-toggle").click();
+  await expect(page.locator("[data-rail-sessions]")).toBeVisible();
+  await expect(page.locator("[data-rail-home]")).toHaveCount(0);
+  await expect(page.locator("#session-back")).toBeHidden();
+});
+
 test("a guest joins a granted session with the owner's terminal", async ({ page }) => {
   await page.goto("/fake.html?screen=guest");
   await page.locator('[data-session="smoke"]').click();
@@ -97,7 +111,7 @@ test("screenshots the guest list next to the owner list", async ({ page }, testI
   await expect(page.locator('[data-session="smoke"]')).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("guest-list.png") });
   await page.goto("/fake.html");
-  await expect(page.locator('[data-session="smoke"]')).toBeVisible();
+  await expect(page.locator('#home-pane-overview [data-session="smoke"]')).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("owner-list.png") });
 });
 

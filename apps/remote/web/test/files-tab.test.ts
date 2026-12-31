@@ -144,6 +144,7 @@ describe("home files tab", () => {
   });
 
   it("persists the open tab and keeps it across a reload", () => {
+    stubPhoneLayout();
     const first = filesHarness();
     first.sessions.replace([session("s1", "build")]);
     first.shelf.handleHello(["shelf"]);
@@ -185,6 +186,7 @@ describe("home files tab", () => {
   });
 
   it("shows the same grid, sections and viewer as the sheet", () => {
+    stubPhoneLayout();
     const { root, sessions, shelf, shell } = filesHarness();
     sessions.replace([session("s1", "build")]);
     shelf.handleHello(["shelf"]);
@@ -209,6 +211,7 @@ describe("home files tab", () => {
   });
 
   it("uploads from the Files page targeting the host shelf", async () => {
+    stubPhoneLayout();
     const { root, sessions, shelf, shell, sent } = filesHarness();
     sessions.replace([session("s1", "build")]);
     shelf.handleHello(["shelf", "shelf_upload"]);

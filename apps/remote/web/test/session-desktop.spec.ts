@@ -144,10 +144,15 @@ async function railBox(page: Page): Promise<{ left: number; right: number; width
 
 async function openOwner(page: Page): Promise<void> {
   await page.goto("/fake.html");
-  await expect(page.locator('[data-session="smoke"]')).toBeVisible();
-  await page.locator('[data-session="smoke"]').click();
+  await expect(page.locator('#home-pane-overview [data-session="smoke"]')).toBeVisible();
+  // The column card opens the session, like the list row would.
+  await page.locator('.desktop-column [data-rail-session="smoke"]').click();
   await expect(page.locator("main.session-view")).toBeVisible();
   await expect.poll(() => terminalText(page)).toContain("hello from the host");
+  // The host pushes a fourth shelf file 2 s after attach and the lists
+  // repaint around it: wait it out before grabbing rows, so a repaint
+  // never detaches them mid-assertion.
+  await expect(page.locator("#pane-files-badge")).toHaveText("1");
 }
 
 async function openGuest(page: Page, query = "screen=guest"): Promise<void> {
@@ -162,10 +167,12 @@ for (const viewport of VIEWPORTS) {
   test(`owner session fills the window at ${viewport.label}`, async ({ page }) => {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     await openOwner(page);
-    // One thin topbar above the panes, no app topbar: the name, the text
-    // tabs and the tools; the bottom bar is gone.
+    // The shared frame: the app topbar over the view, one thin session
+    // chrome above the panes with the name, the text tabs and the tools;
+    // the bottom bar is gone.
     await expect(page.locator(".session-chrome")).toBeVisible();
-    await expect(page.locator(".topbar")).toHaveCount(0);
+    await expect(page.locator(".topbar")).toBeVisible();
+    await expect(page.locator(".topbar .host")).toContainText("smoke host");
     await expect(page.locator("#pane-tab-files .tab-icon")).toBeHidden();
     await expect(page.locator("#pane-tab-graphs")).toHaveText("Graphs");
     await expectTopbarTools(page, ".session-chrome");
@@ -187,77 +194,68 @@ for (const viewport of VIEWPORTS) {
       .toContain("xterm-helper-textarea");
   });
 
-  test(`owner rail is a flat list and opens a session in place at ${viewport.label}`, async ({
+  test(`owner column groups sessions and opens one in place at ${viewport.label}`, async ({
     page,
   }) => {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     await openOwner(page);
-    // The rail is 280 px wide with one flat list: no groups, no cards.
+    // The column is 280 px wide with Agents and Terminals groups of cards.
     const rail = await railBox(page);
     expect(Math.abs(rail.width - 280)).toBeLessThanOrEqual(2);
-    await expect(page.locator(".rail .session-group")).toHaveCount(0);
-    await expect(page.locator(".rail .rail-list")).toHaveCount(1);
-    // New session and Home ride the list as icon rows, not large buttons.
-    await expect(page.locator("#rail-new")).toBeVisible();
-    await expect(page.locator("#rail-new")).toHaveClass(/rail-row/);
-    await expect(page.locator("#rail-new")).toContainText("New session");
-    await expect(page.locator(".rail [data-rail-home]")).toBeVisible();
-    await expect(page.locator(".rail [data-rail-home]")).toHaveClass(/rail-row/);
-    // The open session is one line — dot, kind icon, name, short age —
-    // with the folder dimmed beside the name and no second line.
-    const open = page.locator('.rail-row[aria-current="true"]');
-    await expect(open).toHaveAttribute("data-session", "smoke");
-    await expect(open.locator(".session-name")).toContainText("smoke");
-    await expect(open.locator(".rail-kind svg")).toBeVisible();
-    await expect(open.locator(".session-age")).not.toContainText("last output");
-    await expect(open.locator(".session-main")).toHaveCount(0);
-    // The collapse toggle is a borderless icon lined up with the rows.
-    const toggle = page.locator(".rail-toggle");
+    const column = page.locator(".desktop-column");
+    await expect(column.locator('section[aria-label="Agents"]')).toBeVisible();
+    await expect(column.locator('section[aria-label="Terminals"]')).toBeVisible();
+    // Overview and Files entries, and no way back but the logo or Overview.
+    await expect(column.locator('[data-column="overview"]')).toBeVisible();
+    await expect(column.locator('[data-column="files"]')).toBeVisible();
+    await expect(page.locator("#session-back")).toBeHidden();
+    // The open session's card: the stripe and the name; the harness with
+    // the short age; the last two workdir segments in mono.
+    const open = column.locator('.session-card[aria-current="true"]');
+    await expect(open).toHaveAttribute("data-rail-session", "smoke");
+    await expect(open.locator(".card-name")).toHaveText("smoke");
+    await expect(open.locator(".card-stripe")).toBeVisible();
+    await expect(open.locator(".card-kind svg")).toBeVisible();
+    await expect(open.locator(".card-harness")).toContainText("muse");
+    await expect(open.locator(".card-age")).not.toContainText("last output");
+    await expect(open.locator(".card-workdir")).toHaveText("u/demo");
+    const mono = await open
+      .locator(".card-workdir")
+      .evaluate((el) => getComputedStyle(el).fontFamily);
+    expect(mono).toMatch(/JetBrains Mono/);
+    // The collapse toggle is a borderless panel icon.
+    const toggle = page.locator("#column-toggle");
     await expect(toggle.locator("svg")).toBeVisible();
-    const aligned = await page.evaluate(() => {
-      const pin = document.querySelector(".rail-toggle") as HTMLElement;
-      const row = document.querySelector(".rail .rail-row") as HTMLElement;
-      if (!pin || !row) {
-        return null;
-      }
-      const pinStyle = getComputedStyle(pin);
-      return {
-        pinBorder: pinStyle.borderTopWidth,
-        pinIconLeft: pin.querySelector("svg")?.getBoundingClientRect().left ?? 0,
-        rowLeft: row.getBoundingClientRect().left,
-      };
-    });
-    expect(aligned?.pinBorder).toBe("0px");
-    expect(Math.abs((aligned?.pinIconLeft ?? 0) - (aligned?.rowLeft ?? 0))).toBeLessThanOrEqual(16);
-    // The active row carries the stripe, not a card outline.
-    const mark = await open.evaluate((el) => {
-      const style = getComputedStyle(el);
-      return { shadow: style.boxShadow, background: style.backgroundColor };
-    });
-    expect(mark.shadow).toContain("inset");
-    expect(mark.background).not.toBe("rgba(0, 0, 0, 0)");
-    // A row opens that session in the same view: the view stays mounted
+    expect(await toggle.evaluate((el) => getComputedStyle(el).borderTopWidth)).toBe("0px");
+    // A card opens that session in the same view: the view stays mounted
     // while the title converges on the new session.
-    await page.locator('.rail-row[data-session="shell"]').click();
+    await column.locator('.session-card[data-rail-session="shell"]').click();
     await expect(page.locator("main.session-view")).toBeVisible();
     await expect(page.locator(".session-title")).toHaveText("shell");
-    await expect(page.locator('.rail-row[aria-current="true"]')).toHaveAttribute("data-session", "shell");
+    await expect(column.locator('.session-card[aria-current="true"]')).toHaveAttribute(
+      "data-rail-session",
+      "shell",
+    );
     await expect.poll(() => terminalText(page)).toContain("hello from the host");
   });
 
-  test(`owner rail collapses and the choice sticks at ${viewport.label}`, async ({ page }) => {
+  test(`owner column collapses and the choice sticks at ${viewport.label}`, async ({ page }) => {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     await openOwner(page);
-    const toggle = page.locator(".rail-toggle");
+    const toggle = page.locator("#column-toggle");
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
-    await expect(page.locator("main.session-view")).not.toHaveClass(/rail-collapsed/);
-    // Collapse: the rows go, the terminal takes the width, and the
-    // choice is remembered per browser.
+    await expect(page.locator(".desktop-column")).not.toHaveClass(/column-collapsed/);
+    // Collapse: the cards' text goes, the entries keep icons with hover
+    // names, the terminal takes the width, and the choice sticks.
     await page.evaluate(() => window.__fake.clearSent());
     await toggle.click();
-    await expect(page.locator("main.session-view")).toHaveClass(/rail-collapsed/);
+    await expect(page.locator(".desktop-column")).toHaveClass(/column-collapsed/);
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
-    await expect(page.locator(".rail .rail-row")).toHaveCount(0);
+    await expect(page.locator(".desktop-column .session-card .card-text").first()).toBeHidden();
+    await expect(page.locator('.desktop-column [data-column="overview"]')).toHaveAttribute(
+      "title",
+      "Overview",
+    );
     expect(await page.evaluate(() => localStorage.getItem("canopy.remote.rail.collapsed"))).toBe("1");
     expectFillsWindow(await sessionGeometry(page, ".session-chrome"));
     // The width change refits the terminal: a tap re-asserts the wider
@@ -267,10 +265,10 @@ for (const viewport of VIEWPORTS) {
       .poll(() => page.evaluate(() => window.__fake.sent() as { t: string }[]))
       .toContainEqual(expect.objectContaining({ t: "resize" }));
     await expect.poll(() => terminalText(page)).toContain("hello from the host");
-    // Expand again: the rows return and the choice sticks.
+    // Expand again: the cards return and the choice sticks.
     await toggle.click();
-    await expect(page.locator("main.session-view")).not.toHaveClass(/rail-collapsed/);
-    await expect(page.locator(".rail .rail-row")).not.toHaveCount(0);
+    await expect(page.locator(".desktop-column")).not.toHaveClass(/column-collapsed/);
+    await expect(page.locator(".desktop-column .session-card").first()).toBeVisible();
     expect(await page.evaluate(() => localStorage.getItem("canopy.remote.rail.collapsed"))).toBe("0");
     expectFillsBesideRail(await sessionGeometry(page, ".session-chrome"), (await railBox(page)).right);
   });
@@ -434,11 +432,10 @@ for (const viewport of VIEWPORTS) {
   test(`owner panel and rows wear the flat tool look at ${viewport.label}`, async ({ page }) => {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     await openOwner(page);
-    // Home rides the rail as the kit's house icon, from the same icon set
-    // as the other rail icons.
-    const homeIcon = page.locator('.rail [data-rail-home] .rail-icon');
+    // Overview rides the column as the kit's house icon, one icon for
+    // one way home.
+    const homeIcon = page.locator('.desktop-column [data-column="overview"] .column-icon');
     await expect(homeIcon.locator("svg")).toBeVisible();
-    expect(await homeIcon.innerHTML()).toContain("M15 21v-8");
     // The terminal reaches the pane's edges: stage black (#050505) to
     // the edge with the text starting 8 px inside the left edge.
     await expect(page.locator(".term-pane")).toHaveCSS("background-color", "rgb(5, 5, 5)");
@@ -486,9 +483,10 @@ for (const viewport of VIEWPORTS) {
 
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     await openGuest(page);
-    // One thin top row: back, name, tools and settings; brand and footer out.
+    // One thin top row: name, tools and settings; brand and footer out.
+    // No back arrow: the rail's Home row goes back on a computer.
     await expect(page.locator(".session-bar")).toBeVisible();
-    await expect(page.locator("#session-back")).toBeVisible();
+    await expect(page.locator("#session-back")).toBeHidden();
     await expect(page.locator(".session-bar .session-title")).toHaveText("smoke");
     await expect
       .poll(() => page.evaluate(() => document.querySelector("#guest-conn")?.textContent ?? ""))
@@ -511,6 +509,10 @@ for (const viewport of VIEWPORTS) {
     await expect(page.locator("#keybar")).toBeVisible();
     expect(await page.evaluate(() => localStorage.getItem("canopy.remote.term.keybar.desktop"))).toBe("1");
     expect(await page.evaluate(() => localStorage.getItem("canopy.remote.term.keybar"))).toBeNull();
+    // The way back is the rail's Home row: it returns to shared sessions.
+    await page.locator(".rail-toggle").click();
+    await page.locator(".rail [data-rail-sessions]").click();
+    await expect(page.locator("main.sessions")).toBeVisible();
   });
 
   test(`guest rail starts collapsed for one shared session at ${viewport.label}`, async ({ page }) => {
@@ -525,7 +527,7 @@ for (const viewport of VIEWPORTS) {
     await expect(page.locator('.rail-row[aria-current="true"]')).toHaveAttribute("data-session", "smoke");
     await expect(page.locator(".rail .session-group")).toHaveCount(0);
     await expect(page.locator("#rail-new")).toHaveCount(0);
-    await expect(page.locator(".rail [data-rail-home]")).toBeVisible();
+    await expect(page.locator(".rail [data-rail-sessions]")).toBeVisible();
     expect(await page.evaluate(() => localStorage.getItem("canopy.remote.rail.collapsed.guest"))).toBe("0");
     await expect.poll(() => terminalText(page)).toContain("hello from the host");
   });
@@ -564,7 +566,7 @@ test("owner home overview wears short ages and label headings", async ({ page })
     "rgba(0, 0, 0, 0)",
   );
   // The home Files tab keeps its mosaic under small borderless controls.
-  await page.locator('[data-tab="files"]').click();
+  await page.locator('.desktop-column [data-column="files"]').click();
   const files = page.locator(".shelf-page");
   await expect(files).toBeVisible();
   for (const selector of [".shelf-upload", ".shelf-order-toggle", ".shelf-view-toggle"]) {

@@ -82,8 +82,8 @@ export function termControlsHtml(quick = false, dictate = false): string {
     : "";
   return `
       <div class="term-controls">
-        <button type="button" id="term-zoom-out" aria-label="Show smaller text" title="Show smaller text">${icon("minus")}</button>
-        <button type="button" id="term-zoom-in" aria-label="Show larger text" title="Show larger text">${icon("plus")}</button>
+        <button type="button" id="term-zoom-out" aria-label="Show smaller text" title="Show smaller text">${icon("zoomOut")}</button>
+        <button type="button" id="term-zoom-in" aria-label="Show larger text" title="Show larger text">${icon("zoomIn")}</button>
         <button
           type="button"
           id="term-keys"

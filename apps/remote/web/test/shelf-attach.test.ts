@@ -140,6 +140,11 @@ describe("Attach to session in a session's Files viewer", () => {
   });
 
   it("is absent on the home, where there is no session", () => {
+    // The Files tab is the phone layout: the test window reports a wide
+    // viewport with a fine pointer, which would hide the tab switch for
+    // the computer column instead.
+    const realMatchMedia = globalThis.matchMedia;
+    globalThis.matchMedia = (() => ({ matches: false })) as unknown as typeof globalThis.matchMedia;
     const h = attachHarness();
     h.sessions.replace([session("s1", "build")]);
     h.shelf.handleHello(["shelf", "shelf_upload"]);
@@ -151,6 +156,7 @@ describe("Attach to session in a session's Files viewer", () => {
     expect(viewer.querySelector("#shelf-attach")).toBeNull();
     expect(viewer.querySelector("#shelf-download")).not.toBeNull();
     h.shell.dispose();
+    globalThis.matchMedia = realMatchMedia;
   });
 });
 

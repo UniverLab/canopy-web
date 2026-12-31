@@ -3,8 +3,8 @@
 // state, how long the sign-in lasts, the app version, and the install
 // entry while the app is not installed. Pure markup from the model the
 // settings route passes in: no fetch, so it works offline with what the
-// browser already knows. Sign out and Forget this device stay in the
-// account menu.
+// browser already knows. Sign out stays in the account menu; Forget this
+// device lives here, not in the menu.
 
 import "./settings-layout.css";
 import { icon } from "./icons-dom.js";
@@ -95,6 +95,8 @@ export function renderSettings(model: SettingsModel): string {
     `</section>` +
     `<section class="settings-section settings-account" aria-label="Account">` +
     `<p class="settings-signin">${esc(accountLine(model.login))}</p>` +
+    `<p><button type="button" id="settings-forget"><span>Forget this device</span></button></p>` +
+    `<p class="signout-error" id="signout-error-settings" role="alert"></p>` +
     `</section>` +
     installHtml(model.installMode ?? (model.canInstall ? "button" : "none")) +
     `<p class="settings-version">Remote app v${esc(model.version ?? REMOTE_APP_VERSION)}</p>` +

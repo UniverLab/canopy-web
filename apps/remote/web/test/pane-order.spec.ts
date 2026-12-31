@@ -4,6 +4,7 @@
 // a swipe moves one pane per gesture in either direction, and neither the
 // home nor the session wraps around at its ends.
 import { expect, test, type Page } from "@playwright/test";
+import { touchSwipe } from "./touch-swipe.js";
 
 test.use({ hasTouch: true });
 
@@ -20,28 +21,11 @@ async function center(page: Page, selector: string): Promise<Point> {
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
 
-// One finger from `from` to `to` through CDP touch events: a fast swipe
-// (two moves, 30 ms apart) stays well under the 500 ms swipe budget.
+// One finger from `from` to `to`, dispatched inside the page so no CDP
+// roundtrip lands mid-gesture: the whole gesture stays far inside the
+// swipe budget even on a loaded machine.
 async function swipe(page: Page, from: Point, to: Point): Promise<void> {
-  const cdp = await page.context().newCDPSession(page);
-  try {
-    await cdp.send("Input.dispatchTouchEvent", {
-      type: "touchStart",
-      touchPoints: [{ x: from.x, y: from.y, id: 1 }],
-    });
-    for (const step of [0.5, 1]) {
-      await cdp.send("Input.dispatchTouchEvent", {
-        type: "touchMove",
-        touchPoints: [
-          { x: from.x + (to.x - from.x) * step, y: from.y + (to.y - from.y) * step, id: 1 },
-        ],
-      });
-      await page.waitForTimeout(30);
-    }
-    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-  } finally {
-    await cdp.detach().catch(() => {});
-  }
+  await touchSwipe(page, from, to);
 }
 
 /** A finger moves 150 px left: the pane on the right of the current one. */
@@ -107,6 +91,9 @@ test("the session reads Files, Session, Graphs and swipes one pane at a time", a
   // The Web tab is in the row but hidden: the smoke session forwards nothing.
   await expect(page.locator("#pane-tab-web")).toBeHidden();
 
+  // The Files tab shows once the shelf is up: only then does the swipe
+  // order include the Files pane, so a swipe right can reveal it.
+  await expect(page.locator("#pane-tab-files")).toBeVisible();
   // The session opens on its Session pane; a right swipe reveals Files.
   await swipeRight(page, "#session-pane-h");
   await expect(page.locator("#files-pane")).toBeVisible();

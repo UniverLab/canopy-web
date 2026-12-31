@@ -151,7 +151,7 @@ export class NewDialog {
     return this.sheet.isOpen;
   }
 
-  open(parent: HTMLElement): void {
+  open(parent: HTMLElement, preset?: "agent" | "terminal"): void {
     if (this.sheet.isOpen) {
       return;
     }
@@ -162,12 +162,13 @@ export class NewDialog {
     this.directoryError = null;
     this.pending = null;
     this.pendingName = null;
-    // Every open starts in New, as an agent with yolo off; the directory
-    // keeps a cancelled draft, or the last directory used on this host.
+    // Every open starts in New, as an agent with yolo off unless the
+    // column's + button asked for a terminal; the directory keeps a
+    // cancelled draft, or the last directory used on this host.
     this.mode = "new";
     this.pane = "form";
     this.picker.clear();
-    this.form.kind = "agent";
+    this.form.kind = preset ?? "agent";
     this.form.yolo = false;
     if (this.form.directory === "") {
       this.form.directory = readLastDir(this.hostId) ?? "";
