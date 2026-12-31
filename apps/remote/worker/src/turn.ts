@@ -33,6 +33,8 @@ import {
   checkDailyGrant,
   parseDailyLimits,
   releaseDailyGrant,
+  turnCallerKey,
+  type TurnCallerVia,
   type TurnDailyNamespace,
 } from "./turn-daily.js";
 import { INTERNAL_NOTIFY_PATH } from "./room-notify.js";
@@ -127,6 +129,44 @@ async function turnLimited(stub: RoomStub, uid: number): Promise<boolean> {
   } catch {
     return true;
   }
+}
+
+/** One /turn outcome for the log: how the daily budget treated the request. */
+export type TurnOutcome =
+  | "refused_hourly"
+  | "refused_unavailable"
+  | "refused_daily"
+  | "refused_per_account"
+  | "released_aborted"
+  | "released_upstream"
+  | "granted_counted"
+  | "granted_repeat";
+
+/**
+ * One JSON line per /turn outcome: the UTC time, the account uid, how it
+ * authenticated (host bearer or browser session, with the device id when
+ * one was declared), the outcome, and the account's count for the day
+ * after the outcome (null when nothing was counted). Never a token, a
+ * credential, a username of a credential, a login or an IP address.
+ */
+export function logTurnOutcome(
+  uid: number,
+  via: TurnCallerVia,
+  device: string,
+  outcome: TurnOutcome,
+  accountCount: number | null,
+): void {
+  console.warn(
+    JSON.stringify({
+      event: "turn_outcome",
+      at: new Date(Date.now()).toISOString(),
+      uid,
+      via,
+      ...(device === "" ? {} : { deviceId: device }),
+      outcome,
+      accountCount,
+    }),
+  );
 }
 
 /** Record one granted mint for `uid`; failures never block the mint. */
@@ -265,29 +305,74 @@ export async function handleTurn(
   if (caller.via === "bearer" && (!membership.hasPairedDevice || !membership.hasHost)) {
     return json({ error: "no_paired_device" }, 403);
   }
+  const device =
+    caller.via === "session" ? normalizeDevice(new URL(req.url).searchParams.get("device_id")) : "";
+  const via: TurnCallerVia = caller.via === "bearer" ? "host" : "browser";
+  const callerKey = turnCallerKey(caller.uid, via, device);
   if (await turnLimited(stub, caller.uid)) {
+    logTurnOutcome(caller.uid, via, device, "refused_hourly", null);
     return json({ error: "rate_limited" }, 429);
   }
   // The service-wide daily budget, checked before minting so a refusal
-  // records and mints nothing. The hourly window above is unchanged.
+  // records and mints nothing. A repeat from the same caller within five
+  // minutes mints fresh credentials but is not counted again. The hourly
+  // window above is unchanged.
   const limits = parseDailyLimits(env.TURN_DAILY_MAX, env.TURN_DAILY_PER_ACCOUNT_MAX);
   const nowMs = Date.now();
   if (env.TURN_DAILY === undefined) {
+    logTurnOutcome(caller.uid, via, device, "refused_unavailable", null);
     return json({ error: "daily_limited", resetAt: resetAtMs(nowMs) }, 503);
   }
-  const daily = await checkDailyGrant(env.TURN_DAILY, caller.uid, limits, nowMs);
+  const daily = await checkDailyGrant(env.TURN_DAILY, caller.uid, limits, nowMs, callerKey);
   if (daily.limited) {
     if (daily.unavailable) {
+      logTurnOutcome(caller.uid, via, device, "refused_unavailable", null);
       return json({ error: "daily_limited", resetAt: daily.resetAt }, 503);
     }
+    logTurnOutcome(
+      caller.uid,
+      via,
+      device,
+      daily.scope === "daily" ? "refused_daily" : "refused_per_account",
+      daily.accountCount ?? null,
+    );
     return json(
       { error: daily.scope === "daily" ? "daily_limited" : "per_account_limited", resetAt: daily.resetAt },
       429,
     );
   }
+  const counted = daily.counted ?? true;
   const day = utcDayKey(nowMs);
-  const release = (): Promise<void> =>
-    releaseDailyGrant(env.TURN_DAILY as TurnDailyNamespace, caller.uid, day, daily.alertDue);
+  // Release a counted grant when the mint never reaches a waiting caller;
+  // a repeat was never counted, so it answers the running count untouched.
+  const release = async (): Promise<number | null> => {
+    if (!counted) {
+      return daily.accountCount ?? null;
+    }
+    const refunded = await releaseDailyGrant(
+      env.TURN_DAILY as TurnDailyNamespace,
+      caller.uid,
+      day,
+      daily.alertDue,
+      callerKey,
+      daily.prevLastCounted,
+      nowMs,
+    );
+    // A failed refund cannot reveal the post-release account count. In
+    // particular, another caller may have changed it since this reservation.
+    return refunded;
+  };
+  const releasedAbort = async (): Promise<Response> => {
+    logTurnOutcome(caller.uid, via, device, "released_aborted", await release());
+    return json({ error: "client_closed" }, 499);
+  };
+  const releasedUpstream = async (): Promise<Response> => {
+    logTurnOutcome(caller.uid, via, device, "released_upstream", await release());
+    return json({ error: "turn_unavailable" }, 502);
+  };
+  if (req.signal.aborted) {
+    return releasedAbort();
+  }
   let response: Response;
   try {
     response = await fetchImpl(
@@ -300,30 +385,41 @@ export async function handleTurn(
           "content-type": "application/json",
         },
         body: JSON.stringify({ ttl: TURN_TTL_S }),
+        signal: req.signal,
       },
     );
   } catch {
-    await release();
-    return json({ error: "turn_unavailable" }, 502);
+    if (req.signal.aborted) {
+      return releasedAbort();
+    }
+    return releasedUpstream();
+  }
+  if (req.signal.aborted) {
+    return releasedAbort();
   }
   if (!response.ok) {
-    await release();
-    return json({ error: "turn_unavailable" }, 502);
+    return releasedUpstream();
   }
   let parsed: unknown;
   try {
     parsed = await response.json();
   } catch {
-    await release();
-    return json({ error: "turn_unavailable" }, 502);
+    if (req.signal.aborted) {
+      return releasedAbort();
+    }
+    return releasedUpstream();
+  }
+  if (req.signal.aborted) {
+    return releasedAbort();
   }
   const upstream = (parsed as Record<string, unknown>)?.["iceServers"];
   if (!Array.isArray(upstream)) {
-    await release();
-    return json({ error: "turn_unavailable" }, 502);
+    return releasedUpstream();
+  }
+  if (req.signal.aborted) {
+    return releasedAbort();
   }
   await recordTurnGrant(stub, caller.uid);
-  const device = caller.via === "session" ? normalizeDevice(new URL(req.url).searchParams.get("device_id")) : "";
   await recordIssued(rooms, caller, targetRoom, device, upstream);
   if (daily.alertDue) {
     // The day just reached 80% of the global cap: always log, and push
@@ -334,6 +430,13 @@ export async function handleTurn(
     );
     await sendDailyAlert(env, fetchImpl, daily.total, limits.totalMax, daily.resetAt, nowMs);
   }
+  logTurnOutcome(
+    caller.uid,
+    via,
+    device,
+    counted ? "granted_counted" : "granted_repeat",
+    daily.accountCount ?? null,
+  );
   return json(
     { iceServers: [...upstream, { urls: "stun:stun.cloudflare.com:3478" }], ttl: TURN_TTL_S },
     200,

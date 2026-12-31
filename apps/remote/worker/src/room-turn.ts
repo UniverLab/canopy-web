@@ -83,6 +83,9 @@ export const TURN_GRANTS_MAX = 20;
 /** The grants window, in milliseconds. */
 export const TURN_GRANTS_WINDOW_MS = 3600000;
 
+/** A repeat /turn from the same caller within this window is served but not counted again. */
+export const TURN_REPEAT_WINDOW_MS = 300000;
+
 /** The storage key holding the per-uid TURN grant stamps. */
 export const TURN_GRANTS_KEY = "turnGrants";
 
