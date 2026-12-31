@@ -96,3 +96,42 @@ test("an HTML file without scripts has no Enable JS button", async ({ page }) =>
   await expect(page.locator("#shelf-viewer-run")).toBeHidden();
   await expect(page.locator("#shelf-viewer-run-frame")).toHaveCount(0);
 });
+
+/** WCAG contrast of each named control's text on its own opaque background. */
+async function contrastOf(page: import("@playwright/test").Page, selector: string): Promise<number> {
+  return page.evaluate((sel) => {
+    const el = document.querySelector<HTMLElement>(sel);
+    if (!el) {
+      throw new Error(`no ${sel}`);
+    }
+    const style = getComputedStyle(el);
+    const parse = (css: string): number[] => (css.match(/[\d.]+/g) ?? []).map(Number);
+    const lum = ([r, g, b]: number[]): number => {
+      const f = (v: number): number => {
+        const c = v / 255;
+        return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+      };
+      return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+    };
+    const bg = parse(style.backgroundColor);
+    if (bg.length === 4 && bg[3] < 1) {
+      throw new Error(`${sel} background is not solid: ${style.backgroundColor}`);
+    }
+    const hi = Math.max(lum(parse(style.color)), lum(bg));
+    const lo = Math.min(lum(parse(style.color)), lum(bg));
+    return (hi + 0.05) / (lo + 0.05);
+  }, selector);
+}
+
+test("the Enable and Disable JS controls and the note read on a white page", async ({ page }) => {
+  await openShelfFile(page, RUN_PROBE_NAME);
+  await expect(page.locator("#shelf-viewer-run")).toHaveText("Disable JS");
+  await expect(page.locator("#shelf-viewer-run-note")).toBeVisible();
+  expect(await contrastOf(page, "#shelf-viewer-run")).toBeGreaterThanOrEqual(4.5);
+  expect(await contrastOf(page, "#shelf-viewer-run-note")).toBeGreaterThanOrEqual(4.5);
+  await page.locator("#shelf-viewer-run").click();
+  await expect(page.locator("#shelf-viewer-run")).toHaveText("Enable JS");
+  expect(await contrastOf(page, "#shelf-viewer-run")).toBeGreaterThanOrEqual(4.5);
+  const border = await page.locator("#shelf-viewer-run").evaluate((el) => getComputedStyle(el).borderTopWidth);
+  expect(border).not.toBe("0px");
+});
