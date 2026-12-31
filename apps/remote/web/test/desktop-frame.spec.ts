@@ -167,6 +167,28 @@ for (const width of WIDTHS) {
     await expect(page.locator(".desktop-column")).not.toHaveClass(/column-collapsed/);
   });
 
+  test(`the toggle is borderless and aligned, the open card is marked, Overview wears the house at ${width}px`, async ({ page }) => {
+    await openSession(page, width);
+    const look = await page.evaluate(() => {
+      const toggle = document.querySelector("#column-toggle") as HTMLElement;
+      const entry = document.querySelector('.desktop-column [data-column="overview"]') as HTMLElement;
+      const open = document.querySelector('.desktop-column [data-rail-session="smoke"]') as HTMLElement;
+      const other = document.querySelector('.desktop-column [data-rail-session="shell"]') as HTMLElement;
+      return {
+        toggleBorder: getComputedStyle(toggle).borderTopWidth,
+        toggleIconLeft: toggle.querySelector("svg")?.getBoundingClientRect().left ?? 0,
+        entryLeft: entry.getBoundingClientRect().left,
+        openBorder: getComputedStyle(open).borderTopColor,
+        otherBorder: getComputedStyle(other).borderTopColor,
+        houseIcon: entry.querySelector(".column-icon")?.innerHTML ?? "",
+      };
+    });
+    expect(look.toggleBorder).toBe("0px");
+    expect(Math.abs(look.toggleIconLeft - look.entryLeft)).toBeLessThanOrEqual(16);
+    expect(look.openBorder).not.toBe(look.otherBorder);
+    expect(look.houseIcon).toContain("M15 21v-8");
+  });
+
   test(`the bar keeps equal space at both edges at ${width}px`, async ({ page }) => {
     await openHome(page, width);
     await page.evaluate(() => document.fonts.ready);

@@ -609,13 +609,15 @@ for (const viewport of [
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     // The session view carries the menu beside its title.
     await expect(page.locator("#session-menu svg.icon")).toBeVisible();
+    // The host pushes a fourth shelf file 2 s after attach and the list
+    // repaints around it, recreating New mid-click; wait it out first, in
+    // the session where both layouts show the same count.
+    await expect(page.locator("#pane-files-badge")).toHaveText("1");
     await goHome(page);
     // Back home, the header says the link is up.
     await expect(page.locator("#conn-icon")).toHaveAttribute("data-icon", "wifi");
-    // The host pushes a fourth shelf file 2 s after attach and the list
-    // repaints around it, recreating New mid-click; wait it out first.
-    // The computer Overview has no tab switch, so no badge to wait on.
-    if ((await page.locator("#home-files-badge").count()) > 0) {
+    // Only the phone's home has the tab switch with its own count.
+    if (viewport.width < 1024) {
       await expect(page.locator("#home-files-badge")).toHaveText("1");
     }
     // The session row says what it is, and New wears its plus.
