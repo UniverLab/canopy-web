@@ -303,12 +303,17 @@ the sign-out or removal still goes through and the credential simply
 expires on its own.
 
 The relay also caps TURN credentials per UTC day: 200 in total across the
-whole service and 40 per account. When either cap is hit the browser still
-tries the direct connection and says which cap it is — "you reached your
-maximum for today" (with a note that updating canopy on the computer may
-help, since older versions spend one credential per connection) or "the
-relay is full today" — each with when it resets and that some networks
-cannot connect without the relay.
+whole service, with a per-account cap set in the relay's deploy
+configuration (currently 120 per account; 40 is only the default when
+unset). A request abandoned before the response is sent or failed by
+Cloudflare is released and does not spend the cap, and a repeat from the
+same caller (the host, or the same browser device) within 5 minutes of its
+last counted grant gets fresh credentials without counting again. When
+either cap is hit the browser still tries the direct connection and says
+which cap it is — "you reached your maximum for today" (with a note that
+updating canopy on the computer may help, since older versions spend one
+credential per connection) or "the relay is full today" — each with when
+it resets and that some networks cannot connect without the relay.
 
 **New session** starts one on the host: pick Agent or Terminal, then the
 harness and directory (the host's last one is prefilled), optionally yolo, a
