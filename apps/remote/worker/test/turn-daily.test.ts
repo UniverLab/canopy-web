@@ -6,7 +6,9 @@ import {
   parseDailyLimits,
   parseDailyRecord,
   releaseRecord,
+  TURN_CALLER_KEY_PATTERN,
   TURN_DAILY_KEY,
+  turnCallerKey,
   TurnDailyCounter,
   type TurnDailyState,
 } from "../src/turn-daily.js";
@@ -264,6 +266,243 @@ describe("releaseRecord", () => {
     });
     expect(releaseRecord(record, 999, "2026-12-22", true)).toBeNull();
     expect(releaseRecord(record, 7, "2026-12-23", true)).toBeNull();
+  });
+});
+
+describe("turnCallerKey", () => {
+  it("names a browser with its device and a host without one", () => {
+    expect(turnCallerKey(7, "browser", "dev-1")).toBe("7:browser:dev-1");
+    expect(turnCallerKey(7, "browser", "")).toBe("7:browser:");
+    expect(turnCallerKey(7, "host", "dev-1")).toBe("7:host:");
+  });
+
+  it("matches the stored-key pattern", () => {
+    for (const key of ["7:browser:dev-1", "7:browser:", "7:host:"]) {
+      expect(TURN_CALLER_KEY_PATTERN.test(key)).toBe(true);
+    }
+    for (const key of ["0:browser:", "7:owner:dev", "7:browser:dev!", "nope"]) {
+      expect(TURN_CALLER_KEY_PATTERN.test(key)).toBe(false);
+    }
+  });
+});
+
+describe("parseDailyRecord with lastCounted", () => {
+  it("keeps valid caller stamps", () => {
+    expect(
+      parseDailyRecord({
+        day: "2026-12-22",
+        total: 1,
+        perUid: { "7": 1 },
+        lastCounted: { "7:browser:dev-1": DAY_ONE },
+      }),
+    ).toEqual({
+      day: "2026-12-22",
+      total: 1,
+      perUid: { "7": 1 },
+      alertSent: false,
+      lastCounted: { "7:browser:dev-1": DAY_ONE },
+    });
+  });
+
+  it("drops malformed stamps and omits the map when it ends up empty", () => {
+    expect(
+      parseDailyRecord({
+        day: "2026-12-22",
+        total: 1,
+        perUid: { "7": 1 },
+        lastCounted: { nope: 1, "7:browser:dev-1": -3, "7:host:": "soon" },
+      }),
+    ).toEqual({ day: "2026-12-22", total: 1, perUid: { "7": 1 }, alertSent: false });
+  });
+});
+
+describe("checkAndRecord with a caller key", () => {
+  const KEY = "7:browser:dev-1";
+  const resetAt = Date.UTC(2026, 11, 23);
+
+  it("grants the first request counted, then repeats it free within 5 minutes", () => {
+    const granted = checkAndRecord(null, 7, LIMITS, DAY_ONE, KEY);
+    expect(granted.verdict).toEqual({
+      limited: false,
+      total: 1,
+      alertDue: false,
+      resetAt,
+      counted: true,
+      accountCount: 1,
+    });
+    expect(granted.next.lastCounted).toEqual({ [KEY]: DAY_ONE });
+    const repeat = checkAndRecord(granted.next, 7, LIMITS, DAY_ONE + 60000, KEY);
+    expect(repeat.verdict).toEqual({
+      limited: false,
+      total: 1,
+      alertDue: false,
+      resetAt,
+      counted: false,
+      accountCount: 1,
+    });
+    expect(repeat.next.total).toBe(1);
+    expect(repeat.next.perUid).toEqual({ "7": 1 });
+    expect(repeat.next.lastCounted).toEqual({ [KEY]: DAY_ONE });
+  });
+
+  it("checks the repeat before the caps: at the cap a repeat still mints free", () => {
+    const limits: TurnDailyLimits = { totalMax: 100, perAccountMax: 1 };
+    const granted = checkAndRecord(null, 7, limits, DAY_ONE, KEY);
+    expect(granted.verdict).toMatchObject({ limited: false, counted: true, accountCount: 1 });
+    const repeat = checkAndRecord(granted.next, 7, limits, DAY_ONE + 1000, KEY);
+    expect(repeat.verdict).toMatchObject({ limited: false, counted: false, accountCount: 1 });
+    // A new caller is refused: the cap still holds.
+    const refused = checkAndRecord(granted.next, 7, limits, DAY_ONE + 1000, "7:browser:dev-2");
+    expect(refused.verdict).toMatchObject({ limited: true, scope: "per_account", accountCount: 1 });
+    expect(refused.next.total).toBe(1);
+  });
+
+  it("counts the same caller again after 5 minutes, carrying the old stamp", () => {
+    const granted = checkAndRecord(null, 7, LIMITS, DAY_ONE, KEY);
+    const again = checkAndRecord(granted.next, 7, LIMITS, DAY_ONE + 300000, KEY);
+    expect(again.verdict).toEqual({
+      limited: false,
+      total: 2,
+      alertDue: false,
+      resetAt,
+      counted: true,
+      accountCount: 2,
+      prevLastCounted: DAY_ONE,
+    });
+    expect(again.next.lastCounted).toEqual({ [KEY]: DAY_ONE + 300000 });
+  });
+
+  it("counts a different device of the same account again", () => {
+    const granted = checkAndRecord(null, 7, LIMITS, DAY_ONE, KEY);
+    const other = checkAndRecord(granted.next, 7, LIMITS, DAY_ONE + 1000, "7:browser:dev-2");
+    expect(other.verdict).toMatchObject({ limited: false, counted: true, accountCount: 2, total: 2 });
+    // And a different account's same device counts on its own.
+    const stranger = checkAndRecord(other.next, 8, LIMITS, DAY_ONE + 1000, "8:browser:dev-1");
+    expect(stranger.verdict).toMatchObject({ limited: false, counted: true, accountCount: 1, total: 3 });
+  });
+
+  it("refuses the per-account cap at 40 with the account count", () => {
+    const limits: TurnDailyLimits = { totalMax: 1000, perAccountMax: 40 };
+    let record = null;
+    for (let index = 1; index <= 40; index += 1) {
+      const decided = checkAndRecord(record, 7, limits, DAY_ONE, `7:browser:dev-${index}`);
+      expect(decided.verdict).toMatchObject({ limited: false, counted: true, accountCount: index });
+      record = decided.next;
+    }
+    expect(record?.total).toBe(40);
+    const refused = checkAndRecord(record, 7, limits, DAY_ONE, "7:browser:dev-41");
+    expect(refused.verdict).toEqual({
+      limited: true,
+      scope: "per_account",
+      total: 40,
+      alertDue: false,
+      resetAt,
+      accountCount: 40,
+    });
+    expect(refused.next.total).toBe(40);
+  });
+});
+
+describe("releaseRecord with a caller key", () => {
+  const KEY = "7:browser:dev-1";
+
+  it("restores the previous stamp on a matching reservation and omits the empty map", () => {
+    const stored = {
+      day: "2026-12-22",
+      total: 1,
+      perUid: { "7": 1 },
+      alertSent: false,
+      lastCounted: { [KEY]: DAY_ONE },
+    };
+    expect(releaseRecord(stored, 7, "2026-12-22", false, KEY, undefined, DAY_ONE)).toEqual({
+      day: "2026-12-22",
+      total: 0,
+      perUid: {},
+      alertSent: false,
+    });
+  });
+
+  it("restores an older stamp instead of dropping the key", () => {
+    const stored = {
+      day: "2026-12-22",
+      total: 2,
+      perUid: { "7": 2 },
+      alertSent: false,
+      lastCounted: { [KEY]: DAY_ONE + 300000, "7:browser:dev-2": DAY_ONE },
+    };
+    expect(releaseRecord(stored, 7, "2026-12-22", false, KEY, DAY_ONE, DAY_ONE + 300000)).toEqual({
+      day: "2026-12-22",
+      total: 1,
+      perUid: { "7": 1 },
+      alertSent: false,
+      lastCounted: { [KEY]: DAY_ONE, "7:browser:dev-2": DAY_ONE },
+    });
+  });
+
+  it("keeps a newer stamp when the reservation does not match", () => {
+    const stored = {
+      day: "2026-12-22",
+      total: 2,
+      perUid: { "7": 2 },
+      alertSent: false,
+      lastCounted: { [KEY]: DAY_ONE + 600000 },
+    };
+    const released = releaseRecord(stored, 7, "2026-12-22", false, KEY, undefined, DAY_ONE);
+    expect(released?.total).toBe(1);
+    expect(released?.perUid).toEqual({ "7": 1 });
+    expect(released?.lastCounted).toEqual({ [KEY]: DAY_ONE + 600000 });
+  });
+});
+
+describe("TurnDailyCounter with caller keys", () => {
+  const KEY = "7:browser:dev-1";
+
+  function keyedRequest(path: string, params: Record<string, string>): Request {
+    return new Request(`https://turn-daily/${path}?${new URLSearchParams(params)}`, { method: "POST" });
+  }
+
+  it("answers 400 for a malformed caller on /check", async () => {
+    const counter = new TurnDailyCounter(new SerialState());
+    const response = await counter.fetch(
+      keyedRequest("check", {
+        uid: "7",
+        totalMax: "10",
+        perAccountMax: "10",
+        now: String(DAY_ONE),
+        caller: "not-a-key",
+      }),
+    );
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: "bad_caller" });
+  });
+
+  it("repeats free through the fetch protocol and releases with the account count", async () => {
+    const counter = new TurnDailyCounter(new SerialState());
+    const check = { uid: "7", totalMax: "10", perAccountMax: "10", now: String(DAY_ONE), caller: KEY };
+    const first = (await (await counter.fetch(keyedRequest("check", check))).json()) as Record<string, unknown>;
+    expect(first).toMatchObject({ limited: false, counted: true, accountCount: 1, total: 1 });
+    const repeat = (await (await counter.fetch(keyedRequest("check", check))).json()) as Record<string, unknown>;
+    expect(repeat).toMatchObject({ limited: false, counted: false, accountCount: 1, total: 1 });
+    const released = (await (
+      await counter.fetch(
+        keyedRequest("release", {
+          uid: "7",
+          day: "2026-12-22",
+          alertWasDue: "0",
+          caller: KEY,
+          reservedAt: String(DAY_ONE),
+        }),
+      )
+    ).json()) as Record<string, unknown>;
+    expect(released).toEqual({ ok: true, accountCount: 0 });
+  });
+
+  it("answers 400 for a malformed caller on /release", async () => {
+    const counter = new TurnDailyCounter(new SerialState());
+    const response = await counter.fetch(
+      keyedRequest("release", { uid: "7", day: "2026-12-22", caller: "bad" }),
+    );
+    expect(response.status).toBe(400);
   });
 });
 
