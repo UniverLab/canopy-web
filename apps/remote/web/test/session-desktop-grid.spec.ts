@@ -101,7 +101,7 @@ test("a long Files list scrolls in its panel and the terminal keeps its height",
   await page.goto("/fake.html");
   await page.locator('.desktop-column [data-rail-session="smoke"]').click();
   await expect(page.locator("#term-pane")).toBeVisible();
-  await page.locator("#pane-tab-files").click();
+  await page.locator("#bar-tab-files").click();
   await expect(page.locator("#side-panel")).toBeVisible();
   const before = await page.locator("#term-pane").boundingBox();
   await page.evaluate(() => {
@@ -112,10 +112,11 @@ test("a long Files list scrolls in its panel and the terminal keeps its height",
   const after = await page.locator("#term-pane").boundingBox();
   expect(after?.height).toBe(before?.height);
   const sizes = await page.evaluate(() => {
-    const panel = document.querySelector("#side-panel") as HTMLElement;
+    // The bar's CSS scrolls the panel body, never the aside or the page.
+    const body = document.querySelector("#side-panel-body") as HTMLElement;
     return {
       page: document.documentElement.scrollHeight - window.innerHeight,
-      panel: panel.scrollHeight - panel.clientHeight,
+      panel: body.scrollHeight - body.clientHeight,
     };
   });
   expect(sizes.page).toBeLessThanOrEqual(0);

@@ -295,9 +295,14 @@ for (const viewport of [
   test(`links home from the header banner at ${viewport.label}`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     // The session view carries no header; the menu's Home entry returns to
-    // the sessions list, where the header banner lives.
-    await page.locator("#session-menu").click();
-    await page.locator("#session-menu-home").click();
+    // the sessions list, where the header banner lives. The computer
+    // layout hides the phone menu, so its brand mark goes home instead.
+    if (await page.locator("#session-menu").isVisible()) {
+      await page.locator("#session-menu").click();
+      await page.locator("#session-menu-home").click();
+    } else {
+      await page.locator("#brand-home").click();
+    }
     await expect(page.locator("main.sessions")).toBeVisible();
     // The header banner: Canopy's 10-line SVG on a fixed grid (decorative)
     // paired with a visually hidden title and the lowercase "remote" tag
@@ -586,29 +591,42 @@ for (const viewport of [
   test(`morphs the session's icons at ${viewport.label}`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
 
-    // The hamburger wears the menu icon beside the session title.
-    await expect(page.locator("#session-menu svg.icon")).toBeVisible();
+    // The hamburger wears the menu icon beside the session title; the
+    // computer layout hides the phone menu, so its ellipsis does instead.
+    if (viewport.width >= 1024) {
+      await expect(page.locator("#bar-menu svg.icon")).toBeVisible();
+    } else {
+      await expect(page.locator("#session-menu svg.icon")).toBeVisible();
+    }
     // The Builder button wears the blocks icon beside its label.
     await expect(page.locator("#term-builder svg.icon")).toBeVisible();
     await expect(page.locator("#term-builder")).toContainText("Builder");
 
     // The Ctrl latch: a filled teal button, with no circle or dot icon.
-    const ctrl = page.locator('#keybar .key[data-key="ctrl"]');
-    await expect(page.locator("#keybar .latch-icon")).toHaveCount(0);
-    await expect(page.locator('#keybar [data-icon="circle"], #keybar [data-icon="circleDot"]')).toHaveCount(0);
-    await expect(ctrl).toHaveAttribute("aria-pressed", "false");
-    await ctrl.click();
-    await expect(ctrl).toHaveAttribute("aria-pressed", "true");
-    const pressedFill = await ctrl.evaluate((el) => getComputedStyle(el).backgroundColor);
-    expect(pressedFill).not.toBe("rgba(0, 0, 0, 0)");
-    const latchShot = await page.screenshot({ path: testInfo.outputPath(`latch-fill-${viewport.label}.png`) });
-    await testInfo.attach(`latch-fill-${viewport.label}`, { body: latchShot, contentType: "image/png" });
+    // Phone chrome only: the computer layout hides the key bar by design.
+    if (viewport.width < 1024) {
+      const ctrl = page.locator('#keybar .key[data-key="ctrl"]');
+      await expect(page.locator("#keybar .latch-icon")).toHaveCount(0);
+      await expect(page.locator('#keybar [data-icon="circle"], #keybar [data-icon="circleDot"]')).toHaveCount(0);
+      await expect(ctrl).toHaveAttribute("aria-pressed", "false");
+      await ctrl.click();
+      await expect(ctrl).toHaveAttribute("aria-pressed", "true");
+      const pressedFill = await ctrl.evaluate((el) => getComputedStyle(el).backgroundColor);
+      expect(pressedFill).not.toBe("rgba(0, 0, 0, 0)");
+      const latchShot = await page.screenshot({ path: testInfo.outputPath(`latch-fill-${viewport.label}.png`) });
+      await testInfo.attach(`latch-fill-${viewport.label}`, { body: latchShot, contentType: "image/png" });
+    }
   });
 
   test(`connects, kills and lists sessions with their icons at ${viewport.label}`, async ({ page }) => {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
-    // The session view carries the menu beside its title.
-    await expect(page.locator("#session-menu svg.icon")).toBeVisible();
+    // The session view carries the menu beside its title; the computer
+    // layout hides the phone menu, so its ellipsis does instead.
+    if (viewport.width >= 1024) {
+      await expect(page.locator("#bar-menu svg.icon")).toBeVisible();
+    } else {
+      await expect(page.locator("#session-menu svg.icon")).toBeVisible();
+    }
     // The host pushes a fourth shelf file 2 s after attach and the list
     // repaints around it, recreating New mid-click; wait it out first, in
     // the session where both layouts show the same count.
@@ -847,11 +865,12 @@ test("shelf badge, page and viewer at 390x844", async ({ page }, testInfo) => {
 
 test("shelf grid, arrow steps and list counts at 1280x900", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1280, height: 900 });
-  const badge = page.locator("#pane-files-badge");
-  await expect(badge).toBeVisible();
-  await expect(badge).toHaveText("1");
+  // The computer layout hides the phone badge with its chrome: the bar's
+  // own Files tab shows instead, while the badge keeps its count unshown.
+  await expect(page.locator("#bar-tab-files")).toBeVisible();
+  await expect(page.locator("#pane-files-badge")).toHaveText("1");
 
-  await page.locator("#pane-tab-files").click();
+  await page.locator("#bar-tab-files").click();
   await expect(page.locator("#side-panel .shelf-cell")).toHaveCount(5);
   // The computer layout flattens the panel into single-column rows;
   // the four-column mosaic lives only on the phone Files sheet.

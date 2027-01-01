@@ -243,8 +243,22 @@ function currentOwnedCols(sessionId: string | null, fittedCols: number | null): 
 }
 
 /** The computer layout's text size now: the remembered one, or the face's own. */
-function desktopFontSize(): number {
+export function desktopFontSize(): number {
   return readDesktopFontSize() ?? terminalFontSizeForDpr(globalThis.devicePixelRatio);
+}
+
+/**
+ * Step the computer layout's terminal text size by delta px, clamped into
+ * the remembered range and persisted in this browser. Returns the size
+ * now showing. The readout beside the zoom buttons paints from this.
+ */
+export function stepDesktopFontSize(delta: number): number {
+  const now = desktopFontSize();
+  const px = Math.min(DESKTOP_FONT_MAX, Math.max(DESKTOP_FONT_MIN, now + delta));
+  if (px !== now) {
+    writeDesktopFontSize(px);
+  }
+  return px;
 }
 
 /** The slice of the open TerminalView the controls drive. */
@@ -439,11 +453,10 @@ export function wireTermControls(deps: TermControlsDeps): TermControls {
       return;
     }
     if (isDesktopLayout()) {
-      const now = desktopFontSize();
-      const px = Math.min(DESKTOP_FONT_MAX, Math.max(DESKTOP_FONT_MIN, now + (delta < 0 ? 1 : -1)));
+      const before = desktopFontSize();
+      const px = stepDesktopFontSize(delta < 0 ? 1 : -1);
       needsReassert = needsReassert || foreignSize;
-      if (px !== now) {
-        writeDesktopFontSize(px);
+      if (px !== before) {
         view.setFontSize(px, false);
       }
       // The renderer may apply the face a frame later: measure once settled.

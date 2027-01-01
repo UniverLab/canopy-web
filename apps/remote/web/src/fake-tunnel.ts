@@ -67,6 +67,32 @@ function isRecord(frame: unknown): frame is Record<string, unknown> {
   return typeof frame === "object" && frame !== null;
 }
 
+export type FakeTunnelHost = ReturnType<typeof createFakeTunnel>;
+
+/**
+ * ?tunneled=1 answers the session's tunnel_ports like a host with a
+ * forwarded port, so the Web tab shows. Off by default: the smoke
+ * session forwards nothing and the tab stays hidden.
+ */
+export function createTunnelFromParams(
+  deliver: (frame: unknown) => void,
+  params: URLSearchParams,
+): FakeTunnelHost | null {
+  return params.get("tunneled") === "1" ? createFakeTunnel(deliver) : null;
+}
+
+/** Route the session tunnel screen's send at the fake tunnel host. */
+export function sendToTunnel(tunnel: FakeTunnelHost | null, data: string): boolean {
+  if (tunnel === null) {
+    return false;
+  }
+  try {
+    return tunnel.handle(JSON.parse(data) as unknown);
+  } catch {
+    return false;
+  }
+}
+
 /** A fake tunnel host answering into `deliver`, like the real host. */
 export function createFakeTunnel(deliver: (frame: unknown) => void): {
   handle: (frame: unknown) => boolean;

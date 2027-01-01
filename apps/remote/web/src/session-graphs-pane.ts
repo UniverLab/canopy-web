@@ -109,12 +109,20 @@ export class SessionGraphsPane {
     this.current = "session";
   }
 
-  /** The open session's display name, patched into the chrome in place. */
+  /**
+   * The open session's display name, patched into the chrome in place —
+   * the phone title and the computer bar's name together, so neither
+   * repaint drops the terminal to rename it.
+   */
   setSessionName(name: string): void {
     this.sessionName = name;
     const title = this.chrome?.querySelector<HTMLElement>(".session-title");
     if (title) {
       title.textContent = name;
+    }
+    const barName = this.chrome?.querySelector<HTMLElement>("#bar-session-name");
+    if (barName) {
+      barName.textContent = name;
     }
   }
 
@@ -126,6 +134,12 @@ export class SessionGraphsPane {
     const tab = this.chrome?.querySelector<HTMLElement>("#pane-tab-files");
     if (tab) {
       tab.hidden = !visible;
+    }
+    // The computer bar carries its own Files tab in bar order: it follows
+    // the same visibility, with no badge of its own.
+    const barTab = this.chrome?.querySelector<HTMLElement>("#bar-tab-files");
+    if (barTab) {
+      barTab.hidden = !visible;
     }
     const badge = this.chrome?.querySelector<HTMLElement>("#pane-files-badge");
     if (badge) {
@@ -147,6 +161,11 @@ export class SessionGraphsPane {
     const tab = this.chrome?.querySelector<HTMLElement>("#pane-tab-web");
     if (tab) {
       tab.hidden = !visible;
+    }
+    // The computer bar's Web tab follows the tunnel with the phone one.
+    const barTab = this.chrome?.querySelector<HTMLElement>("#bar-tab-web");
+    if (barTab) {
+      barTab.hidden = !visible;
     }
     if (!visible && this.isWebPanelOpen()) {
       this.callbacks.onWebClose?.();
@@ -188,8 +207,12 @@ export class SessionGraphsPane {
       `<span class="tab-icon" aria-hidden="true">${icon("maximize")}</span>` +
       `<span class="tab-label">Web</span>` +
       `</button>`;
+    // The computer bar's host: empty and hidden, so the phone layout —
+    // chrome, panes, swipe — is exactly what it was. The desktop shell
+    // fills it on a computer and only there.
     root.innerHTML =
       `<main class="session-view" id="swipe-session-view">` +
+      `<div class="session-bar" id="session-bar" hidden></div>` +
       `<div class="session-chrome">` +
       `<button type="button" id="session-menu" aria-label="Open session menu" aria-haspopup="dialog">${icon("menu")}</button>` +
       `<button type="button" id="session-back" aria-label="Back to sessions">${icon("chevronLeft")}</button>` +

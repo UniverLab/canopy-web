@@ -67,9 +67,11 @@ import {
   zap,
   zoomIn,
   zoomOut,
+  ellipsis,
 } from "../../../../packages/look/icons.js";
 
 const REMOTE_ICONS = {
+  ellipsis,
   arrowDown,
   arrowLeft,
   arrowRight,

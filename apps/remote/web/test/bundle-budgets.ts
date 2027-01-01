@@ -656,6 +656,14 @@ export const ICE_RESTART_BUDGET = 512;
  * beside graph-route.ts.
  */
 export const OVERVIEW_BOARD_BUDGET = 2_048;
+/**
+ * Allowance for the computer session bar (session-bar.ts with its name,
+ * tabs, tool seating and menu, session-bar.css, and the ellipsis icon):
+ * a cap, not a measurement — the bar, its stylesheet and its icon ride
+ * the main bundle beside the desktop frame. The deterministic gate
+ * measures the true delta.
+ */
+export const SESSION_BAR_BUDGET = 3_072;
 /** The one string only the PDF reader chunk ships. */
 export const PDF_MARKER = "canopy-pdf-reader";
 /** The one class only the PDF reader's stylesheet carries. */

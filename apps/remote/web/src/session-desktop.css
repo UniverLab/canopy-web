@@ -448,6 +448,16 @@ main.session-view > .desktop-body,
     display: none;
   }
 
+  /* The owner's session bar replaces the phone chrome: the old row stays
+   * out with the key buttons, Copy, Paste and the close X riding it, and
+   * the key bar stays hidden with nothing to show it. The bar's own menu
+   * carries Rename and Close instead. Scoped off the guest, whose own bar
+   * keeps those tools riding it. */
+  main.session-view:not(.guest) .session-chrome,
+  main.session-view:not(.guest) #keybar {
+    display: none;
+  }
+
   /* The terminal reaches the edges of its area: no rounded corners,
    * no frame and no inset around the panes, the pane, the fit or the
    * scale — the phone card's 8 px padding stays in styles.css. */

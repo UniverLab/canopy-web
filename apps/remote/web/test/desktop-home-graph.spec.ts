@@ -228,7 +228,7 @@ for (const viewport of VIEWPORTS) {
     await expect(page.locator(".graph-card")).toHaveCount(4);
 
     await page.locator('.desktop-column [data-rail-session="smoke"]').click();
-    await page.locator("#pane-tab-graphs").click();
+    await page.locator("#bar-tab-graphs").click();
     const panel = page.locator("#side-panel-body");
     await expect(panel.locator(".graph-row").first()).toBeVisible();
     const panelOffsets = await panel.evaluate((body) => {

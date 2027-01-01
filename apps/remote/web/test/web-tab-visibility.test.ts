@@ -194,8 +194,9 @@ describe("the web tab visibility", () => {
         expect(harness.desktop.panelPane).toBeNull();
         expect(harness.root.querySelector("#web-overlay")).toBeNull();
         expect(harness.pane.pane).toBe("session");
-        // Focus leaves the hidden tab: the view is back on Session.
-        expect(document.activeElement?.id).toBe("pane-tab-session");
+        // Focus leaves the hidden tab: the view is back on Session — the
+        // bar's tab on the computer layout, the phone tab anywhere else.
+        expect(document.activeElement?.id).toBe(desktopMode ? "bar-tab-session" : "pane-tab-session");
       } finally {
         harness.cleanup();
       }

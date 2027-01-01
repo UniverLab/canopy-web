@@ -9,6 +9,13 @@ import { HOME_TAB_KEY } from "../src/graph-route.js";
 import type { SessionItem, ShelfItem } from "../src/protocol.js";
 import { ShelfController } from "../src/shelf-controller.js";
 import { SessionStore, renderSessions } from "../src/sessions.js";
+import { placeBarTools } from "../src/session-bar.js";
+import { stepDesktopFontSize } from "../src/term-controls.js";
+import {
+  DESKTOP_FONT_KEY,
+  readDesktopFontSize,
+  writeDesktopFontSize,
+} from "../src/terminal-prefs.js";
 
 const CALLBACKS: ShellCallbacks = {
   onPair: () => {},
@@ -303,6 +310,161 @@ describe("session files pane", () => {
       expect(root.querySelector("#session-files")).toBeNull();
       expect(root.querySelector("#host-shelf-row")).toBeNull();
       expect(root.querySelector(".session-chrome")).not.toBeNull();
+    } finally {
+      shell.dispose();
+    }
+  });
+});
+
+describe("computer session bar", () => {
+  const DESKTOP_QUERY = "(min-width: 1024px) and (pointer: fine)";
+
+  function stubDesktopLayout(): void {
+    vi.stubGlobal(
+      "matchMedia",
+      (query: string) => ({
+        matches: query === DESKTOP_QUERY || query === "(pointer: fine)",
+        media: query,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }),
+    );
+  }
+
+  function openDesktopSession(): FilesHarness {
+    stubDesktopLayout();
+    const harness = filesHarness();
+    harness.sessions.replace([session("s1", "build")]);
+    harness.shelf.handleHello(["shelf"]);
+    harness.shell.showSession("s1", "build");
+    return harness;
+  }
+
+  it("shows the name, the tabs in bar order and the font readout", () => {
+    const { root, shell } = openDesktopSession();
+    try {
+      const bar = root.querySelector<HTMLElement>("#session-bar");
+      expect(bar).not.toBeNull();
+      expect(bar?.querySelector("#bar-session-name")?.textContent).toBe("build");
+      const tabs = [...(bar?.querySelectorAll(".bar-tabs button") ?? [])].map(
+        (tab) => tab.id,
+      );
+      expect(tabs).toEqual(["bar-tab-session", "bar-tab-files", "bar-tab-graphs", "bar-tab-web"]);
+      expect(bar?.querySelector("#bar-tab-web")?.hasAttribute("hidden")).toBe(true);
+      // The Session tab opens selected: the accent underline's tab.
+      expect(bar?.querySelector("#bar-tab-session")?.getAttribute("aria-selected")).toBe("true");
+      expect(bar?.querySelector("#bar-tab-files")?.getAttribute("aria-selected")).toBe("false");
+      // The phone row and the key buttons stay in the DOM but leave the
+      // computer layout: the bar carries the session instead.
+      expect(root.querySelector(".session-chrome")).not.toBeNull();
+      // Zoom out, the readout, zoom in and the menu ride the bar's tools.
+      const tools = [...(bar?.querySelectorAll(".bar-tools > button, .bar-tools > span") ?? [])].map(
+        (el) => el.id,
+      );
+      expect(tools[0]).toBe("term-zoom-out");
+      expect(tools).toContain("bar-font-px");
+      expect(tools).toContain("term-zoom-in");
+      expect(tools[tools.length - 1]).toBe("bar-menu");
+      expect(bar?.querySelector("#bar-font-px")?.textContent).toMatch(/\d+ px/);
+    } finally {
+      shell.dispose();
+    }
+  });
+
+  it("steps the desktop font by one pixel and remembers it", () => {
+    stubDesktopLayout();
+    try {
+      writeDesktopFontSize(14);
+      expect(stepDesktopFontSize(1)).toBe(15);
+      expect(readDesktopFontSize()).toBe(15);
+      expect(stepDesktopFontSize(-1)).toBe(14);
+      writeDesktopFontSize(28);
+      expect(stepDesktopFontSize(1)).toBe(28);
+      writeDesktopFontSize(9);
+      expect(stepDesktopFontSize(-5)).toBe(9);
+    } finally {
+      localStorage.removeItem(DESKTOP_FONT_KEY);
+    }
+  });
+
+  it("opens Files in the panel with no second send or trash per row", () => {
+    const { root, shelf, shell } = openDesktopSession();
+    try {
+      const items = Array.from({ length: 20 }, (_, index) =>
+        shelfItem({
+          file_id: `long-${index}`,
+          name: `a-very-long-file-name-that-keeps-going-${String(index).padStart(2, "0")}-notes.txt`,
+        }),
+      );
+      shelf.handleList({ req: null, id: "s1", items });
+      const pane = root.querySelector<HTMLElement>("#term-pane");
+      const before = pane?.getBoundingClientRect().toJSON();
+      root.querySelector<HTMLElement>("#bar-tab-files")?.click();
+      const panel = root.querySelector<HTMLElement>("#side-panel");
+      expect(panel?.hidden).toBe(false);
+      const body = root.querySelector<HTMLElement>("#side-panel-body");
+      expect(body).not.toBeNull();
+      // The panel's own header names the list with its close at the right.
+      expect(panel?.querySelector("#side-panel-title")?.textContent).toBe("Files");
+      expect(panel?.querySelector("#side-panel-close")).not.toBeNull();
+      const rows = [...(body?.querySelectorAll(".shelf-item") ?? [])];
+      expect(rows).toHaveLength(20);
+      for (const row of rows) {
+        // One send and one trash per row, never a second set of them.
+        expect(row.querySelectorAll("button.shelf-send")).toHaveLength(1);
+        expect(row.querySelectorAll(".shelf-del")).toHaveLength(1);
+      }
+      // Long names arrive whole: the stylesheet cuts them, not the markup.
+      const names = rows.map((row) => row.querySelector(".shelf-cell")?.textContent ?? "");
+      expect(names[0]?.length).toBeGreaterThan(40);
+      expect(
+        names.some((name) => name.includes("a-very-long-file-name-that-keeps-going-19-notes.txt")),
+      ).toBe(true);
+      // The list lands in the panel's body while the terminal keeps its box.
+      expect(body?.querySelectorAll(".shelf-item").length).toBe(20);
+      expect(pane?.getBoundingClientRect().toJSON()).toEqual(before);
+      // Back to the terminal closes the panel again.
+      root.querySelector<HTMLElement>("#bar-tab-session")?.click();
+      expect(root.querySelector<HTMLElement>("#side-panel")?.hidden).toBe(true);
+      expect(pane?.getBoundingClientRect().toJSON()).toEqual(before);
+    } finally {
+      shell.dispose();
+    }
+  });
+
+  it("keeps tool focus on repaint, closes menu on Web tab and drops its listener when detached", () => {
+    const { root, shell } = openDesktopSession();
+    try {
+      const bar = root.querySelector<HTMLElement>("#session-bar");
+      const zoomIn = bar?.querySelector<HTMLButtonElement>("#term-zoom-in");
+      const menuButton = bar?.querySelector<HTMLButtonElement>("#bar-menu");
+      const menuList = bar?.querySelector<HTMLElement>("#bar-menu-list");
+      const webTab = bar?.querySelector<HTMLButtonElement>("#bar-tab-web");
+      expect(bar).not.toBeNull();
+      expect(zoomIn).not.toBeNull();
+      expect(menuButton).not.toBeNull();
+      expect(menuList).not.toBeNull();
+      expect(webTab).not.toBeNull();
+      // Calling placeBarTools again when already ordered keeps focus.
+      zoomIn?.focus();
+      expect(document.activeElement).toBe(zoomIn);
+      if (bar) {
+        placeBarTools(bar, root);
+      }
+      expect(document.activeElement).toBe(zoomIn);
+      // Opening the menu and clicking the Web tab closes the menu.
+      menuButton?.click();
+      expect(menuList?.hidden).toBe(false);
+      expect(menuButton?.getAttribute("aria-expanded")).toBe("true");
+      webTab?.click();
+      expect(menuList?.hidden).toBe(true);
+      expect(menuButton?.getAttribute("aria-expanded")).toBe("false");
+      // Detaching the bar lets the document click listener remove itself.
+      const removeSpy = vi.spyOn(document, "removeEventListener");
+      bar?.remove();
+      document.body.click();
+      expect(removeSpy).toHaveBeenCalledWith("click", expect.any(Function));
+      removeSpy.mockRestore();
     } finally {
       shell.dispose();
     }

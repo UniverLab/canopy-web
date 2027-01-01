@@ -96,7 +96,12 @@ test("opening a session, typing, resizing and listing graphs fires zero CSP viol
   // per row: the leg that pins `style-src-attr` (refused without it, and
   // the bars lose their widths). Bars ride node progress: palette-loop 0/6,
   // quality-bubble 3/3, canopy-builder 1/6, paused-sketch 1/2, failed-sketch 2/5.
-  await page.locator("#pane-tab-graphs").click();
+  // The computer layout hides the phone tabs: the bar carries its own.
+  if (await page.locator("#bar-tab-graphs").isVisible()) {
+    await page.locator("#bar-tab-graphs").click();
+  } else {
+    await page.locator("#pane-tab-graphs").click();
+  }
   await expect(page.locator("#side-panel-body .graph-row")).toHaveCount(5);
   const widths = await page.locator("#side-panel-body .progress-fill").evaluateAll((bars) =>
     bars.map((bar) => (bar as HTMLElement).style.width),

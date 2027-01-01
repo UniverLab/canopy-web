@@ -183,10 +183,13 @@ export function mountUploads(opts: UploadViewOptions): UploadView {
     if (!controls) {
       return;
     }
-    // The computer layout re-parents the paperclip into the session
-    // chrome's toolbar, outside this root: every lookup below spans that
-    // copy too, so a repaint after the move never makes two.
-    const barAttach = document.querySelector<HTMLElement>(".desktop-tools #term-attach");
+    // The computer layout re-parents the paperclip into the session bar
+    // (the guest's desktop toolbar for guests), outside this root: every
+    // lookup below spans those copies too, so a repaint after the move
+    // never makes two.
+    const barAttach =
+      document.querySelector<HTMLElement>("#session-bar .bar-tools #term-attach") ??
+      document.querySelector<HTMLElement>(".desktop-tools #term-attach");
     const enabled = shelf.uploadEnabled();
     if (!enabled) {
       root.querySelector("#term-attach")?.remove();
@@ -218,15 +221,19 @@ export function mountUploads(opts: UploadViewOptions): UploadView {
       attach = button;
     }
     // The computer layout hides the bottom row: a paperclip created after
-    // the topbar move still rides the bar, so it stays reachable.
+    // the bar move still rides the bar, so it stays reachable.
     const tools =
+      document.querySelector<HTMLElement>("#session-bar .bar-tools") ??
       root.querySelector<HTMLElement>(".desktop-tools") ??
       document.querySelector<HTMLElement>(".desktop-tools");
     attach ??= barAttach;
     if (tools && attach && attach.parentElement !== tools) {
       const copy = tools.querySelector("#term-copy");
+      const after = tools.querySelector("#term-dictate, #term-fullscreen, #bar-menu");
       if (copy) {
         copy.before(attach);
+      } else if (after) {
+        after.before(attach);
       } else {
         tools.append(attach);
       }
