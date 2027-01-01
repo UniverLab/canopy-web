@@ -18,9 +18,11 @@ async function noSidewaysScroll(page: Page): Promise<void> {
 
 test("the Graphs loading hive fills the screen below its heading", async ({ page }) => {
   await page.goto("/fake.html");
-  await page.locator('[data-tab="graphs"]').click();
   await page.evaluate(async () => {
     // The real list renderer, with the list not yet loaded: the hive shows.
+    // A fresh host, not the live Graphs tab: the background sync keeps
+    // repainting the live list whenever a reply lands, which would cover
+    // the forced loading state mid-assertion.
     const specifier: string = "/src/graphs-list.ts";
     const { renderGraphsList } = (await import(specifier)) as unknown as {
       renderGraphsList(
@@ -30,16 +32,21 @@ test("the Graphs loading hive fills the screen below its heading", async ({ page
         loaded: boolean,
       ): void;
     };
-    const host = document.getElementById("home-graphs-host");
+    const app = document.getElementById("app");
+    if (!app) {
+      throw new Error("no app root");
+    }
+    app.innerHTML = '<div id="test-graphs-host"></div>';
+    const host = document.getElementById("test-graphs-host");
     if (!host) {
       throw new Error("no Graphs host");
     }
     renderGraphsList(host, [], { onOpen: () => {} }, false);
   });
 
-  const hive = page.locator("#home-graphs-host .graphs-loading .hive-loading");
+  const hive = page.locator("#test-graphs-host .graphs-loading .hive-loading");
   await expect(hive).toBeVisible();
-  const heading = await page.locator("#home-graphs-host .sessions-head h2").boundingBox();
+  const heading = await page.locator("#test-graphs-host .sessions-head h2").boundingBox();
   const box = await hive.boundingBox();
   expect(heading).not.toBeNull();
   expect(box).not.toBeNull();

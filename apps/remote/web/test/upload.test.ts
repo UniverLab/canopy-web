@@ -239,6 +239,30 @@ describe("upload queue", () => {
     expect(queue.views()[0]?.error).toBe("too_large");
     expect(queue.handleError({ req: "other", code: "forbidden", message: "no" })).toBe(false);
   });
+
+  it("tracks host path and adopts host-sniffed mime on confirmAdded", async () => {
+    const { queue, frames } = harness();
+    queue.add(
+      [fileOf(bytesOf(10), "shot.png", ""), fileOf(bytesOf(10), "old.png", "image/png")],
+      "s1",
+      "session",
+    );
+    await settle();
+    const [firstBegin, secondBegin] = frames;
+    queue.handleReady({ req: firstBegin?.req ?? "", file_id: "f1" });
+    queue.handleReady({ req: secondBegin?.req ?? "", file_id: "f2" });
+
+    expect(
+      queue.confirmAdded({ file_id: "f1", path: "/home/u/shot.png", name: "shot.png", mime: "image/png" }),
+    ).toBe(true);
+    expect(queue.confirmAdded({ file_id: "f2", name: "old.png", mime: "image/png" })).toBe(true);
+
+    const [withPath, withoutPath] = queue.views();
+    expect(withPath?.hostPath).toBe("/home/u/shot.png");
+    expect(withPath?.mime).toBe("image/png");
+    expect(withoutPath?.hostPath).toBeNull();
+    expect(withoutPath?.path).toBe("old.png");
+  });
 });
 
 function atobBinaryLength(data: string): number {

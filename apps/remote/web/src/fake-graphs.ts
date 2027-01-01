@@ -298,7 +298,7 @@ const WAIT_STATES: NodeStateWord[] = ["passed", "approval", "pending"];
 const APPROVAL_STATES: NodeStateWord[] = ["passed", "passed", "approval", "pending"];
 
 const LONG_SPEC_TEXT =
-  "Implement the complete multi-line description clipping behavior across desktop board cards so that very long specification titles stay readable and strictly truncated after exactly two visible lines without breaking the grid";
+  "Implement the complete multi-line description clipping behavior across desktop board cards so that very long specification titles stay readable and strictly truncated after exactly two visible lines without breaking the grid, even on the widest computer monitor where each card stretches across half of the board and short titles would otherwise fit on a single line";
 
 function boardFixtures(nowMs: number, settledAt: number): GraphSummary[] {
   return [

@@ -153,8 +153,13 @@ export function createFakeSessionsController(args: {
         args.deliver({ t: "exited", id: "gamma", code: 2 });
       }
       if (!args.connDown) {
-        globalThis.setTimeout(tickAlpha, 150);
-        globalThis.setInterval(tickAlpha, 5_000);
+        // The first tick lands after the column's first paint notes the
+        // initial stamp, and the short interval recovers even when a
+        // loaded runner paints late and swallows one tick: the next tick
+        // always carries a new whole second, so the Working window opens
+        // inside the spec's poll window.
+        globalThis.setTimeout(tickAlpha, 600);
+        globalThis.setInterval(tickAlpha, 1_500);
       }
     },
   };

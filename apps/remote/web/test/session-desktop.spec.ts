@@ -102,20 +102,34 @@ for (const viewport of VIEWPORTS) {
     const before = await px();
     expect(before).toBeGreaterThanOrEqual(9);
     expect(before).toBeLessThanOrEqual(28);
-    await page.locator("#term-zoom-in").click();
+    // The buttons disable at their clamp, and a click on a disabled
+    // button never lands: only tap while the button is enabled.
+    const zoomIn = page.locator("#term-zoom-in");
+    const zoomOut = page.locator("#term-zoom-out");
+    if (await zoomIn.isEnabled()) {
+      await zoomIn.click();
+    }
     await expect.poll(() => px()).toBe(Math.min(28, before + 1));
     expect(await page.evaluate(() => localStorage.getItem("canopy.remote.term.desktopFont"))).toBe(
       String(Math.min(28, before + 1)),
     );
-    await page.locator("#term-zoom-out").click();
+    if (await zoomOut.isEnabled()) {
+      await zoomOut.click();
+    }
     await expect.poll(() => px()).toBe(before);
     // The clamps hold: many taps end at 28 px, then at 9 px.
     for (let step = 0; step < 20; step += 1) {
-      await page.locator("#term-zoom-in").click();
+      if (await zoomIn.isDisabled()) {
+        break;
+      }
+      await zoomIn.click();
     }
     await expect.poll(() => px()).toBe(28);
     for (let step = 0; step < 30; step += 1) {
-      await page.locator("#term-zoom-out").click();
+      if (await zoomOut.isDisabled()) {
+        break;
+      }
+      await zoomOut.click();
     }
     await expect.poll(() => px()).toBe(9);
     await expect.poll(() => terminalText(page)).toContain("hello from the host");

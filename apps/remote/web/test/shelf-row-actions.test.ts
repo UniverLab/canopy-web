@@ -372,6 +372,26 @@ describe("home session chooser", () => {
     expect(written).toEqual([{ text: "Attachment: gradient.png ", id: "f1" }]);
   });
 
+  it("sends a host-pathed image from home as a bracketed paste", () => {
+    const { store, attachments, written, target } = attachHarness(null, [
+      { id: "s1", status: "running" },
+    ]);
+    const host = document.createElement("div");
+    document.body.append(host);
+    const send = homeFilesSend({
+      store,
+      attachments,
+      openSession: () => {},
+      host,
+    });
+    send.onSend(item({ path: "/home/u/shelf/gradient.png", mime: "image/png" }));
+    host.querySelector<HTMLButtonElement>(".send-picker-row")?.click();
+    target.attached = true;
+    target.openId = "s1";
+    attachments.flush("s1");
+    expect(written).toEqual([{ text: "\x1b[200~/home/u/shelf/gradient.png\x1b[201~", id: "f1" }]);
+  });
+
   it("closes the chooser without sending on Cancel and on Escape", () => {
     const { store, attachments } = attachHarness(null, [{ id: "s1", status: "running" }]);
     let picks = 0;

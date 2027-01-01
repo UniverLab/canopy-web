@@ -125,9 +125,9 @@ test("attaches a shelved file from its Files viewer and types its Attachment chi
   // with no newline: nothing is submitted and no upload starts.
   await expect(page.locator("#shelf-viewer")).toHaveCount(0);
   await expect(page.locator("#session-pane")).toBeVisible();
-  await expect.poll(() => typedInputs(page)).toContain("Attachment: /home/u/shelf/host-mark.png ");
-  // Typed once, with one trailing space and no newline: nothing is submitted.
-  expect(await typedInputs(page)).toEqual(["Attachment: /home/u/shelf/host-mark.png "]);
+  await expect.poll(() => typedInputs(page)).toContain("\x1b[200~/home/u/shelf/host-mark.png\x1b[201~");
+  // Typed once, the path alone in its own bracketed paste: nothing is submitted.
+  expect(await typedInputs(page)).toEqual(["\x1b[200~/home/u/shelf/host-mark.png\x1b[201~"]);
   expect((await frameTypes(page)).filter((type) => type.startsWith("shelf_put"))).toEqual([]);
 });
 
