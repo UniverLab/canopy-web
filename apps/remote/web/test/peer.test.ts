@@ -699,7 +699,7 @@ describe("asIceCandidate contract vectors", () => {
     expect(asIceCandidate({ t: "ice", candidate: { candidate: line } })).toEqual({
       candidate: line,
       sdpMid: null,
-      sdpMLineIndex: null,
+      sdpMLineIndex: 0,
     });
   });
 
@@ -707,8 +707,21 @@ describe("asIceCandidate contract vectors", () => {
     expect(asIceCandidate({ t: "ice", candidate: line })).toEqual({
       candidate: line,
       sdpMid: null,
-      sdpMLineIndex: null,
+      sdpMLineIndex: 0,
     });
+  });
+
+  it("keeps a named section and never adds an index to it", () => {
+    expect(
+      asIceCandidate({ t: "ice", candidate: { candidate: line, sdpMid: "data" } }),
+    ).toEqual({ candidate: line, sdpMid: "data", sdpMLineIndex: null });
+  });
+
+  it("never returns a candidate without a section, which a browser rejects", () => {
+    for (const candidate of [line, { candidate: line }, { candidate: line, sdpMid: null }]) {
+      const init = asIceCandidate({ t: "ice", candidate });
+      expect(init?.sdpMid ?? init?.sdpMLineIndex ?? null).not.toBeNull();
+    }
   });
 
   it("V4 missing candidate", () => {
@@ -730,7 +743,7 @@ describe("asIceCandidate contract vectors", () => {
     expect(pc.addedCandidates[before]).toEqual({
       candidate: line,
       sdpMid: null,
-      sdpMLineIndex: null,
+      sdpMLineIndex: 0,
     });
   });
 });

@@ -125,10 +125,13 @@ export function asIceCandidate(body: unknown): RTCIceCandidateInit | null {
   if (typeof line !== "string") {
     return null;
   }
+  const mid = typeof sdpMid === "string" ? sdpMid : null;
   return {
     candidate: line,
-    sdpMid: typeof sdpMid === "string" ? sdpMid : null,
-    sdpMLineIndex: typeof sdpMLineIndex === "number" ? sdpMLineIndex : null,
+    sdpMid: mid,
+    // Hosts trickle bare candidates, and a browser rejects one that names no
+    // section. The session has a single data section, so it is the first.
+    sdpMLineIndex: typeof sdpMLineIndex === "number" ? sdpMLineIndex : mid === null ? 0 : null,
   };
 }
 
