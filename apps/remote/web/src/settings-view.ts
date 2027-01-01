@@ -7,10 +7,12 @@
 // device lives here, not in the menu.
 
 import "./settings-layout.css";
+import "./settings-desktop.css";
 import { icon } from "./icons-dom.js";
 import { presenceText, REMOTE_APP_VERSION } from "./host-status.js";
 import type { HostPresence } from "./host-status.js";
 import { renderAiChatsSection } from "./ai-chats-section.js";
+import { renderKeyboardSection } from "./settings-keyboard.js";
 import { renderPushKinds } from "./push-kinds-view.js";
 import { renderPushRow } from "./push-view.js";
 import type { PushRowModel } from "./push-view.js";
@@ -27,6 +29,10 @@ export interface SettingsModel {
   presence: HostPresence;
   /** The notifications row; null hides it (no host push feature). */
   push: PushRowModel | null;
+  /** True on the computer layout: neutral main, copy fields, Keyboard. */
+  desktop?: boolean;
+  /** True while the page runs as the installed app: the TUI's own keys. */
+  installed?: boolean;
   /** True while the browser can install the app and it is not installed. */
   canInstall: boolean;
   /** The install section's mode; defaults to the button when canInstall, else none. */
@@ -78,6 +84,8 @@ function tutorialHtml(): string {
 /** The settings view's markup: the back control, then the sections. */
 export function renderSettings(model: SettingsModel): string {
   const name = model.hostName === "" ? "No computer" : model.hostName;
+  const desktop = model.desktop === true;
+  const forgetLabel = desktop ? "Forget this browser" : "Forget this device";
   return (
     `<section class="settings" id="settings-view" aria-labelledby="settings-title">` +
     `<div class="settings-head">` +
@@ -86,16 +94,17 @@ export function renderSettings(model: SettingsModel): string {
     `<h2 id="settings-title" tabindex="-1">Settings</h2>` +
     `</div>` +
     `<section class="settings-section" aria-label="Notifications">${pushHtml(model.push)}</section>` +
-    renderAiChatsSection(model.aiChats === true) +
-    tutorialHtml() +
+    renderAiChatsSection(desktop ? true : model.aiChats === true, desktop) +
+    (desktop ? "" : tutorialHtml()) +
+    (desktop ? renderKeyboardSection(model.installed === true) : "") +
     `<section class="settings-section settings-computer" aria-label="Computer">` +
     `<h3>Computer</h3>` +
     `<p class="settings-name">${esc(name)}</p>` +
-    `<p class="settings-state">${esc(presenceText(model.presence))}</p>` +
+    `<p class="settings-state" data-presence="${esc(model.presence)}">${esc(presenceText(model.presence))}</p>` +
     `</section>` +
     `<section class="settings-section settings-account" aria-label="Account">` +
     `<p class="settings-signin">${esc(accountLine(model.login))}</p>` +
-    `<p><button type="button" id="settings-forget"><span>Forget this device</span></button></p>` +
+    `<p><button type="button" id="settings-forget"><span>${esc(forgetLabel)}</span></button></p>` +
     `<p class="signout-error" id="signout-error-settings" role="alert"></p>` +
     `</section>` +
     installHtml(model.installMode ?? (model.canInstall ? "button" : "none")) +

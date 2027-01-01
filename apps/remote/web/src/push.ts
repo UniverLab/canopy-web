@@ -18,6 +18,7 @@ import { PushKinds } from "./push-kinds.js";
 import type { KindsModel } from "./push-kinds.js";
 import type { PushPrefsReply } from "./push-protocol.js";
 import { CLOSED_MESSAGE, waitActive, withReplyLimit } from "./push-wait.js";
+import { formatPushRegistrationError } from "./push-failure.js";
 
 /** One host's push scope: the id percent-encoded, so no id escapes it. */
 export function pushScope(hostId: string): string {
@@ -315,15 +316,21 @@ export class PushController {
       if (!worker) {
         throw new Error("This browser cannot show notifications.");
       }
-      const reg = await worker.register("/push-sw.js", { scope: pushScope(hostId) });
-      await waitActive(reg);
-      const existing = await reg.pushManager.getSubscription();
-      const sub =
-        existing ??
-        (await reg.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: view(keyToBytes(key)),
-        }));
+      let sub: PushSubscription;
+      try {
+        const reg = await worker.register("/push-sw.js", { scope: pushScope(hostId) });
+        await waitActive(reg);
+        const existing = await reg.pushManager.getSubscription();
+        sub =
+          existing ??
+          (await reg.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: view(keyToBytes(key)),
+          }));
+      } catch (err) {
+        const message = err instanceof Error ? err.message : "Could not turn notifications on";
+        throw new Error(formatPushRegistrationError(message));
+      }
       const json = sub.toJSON();
       const keys = json.keys ?? {};
       if (!json.endpoint || !keys.p256dh || !keys.auth) {

@@ -665,6 +665,14 @@ export const OVERVIEW_BOARD_BUDGET = 1_536;
  * beside the desktop frame. PERF-1 lowers it.
  */
 export const SESSION_BAR_BUDGET = 1_792;
+/**
+ * Allowance for the computer Settings restyle (the neutral #050505 main,
+ * the copy fields with their morphing icons, the push-failure guidance,
+ * the Keyboard section and the forget-browser dialog): a cap, not a
+ * measurement — the desktop settings ride the main bundle beside
+ * SESSION_BAR_BUDGET.
+ */
+export const SETTINGS_DESKTOP_BUDGET = 3_072;
 /** The one string only the PDF reader chunk ships. */
 export const PDF_MARKER = "canopy-pdf-reader";
 /** The one class only the PDF reader's stylesheet carries. */

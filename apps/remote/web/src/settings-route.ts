@@ -11,6 +11,9 @@ import { FORGET_MESSAGE } from "./chrome.js";
 import { secondaryColumnHtml, wireSecondaryColumn } from "./desktop-overview.js";
 import { REMOTE_FOOTER } from "./footer.js";
 import type { SessionItem } from "./protocol.js";
+import { isInstalledApp } from "./push-view.js";
+import { wireCopyFields } from "./settings-copy-field.js";
+import { Sheet, esc } from "./sheet.js";
 import { isDesktopLayout } from "./terminal-prefs.js";
 import { sharedInstallPromptStore } from "./install-banner.js";
 import { hostPresence } from "./host-status.js";
@@ -96,6 +99,8 @@ export class SettingsRoute {
       this.mount();
     }
   });
+  private copyCleanup: (() => void) | null = null;
+  private forgetSheet: Sheet | null = null;
 
   // Back (or forward) past the settings entry closes the view.
   private readonly onPop = (): void => {
@@ -148,6 +153,14 @@ export class SettingsRoute {
     this.active = true;
   }
 
+  /** Drop the desktop's copy wiring and the forget dialog. */
+  private cleanupDesktop(): void {
+    this.copyCleanup?.();
+    this.copyCleanup = null;
+    this.forgetSheet?.close();
+    this.forgetSheet = null;
+  }
+
   /** The shell leaves for another route: the view stops listening for back,
    * and an address still naming settings drops it, so no route shows `?settings`. */
   leave(): void {
@@ -157,6 +170,7 @@ export class SettingsRoute {
     this.active = false;
     this.pushSection.leave();
     this.install.stop();
+    this.cleanupDesktop();
     if (isSettingsUrl()) {
       globalThis.history.replaceState(null, "", location.pathname);
     }
@@ -170,6 +184,7 @@ export class SettingsRoute {
     this.active = false;
     this.pushSection.leave();
     this.install.stop();
+    this.cleanupDesktop();
     if (globalThis.history.state?.canopySettings === true) {
       globalThis.history.back();
     } else {
@@ -219,6 +234,8 @@ export class SettingsRoute {
 
   /** Paint the settings route: header, banner, the settings view, the footer. */
   mount(): void {
+    this.cleanupDesktop();
+    const desktop = isDesktopLayout();
     const column = this.columnHtml();
     const main =
       `<main class="settings-main">` +
@@ -235,14 +252,46 @@ export class SettingsRoute {
     this.hooks.wireBanner();
     this.root.querySelector("#settings-back")?.addEventListener("click", () => this.close());
     this.root.querySelector("#settings-install")?.addEventListener("click", () => this.hooks.install());
-    this.root.querySelector("#settings-forget")?.addEventListener("click", () => {
-      if (globalThis.confirm(FORGET_MESSAGE)) {
-        this.hooks.forget();
-      }
-    });
+    if (desktop) {
+      this.root.querySelector("#settings-forget")?.addEventListener("click", () => this.openForgetSheet());
+    } else {
+      this.root.querySelector("#settings-forget")?.addEventListener("click", () => {
+        if (globalThis.confirm(FORGET_MESSAGE)) {
+          this.hooks.forget();
+        }
+      });
+    }
     this.root.querySelector("#settings-swipe-tip")?.addEventListener("click", () => this.showSwipeTip());
     this.pushSection.wire();
     wireAiChats(this.root);
+    if (desktop) {
+      this.copyCleanup = wireCopyFields(this.root);
+    }
+  }
+
+  /** The desktop's forget dialog: what is forgotten, then Cancel or Forget. */
+  private openForgetSheet(): void {
+    this.forgetSheet?.close();
+    const sheet = new Sheet({ kind: "forget-browser", title: "Forget this browser?" }, () => {
+      this.forgetSheet = null;
+    });
+    this.forgetSheet = sheet;
+    const body = sheet.mount(this.root);
+    body.innerHTML =
+      `<p>${esc("This removes the pairing keys from this browser, forgets its hosts, graphs and files, and signs you out (sign-out).")}</p>` +
+      `<div class="sheet-actions">` +
+      `<button type="button" class="secondary" id="forget-cancel">Cancel</button>` +
+      `<button type="button" class="primary" id="forget-confirm">Forget this browser</button>` +
+      `</div>`;
+    body.querySelector("#forget-cancel")?.addEventListener("click", () => {
+      this.forgetSheet?.close();
+      this.forgetSheet = null;
+    });
+    body.querySelector("#forget-confirm")?.addEventListener("click", () => {
+      this.forgetSheet?.close();
+      this.forgetSheet = null;
+      this.hooks.forget();
+    });
   }
 
   /** Re-arm the swipe tutorial for the next session open and say so. */
@@ -258,11 +307,14 @@ export class SettingsRoute {
   private model(): SettingsModel {
     const hostId = this.hooks.hostId();
     const label = this.hooks.hostLabel();
+    const desktop = isDesktopLayout();
     return {
       login: this.hooks.login(),
       hostName: label === "" ? hostId : label,
       presence: hostId === "" ? "offline" : hostPresence(hostId, this.hooks.online()),
-      push: this.pushSection.model(),
+      push: this.pushSection.model(desktop),
+      desktop,
+      installed: isInstalledApp(),
       canInstall: this.hooks.canInstall(),
       installMode: this.install.mode(this.hooks.canInstall()),
       aiChats: hostId !== "" && hostHasMcp(hostId, this.hooks.online()),
@@ -271,6 +323,7 @@ export class SettingsRoute {
 
   dispose(): void {
     this.install.stop();
+    this.cleanupDesktop();
     globalThis.removeEventListener("popstate", this.onPop);
   }
 }

@@ -102,6 +102,18 @@ keyboard is up the session view follows it: the terminal and the key bar stay
 above it and the pane keeps its last rows in view, with the header row and
 terminal controls stepping aside.
 
+Computer Settings stays inside the shared top bar and side column, on a
+near-black background. It includes the computer connection and
+notifications, AI chat setup commands in copyable monospace fields, and
+the Keyboard shortcuts. A normal browser tab shows Alt+N for a new
+session; the installed app shows Ctrl+N. If Brave rejects push
+registration with a push service error, Settings points to the privacy
+setting for Google push messaging and asks you to restart the browser.
+Other registration errors include the failure and a next step. Forget
+this browser opens a confirmation that explains the local keys, hosts,
+graphs, files and sign-in it clears. The phone Settings layout keeps its
+swipe tip and existing forget-device action.
+
 On phones (up to 639 px wide), the toolbar row above the key bar shows
 every tool as an icon-only 44 px-tall button that fits across 360 px
 without sliding the row; pressing or focusing a tool reveals its name.

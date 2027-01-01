@@ -1,0 +1,119 @@
+/* SPDX-License-Identifier: Apache-2.0
+ * The computer layout's settings screen: the shared top bar and side
+ * column frame a neutral main on #050505. Section lines and input fields
+ * are neutral greys; the teal accent below is only keyboard focus and
+ * status (connected, enabled) — the bar and the column keep their green. */
+
+@media (min-width: 1024px) and (pointer: fine) {
+  main.settings-main {
+    background: #050505;
+  }
+
+  main.settings-main .settings-section {
+    border: 1px solid #2a2a2a;
+    border-radius: 8px;
+    padding: 1rem;
+  }
+
+  main.settings-main .settings-section + .settings-section {
+    margin-top: 1rem;
+  }
+
+  main.settings-main code.ai-text,
+  main.settings-main .copy-field code {
+    background: #141414;
+    border: 1px solid #3a3a3a;
+    border-radius: 6px;
+    font-family: var(--font-mono);
+  }
+
+  /* One command field: the text takes the row, the icon sits at right. */
+  main.settings-main .copy-field {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 0.5rem 0;
+    background: #141414;
+    border: 1px solid #3a3a3a;
+    border-radius: 6px;
+    padding: 0.25rem 0.25rem 0.25rem 0.5rem;
+  }
+
+  main.settings-main .copy-field code {
+    flex: 1;
+    min-width: 0;
+    overflow-x: auto;
+    background: none;
+    border: 0;
+    padding: 0;
+  }
+
+  main.settings-main .copy-field-btn {
+    flex: none;
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+    background: none;
+    border: 0;
+    color: inherit;
+  }
+
+  main.settings-main .copy-field-btn .icon-slot,
+  main.settings-main .copy-field-btn .icon {
+    width: 16px;
+    height: 16px;
+  }
+
+  /* The Keyboard section: one row per shortcut, the keys as keys. */
+  main.settings-main .keyboard-list {
+    list-style: none;
+    margin: 0.5rem 0 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+  }
+
+  main.settings-main .keyboard-list li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.25rem 0;
+    border-top: 1px solid #2a2a2a;
+  }
+
+  main.settings-main .keyboard-list li:first-child {
+    border-top: 0;
+  }
+
+  main.settings-main .keyboard-list kbd {
+    font-family: var(--font-mono);
+    background: #141414;
+    border: 1px solid #3a3a3a;
+    border-radius: 4px;
+    padding: 0.1rem 0.4rem;
+    white-space: nowrap;
+  }
+
+  /* The only teal on this screen: focus, the online state, the on switch. */
+  main.settings-main :focus-visible {
+    outline: 2px solid var(--teal);
+    outline-offset: 2px;
+  }
+
+  main.settings-main [data-presence="online"] {
+    color: var(--teal);
+  }
+
+  main.settings-main .pk-switch[aria-checked="true"] i {
+    background: var(--teal);
+  }
+
+  main.settings-main .pk-switch[aria-checked="true"] em {
+    color: var(--teal);
+  }
+}

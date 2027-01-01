@@ -5,6 +5,7 @@
 // host's push feature.
 
 import type { PushController } from "./push.js";
+import { formatPushRegistrationError } from "./push-failure.js";
 import { wirePushKinds } from "./push-kinds-view.js";
 import { isInstalledApp, isIOSBrowser, wirePushRow } from "./push-view.js";
 import type { PushRowModel } from "./push-view.js";
@@ -22,7 +23,7 @@ export class PushSection {
   ) {}
 
   /** The row's model for the host, or null while the row must not show. */
-  model(): PushRowModel | null {
+  model(desktop = false): PushRowModel | null {
     if (this.push === null || this.state.hostId() === "") {
       return null;
     }
@@ -31,10 +32,11 @@ export class PushSection {
       return null;
     }
     const installed = isInstalledApp();
+    const note = desktop && row.note !== null ? formatPushRegistrationError(row.note) : row.note;
     return {
       supported: true,
       status: row.status,
-      note: row.note,
+      note,
       iosNeedsInstall: isIOSBrowser() && !installed,
       hostLabel: this.state.hostLabel() === "" ? this.state.hostId() : this.state.hostLabel(),
       kinds: this.push.kindsFor(this.state.hostId()),
