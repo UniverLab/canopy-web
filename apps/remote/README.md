@@ -480,7 +480,7 @@ removing a paired host drops that host's. A guest stores nothing.
 Tapping a row opens the graph: the same plate the catalogue draws, with
 the running node lit, the passed and failed nodes badged, and the queue
 below it as a checklist that ticks as specs finish. The plate is a pan and
-zoom canvas at every size. On a computer the drawing sits at the left, filling the window height below its title row, with the specs in a 380 px column at the right; the drawing refits on open and on window resize until zoomed or moved. A guest's shared sessions form a card grid with columns of at least 320 px. While the graphs list or a graph's drawing is
+zoom canvas at every size. On a computer the open graph shares the computer frame — the top bar and side column with no back arrow, so the way back is the logo or the Overview entry — with the drawing at the left and the specs in a 380 px column at the right; the drawing scales to fit its frame in width and height at any window width and never overflows it or scrolls the page, refitting on open and on window resize until zoomed or moved. The computer view reads in the interface sans face with monospace for paths and identifiers, and its spec rows are flat with a thin separator and no box. A guest's shared sessions form a card grid with columns of at least 320 px. While the graphs list or a graph's drawing is
 still on its way, the stage shows the same dark honeycomb with a small
 quiet status line instead of a spinner, and it answers to taps the same
 way. Error edges (the dotted recovery links) stay
