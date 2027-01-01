@@ -2,18 +2,30 @@
 // Shell template and secondary-column helpers for GraphRoute: the home
 // tab switch, the swipe-panes layout, and the graph screen's side column.
 
-import {
-  HOME_HOST_IDS,
-  HOME_PANE_IDS,
-  HOME_PANE_LABELS,
-  secondaryColumnHtml,
-  wireSecondaryColumn,
-} from "./desktop-overview.js";
+import type { DesktopApi } from "./desktop-lazy.js";
+import { columnSkeletonHtml } from "./desktop-lazy.js";
+import type { OverviewColumnHooks } from "./desktop-overview.js";
+import { REMOTE_FOOTER } from "./footer.js";
 import type { HomeTab } from "./graph-route.js";
-import type { SessionItem } from "./protocol.js";
 
-/** The localStorage key the home tab persists under across reloads. */
-export const HOME_TAB_KEY = "canopy.home-tab";
+export { HOME_TAB_KEY } from "./terminal-prefs.js";
+
+/** Home pane sections and hosts. */
+export const HOME_PANE_IDS: Record<HomeTab, string> = {
+  sessions: "home-pane-sessions",
+  graphs: "home-pane-graphs",
+  files: "home-pane-files",
+};
+export const HOME_HOST_IDS: Record<HomeTab, string> = {
+  sessions: "session-list",
+  graphs: "home-graphs-host",
+  files: "home-files-host",
+};
+export const HOME_PANE_LABELS: Record<HomeTab, string> = {
+  sessions: "Sessions",
+  graphs: "Graphs",
+  files: "Files",
+};
 
 /** The phone's three-way switch: the selected tab carries the accent border. */
 export function renderHomeTabSwitch(args: {
@@ -74,56 +86,68 @@ export function renderHomePanes(args: {
   );
 }
 
-export interface GraphColumnDeps {
-  desktop: boolean;
-  listSessions: () => SessionItem[];
-  exitCodeOf?: (id: string) => number | null;
-  connectionState: () => string;
-  onOverview: () => void;
-  onFiles: () => void;
-  onOpenSession: (id: string) => void;
-  onNewAgent: () => void;
-  onNewTerminal: () => void;
+/** The side column markup, or its skeleton while the computer chunk loads. */
+export function overviewColumnMarkup(api: DesktopApi | null, hooks: OverviewColumnHooks): string {
+  return api === null ? columnSkeletonHtml() : api.overviewColumnHtml(hooks);
 }
 
-/** The side column markup on the graph screen. */
-export function graphColumnMarkup(deps: Pick<GraphColumnDeps, "desktop" | "listSessions" | "exitCodeOf" | "connectionState">): string {
-  return secondaryColumnHtml(deps);
+/** The shared computer frame, or its skeleton while the chunk loads. */
+export function renderOverviewShell(
+  api: DesktopApi | null,
+  parts: {
+    header: string;
+    banner: string;
+    flash: string;
+    expired: string;
+    column: string;
+    panes: string;
+  },
+): string {
+  if (api !== null) {
+    return api.desktopOverviewShell(parts);
+  }
+  return (
+    `${parts.header}` +
+    `<div class="desktop-frame">` +
+    `<div id="desktop-column-host">${columnSkeletonHtml()}</div>` +
+    `<main class="sessions">${parts.banner}${parts.flash}${parts.expired}${parts.panes}</main>` +
+    `</div>` +
+    `${REMOTE_FOOTER}`
+  );
 }
 
-/** Wire the graph screen's side column: Overview goes home, Files opens the Files tab. */
-export function wireGraphColumnHost(
-  root: HTMLElement,
-  deps: Omit<GraphColumnDeps, "desktop" | "listSessions" | "exitCodeOf" | "connectionState">,
-  repaint: () => void,
-): void {
-  wireSecondaryColumn(root, {
-    onOverview: deps.onOverview,
-    onFiles: () => {
-      deps.onFiles();
-      try {
-        globalThis.localStorage?.setItem(HOME_TAB_KEY, "files");
-      } catch {
-        // A blocked store keeps the session's tab only.
-      }
-      deps.onOverview();
-    },
-    onOpenSession: deps.onOpenSession,
-    onNewAgent: deps.onNewAgent,
-    onNewTerminal: deps.onNewTerminal,
-    repaint,
-  });
-}
-
-/** Repaint the graph screen's column in place (cards, ages, statuses). */
-export function paintGraphColumnHost(root: HTMLElement, active: boolean, deps: GraphColumnDeps): void {
-  if (!active || !deps.desktop) {
+/** Flip the visible home pane, the row's pane name and the tab selection. */
+export function showHomePaneDom(root: ParentNode, desktop: boolean, tab: HomeTab): void {
+  if (desktop) {
+    // Overview shows Sessions and Graphs together; only Files flips.
+    root.querySelector(".swipe-panes")?.setAttribute("data-pane", tab === "files" ? "files" : "sessions");
+    const overview = root.querySelector<HTMLElement>("#home-pane-overview");
+    if (overview) {
+      overview.hidden = tab === "files";
+    }
+    const files = root.querySelector<HTMLElement>(`#${HOME_PANE_IDS["files"]}`);
+    if (files) {
+      files.hidden = tab !== "files";
+    }
+    for (const button of root.querySelectorAll<HTMLElement>("[data-tab]")) {
+      const name = button.getAttribute("data-tab");
+      button.setAttribute(
+        "aria-selected",
+        String(name === "files" ? tab === "files" : tab !== "files"),
+      );
+    }
     return;
   }
-  const host = root.querySelector("#desktop-column-host");
-  if (!host) {
-    return;
+  root.querySelector(".swipe-panes")?.setAttribute("data-pane", tab);
+  for (const pane of ["files", "sessions", "graphs"] as const) {
+    const section = root.querySelector<HTMLElement>(`#${HOME_PANE_IDS[pane]}`);
+    if (section) {
+      section.hidden = pane !== tab;
+    }
   }
-  host.innerHTML = graphColumnMarkup(deps);
-  wireGraphColumnHost(root, deps, () => paintGraphColumnHost(root, active, deps));
+  for (const button of root.querySelectorAll<HTMLElement>("[data-tab]")) {
+    button.setAttribute("aria-selected", String(button.getAttribute("data-tab") === tab));
+  }
 }
+
+

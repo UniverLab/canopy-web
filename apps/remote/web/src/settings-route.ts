@@ -8,7 +8,8 @@
 
 import { hostHasMcp, wireAiChats } from "./ai-chats-section.js";
 import { FORGET_MESSAGE } from "./chrome.js";
-import { secondaryColumnHtml, wireSecondaryColumn } from "./desktop-overview.js";
+import { columnSkeletonHtml, withDesktop } from "./desktop-lazy.js";
+import type { DesktopApi } from "./desktop-lazy.js";
 import { REMOTE_FOOTER } from "./footer.js";
 import type { SessionItem } from "./protocol.js";
 import { isInstalledApp } from "./push-view.js";
@@ -198,10 +199,39 @@ export class SettingsRoute {
     this.root.querySelector("#settings-open")?.addEventListener("click", () => this.open());
   }
 
-  /** The side column on the settings screen. */
+  /** The loaded computer chunk, or null on a phone or before it lands. */
+  private desktopApi: DesktopApi | null = null;
+
+  private desktopLoading = false;
+
+  /** Load the computer chunk once on a computer; the gaps hydrate after. */
+  private ensureDesktopApi(): void {
+    if (this.desktopApi !== null || this.desktopLoading || !isDesktopLayout()) {
+      return;
+    }
+    this.desktopLoading = true;
+    withDesktop((api) => {
+      this.desktopApi = api;
+      if (!this.active) {
+        return;
+      }
+      // Fill the skeletons in place: never a full re-mount, which would
+      // drop the shell header's wiring with the old nodes.
+      this.paintColumn();
+      this.paintKeyboard();
+    });
+  }
+
+  /** The side column on the settings screen, or its skeleton. */
   private columnHtml(): string {
-    return secondaryColumnHtml({
-      desktop: isDesktopLayout(),
+    if (!isDesktopLayout()) {
+      return "";
+    }
+    if (this.desktopApi === null) {
+      return columnSkeletonHtml();
+    }
+    return this.desktopApi.secondaryColumnHtml({
+      desktop: true,
       listSessions: this.hooks.listSessions,
       exitCodeOf: this.hooks.exitCodeOf,
       connectionState: this.hooks.connectionState,
@@ -209,7 +239,10 @@ export class SettingsRoute {
   }
 
   private wireColumn(): void {
-    wireSecondaryColumn(this.root, {
+    if (this.desktopApi === null) {
+      return;
+    }
+    this.desktopApi.wireSecondaryColumn(this.root, {
       onOverview: () => this.hooks.showOverview(),
       onFiles: () => this.hooks.showFiles(),
       onOpenSession: (id) => this.hooks.openSession(id),
@@ -221,7 +254,7 @@ export class SettingsRoute {
 
   /** Repaint the settings screen's column in place. */
   paintColumn(): void {
-    if (!this.active || !isDesktopLayout()) {
+    if (!this.active || this.desktopApi === null || !isDesktopLayout()) {
       return;
     }
     const host = this.root.querySelector("#desktop-column-host");
@@ -232,9 +265,22 @@ export class SettingsRoute {
     this.wireColumn();
   }
 
+  /** Fill the Keyboard section once the computer chunk lands. */
+  private paintKeyboard(): void {
+    if (!this.active || this.desktopApi === null || !isDesktopLayout()) {
+      return;
+    }
+    const host = this.root.querySelector("#settings-keyboard-host");
+    if (!host) {
+      return;
+    }
+    host.innerHTML = this.desktopApi.renderKeyboardSection(isInstalledApp());
+  }
+
   /** Paint the settings route: header, banner, the settings view, the footer. */
   mount(): void {
     this.cleanupDesktop();
+    this.ensureDesktopApi();
     const desktop = isDesktopLayout();
     const column = this.columnHtml();
     const main =
@@ -266,6 +312,7 @@ export class SettingsRoute {
     wireAiChats(this.root);
     if (desktop) {
       this.copyCleanup = wireCopyFields(this.root);
+      this.paintKeyboard();
     }
   }
 
@@ -308,13 +355,18 @@ export class SettingsRoute {
     const hostId = this.hooks.hostId();
     const label = this.hooks.hostLabel();
     const desktop = isDesktopLayout();
+    const installed = isInstalledApp();
     return {
       login: this.hooks.login(),
       hostName: label === "" ? hostId : label,
       presence: hostId === "" ? "offline" : hostPresence(hostId, this.hooks.online()),
       push: this.pushSection.model(desktop),
       desktop,
-      installed: isInstalledApp(),
+      keyboardHtml:
+        desktop && this.desktopApi !== null
+          ? this.desktopApi.renderKeyboardSection(installed)
+          : "",
+      installed,
       canInstall: this.hooks.canInstall(),
       installMode: this.install.mode(this.hooks.canInstall()),
       aiChats: hostId !== "" && hostHasMcp(hostId, this.hooks.online()),

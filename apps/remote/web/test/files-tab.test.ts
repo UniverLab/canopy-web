@@ -5,6 +5,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createShell } from "../src/app.js";
 import type { Shell, ShellCallbacks } from "../src/app.js";
+import { loadDesktop } from "../src/desktop-lazy.js";
 import { HOME_TAB_KEY } from "../src/graph-route.js";
 import type { SessionItem, ShelfItem } from "../src/protocol.js";
 import { ShelfController } from "../src/shelf-controller.js";
@@ -331,17 +332,19 @@ describe("computer session bar", () => {
     );
   }
 
-  function openDesktopSession(): FilesHarness {
+  async function openDesktopSession(): Promise<FilesHarness> {
     stubDesktopLayout();
     const harness = filesHarness();
     harness.sessions.replace([session("s1", "build")]);
     harness.shelf.handleHello(["shelf"]);
     harness.shell.showSession("s1", "build");
+    await loadDesktop();
+    await new Promise((resolve) => setTimeout(resolve, 0));
     return harness;
   }
 
-  it("shows the name, the tabs in bar order and the font readout", () => {
-    const { root, shell } = openDesktopSession();
+  it("shows the name, the tabs in bar order and the font readout", async () => {
+    const { root, shell } = await openDesktopSession();
     try {
       const bar = root.querySelector<HTMLElement>("#session-bar");
       expect(bar).not.toBeNull();
@@ -387,8 +390,8 @@ describe("computer session bar", () => {
     }
   });
 
-  it("opens Files in the panel with no second send or trash per row", () => {
-    const { root, shelf, shell } = openDesktopSession();
+  it("opens Files in the panel with no second send or trash per row", async () => {
+    const { root, shelf, shell } = await openDesktopSession();
     try {
       const items = Array.from({ length: 20 }, (_, index) =>
         shelfItem({
@@ -432,8 +435,8 @@ describe("computer session bar", () => {
     }
   });
 
-  it("keeps tool focus on repaint, closes menu on Web tab and drops its listener when detached", () => {
-    const { root, shell } = openDesktopSession();
+  it("keeps tool focus on repaint, closes menu on Web tab and drops its listener when detached", async () => {
+    const { root, shell } = await openDesktopSession();
     try {
       const bar = root.querySelector<HTMLElement>("#session-bar");
       const zoomIn = bar?.querySelector<HTMLButtonElement>("#term-zoom-in");

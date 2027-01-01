@@ -62,8 +62,8 @@ test("opens the SysInfo view with every field, sparklines and the age", async ({
   expect(await view.locator("svg.spark polyline").count()).toBeGreaterThan(0);
   // The sample age ticks with the frames.
   await expect(view.locator("#metrics-age")).toContainText("ago");
-  // Back lands on the home tab it came from.
-  await page.locator("#metrics-back").click();
+  // The topbar logo lands back on the home tab it came from.
+  await page.locator("#brand-home").click();
   await expect(page.locator("main.sessions")).toBeVisible();
 });
 
@@ -79,7 +79,7 @@ test("reads nulls as n/a with the temperature hint", async ({ page }) => {
   await expect(view.locator(".metric-section[aria-label='CPU'] .metric-label", { hasText: "Temp" })).toHaveCount(0);
   await expect(view.locator(".metrics-hint")).toContainText("This host exposes no CPU temperature sensor.");
   // The strip drops the GPU segment it no longer has.
-  await page.locator("#metrics-back").click();
+  await page.locator("#brand-home").click();
   await expect(page.locator("#metrics-strip")).not.toContainText("GPU");
 });
 

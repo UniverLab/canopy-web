@@ -33,10 +33,9 @@ import { SettingsRoute } from "./settings-route.js";
 import { createXtermHandle } from "./terminal.js";
 import { TermCopySheet } from "./term-copy.js";
 import { createAttachments, homeFilesSend } from "./attach-wiring.js";
-import { SessionDesktop } from "./session-desktop.js";
-import { createDesktopColumn } from "./desktop-column-hooks.js";
-import { wireDesktopKeys } from "./desktop-keys.js";
-import { syncSessionFilesTab, syncSessionHeader, sessionLinkIcon } from "./session-chrome.js";
+import type { SharedColumnHooks } from "./desktop-column-hooks.js";
+import { DesktopHost, sharedColumnHooks } from "./desktop-shell.js";
+import { syncSessionFilesTab, sessionLinkIcon } from "./session-chrome.js";
 import { isDesktopLayout } from "./terminal-prefs.js";
 import { shellTitle } from "./titles.js";
 import type { Shell, ShellCallbacks, ShellDeps } from "./shell-types.js";
@@ -100,36 +99,10 @@ export function createShell(
     onPrompt: (name, req) => callbacks.onQuickPrompt?.(name, req) ?? false,
   });
   const termCopy = new TermCopySheet();
-  // The session view's swipe panes: the terminal and the graphs list of
-  // the same host behind one swipe. One instance across renders so the
-  // current pane survives repaints; a switch toggles the panes in place
-  // so the terminal DOM and buffer stay mounted while hidden.
   const graphsStore = deps?.graphs ?? null;
-  // The session view's wide-window chrome (rail, side panel, pane tabs):
-  // SessionDesktop owns the chrome and the pane routing behind it.
-  const desktop = new SessionDesktop({
-    root,
-    store,
-    getSessionRoute: () => sessionRoute,
-    shelf,
-    graphsStore,
-    getSyncView: () => deps?.graphsSync?.view(),
-    hasSelection: () => sessionRoute.hasSelection(),
-    isSessionRoute: () => route === "session",
-    onOpenSession: (id) => callbacks.onOpenSession(id),
-    onLeaveSession: () => callbacks.onLeaveSession(),
-    onOpenNew: () => openNew(),
-    onNewTerminal: () => openNew("terminal"),
-    isConnected: () => connectionState === "connected",
-    onLayoutMode: () => {
-      if (route === "session") {
-        render();
-      }
-    },
-    onGraphsRequest: () => callbacks.onGraphsRequest(),
-    onOpenGraph: (id, name) => openGraph(id, name),
-  });
-  const sessionPane = desktop.createPane();
+  // The computer lifecycle lives in one host (pane at once, skeleton on
+  // a computer, chunk hydration when it lands); the phone never loads it.
+  let desktopHost: DesktopHost | null = null;
   // The New dialog opens anywhere with no route guard; the column's
   // + buttons choose the kind up front, agent or terminal.
   const openNew = (preset?: "agent" | "terminal"): void => {
@@ -149,7 +122,7 @@ export function createShell(
     sessionMenu.close();
     shelf?.close();
     shelf?.closePage();
-    desktop.clearPageUploads();
+    desktopHost?.clearPageUploads();
   };
 
   const snapshotDraft = () => {
@@ -229,8 +202,8 @@ export function createShell(
   const openGraph = (id: string, name: string) => {
     closeSheets();
     sessionRoute.leave();
-    sessionPane.teardown();
-    sessionPane.reset();
+    desktopHost?.pane.teardown();
+    desktopHost?.pane.reset();
     route = "graph";
     beginRoute();
     graphRoute.open(id, name);
@@ -279,33 +252,19 @@ export function createShell(
     } else if (route === "hosts") {
       renderHosts(root, entryViews);
     } else if (route === "sessions") {
+      desktopHost?.ensure();
       graphRoute.renderSessionsRoute();
     } else if (route === "graph") {
+      desktopHost?.ensure();
       graphRoute.mountGraph();
     } else if (route === "metrics") {
+      desktopHost?.ensure();
       metricsRoute.mount();
     } else if (route === "settings") {
+      desktopHost?.ensure();
       settingsRoute.mount();
     } else {
-      // The computer layout shares one frame: the topbar rides above the session view.
-      if (root.querySelector("#swipe-session-view")) {
-        syncSessionHeader(root, route === "session", isDesktopLayout(), header);
-        desktop.paint();
-        sessionMenu.attach(root, sessionRoute.openId);
-      } else {
-        const hosts = sessionPane.mount(root);
-        syncSessionHeader(root, route === "session", isDesktopLayout(), header);
-        desktop.mountChrome();
-        sessionPane.setSessionName(sessionRoute.openName);
-        sessionRoute.setHost(hosts.sessionHost);
-        sessionRoute.setPaneVisible(sessionPane.pane === "session");
-        if (sessionPane.pane === "session") {
-          sessionRoute.render();
-        }
-        desktop.fillChrome(hosts);
-        syncSessionFilesTab(route === "session", shelf, sessionPane);
-        sessionMenu.attach(root, sessionRoute.openId);
-      }
+      desktopHost?.paintSession();
     }
     mountHeaderIcon();
     // Every route above repainted the header with innerHTML, detaching the
@@ -373,12 +332,21 @@ export function createShell(
     graphHooks,
   );
   offlineHome.attach(root); // after graphRoute: attach reconciles at once
-  const desktopColumn = createDesktopColumn({
-    route: () => route, store, connectionState: () => connectionState, openNew,
-    openFilesTab: () => { graphRoute.homeTab = "files"; },
-    goSessions: () => { route = "sessions"; beginRoute(); render(); },
-    home: () => graphRoute, rail: () => desktop.paintRail(),
-    metrics: () => metricsRoute, settings: () => settingsRoute,
+  // The column hooks every secondary route spreads: built at once so no
+  // route waits for the chunk; the loaded controller repaints them.
+  const goSessions = (): void => {
+    route = "sessions";
+    beginRoute();
+    render();
+  };
+  const columnHooks: SharedColumnHooks = sharedColumnHooks({
+    store,
+    connectionState: () => connectionState,
+    openNew,
+    openFilesTab: () => {
+      graphRoute.homeTab = "files";
+    },
+    goSessions,
   });
   const settingsRoute = new SettingsRoute(root, deps?.push ?? null, {
     header: () => header(),
@@ -394,7 +362,7 @@ export function createShell(
     show: () => { leaveRoute(); route = "settings"; beginRoute(); render(); },
     closed: () => { route = "sessions"; beginRoute(); render(); },
     openSession: (id) => callbacks.onOpenSession(id),
-    ...desktopColumn.hooks,
+    ...columnHooks,
   });
   const metricsRoute = new MetricsRoute(
     root,
@@ -414,11 +382,19 @@ export function createShell(
         connected: connectionState === "connected",
       }),
       route: () => route,
-      ...desktopColumn.hooks,
+      ...columnHooks,
     },
   );
   const sendText = (text: string): void => callbacks.onKeyPress(new TextEncoder().encode(text));
-  const attachments = createAttachments({ route: () => sessionRoute, store, shelf, typeText: sendText, repaintFiles: () => desktop.renderPageUploads() });
+  const attachments = createAttachments({
+    route: () => sessionRoute,
+    store,
+    shelf,
+    typeText: sendText,
+    repaintFiles: () => {
+      desktopHost?.renderPageUploads();
+    },
+  });
   // The home Files tab has no open session: its row's Send asks which
   // admitting session takes the file through the chooser instead.
   graphHooks.filesSend = homeFilesSend({
@@ -427,7 +403,6 @@ export function createShell(
     openSession: (id) => callbacks.onOpenSession(id),
     host: root,
   });
-  desktop.bindFileSenders(attachments, sendText);
   const sessionRoute = new SessionRoute(
     root,
     { terminalFactory, shelf, store, catalog, attachments },
@@ -462,16 +437,40 @@ export function createShell(
       },
     },
   );
+  // The computer lifecycle lives in one host: it loads the chunk once on
+  // first computer paint or layout flip, then hydrates the skeleton.
+  desktopHost = new DesktopHost({
+    root,
+    store,
+    route: () => route,
+    connectionState: () => connectionState,
+    sessionRoute,
+    settingsRoute,
+    graphRoute,
+    metricsRoute,
+    settingsHooks: settingsRoute,
+    shelf,
+    graphsStore,
+    getSyncView: () => deps?.graphsSync?.view(),
+    callbacks,
+    attachments,
+    typeText: sendText,
+    openNew,
+    openGraph: (id, name) => openGraph(id, name ?? id),
+    goHome,
+    goSessions,
+    openFilesTab: () => { graphRoute.homeTab = "files"; },
+    header,
+    attachSessionMenu: (openId) => sessionMenu.attach(root, openId),
+    syncSessionFilesTab: (pane) => syncSessionFilesTab(route === "session", shelf, pane),
+    render: () => render(),
+  });
+  const sessionPane = (desktopHost as DesktopHost).pane;
   graphRoute.start();
   metricsRoute.start();
-  // The computer layout's keyboard: one document listener, gated on the
-  // desktop layout inside, so the phone keeps its touch behavior.
-  const keys = { route: () => route, store, sessionRoute, settingsRoute, graphRoute, desktopColumn, openNew, openGraph, goHome };
-  const unwireDesktopKeys = wireDesktopKeys(root, keys, callbacks);
-
   const stopStore = store.subscribe(() => {
     if (route === "session") sessionRoute.storeUpdated(store);
-    desktopColumn.repaint();
+    desktopHost?.repaintColumns();
   });
 
   const stopShelf = shelf?.subscribe(() => {
@@ -481,10 +480,10 @@ export function createShell(
       // Each pane paints its own tray only while visible: the hidden
       // pane's tray keeps no stale rows behind it.
       if (sessionPane.pane === "files") {
-        desktop.renderPageUploads();
+        desktopHost?.renderPageUploads();
       } else {
         sessionRoute.shelfUpdated();
-        desktop.renderPanelUploads();
+        desktopHost?.renderPanelUploads();
       }
       syncSessionFilesTab(route === "session", shelf, sessionPane);
     }
@@ -494,8 +493,8 @@ export function createShell(
   // full render would tear the session's terminal down with it.
   const stopPaneGraphs =
     graphsStore?.subscribe(() => {
-      if (route === "session" && (sessionPane.pane === "graphs" || desktop.panelPane === "graphs")) {
-        desktop.paintGraphs();
+      if (route === "session" && (sessionPane.pane === "graphs" || desktopHost?.panelPane() === "graphs")) {
+        desktopHost?.paintGraphs();
       }
     }) ?? null;
 
@@ -605,7 +604,7 @@ export function createShell(
           bannerHost.insertAdjacentHTML("afterbegin", connBanner());
           wireConnBanner();
         }
-        desktopColumn.syncConnection();
+        desktopHost?.syncConnection();
         // The open session's wait (no terminal yet) hears it too, as the
         // hive's quiet line — a retry remounts under the retrying mode.
         if (route === "session") {
@@ -724,7 +723,7 @@ export function createShell(
     },
     isGraphsOnScreen: () =>
       graphRoute.graphsOnScreen() ||
-      (route === "session" && (sessionPane.pane === "graphs" || desktop.panelPane === "graphs")),
+      (route === "session" && (sessionPane.pane === "graphs" || desktopHost?.panelPane() === "graphs")),
     repaintSessionsHome(): void {
       if (route === "sessions" || route === "settings") {
         render();
@@ -777,8 +776,8 @@ export function createShell(
     },
     tunnelFrames: sessionRoute.webView,
     dispose(): void {
-      unwireDesktopKeys();
-      desktopColumn.dispose();
+      desktopHost?.dispose();
+      desktopHost = null;
       installControl.dispose();
       settingsRoute.dispose();
       offlineHome.destroy();
@@ -788,7 +787,6 @@ export function createShell(
       stopShelf?.();
       stopPaneGraphs?.();
       closeSheets();
-      desktop.dispose();
       sessionPane.teardown();
       sessionRoute.dispose();
       hostIcon?.destroy();

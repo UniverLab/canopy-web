@@ -5,7 +5,8 @@
 // or the focus. A guest never sees it.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SessionDesktop } from "../src/session-desktop.js";
-import type { SessionGraphsPane } from "../src/session-graphs-pane.js";
+import { SessionGraphsPane } from "../src/session-graphs-pane.js";
+import { switchSessionPane } from "../src/session-pane-switch.js";
 import type { SessionRoute } from "../src/session-route.js";
 import type { SessionStore } from "../src/sessions.js";
 import { WebView } from "../src/web-view.js";
@@ -53,7 +54,19 @@ function setup(desktopMode: boolean, guestLike: boolean): Harness {
     onGraphsRequest: () => {},
     onOpenGraph: () => {},
   });
-  const pane = desktop.createPane();
+  const pane = new SessionGraphsPane({
+    onGraphsRequest: () => {},
+    onPaneChange: (next) => {
+      if (!desktop.dockPane(next)) {
+        switchSessionPane(root, next);
+      }
+    },
+    onWebToggle: () => desktop.toggleWeb(),
+    onWebClose: () => desktop.closeWeb(),
+    onBack: () => {},
+    onClose: () => {},
+  });
+  desktop.adoptPane(pane);
   const hosts = pane.mount(root);
   desktop.mountChrome();
   return {

@@ -37,9 +37,7 @@ import type { GuestTermControls } from "./guest-term-controls.js";
 import { termCopyFloatHtml } from "./term-copy.js";
 import { TerminalView, createXtermHandle } from "./terminal.js";
 import type { TerminalFactory } from "./terminal.js";
-import { moveControlsToBar, restoreControlsToBar } from "./term-controls.js";
-import { isDesktopLayout, pointerIsFine } from "./terminal-prefs.js";
-import { GuestRail } from "./guest-rail.js";
+import { pointerIsFine } from "./terminal-prefs.js";
 import { remoteTitle, sessionTitle } from "./titles.js";
 
 export interface GuestViewCallbacks {
@@ -118,7 +116,13 @@ export function createGuestView(
   callbacks: GuestViewCallbacks,
   deps?: GuestViewDeps,
 ): GuestView {
-  const terminalFactory = deps?.terminalFactory ?? createXtermHandle;
+  // The guest keeps the phone layout on every window: its terminals never
+  // warm the computer chunk's key gate, even on a wide window.
+  // The guest keeps the phone layout on every window: its terminals never
+  // warm the computer chunk's key gate, even on a wide window.
+  const terminalFactory: TerminalFactory =
+    deps?.terminalFactory ??
+    ((host, cols, rows) => createXtermHandle(host, cols, rows, { keyGate: false }));
   const catalog = deps?.catalog ?? new CatalogStore();
   let route: GuestRoute = "connecting";
   let login: string | null = null;
@@ -396,52 +400,8 @@ export function createGuestView(
     });
   }
 
-  // The computer layout's session rail for a guest lives in its own
-  // module: the shared sessions beside the open one.
-  const guestRail = new GuestRail({
-    root,
-    sessions: () => store.list(),
-    openId: () => sessionId,
-    onSession: () => route === "session",
-    onOpen: (id) => callbacks.onOpenSession(id),
-    onHome: () => callbacks.onLeaveSession(),
-  });
-
-  // The computer layout's thin topbar: the controls ride the session
-  // bar instead of the hidden bottom row, keeping their guest wiring.
-  // The mode follows the window after mount too: a widen moves them up
-  // and a shrink returns them to the bottom row, mirroring the owner.
-  function syncGuestDesktopTools(): void {
-    if (route !== "session") {
-      return;
-    }
-    if (!isDesktopLayout()) {
-      restoreControlsToBar(root);
-      return;
-    }
-    const bar = root.querySelector<HTMLElement>(".session-view.guest .session-bar");
-    let tools = bar?.querySelector<HTMLElement>(":scope > .desktop-tools") ?? null;
-    if (bar && !tools) {
-      tools = document.createElement("div");
-      tools.className = "desktop-tools";
-      tools.setAttribute("role", "toolbar");
-      tools.setAttribute("aria-label", "Terminal tools");
-      bar.append(tools);
-    }
-    if (tools) {
-      moveControlsToBar(root, tools);
-    }
-  }
-
-  try {
-    if (typeof globalThis.matchMedia === "function") {
-      const desktopQuery = globalThis.matchMedia("(min-width: 1024px) and (pointer: fine)");
-      desktopQuery.addEventListener?.("change", syncGuestDesktopTools);
-    }
-  } catch {
-    // No layout listener: the paint-time sync below still applies.
-  }
-
+  // The guest keeps the phone layout on every window: one session at a
+  // time, the controls in the bottom row, the way back always visible.
   function paintSession(): void {
     route = "session";
     document.title = sessionTitle(sessionName === "" ? sessionId : sessionName);
@@ -477,7 +437,6 @@ export function createGuestView(
       <div class="keybar" id="keybar"></div>
     </main>
     ${REMOTE_FOOTER}`;
-    guestRail.sync();
     wireChrome();
     // A tap on a control is not typing: the phone keyboard stays closed,
     // and a fine pointer takes the focus back unless an overlay opened.
@@ -514,9 +473,6 @@ export function createGuestView(
         return true;
       },
     });
-    // The computer layout's thin topbar carries the controls; a repaint
-    // recreates the bottom row, so every session paint re-applies the move.
-    syncGuestDesktopTools();
     const bar = root.querySelector<HTMLElement>("#keybar");
     if (bar) {
       keyBarDispose?.();
@@ -589,8 +545,6 @@ export function createGuestView(
   store.subscribe(() => {
     if (route === "list") {
       paintList();
-    } else if (route === "session" && guestRail.wide) {
-      guestRail.paint();
     }
   });
 
@@ -744,8 +698,8 @@ export function createGuestView(
         if (message !== null) {
           // The menus hold the session view's only sign-out controls, so
           // a failure opens them rather than hiding its text — as the
-          // owner's. The topbar menu serves the phone, the session-bar
-          // menu the computer layout.
+          // owner's. The topbar menu and the session-bar menu both
+          // stay, as the guest keeps the phone layout on every window.
           const details = root.querySelector<HTMLDetailsElement>("#account");
           if (details !== null && !details.open) {
             details.open = true;

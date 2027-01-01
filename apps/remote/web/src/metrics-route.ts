@@ -10,7 +10,8 @@
 import type { MetricsStore } from "./metrics-store.js";
 import { metricsStripHtml, renderMetricsView, updateMetricsView } from "./metrics-view.js";
 import type { MetricsViewArgs } from "./metrics-view.js";
-import { secondaryColumnHtml, wireSecondaryColumn } from "./desktop-overview.js";
+import { columnSkeletonHtml, withDesktop } from "./desktop-lazy.js";
+import type { DesktopApi } from "./desktop-lazy.js";
 import type { SessionItem } from "./protocol.js";
 import { isDesktopLayout } from "./terminal-prefs.js";
 
@@ -142,10 +143,35 @@ export class MetricsRoute {
     this.hooks.showReturn(ret.route);
   }
 
-  /** The side column on the SysInfo screen. */
+  /** The loaded computer chunk, or null on a phone or before it lands. */
+  private desktopApi: DesktopApi | null = null;
+
+  private desktopLoading = false;
+
+  /** Load the computer chunk once on a computer; the column hydrates after. */
+  private ensureDesktopApi(): void {
+    if (this.desktopApi !== null || this.desktopLoading || !isDesktopLayout()) {
+      return;
+    }
+    this.desktopLoading = true;
+    withDesktop((api) => {
+      this.desktopApi = api;
+      // Fill the skeleton in place: never a full re-mount, which would
+      // drop the shell header's wiring with the old nodes.
+      this.paintColumn();
+    });
+  }
+
+  /** The side column on the SysInfo screen, or its skeleton. */
   private columnHtml(): string {
-    return secondaryColumnHtml({
-      desktop: isDesktopLayout(),
+    if (!isDesktopLayout()) {
+      return "";
+    }
+    if (this.desktopApi === null) {
+      return columnSkeletonHtml();
+    }
+    return this.desktopApi.secondaryColumnHtml({
+      desktop: true,
       listSessions: this.hooks.listSessions,
       exitCodeOf: this.hooks.exitCodeOf,
       connectionState: this.hooks.connectionState,
@@ -153,7 +179,10 @@ export class MetricsRoute {
   }
 
   private wireColumn(): void {
-    wireSecondaryColumn(this.root, {
+    if (this.desktopApi === null) {
+      return;
+    }
+    this.desktopApi.wireSecondaryColumn(this.root, {
       onOverview: () => this.hooks.showOverview(),
       onFiles: () => this.hooks.showFiles(),
       onOpenSession: (id) => this.hooks.openSession(id),
@@ -165,7 +194,7 @@ export class MetricsRoute {
 
   /** Repaint the SysInfo screen's column in place. */
   paintColumn(): void {
-    if (this.hooks.route() !== "metrics" || !isDesktopLayout()) {
+    if (this.desktopApi === null || this.hooks.route() !== "metrics" || !isDesktopLayout()) {
       return;
     }
     const host = this.root.querySelector("#desktop-column-host");
@@ -177,6 +206,7 @@ export class MetricsRoute {
   }
 
   mount(): void {
+    this.ensureDesktopApi();
     renderMetricsView(this.root, this.args());
     this.wireColumn();
   }

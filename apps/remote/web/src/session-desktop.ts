@@ -10,9 +10,8 @@ import type { AttachPending } from "./attach-pending.js";
 import { mountFilesPage } from "./attach-wiring.js";
 import type { GraphStore } from "./graph-store.js";
 import type { SyncView } from "./graphs-sync.js";
-import { SessionGraphsPane } from "./session-graphs-pane.js";
-import type { SessionGraphsPaneCallbacks } from "./session-graphs-pane.js";
-import { switchSessionPane } from "./session-pane-switch.js";
+import type { SessionGraphsPane, SessionPane } from "./session-graphs-pane.js";
+
 import { restoreControlsToBar } from "./term-controls.js";
 import {
   placeBarTools,
@@ -189,11 +188,59 @@ export class SessionDesktop {
     this.typeText = typeText;
   }
 
-  /** The session pane with its tab routing, phone and computer alike. */
-  createPane(): SessionGraphsPane {
-    const pane = new SessionGraphsPane(this.paneCallbacks());
+  /**
+   * Adopt the shell's session pane, created before this chrome loaded.
+   * The pane's callbacks already forward docking and the Web panel here
+   * once adopted; before that they run the phone behavior alone.
+   */
+  adoptPane(pane: SessionGraphsPane): void {
     this.sessionPane = pane;
-    return pane;
+  }
+
+  /**
+   * Dock a pane switch in the computer layout; false when the shell runs
+   * its own phone tail instead.
+   */
+  dockPane(pane: SessionPane): boolean {
+    if (pane === "session") {
+      if (this.desktopMode && !this.reverting) {
+        this.sidePanel.close();
+      }
+      return false;
+    }
+    if (!this.desktopMode) {
+      return false;
+    }
+    // Files and Graphs dock in the right panel on a computer; the
+    // session pane (and its terminal) stays visible behind it.
+    if (pane === "files" && this.deps.shelf?.enabled() !== true) {
+      this.reverting = true;
+      try {
+        this.sessionPane?.setPane("session");
+      } finally {
+        this.reverting = false;
+      }
+      return true;
+    }
+    // Back on the session pane first; the revert must not close the
+    // panel the tab is about to toggle. The toggle replaces the other
+    // kind, and the same tab closes it.
+    this.reverting = true;
+    try {
+      this.sessionPane?.setPane("session");
+    } finally {
+      this.reverting = false;
+    }
+    this.sidePanel.toggle(pane, this.openerFor(pane));
+    if (this.deps.shelf) {
+      this.deps.shelf.setPageVisible(pane === "files");
+      if (pane === "files") {
+        this.panelUploads?.render();
+      } else {
+        this.route().shelfUpdated();
+      }
+    }
+    return true;
   }
 
   /** The session view mounted: snap the layout, shape the chrome. */
@@ -483,71 +530,6 @@ export class SessionDesktop {
     return this.deps.getSessionRoute();
   }
 
-  private paneCallbacks(): SessionGraphsPaneCallbacks {
-    return {
-      onGraphsRequest: () => this.deps.onGraphsRequest(),
-      onBack: () => this.deps.onLeaveSession(),
-      onClose: () => this.route().tapClose(),
-      onWebToggle: () => this.toggleWeb(),
-      onWebClose: () => this.closeWeb(),
-      isFilesAvailable: () => this.deps.shelf?.enabled() === true,
-      hasSelection: () => this.deps.hasSelection(),
-      onPaneChange: (pane) => {
-        if (this.desktopMode && pane !== "session") {
-          // Files and Graphs dock in the right panel on a computer; the
-          // session pane (and its terminal) stays visible behind it.
-          if (pane === "files" && this.deps.shelf?.enabled() !== true) {
-            this.reverting = true;
-            try {
-              this.sessionPane?.setPane("session");
-            } finally {
-              this.reverting = false;
-            }
-            return;
-          }
-          // Back on the session pane first; the revert must not close the
-          // panel the tab is about to toggle. The toggle replaces the other
-          // kind, and the same tab closes it.
-          this.reverting = true;
-          try {
-            this.sessionPane?.setPane("session");
-          } finally {
-            this.reverting = false;
-          }
-          this.sidePanel.toggle(pane, this.openerFor(pane));
-          if (this.deps.shelf) {
-            this.deps.shelf.setPageVisible(pane === "files");
-            if (pane === "files") {
-              this.panelUploads?.render();
-            } else {
-              this.route().shelfUpdated();
-            }
-          }
-          return;
-        }
-        if (pane === "session" && this.desktopMode && !this.reverting) {
-          this.sidePanel.close();
-        }
-        switchSessionPane(this.deps.root, pane);
-        this.route().setPaneVisible(pane === "session");
-        if (pane === "graphs") {
-          this.paintGraphs();
-          this.deps.onGraphsRequest();
-        }
-        if (this.deps.shelf) {
-          this.deps.shelf.setPageVisible(pane === "files");
-          if (pane === "files") {
-            this.pageUploads?.render();
-          } else if (pane === "session") {
-            this.route().shelfUpdated();
-            this.panelUploads?.render();
-          }
-        }
-        this.sessionPane?.focusHeading(this.deps.root);
-      },
-    };
-  }
-
   private refitWhenSettled(el: HTMLElement | null): void {
     let done = false;
     const refit = (): void => {
@@ -588,7 +570,7 @@ export class SessionDesktop {
   }
 
   /** The Web tab: the same side panel on phone and computer alike. */
-  private toggleWeb(): void {
+  toggleWeb(): void {
     if (this.sidePanel.pane === "web") {
       this.closeWeb();
       return;
@@ -622,7 +604,7 @@ export class SessionDesktop {
 
   /** Closing drops the DOM and the listener, never the forward: reopening
    * resumes the same page. Only the screen's own Close ends the tunnel. */
-  private closeWeb(): void {
+  closeWeb(): void {
     this.sidePanel.close();
     this.route().webView?.unmount();
     this.webOverlay?.remove();
@@ -633,22 +615,31 @@ export class SessionDesktop {
   // the left column, a top row holds the chrome and the notices, and a
   // body row carries the panes with the side panel docked at its right.
   // Below the breakpoint the same nodes flatten back into the phone flow.
+  // Idempotent: the shell may paint the rail skeleton before this chunk
+  // loads, so every piece is created only when missing.
   private mountDesktopSession(): void {
     const main = this.deps.root.querySelector<HTMLElement>("#swipe-session-view");
-    if (!main || !this.desktopMode || main.querySelector(":scope > .rail")) {
+    if (!main || !this.desktopMode) {
       return;
     }
-    const rail = document.createElement("aside");
-    rail.className = "rail";
-    main.prepend(rail);
-    const body = document.createElement("div");
-    body.className = "desktop-body";
-    const panelHost = document.createElement("div");
-    panelHost.id = "desktop-sidepanel";
+    if (main.querySelector(":scope > .rail") === null) {
+      const rail = document.createElement("aside");
+      rail.className = "rail";
+      main.prepend(rail);
+    }
+    const body = main.querySelector(":scope > .desktop-body") ?? document.createElement("div");
+    if (!body.classList.contains("desktop-body")) {
+      body.className = "desktop-body";
+    }
+    let panelHost = main.querySelector<HTMLElement>("#desktop-sidepanel");
+    if (panelHost === null) {
+      panelHost = document.createElement("div");
+      panelHost.id = "desktop-sidepanel";
+    }
     const panes = main.querySelector(".swipe-panes");
     const chrome = main.querySelector(".session-chrome");
-    let top: HTMLElement | null = null;
-    if (chrome) {
+    let top = main.querySelector<HTMLElement>(":scope > .session-top");
+    if (chrome && top === null) {
       top = document.createElement("div");
       top.className = "session-top";
       const notices = document.createElement("div");
@@ -656,24 +647,32 @@ export class SessionDesktop {
       chrome.before(top);
       top.append(chrome, notices);
     }
-    if (panes) {
+    if (panes && panes.parentElement !== body) {
       body.append(panes, panelHost);
       if (top) {
         top.after(body);
       } else {
         main.append(body);
       }
-    } else {
-      main.append(panelHost);
+    } else if (panelHost.parentElement !== body) {
+      body.append(panelHost);
+      if (top && body.parentElement !== main) {
+        top.after(body);
+      } else if (body.parentElement !== main) {
+        main.append(body);
+      }
     }
     const sessionTab = main.querySelector<HTMLElement>("#pane-tab-session");
-    sessionTab?.addEventListener("click", () => {
-      // The pane routing already sits on session while a panel is open, so
-      // the Session tab's own pane change never fires: close it here.
-      if (this.desktopMode && this.sidePanel.pane !== null) {
-        this.sidePanel.close(sessionTab);
-      }
-    });
+    if (sessionTab && sessionTab.dataset.desktopWired !== "1") {
+      sessionTab.dataset.desktopWired = "1";
+      sessionTab.addEventListener("click", () => {
+        // The pane routing already sits on session while a panel is open, so
+        // the Session tab's own pane change never fires: close it here.
+        if (this.desktopMode && this.sidePanel.pane !== null) {
+          this.sidePanel.close(sessionTab);
+        }
+      });
+    }
     this.sidePanel.mount(panelHost);
   }
 

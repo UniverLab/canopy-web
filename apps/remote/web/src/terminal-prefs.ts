@@ -74,7 +74,6 @@ export function writeKeyBarVisible(value: boolean): void {
 // The computer layout's own key-bar choice, apart from the phone's: the
 // bar starts hidden there, and the Keys button remembers into this key.
 export const RAIL_KEY = "canopy.remote.rail.collapsed";
-export const GUEST_RAIL_KEY = "canopy.remote.rail.collapsed.guest";
 
 /** True on the wide panel layout: 1280 px and wider with a fine pointer. */
 export function isWidePanel(): boolean {
@@ -111,24 +110,6 @@ export function readRailCollapsed(): boolean {
 
 export function writeRailCollapsed(value: boolean): void {
   writeRail(RAIL_KEY, value);
-}
-
-/** The guest's remembered rail state, apart from the owner's. */
-export function readGuestRailCollapsed(): boolean {
-  return readRail(GUEST_RAIL_KEY);
-}
-
-/** True once the guest has ever chosen the rail's state on this browser. */
-export function guestRailChoiceStored(): boolean {
-  try {
-    return storage()?.getItem(GUEST_RAIL_KEY) !== null;
-  } catch {
-    return false;
-  }
-}
-
-export function writeGuestRailCollapsed(value: boolean): void {
-  writeRail(GUEST_RAIL_KEY, value);
 }
 
 export const DESKTOP_KEYBAR_KEY = "canopy.remote.term.keybar.desktop";
@@ -262,6 +243,9 @@ export function writeGuestFontSize(value: number): void {
  * panel width, else 8. `measureCell` names the width of one cell at a size;
  * the caller measures it (canvas or layout), the tests stub it.
  */
+/** The localStorage key the home tab persists under across reloads. */
+export const HOME_TAB_KEY = "canopy.home-tab";
+
 export function fitGuestFontSize(
   panePx: number,
   cols: number,

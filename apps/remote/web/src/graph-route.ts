@@ -9,22 +9,18 @@
 // continues through here: one request in flight, gated by the host's
 // hello, with the refusal landing on the view's note.
 
+import type { OverviewColumnHooks } from "./desktop-overview.js";
+import { withDesktop } from "./desktop-lazy.js";
+import type { DesktopApi } from "./desktop-lazy.js";
+import { graphColumnMarkup, paintGraphColumnHost, wireGraphColumnHost } from "./desktop-shell.js";
 import {
   HOME_HOST_IDS,
-  HOME_PANE_IDS,
-  desktopOverviewShell,
-  overviewColumnHtml,
-  paintOverviewColumn,
-  wireOverviewColumn,
-} from "./desktop-overview.js";
-import type { OverviewColumnHooks } from "./desktop-overview.js";
-import {
   HOME_TAB_KEY,
-  graphColumnMarkup,
-  paintGraphColumnHost,
+  overviewColumnMarkup,
   renderHomePanes,
   renderHomeTabSwitch,
-  wireGraphColumnHost,
+  renderOverviewShell,
+  showHomePaneDom,
 } from "./graph-route-shell.js";
 export { HOME_TAB_KEY };
 import type { GraphStore } from "./graph-store.js";
@@ -213,6 +209,26 @@ export class GraphRoute {
     return isDesktopLayout();
   }
 
+  /** The loaded computer chunk, or null on a phone or before it lands. */
+  private desktopApi: DesktopApi | null = null;
+
+  /** Load the computer chunk once on a computer; the columns hydrate after. */
+  private desktopLoading = false;
+
+  private ensureDesktopApi(): void {
+    if (this.desktopApi !== null || this.desktopLoading || !this.desktopOverview()) {
+      return;
+    }
+    this.desktopLoading = true;
+    withDesktop((api) => {
+      this.desktopApi = api;
+      // Fill the skeletons in place: never a full re-render, which would
+      // drop the shell header's wiring with the old nodes.
+      this.paintColumn();
+      this.paintGraphColumn();
+    });
+  }
+
   /** The phone's three-way switch: the selected tab carries the accent border. */
   tabSwitchHtml(): string {
     return renderHomeTabSwitch({
@@ -279,36 +295,7 @@ export class GraphRoute {
 
   /** Flip the visible section, the row's pane name and the tab selection. */
   private showHomePane(tab: HomeTab): void {
-    if (this.desktopOverview()) {
-      // Overview shows Sessions and Graphs together; only Files flips.
-      this.root.querySelector(".swipe-panes")?.setAttribute("data-pane", tab === "files" ? "files" : "sessions");
-      const overview = this.root.querySelector<HTMLElement>("#home-pane-overview");
-      if (overview) {
-        overview.hidden = tab === "files";
-      }
-      const files = this.root.querySelector<HTMLElement>(`#${HOME_PANE_IDS["files"]}`);
-      if (files) {
-        files.hidden = tab !== "files";
-      }
-      for (const button of this.root.querySelectorAll<HTMLElement>("[data-tab]")) {
-        const name = button.getAttribute("data-tab");
-        button.setAttribute(
-          "aria-selected",
-          String(name === "files" ? tab === "files" : tab !== "files"),
-        );
-      }
-      return;
-    }
-    this.root.querySelector(".swipe-panes")?.setAttribute("data-pane", tab);
-    for (const pane of ["files", "sessions", "graphs"] as const) {
-      const section = this.root.querySelector<HTMLElement>(`#${HOME_PANE_IDS[pane]}`);
-      if (section) {
-        section.hidden = pane !== tab;
-      }
-    }
-    for (const button of this.root.querySelectorAll<HTMLElement>("[data-tab]")) {
-      button.setAttribute("aria-selected", String(button.getAttribute("data-tab") === tab));
-    }
+    showHomePaneDom(this.root, this.desktopOverview(), tab);
   }
 
   /** The one-shot confirmation the next sessions render shows once. */
@@ -337,13 +324,14 @@ export class GraphRoute {
         `<div id="offline-files-tabs"></div>` +
         `<div id="offline-hive" class="home-stage"></div>` +
         `<section id="home-pane-files-offline" aria-label="Files" hidden><div id="offline-files-host"></div></section>`;
+      this.ensureDesktopApi();
       this.root.innerHTML = desktop
-        ? desktopOverviewShell({
+        ? renderOverviewShell(this.desktopApi, {
             header: this.hooks.header(),
             banner,
             flash: flashHtml,
             expired,
-            column: overviewColumnHtml(this.columnHooks()),
+            column: overviewColumnMarkup(this.desktopApi, this.columnHooks()),
             panes,
           })
         : `${this.hooks.header()}<main class="sessions">${banner}${flashHtml}${expired}${panes}</main>${REMOTE_FOOTER}`;
@@ -354,13 +342,14 @@ export class GraphRoute {
       return;
     }
     // The side column owns navigation on desktop, so the tab switch stays a phone control.
+    this.ensureDesktopApi();
     this.root.innerHTML = desktop
-      ? desktopOverviewShell({
+      ? renderOverviewShell(this.desktopApi, {
           header: this.hooks.header(),
           banner,
           flash: flashHtml,
           expired,
-          column: overviewColumnHtml(this.columnHooks()),
+          column: overviewColumnMarkup(this.desktopApi, this.columnHooks()),
           panes: this.homePanesHtml(),
         })
       : `${this.hooks.header()}<main class="sessions">${banner}${this.tabSwitchHtml()}${flashHtml}${expired}<div id="offline-hive"></div>${this.homePanesHtml()}</main>${REMOTE_FOOTER}`;
@@ -430,21 +419,27 @@ export class GraphRoute {
   }
 
   private wireColumn(): void {
+    if (this.desktopApi === null) {
+      return;
+    }
     const host = this.root.querySelector("#desktop-column-host");
     if (host) {
-      wireOverviewColumn(host, this.columnHooks(), () => this.paintColumn());
+      this.desktopApi.wireOverviewColumn(host, this.columnHooks(), () => this.paintColumn());
     }
   }
 
   /** Repaint the mounted column in place, keeping the lists where they are. */
   private paintColumn(): void {
-    paintOverviewColumn(this.root, this.columnHooks());
+    if (this.desktopApi === null) {
+      return;
+    }
+    this.desktopApi.paintOverviewColumn(this.root, this.columnHooks());
   }
 
   /** Repaint any mounted column (home stage, Overview, or graph) without touching lists. */
   repaintColumns(): void {
-    if (this.desktopOverview()) {
-      paintOverviewColumn(this.root, this.columnHooks());
+    if (this.desktopApi !== null && this.desktopOverview()) {
+      this.desktopApi.paintOverviewColumn(this.root, this.columnHooks());
     }
     this.paintGraphColumn();
   }
@@ -663,7 +658,7 @@ export class GraphRoute {
 
   /** Repaint the graph screen's column in place (cards, ages, statuses). */
   paintGraphColumn(): void {
-    paintGraphColumnHost(this.root, this.hooks.route() === "graph", this.graphColumnDeps());
+    paintGraphColumnHost(this.root, this.desktopApi, this.hooks.route() === "graph", this.graphColumnDeps());
   }
 
   args(): GraphViewArgs {
@@ -674,7 +669,7 @@ export class GraphRoute {
     return {
       header: this.hooks.header(),
       banner: this.hooks.banner(),
-      column: graphColumnMarkup(this.graphColumnDeps()),
+      column: graphColumnMarkup(this.desktopApi, this.graphColumnDeps()),
       id: this.graphId ?? "",
       name: this.displayName(),
       summary,
@@ -693,8 +688,11 @@ export class GraphRoute {
   }
 
   mountGraph(): void {
+    this.ensureDesktopApi();
     renderGraphView(this.root, this.args());
-    wireGraphColumnHost(this.root, this.graphColumnDeps(), () => this.paintGraphColumn());
+    if (this.desktopApi !== null) {
+      wireGraphColumnHost(this.root, this.desktopApi, this.graphColumnDeps(), () => this.paintGraphColumn());
+    }
     this.syncHive();
   }
 

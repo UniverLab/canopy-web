@@ -7,7 +7,6 @@
 // this module only paints what the store holds.
 
 import { REMOTE_FOOTER } from "./footer.js";
-import { icon } from "./icons-dom.js";
 import {
   cpuTempLevel,
   formatAge,
@@ -197,11 +196,12 @@ function paint(root: HTMLElement, args: MetricsViewArgs): void {
 }
 
 function viewHtml(args: MetricsViewArgs): string {
+  // No back arrow: the topbar logo and, on the computer layout, the
+  // column cover the way back, as they do on every other screen.
   const body =
     `<main class="metrics-view">` +
     args.banner +
     `<div class="metrics-bar">` +
-    `<button type="button" id="metrics-back" aria-label="Back">${icon("chevronLeft")}</button>` +
     `<span class="metrics-title">SysInfo</span>` +
     `<span class="metrics-age" id="metrics-age" hidden></span>` +
     `</div>` +
@@ -224,7 +224,6 @@ function viewHtml(args: MetricsViewArgs): string {
 /** Mount the SysInfo view (or update it in place when it is already up). */
 export function renderMetricsView(root: HTMLElement, args: MetricsViewArgs): void {
   root.innerHTML = viewHtml(args);
-  root.querySelector("#metrics-back")?.addEventListener("click", () => args.onBack());
   paint(root, args);
 }
 

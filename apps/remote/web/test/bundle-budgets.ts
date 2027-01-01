@@ -425,29 +425,13 @@ export const GUEST_HIVE_BUDGET = 128;
  */
 export const GUEST_CONTROLS_BUDGET = 1_280;
 /**
- * Allowance for the computer layout on the guest chunk (the session bar's
- * connection state and settings menu, the desktop key-bar choice apart
- * from the phone's, and the shared control-click focus): measured +156 B
- * gzip over the allowed guest total (9 820 vs 9 664). Added in the feature
- * commit like GUEST_CONTROLS_BUDGET: the session bar rides that chunk.
+ * Remainder for the guest chunk's session bar (its connection state and
+ * settings menu, and the shared control-click focus): the rail and the
+ * desktop tools are gone — the guest keeps the phone layout on every
+ * window and uses the phone's key-bar choice — so PERF-1 deletes those
+ * allowances and keeps this 256 B as the measured remainder.
  */
 export const GUEST_DESKTOP_BUDGET = 256;
-/**
- * Allowance for the session rail on the guest chunk (the shared sessions
- * beside the open one, collapsed while one or none is shared, and the
- * guest's own remembered choice): measured +192 B gzip over the allowed
- * guest total (9 920 → 10 112). Added in the feature commit like
- * GUEST_DESKTOP_BUDGET: the rail rides that chunk.
- */
-export const GUEST_RAIL_BUDGET = 512;
-/**
- * Allowance for the guest's desktop topbar tools (the guest view moves
- * the terminal controls into the session bar under the computer layout
- * and back on shrink, mirroring the owner): measured +21 B gzip over
- * the allowed guest total (10 453 vs 10 432), JS only. Added in the
- * feature commit like DESKTOP_TOOLS_BUDGET: the move rides that chunk.
- */
-export const GUEST_DESKTOP_TOOLS_BUDGET = 512;
 /**
  * Allowance for the swipe tutorial (the first-run layer, its inline hand and
  * arrow, its gesture and the settings row that re-arms it). Measured: the main
@@ -589,12 +573,11 @@ export const SESSION_ATTACH_BUDGET = 1_024;
 export const WEB_VIEW_BUDGET = 5_120;
 /**
  * Allowance for the desktop topbar tools (the Attach paperclip riding the
- * topbar beside Builder, the late-created paperclip's move into the bar,
- * and the copy/paste shortcut hints on hover): measured +28 B gzip over
- * the allowed total (main 238 508 vs 238 480), JS only. Added in the fix
- * commit like SESSION_ATTACH_BUDGET: the tree sat on the allowed total.
+ * topbar beside Builder, and the copy/paste shortcut hints on hover):
+ * session-bar.ts now rides the computer chunk, so PERF-1 lowers this to
+ * the measured remainder for the seating that stays in the main bundle.
  */
-export const DESKTOP_TOOLS_BUDGET = 512;
+export const DESKTOP_TOOLS_BUDGET = 256;
 /**
  * Allowance for the computer home's flat tool style (the Overview's flat
  * session/graph rows reusing the rail, the icon New-session row, the
@@ -624,25 +607,6 @@ export const SHELF_HTML_THUMB_BUDGET = 512;
  */
 export const WEB_TAB_BUDGET = 512;
 /**
- * PROVISIONAL allowance for the computer layout's shared frame (top bar on every
- * screen, side column with session cards, user menu): measured +2 139 B gzip
- * over the pre-redesign main cap (247 787 vs 245 648). The owner accepted it
- * until the lazy-loading spec (PERF-1) moves the frame into computer-only
- * chunks and lowers it to at most 1 024 B or removes it.
- */
-export const DESKTOP_FRAME_BUDGET = 3_072;
-/** PROVISIONAL guest-chunk allowance for the same frame (guest 11 110 vs 10 944); PERF-1 lowers it. */
-export const GUEST_FRAME_BUDGET = 512;
-/**
- * PROVISIONAL allowance for the frame follow-up (side column on graph,
- * SysInfo and settings with the connecting stage, the settings metrics
- * strip, the collapsed-rail icon fix, and the zoom/panel icon split):
- * measured +65 B gzip over the pre-change main cap, plus 54 B for the
- * account-menu Disconnect entry with host presence. Added like
- * DESKTOP_FRAME_BUDGET; PERF-1 lowers it.
- */
-export const DESKTOP_FRAME_FIX_BUDGET = 1024;
-/**
  * Allowance for the ICE-restart spec (the bounded restart controller, the
  * paired-state checks in peer.ts and the restart offer/answer handling):
  * measured +176 B gzip over the allowed total (main 249 920 vs 249 744),
@@ -650,44 +614,6 @@ export const DESKTOP_FRAME_FIX_BUDGET = 1024;
  * connection does; PERF-1 lowers it with the other provisional budgets.
  */
 export const ICE_RESTART_BUDGET = 512;
-/**
- * Allowance for the computer Overview graphs board (overview-board.ts and
- * its rules in home-desktop.css): measured +1 361 B gzip over the allowed
- * total (main 249 920 -> 251 281), JS and CSS; the board module rides the
- * main bundle beside graph-route.ts. PERF-1 lowers it.
- */
-export const OVERVIEW_BOARD_BUDGET = 1_536;
-/**
- * Allowance for the computer session bar (session-bar.ts with its name,
- * tabs, tool seating and menu, session-bar.css, and the ellipsis icon):
- * measured +1 596 B gzip over the allowed total (main 251 281 -> 252 877),
- * JS and CSS; the bar, its stylesheet and its icon ride the main bundle
- * beside the desktop frame. PERF-1 lowers it.
- */
-export const SESSION_BAR_BUDGET = 1_792;
-/**
- * Allowance for the computer Settings restyle (the neutral #050505 main,
- * the copy fields with their morphing icons, the push-failure guidance,
- * the Keyboard section and the forget-browser dialog): measured +1 380 B
- * gzip over the allowed total (main 252 877 -> 254 257), JS and CSS; the
- * desktop settings ride the main bundle beside SESSION_BAR_BUDGET.
- * PERF-1 lowers it.
- */
-export const SETTINGS_DESKTOP_BUDGET = 1_536;
-/**
- * Allowance for the computer keyboard shortcuts and terminal find specs
- * (desktop-keys.ts, terminal-search.ts, Keyboard section rows and
- * session/terminal wiring): measured +3 712 B gzip over pre-change main
- * (main 254 348 -> 258 060), JS and CSS; DESKTOP_KEYS_BUDGET +
- * TERMINAL_SEARCH_BUDGET = 4 096 B (+10% margin). PERF-1 lowers them.
- */
-export const DESKTOP_KEYS_BUDGET = 3_072;
-/**
- * Paired allowance for terminal-search.ts beside DESKTOP_KEYS_BUDGET
- * (combined measured delta +3 712 B gzip, main 254 348 -> 258 060);
- * PERF-1 lowers it.
- */
-export const TERMINAL_SEARCH_BUDGET = 1_024;
 /**
  * Allowance for the installed-app auto-update check, post-restart reconnect
  * loop and Settings build id (app-update.ts, version.json check with

@@ -61,5 +61,22 @@ export default defineConfig({
   build: {
     outDir: "dist",
     emptyOutDir: true,
+    rollupOptions: {
+      output: {
+        // The computer layout rides one lazy chunk: the frame, the column,
+        // the keys, the overview, the desktop settings and the bars only
+        // a computer paints. desktop-lazy.ts is its only entry.
+        manualChunks: (id) => {
+          if (
+            /(^|[\\/])(session-desktop|desktop-column-hooks|desktop-keys|desktop-key-gate|desktop-frame|desktop-overview|settings-keyboard|session-bar|terminal-search)\.ts$/.test(
+              id,
+            )
+          ) {
+            return "desktop";
+          }
+          return undefined;
+        },
+      },
+    },
   },
 });

@@ -3,26 +3,10 @@
 
 import { REMOTE_FOOTER } from "./footer.js";
 import { renderDesktopColumn, wireDesktopColumn } from "./desktop-frame.js";
-import type { HomeTab } from "./graph-route.js";
 import type { SessionItem } from "./protocol.js";
 import { readRailCollapsed, writeRailCollapsed } from "./terminal-prefs.js";
 
-/** Home pane sections and hosts. */
-export const HOME_PANE_IDS: Record<HomeTab, string> = {
-  sessions: "home-pane-sessions",
-  graphs: "home-pane-graphs",
-  files: "home-pane-files",
-};
-export const HOME_HOST_IDS: Record<HomeTab, string> = {
-  sessions: "session-list",
-  graphs: "home-graphs-host",
-  files: "home-files-host",
-};
-export const HOME_PANE_LABELS: Record<HomeTab, string> = {
-  sessions: "Sessions",
-  graphs: "Graphs",
-  files: "Files",
-};
+export { HOME_HOST_IDS, HOME_PANE_IDS, HOME_PANE_LABELS } from "./graph-route-shell.js";
 
 /** Overview column hooks. */
 export interface OverviewColumnHooks {

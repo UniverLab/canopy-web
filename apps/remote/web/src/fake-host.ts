@@ -53,9 +53,7 @@ import type { ShelfImage } from "../test/fixtures/shelf-images.js";
 import { putRunShelfFiles } from "./fake-run-shelf.js";
 import "./styles.css";
 import "./keybar-clusters.css";
-import "./session-desktop.css";
-import "./session-bar.css";
-import "./home-desktop.css";
+import "./desktop-skeleton.css";
 
 function main(): void {
   const root = document.getElementById("app");

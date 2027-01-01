@@ -53,7 +53,6 @@
   main.session-view .session-chrome button#session-back,
   body main.session-view.guest .session-bar #session-back,
   .graph-view .graph-bar #graph-back,
-  .metrics-view .metrics-bar #metrics-back,
   main.settings-main #settings-view #settings-back {
     display: none;
   }

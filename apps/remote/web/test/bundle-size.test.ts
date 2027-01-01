@@ -18,6 +18,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "vite";
 import { describe, expect, it } from "vitest";
+import { DESKTOP_MARKER } from "../src/desktop-lazy.js";
 import {
   AGENT_MESSAGE_BUDGET, AI_CHATS_BUDGET, ARC_BOUNDS_BUDGET, AUTO_UPDATE_RECONNECT_BUDGET,
   BAND_BUDGET, BASELINE, BUDGET,
@@ -26,17 +27,14 @@ import {
   DICTATION_BUDGET, DIR_PICKER_BUDGET, EARLY_INSTALL_BUDGET, EDITOR_BUDGET, EDITOR_CSS_BUDGET,
   EDITOR_CSS_MARKER, EDITOR_MARKER, FEATURE_BUDGET, FILES_TAB_BUDGET, FILES_TAB_GUEST_BUDGET,
   FLOW_AXIS_BUDGET, GENERAL_SWITCH_BUDGET, GRAPH_PROGRESS_BUDGET, GRAPHS_SYNC_BUDGET,
-  DESKTOP_FRAME_BUDGET, DESKTOP_FRAME_FIX_BUDGET, GUEST_FRAME_BUDGET,
-  GUEST_BUDGET, GUEST_CONTROLS_BUDGET, GUEST_DESKTOP_BUDGET, GUEST_DESKTOP_TOOLS_BUDGET,
-  GUEST_HIVE_BUDGET, GUEST_INVITE_BUDGET, GUEST_MARKER, GUEST_RAIL_BUDGET, GUEST_RETURN_BUDGET,
+  GUEST_BUDGET, GUEST_CONTROLS_BUDGET, GUEST_DESKTOP_BUDGET,
+  GUEST_HIVE_BUDGET, GUEST_INVITE_BUDGET, GUEST_MARKER, GUEST_RETURN_BUDGET,
   HIVE_STAGE_BUDGET, HOLD_REPEAT_BUDGET, HOME_STORY_BUDGET, HOST_STATUS_BUDGET, ICE_RESTART_BUDGET,
   INSTALL_STEPS_BUDGET, KEEPALIVE_BUDGET, KEYBAR_BUDGET, LANE_BUDGET, MERGE_BUDGET,
-  METRICS_BUDGET, MIC_LEVEL_BUDGET, NOTIFICATION_BUDGET, OFFLINE_FILES_BUDGET, OVERVIEW_BOARD_BUDGET,
+  METRICS_BUDGET, MIC_LEVEL_BUDGET, NOTIFICATION_BUDGET, OFFLINE_FILES_BUDGET,
   PDF_BUDGET, PDF_CSS_BUDGET, PDF_CSS_MARKER, PDF_MAIN_BUDGET, PDF_MARKER, PHONE_CHROME_BUDGET,
   PUSH_BUDGET, PUSH_KINDS_BUDGET, PUSH_RESTORE_BUDGET, PUSH_WAIT_BUDGET, RESIZED_BUDGET,
   RESUME_BUDGET, ROUTER_BUDGET, SESSION_ATTACH_BUDGET, SESSION_CLOSE_BUDGET,
-  SESSION_BAR_BUDGET, SETTINGS_DESKTOP_BUDGET, DESKTOP_KEYS_BUDGET,
-  TERMINAL_SEARCH_BUDGET,
   SESSION_EXPIRY_BUDGET, SESSION_HINT_BUDGET, SESSION_MENU_BUDGET, SESSION_TOOLS_BUDGET,
   SESSION_VISIBILITY_BUDGET, SETTINGS_BUDGET, SHELF_CACHE_BUDGET, SHELF_DELETE_BUDGET,
   SHELF_HTML_THUMB_BUDGET,
@@ -146,6 +144,27 @@ describe("the remote's bundle", () => {
     for (const name of webglFiles) {
       webglJs += gzipSync(readFileSync(path.join(assets, name))).length;
     }
+    // The computer layout (frame, column, keys, desktop Settings) rides its
+    // own lazy chunk, fetched only on a computer: no phone or guest loads
+    // it. The one string only that chunk ships names it.
+    const desktopFiles = filesOf(assets, ".js").filter((name) =>
+      readFileSync(path.join(assets, name), "utf8").includes(DESKTOP_MARKER),
+    );
+    expect(desktopFiles.length, "the computer layout must ride its own lazy chunk").toBeGreaterThan(0);
+    expect(
+      desktopFiles.filter(
+        (name) =>
+          editorFiles.includes(name) ||
+          guestFiles.includes(name) ||
+          pdfFiles.includes(name) ||
+          webglFiles.includes(name),
+      ),
+      "the computer chunk must not share another lazy chunk",
+    ).toEqual([]);
+    let desktopJs = 0;
+    for (const name of desktopFiles) {
+      desktopJs += gzipSync(readFileSync(path.join(assets, name))).length;
+    }
     const pdfCssFiles = filesOf(assets, ".css").filter((name) =>
       readFileSync(path.join(assets, name), "utf8").includes(PDF_CSS_MARKER),
     );
@@ -153,6 +172,17 @@ describe("the remote's bundle", () => {
     let pdfCss = 0;
     for (const name of pdfCssFiles) {
       pdfCss += gzipSync(readFileSync(path.join(assets, name))).length;
+    }
+    // The computer chunk's stylesheets ride with it, never the main
+    // bundle: only its collapsed-column rule names them.
+    const DESKTOP_CSS_MARKER = ".column-collapsed";
+    const desktopCssFiles = filesOf(assets, ".css").filter((name) =>
+      readFileSync(path.join(assets, name), "utf8").includes(DESKTOP_CSS_MARKER),
+    );
+    expect(desktopCssFiles.length, "the computer styles must be their own assets").toBeGreaterThan(0);
+    let desktopCss = 0;
+    for (const name of desktopCssFiles) {
+      desktopCss += gzipSync(readFileSync(path.join(assets, name))).length;
     }
     const js = gzipOf(assets, ".js");
     const css = gzipOf(assets, ".css");
@@ -167,7 +197,7 @@ describe("the remote's bundle", () => {
     for (const name of editorCssFiles) {
       editorCss += gzipSync(readFileSync(path.join(assets, name))).length;
     }
-    const main = js - editorJs - guestJs - pdfJs - webglJs + css - editorCss - pdfCss;
+    const main = js - editorJs - guestJs - pdfJs - webglJs - desktopJs + css - editorCss - pdfCss - desktopCss;
     rmSync(OUT, { recursive: true, force: true });
     const report = {
       baseline: BASELINE,
@@ -176,9 +206,11 @@ describe("the remote's bundle", () => {
       guestJs,
       pdfJs,
       webglJs,
+      desktopJs,
       css,
       editorCss,
       pdfCss,
+      desktopCss,
       main,
       added: main - BASELINE,
     };
@@ -220,7 +252,6 @@ describe("the remote's bundle", () => {
         GRAPH_PROGRESS_BUDGET +
         SESSION_EXPIRY_BUDGET +
         SESSION_MENU_BUDGET +
-        SESSION_BAR_BUDGET +
         SIGNIN_BUTTON_BUDGET +
         SHELF_INLINE_BUDGET +
         PUSH_BUDGET +
@@ -252,13 +283,7 @@ describe("the remote's bundle", () => {
         WEB_TAB_BUDGET +
         EARLY_INSTALL_BUDGET +
         SHELF_HTML_THUMB_BUDGET +
-        DESKTOP_FRAME_BUDGET +
-        DESKTOP_FRAME_FIX_BUDGET +
         ICE_RESTART_BUDGET +
-        OVERVIEW_BOARD_BUDGET +
-        SETTINGS_DESKTOP_BUDGET +
-        DESKTOP_KEYS_BUDGET +
-        TERMINAL_SEARCH_BUDGET +
         AUTO_UPDATE_RECONNECT_BUDGET,
     );
     expect(guestJs, JSON.stringify(report)).toBeLessThanOrEqual(
@@ -268,10 +293,7 @@ describe("the remote's bundle", () => {
         FILES_TAB_GUEST_BUDGET +
         GUEST_HIVE_BUDGET +
         GUEST_CONTROLS_BUDGET +
-        GUEST_DESKTOP_BUDGET +
-        GUEST_RAIL_BUDGET +
-        GUEST_DESKTOP_TOOLS_BUDGET +
-        GUEST_FRAME_BUDGET,
+        GUEST_DESKTOP_BUDGET,
     );
     expect(editorJs, JSON.stringify(report)).toBeLessThanOrEqual(EDITOR_BUDGET);
     expect(editorCss, JSON.stringify(report)).toBeLessThanOrEqual(EDITOR_CSS_BUDGET);

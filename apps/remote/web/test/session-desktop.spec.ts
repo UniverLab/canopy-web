@@ -14,7 +14,6 @@ import {
   expectBarOrder,
   expectFillsBesideRail,
   expectFillsWindow,
-  expectTopbarTools,
   openGuest,
   openOwner,
   railBox,
@@ -600,23 +599,25 @@ for (const viewport of VIEWPORTS) {
     expectFillsBesideRail(await sessionGeometry(page, "#session-bar"), (await railBox(page)).right);
   });
 
-  test(`guest session fills the window at ${viewport.label}`, async ({ page }) => {
+  test(`guest keeps the phone layout at ${viewport.label}`, async ({ page }) => {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     await openGuest(page);
-    // One thin top row: name, tools and settings; brand and footer out.
-    // No back arrow: the rail's Home row goes back on a computer.
+    // The guest never loads the computer chunk or its styles: even on a
+    // wide window it keeps the phone layout — back arrow, topbar, brand
+    // and footer visible, tools in the bottom row, no side rail and no
+    // desktop guest settings menu.
     await expect(page.locator(".session-bar")).toBeVisible();
-    await expect(page.locator("#session-back")).toBeHidden();
+    await expect(page.locator("#session-back")).toBeVisible();
+    await expect(page.locator("main.session-view .rail")).toHaveCount(0);
     await expect(page.locator(".session-bar .session-title")).toHaveText("smoke");
     await expect
       .poll(() => page.evaluate(() => document.querySelector("#guest-conn")?.textContent ?? ""))
       .toContain("Connected");
-    await expect(page.locator("#guest-settings")).toBeVisible();
-    await expect(page.locator(".topbar")).toBeHidden();
-    await expect(page.locator("#brand-home")).toBeHidden();
-    await expect(page.locator("footer.look-colophon")).toBeHidden();
-    await expectTopbarTools(page, ".session-bar");
-    expectFillsWindow(await sessionGeometry(page, ".session-bar"));
+    await expect(page.locator("#guest-settings")).toBeHidden();
+    await expect(page.locator(".topbar")).toBeVisible();
+    await expect(page.locator("#brand-home")).toBeVisible();
+    await expect(page.locator("footer.look-colophon")).toBeVisible();
+    await expect(page.locator(".term-controls #term-copy")).toBeVisible();
     // A guest never sends a size, even when the window changes: the grid
     // stays the host's.
     await page.evaluate(() => window.__fake.clearSent());
@@ -624,67 +625,61 @@ for (const viewport of VIEWPORTS) {
     await page.waitForTimeout(400);
     const sent = await page.evaluate(() => window.__fake.sent() as { t: string }[]);
     expect(sent.filter((frame) => frame.t === "resize" || frame.t === "resize_release")).toEqual([]);
-    // Keys shows the bar and remembers apart from the phone's choice.
+    // Keys shows the bar and remembers with the phone's choice on every
+    // window: the guest never takes the computer layout's own choice.
     await page.locator("#term-keys").click();
     await expect(page.locator("#keybar")).toBeVisible();
-    expect(await page.evaluate(() => localStorage.getItem("canopy.remote.term.keybar.desktop"))).toBe("1");
-    expect(await page.evaluate(() => localStorage.getItem("canopy.remote.term.keybar"))).toBeNull();
-    // The way back is the rail's Home row: it returns to shared sessions.
-    await page.locator(".rail-toggle").click();
-    await page.locator(".rail [data-rail-sessions]").click();
-    await expect(page.locator("main.sessions")).toBeVisible();
+    expect(await page.evaluate(() => localStorage.getItem("canopy.remote.term.keybar"))).toBe("1");
+    expect(await page.evaluate(() => localStorage.getItem("canopy.remote.term.keybar.desktop"))).toBeNull();
+    // The way back is the session bar's back arrow: shared sessions.
+    await page.locator("#session-back").click();
+    await expect(page.locator(".sessions-head h2")).toHaveText("Shared sessions");
   });
 }
 
-test("guest tools follow the window across the breakpoint", async ({ page }) => {
+test("guest tools stay in the bottom row across the breakpoint", async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
   await openGuest(page);
-  await expectTopbarTools(page, ".session-bar");
-  // A narrower touch-width window returns the tools to the bottom row.
+  // The guest keeps the phone layout on every window: the tools never
+  // ride the session bar, on a computer width or a phone one.
+  await expect(page.locator(".session-bar .desktop-tools #term-copy")).toHaveCount(0);
+  await expect(page.locator(".term-controls #term-copy")).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.locator(".session-bar .desktop-tools #term-copy")).toHaveCount(0);
   await expect(page.locator(".term-controls")).toBeVisible();
   await expect(page.locator(".term-controls #term-copy")).toBeVisible();
-  // Widening again rides them back up into the thin topbar.
   await page.setViewportSize({ width: 1920, height: 1080 });
-  await expectTopbarTools(page, ".session-bar");
+  await expect(page.locator(".session-bar .desktop-tools #term-copy")).toHaveCount(0);
+  await expect(page.locator(".term-controls #term-copy")).toBeVisible();
 });
 
 for (const viewport of VIEWPORTS) {
-  test(`guest rail starts collapsed for one shared session at ${viewport.label}`, async ({
-    page,
-  }) => {
+  test(`guest keeps no rail at ${viewport.label}`, async ({ page }) => {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     await openGuest(page);
-    // One shared session: the column starts collapsed.
-    await expect(page.locator("main.session-view")).toHaveClass(/rail-collapsed/);
-    await expect(page.locator(".rail .rail-row")).toHaveCount(0);
-    // Expanding shows the shared sessions flat with no way to spawn.
-    await page.locator(".rail-toggle").click();
-    await expect(page.locator("main.session-view")).not.toHaveClass(/rail-collapsed/);
-    await expect(page.locator('.rail-row[aria-current="true"]')).toHaveAttribute(
-      "data-session",
-      "smoke",
-    );
-    await expect(page.locator(".rail .session-group")).toHaveCount(0);
-    await expect(page.locator("#rail-new")).toHaveCount(0);
-    await expect(page.locator(".rail [data-rail-sessions]")).toBeVisible();
-    expect(await page.evaluate(() => localStorage.getItem("canopy.remote.rail.collapsed.guest"))).toBe(
-      "0",
-    );
+    // The guest never loads the computer chunk: no rail on any window.
+    await expect(page.locator("main.session-view.rail-collapsed")).toHaveCount(0);
+    await expect(page.locator("main.session-view .rail")).toHaveCount(0);
+    await expect(page.locator(".rail-toggle")).toHaveCount(0);
+    // The list back from the back arrow is flat with no way to spawn.
+    await page.locator("#session-back").click();
+    await expect(page.locator(".sessions-head h2")).toHaveText("Shared sessions");
+    await expect(page.locator('#guest-list [data-session="smoke"]')).toBeVisible();
+    await expect(page.locator("#session-new")).toHaveCount(0);
     await expect.poll(() => terminalText(page)).toContain("hello from the host");
   });
 }
 
-test("guest rail opens with several shared sessions", async ({ page }) => {
+test("guest lists several shared sessions flat", async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
   await openGuest(page, "screen=guest&grant=smoke,shell");
-  // More than one shared: the column starts open with a flat list.
-  await expect(page.locator("main.session-view")).not.toHaveClass(/rail-collapsed/);
-  await expect(page.locator(".rail .session-group")).toHaveCount(0);
-  await page.locator('.rail-row[data-session="shell"]').click();
+  // More than one shared, still no rail: the list back from the back
+  // arrow carries them flat.
+  await expect(page.locator("main.session-view .rail")).toHaveCount(0);
+  await page.locator("#session-back").click();
+  await expect(page.locator('#guest-list [data-session="shell"]')).toBeVisible();
+  await page.locator('#guest-list [data-session="shell"]').click();
   await expect(page.locator(".session-bar .session-title")).toHaveText("shell");
-  await expect(page.locator('.rail-row[aria-current="true"]')).toHaveAttribute("data-session", "shell");
 });
 
 test("owner terminal reaches the pane's right and bottom edges", async ({ page }) => {

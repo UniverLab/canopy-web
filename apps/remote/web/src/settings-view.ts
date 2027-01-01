@@ -7,13 +7,11 @@
 // device lives here, not in the menu.
 
 import "./settings-layout.css";
-import "./settings-desktop.css";
 import { shortBuildId } from "./app-update.js";
 import { icon } from "./icons-dom.js";
 import { presenceText, REMOTE_APP_VERSION } from "./host-status.js";
 import type { HostPresence } from "./host-status.js";
 import { renderAiChatsSection } from "./ai-chats-section.js";
-import { renderKeyboardSection } from "./settings-keyboard.js";
 import { renderPushKinds } from "./push-kinds-view.js";
 import { renderPushRow } from "./push-view.js";
 import type { PushRowModel } from "./push-view.js";
@@ -32,6 +30,8 @@ export interface SettingsModel {
   push: PushRowModel | null;
   /** True on the computer layout: neutral main, copy fields, Keyboard. */
   desktop?: boolean;
+  /** The Keyboard section's markup, painted only with the computer chunk. */
+  keyboardHtml?: string;
   /** True while the page runs as the installed app: the TUI's own keys. */
   installed?: boolean;
   /** True while the browser can install the app and it is not installed. */
@@ -99,7 +99,7 @@ export function renderSettings(model: SettingsModel): string {
     `<section class="settings-section" aria-label="Notifications">${pushHtml(model.push)}</section>` +
     renderAiChatsSection(desktop ? true : model.aiChats === true, desktop) +
     (desktop ? "" : tutorialHtml()) +
-    (desktop ? renderKeyboardSection(model.installed === true) : "") +
+    (desktop ? `<div id="settings-keyboard-host">${model.keyboardHtml ?? ""}</div>` : "") +
     `<section class="settings-section settings-computer" aria-label="Computer">` +
     `<h3>Computer</h3>` +
     `<p class="settings-name">${esc(name)}</p>` +
