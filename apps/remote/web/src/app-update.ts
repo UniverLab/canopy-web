@@ -2,7 +2,7 @@
 // Build identity and safe auto-update watcher: checks /version.json
 // (no-store) on foreground return or connection failure, reloads once per
 // version when idle (no connected session and no unsent composer draft),
-// or shows a notice until those conditions clear.
+// or shows an overlay notice until those conditions clear.
 
 import { loadComposer } from "./builder-composer.js";
 import type { ComposerStorage } from "./builder-composer.js";
@@ -19,6 +19,13 @@ export const BUILD_ID: string =
 export const VERSION_URL = "/version.json";
 export const RELOADED_BUILD_KEY = "canopy.reloaded";
 
+export type UpdateNoticeReason = "session" | "draft";
+
+export const UPDATE_NOTICE_TEXT: Record<UpdateNoticeReason, string> = {
+  session: "Update ready. The app reloads when you leave the session.",
+  draft: "Update ready. Send or clear your text to reload.",
+};
+
 export function shortBuildId(id: string = BUILD_ID): string {
   return id.slice(0, 7);
 }
@@ -27,14 +34,23 @@ export function hasUnsentDraft(storage?: ComposerStorage | null): boolean {
   return loadComposer(storage).text.trim() !== "";
 }
 
-export function showUpdateNotice(root: HTMLElement, show: boolean): void {
-  root.querySelector("#update-notice")?.remove();
-  if (show) {
-    (root.querySelector("main") ?? root).insertAdjacentHTML(
-      "afterbegin",
-      '<p class="conn-banner" id="update-notice" role="status">Update ready — will reload when idle.</p>',
-    );
+export function showUpdateNotice(root: HTMLElement, reason: UpdateNoticeReason | null): void {
+  const existing = root.querySelector("#update-notice");
+  if (reason === null) {
+    existing?.remove();
+    return;
   }
+  const text = UPDATE_NOTICE_TEXT[reason];
+  if (existing) {
+    existing.textContent = text;
+    return;
+  }
+  const el = document.createElement("p");
+  el.className = "update-banner";
+  el.id = "update-notice";
+  el.setAttribute("role", "status");
+  el.textContent = text;
+  root.append(el);
 }
 
 export type VersionFetcher = (
@@ -48,7 +64,7 @@ export interface UpdateWatcherDeps {
   storage?: Pick<Storage, "getItem" | "setItem"> | null;
   isConnected: () => boolean;
   hasUnsentText: () => boolean;
-  onNotice?: (show: boolean) => void;
+  onNotice?: (reason: UpdateNoticeReason | null) => void;
   reload?: () => void;
   visibility?: Visibility;
   isOnline?: () => boolean;
@@ -60,6 +76,11 @@ export interface UpdateWatcherHandle {
   stop(): void;
   check(): Promise<boolean>;
   tryApply(): boolean;
+  onConnectionState(state: string): void;
+}
+
+function isFailureState(state: string): boolean {
+  return state.startsWith("retrying") || state.startsWith("failed:");
 }
 
 export function createUpdateWatcher(deps: UpdateWatcherDeps): UpdateWatcherHandle {
@@ -76,6 +97,7 @@ export function createUpdateWatcher(deps: UpdateWatcherDeps): UpdateWatcherHandl
   let pending: string | null = null;
   let checking = false;
   let reloaded = false;
+  let inFailure = false;
   let stopVis: (() => void) | null = null;
 
   const isOffline = (): boolean => (deps.isOnline ? !deps.isOnline() : navigator.onLine === false);
@@ -84,8 +106,13 @@ export function createUpdateWatcher(deps: UpdateWatcherDeps): UpdateWatcherHandl
     if (reloaded || !pending || isOffline()) {
       return false;
     }
-    if (deps.isConnected() || deps.hasUnsentText()) {
-      deps.onNotice?.(true);
+    const reason: UpdateNoticeReason | null = deps.isConnected()
+      ? "session"
+      : deps.hasUnsentText()
+        ? "draft"
+        : null;
+    if (reason !== null) {
+      deps.onNotice?.(reason);
       return false;
     }
     const target = pending;
@@ -96,7 +123,7 @@ export function createUpdateWatcher(deps: UpdateWatcherDeps): UpdateWatcherHandl
     } catch {
       // Storage denied: in-memory flag prevents repeat reloads.
     }
-    deps.onNotice?.(false);
+    deps.onNotice?.(null);
     (deps.reload ?? (() => globalThis.location?.reload()))();
     return true;
   };
@@ -131,6 +158,24 @@ export function createUpdateWatcher(deps: UpdateWatcherDeps): UpdateWatcherHandl
     }
   };
 
+  const onConnectionState = (state: string): void => {
+    if (state === "connected") {
+      inFailure = false;
+      return;
+    }
+    if (isFailureState(state)) {
+      if (!inFailure) {
+        inFailure = true;
+        void check();
+      } else {
+        tryApply();
+      }
+      return;
+    }
+    inFailure = false;
+    tryApply();
+  };
+
   const stop = (): void => {
     stopVis?.();
     stopVis = null;
@@ -151,5 +196,6 @@ export function createUpdateWatcher(deps: UpdateWatcherDeps): UpdateWatcherHandl
     stop,
     check,
     tryApply,
+    onConnectionState,
   };
 }

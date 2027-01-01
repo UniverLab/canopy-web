@@ -158,7 +158,7 @@ async function main(): Promise<void> {
   const updater = createUpdateWatcher({
     isConnected: () => manager?.connected === true,
     hasUnsentText: () => hasUnsentDraft(),
-    onNotice: (show) => showUpdateNotice(root, show),
+    onNotice: (reason) => showUpdateNotice(root, reason),
   });
   updater.start();
   onComposerChange(() => {
@@ -373,12 +373,8 @@ async function main(): Promise<void> {
         // A viewer delete still waiting for its answer fails at once.
         shelf.connectionDropped();
         push.handleClosed();
-        if (state.startsWith("retrying") || state.startsWith("failed:")) {
-          void updater.check();
-        } else {
-          updater.tryApply();
-        }
       }
+      updater.onConnectionState(state);
       if (state === "connected") {
         // A fresh connect and a reconnect both land here: refresh the
         // catalog and the list, and the open session re-attaches for a
@@ -666,7 +662,7 @@ async function main(): Promise<void> {
   try {
     await relay.connect();
   } catch {
-    void updater.check();
+    updater.onConnectionState("failed: Could not reach the relay");
     shell.setPairError("Could not reach the relay");
     if (!manager) {
       shell.setConnectionState("failed: Could not reach the relay");

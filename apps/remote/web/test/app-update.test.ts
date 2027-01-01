@@ -1,15 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createShell } from "../src/app.js";
+import type { ShellCallbacks } from "../src/app.js";
 import {
   BUILD_ID,
   RELOADED_BUILD_KEY,
+  UPDATE_NOTICE_TEXT,
   VERSION_URL,
   createUpdateWatcher,
   hasUnsentDraft,
   shortBuildId,
   showUpdateNotice,
 } from "../src/app-update.js";
+import type { UpdateNoticeReason } from "../src/app-update.js";
 import { clearComposer, onComposerChange, saveComposer } from "../src/builder-composer.js";
+import { SessionStore } from "../src/sessions.js";
 import { renderSettings } from "../src/settings-view.js";
 import { createVisibilityHarness } from "./fakes.js";
 
@@ -21,6 +26,36 @@ function memoryStorage(): Pick<Storage, "getItem" | "setItem"> & { map: Map<stri
     setItem: (key, value) => {
       map.set(key, value);
     },
+  };
+}
+
+function emptyShellCallbacks(): ShellCallbacks {
+  return {
+    onPair: () => {},
+    onConnect: () => {},
+    onDisconnect: () => {},
+    onRetry: () => {},
+    onPairAgain: () => {},
+    onOpenSession: () => {},
+    onLeaveSession: () => {},
+    onSignOut: () => {},
+    onForgetDevice: () => {},
+    onKeyPress: () => {},
+    onTerminalInput: () => {},
+    onControlSize: () => {},
+    onReleaseSize: () => {},
+    onKill: () => true,
+    onSpawn: () => true,
+    onCompose: () => true,
+    onSendDraft: () => true,
+    onSendTyped: () => true,
+    onSchedule: () => true,
+    onScheduledList: () => true,
+    onScheduledCancel: () => true,
+    onGraphsRequest: () => {},
+    onWatchGraph: () => {},
+    onUnwatchGraph: () => {},
+    onGraphControl: () => true,
   };
 }
 
@@ -59,7 +94,8 @@ describe("UpdateWatcher", () => {
     await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
     expect(fetchVersion).toHaveBeenCalledWith(VERSION_URL, { cache: "no-store" });
     expect(storage.map.get(RELOADED_BUILD_KEY)).toBe("bbbbbbb1234567");
-    expect(onNotice).not.toHaveBeenCalledWith(true);
+    expect(onNotice).not.toHaveBeenCalledWith("session");
+    expect(onNotice).not.toHaveBeenCalledWith("draft");
     watcher.stop();
   });
 
@@ -96,8 +132,6 @@ describe("UpdateWatcher", () => {
     expect(await first.check()).toBe(true);
     expect(reload1).toHaveBeenCalledTimes(1);
 
-    // After reload, if the browser still runs the old bundle and sees the same remote version,
-    // it must not reload again.
     const reload2 = vi.fn();
     const second = createUpdateWatcher({
       currentBuild: "old-build-0001",
@@ -111,7 +145,6 @@ describe("UpdateWatcher", () => {
     expect(await second.check()).toBe(false);
     expect(reload2).not.toHaveBeenCalled();
 
-    // A later, distinct build version reloads once.
     const reload3 = vi.fn();
     const third = createUpdateWatcher({
       currentBuild: "old-build-0001",
@@ -126,10 +159,10 @@ describe("UpdateWatcher", () => {
     expect(reload3).toHaveBeenCalledTimes(1);
   });
 
-  it("shows a notice and waits while a session is connected, then reloads once disconnected", async () => {
+  it("shows the session notice and waits while connected, then reloads once disconnected", async () => {
     let connected = true;
     const reload = vi.fn();
-    const notices: boolean[] = [];
+    const notices: (UpdateNoticeReason | null)[] = [];
     const root = document.createElement("div");
     root.innerHTML = "<main></main>";
     document.body.appendChild(root);
@@ -140,9 +173,9 @@ describe("UpdateWatcher", () => {
       storage: memoryStorage(),
       isConnected: () => connected,
       hasUnsentText: () => false,
-      onNotice: (show) => {
-        notices.push(show);
-        showUpdateNotice(root, show);
+      onNotice: (reason) => {
+        notices.push(reason);
+        showUpdateNotice(root, reason);
       },
       reload,
       isOnline: () => true,
@@ -151,8 +184,11 @@ describe("UpdateWatcher", () => {
     expect(await watcher.check()).toBe(true);
     expect(reload).not.toHaveBeenCalled();
     expect(watcher.updatePending).toBe(true);
-    expect(notices).toEqual([true]);
-    expect(root.querySelector("#update-notice")?.textContent).toContain("Update ready");
+    expect(notices).toEqual(["session"]);
+    const banner = root.querySelector("#update-notice");
+    expect(banner?.className).toBe("update-banner");
+    expect(banner?.textContent).toBe(UPDATE_NOTICE_TEXT.session);
+    expect(banner?.textContent).toBe("Update ready. The app reloads when you leave the session.");
 
     connected = false;
     expect(watcher.tryApply()).toBe(true);
@@ -160,9 +196,11 @@ describe("UpdateWatcher", () => {
     expect(root.querySelector("#update-notice")).toBeNull();
   });
 
-  it("shows a notice and waits while there is unsent composer text, then reloads once cleared", async () => {
+  it("shows the draft notice and waits while there is unsent composer text, then reloads once cleared", async () => {
     const reload = vi.fn();
-    const notices: boolean[] = [];
+    const notices: (UpdateNoticeReason | null)[] = [];
+    const root = document.createElement("div");
+    document.body.appendChild(root);
     saveComposer({ text: "unsent prompt", raw: false });
     expect(hasUnsentDraft()).toBe(true);
 
@@ -172,7 +210,10 @@ describe("UpdateWatcher", () => {
       storage: memoryStorage(),
       isConnected: () => false,
       hasUnsentText: () => hasUnsentDraft(),
-      onNotice: (show) => notices.push(show),
+      onNotice: (reason) => {
+        notices.push(reason);
+        showUpdateNotice(root, reason);
+      },
       reload,
       isOnline: () => true,
     });
@@ -180,14 +221,66 @@ describe("UpdateWatcher", () => {
     try {
       expect(await watcher.check()).toBe(true);
       expect(reload).not.toHaveBeenCalled();
-      expect(notices).toEqual([true]);
+      expect(notices).toEqual(["draft"]);
+      expect(root.querySelector("#update-notice")?.textContent).toBe(
+        "Update ready. Send or clear your text to reload.",
+      );
 
       clearComposer();
       expect(hasUnsentDraft()).toBe(false);
       expect(reload).toHaveBeenCalledTimes(1);
-      expect(notices).toEqual([true, false]);
+      expect(notices).toEqual(["draft", null]);
+      expect(root.querySelector("#update-notice")).toBeNull();
     } finally {
       unsub();
+    }
+  });
+
+  it("keeps exactly one connection banner, one update notice, and one fetch across 5 retrying ticks", async () => {
+    const root = document.createElement("div");
+    document.body.appendChild(root);
+    const sessions = new SessionStore();
+    sessions.replace([]);
+    const shell = createShell(root, sessions, emptyShellCallbacks());
+    try {
+      shell.setHostLabel("desk");
+      shell.showSessions();
+      saveComposer({ text: "unsent prompt", raw: false });
+
+      const reload = vi.fn();
+      const fetchVersion = vi.fn(async () => ({
+        ok: true,
+        json: async () => ({ build: "build-v2" }),
+      }));
+      const watcher = createUpdateWatcher({
+        currentBuild: "build-v1",
+        fetchVersion,
+        storage: memoryStorage(),
+        isConnected: () => false,
+        hasUnsentText: () => hasUnsentDraft(),
+        onNotice: (reason) => showUpdateNotice(root, reason),
+        reload,
+        isOnline: () => true,
+      });
+
+      for (const sec of [5, 4, 3, 2, 1]) {
+        const state = `retrying in ${sec}s`;
+        shell.setConnectionState(state);
+        watcher.onConnectionState(state);
+        await vi.waitFor(() => expect(fetchVersion).toHaveBeenCalledTimes(1));
+      }
+      await vi.waitFor(() => expect(root.querySelectorAll(".update-banner")).toHaveLength(1));
+
+      expect(fetchVersion).toHaveBeenCalledTimes(1);
+      expect(reload).not.toHaveBeenCalled();
+      expect(root.querySelectorAll(".conn-banner")).toHaveLength(1);
+      expect(root.querySelectorAll(".update-banner")).toHaveLength(1);
+      expect(root.querySelector("#update-notice")?.textContent).toBe(
+        "Update ready. Send or clear your text to reload.",
+      );
+      expect(root.querySelector(".conn-banner")?.textContent).toContain("retrying in 1s");
+    } finally {
+      shell.dispose();
     }
   });
 
