@@ -54,6 +54,9 @@ for (const viewport of [
     expect(withNotice.height).toBe(before.height);
     expect(withNotice.rows).toBe(before.rows);
 
+    // The notice covers the key bar on a phone: it must leave on its own.
+    await expect(notice).toBeHidden({ timeout: 12_000 });
+
     await page.evaluate(async () => {
       const url = "/src/app-update.ts";
       const mod = (await import(url)) as {

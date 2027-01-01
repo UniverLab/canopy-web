@@ -494,6 +494,14 @@ label > textarea {
   margin: 0;
   z-index: 25;
   pointer-events: none;
+  /* It lies over the key bar on a phone, so it leaves on its own. */
+  animation: update-banner-leave 8s forwards;
+}
+
+@keyframes update-banner-leave {
+  to {
+    visibility: hidden;
+  }
 }
 
 .conn-banner button {
