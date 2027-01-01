@@ -5,6 +5,7 @@
 
 import "@xterm/xterm/css/xterm.css";
 import { Terminal } from "@xterm/xterm";
+import { terminalKeyTakenByPage } from "./desktop-keys.js";
 import { bufferLinesToText, handleCopyKeydown } from "./term-copy.js";
 import { handleNewlineKeydown } from "./term-newline.js";
 import {
@@ -115,12 +116,14 @@ export function createXtermHandle(
     });
   }
   // Ctrl+Shift+C with a selection copies instead of reaching the session;
-  // Shift+Enter starts a new line; every other key (plain Ctrl+C
-  // included) still goes through.
+  // Shift+Enter starts a new line; the computer layout's own shortcuts
+  // (F1, Ctrl+B and the rest) are the page's and never reach the program;
+  // every other key (plain Ctrl+C included) still goes through.
   terminal.attachCustomKeyEventHandler(
     (ev) =>
       handleCopyKeydown(ev, () => terminal.getSelection()) &&
-      handleNewlineKeydown(ev, (data) => terminal.input(data)),
+      handleNewlineKeydown(ev, (data) => terminal.input(data)) &&
+      !terminalKeyTakenByPage(ev),
   );
   // Test hook: the fake host's e2e reads the active buffer through it —
   // buffer reads work under WebGL too, where the DOM carries no row text.

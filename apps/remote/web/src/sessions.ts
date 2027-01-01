@@ -203,7 +203,7 @@ export function renderSessions(
       statusDot(item.status) === "dead" ? "square" : item.kind === "terminal" ? "squareTerminal" : "bot";
     if (flat) {
       return (
-        `<li><button type="button" class="session-row rail-row" data-session="${esc(item.id)}">` +
+        `<li><button type="button" class="session-row rail-row" data-session="${esc(item.id)}" data-listix="session:${esc(item.id)}">` +
         `<span class="dot dot-${esc(statusDot(item.status))}" title="${esc(item.status)}" aria-hidden="true"></span>` +
         `<span class="rail-kind session-kind" data-kind="${mark}" aria-hidden="true">${icon(mark)}</span>` +
         `<span class="session-name">${esc(item.name || item.id)}` +
@@ -214,7 +214,7 @@ export function renderSessions(
       );
     }
     return (
-      `<li><button type="button" class="session-row" data-session="${esc(item.id)}">` +
+      `<li><button type="button" class="session-row" data-session="${esc(item.id)}" data-listix="session:${esc(item.id)}">` +
       `<span class="session-kind" data-kind="${mark}" aria-hidden="true">${icon(mark)}</span>` +
       `<span class="dot dot-${esc(statusDot(item.status))}" title="${esc(item.status)}" aria-hidden="true"></span>` +
       `<span class="session-main"><span class="session-name">${esc(item.name || item.id)}</span>` +
@@ -233,7 +233,7 @@ export function renderSessions(
     rows.length === 0
       ? ""
       : `<h3 class="session-group">${title}</h3>` +
-        `<ul class="session-list">${rows.map(row).join("")}</ul>`;
+        `<ul class="session-list" data-listix-root="sessions">${rows.map(row).join("")}</ul>`;
   const heading = guest ? `<h2>Shared sessions</h2>` : ownerTitle ? `<h2>Sessions</h2>` : "";
   const empty = loaded
     ? guest
@@ -243,7 +243,7 @@ export function renderSessions(
   // On the computer Overview New session is a row like the rail's own:
   // the first flat line of the list, never a button above it.
   const newRow = flat
-      ? `<ul class="session-list"><li><button type="button" id="session-new" class="session-row rail-row">` +
+      ? `<ul class="session-list" data-listix-root="sessions"><li><button type="button" id="session-new" class="session-row rail-row" data-listix="new">` +
         `<span class="rail-icon" aria-hidden="true">${icon("plus")}</span>` +
         `<span class="session-name">New session</span></button></li></ul>`
       : "";

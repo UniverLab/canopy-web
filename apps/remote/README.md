@@ -108,10 +108,15 @@ marks only keyboard focus and status (connected and enabled), while the
 top bar and side column keep their green. It hides the swipe tip,
 shows the **AI chats** commands in monospace fields with a copy icon
 inside at the right (Copy changes to Check for two seconds and announces
-"Copied"), and adds a **Keyboard** section: New session (`Alt+N` in a
-normal browser tab, `Ctrl+N` in the installed app), Copy selection
-(`Ctrl+Shift+C`), Paste (`Ctrl+V`), New line (`Shift+Enter`), Interrupt
-(`Ctrl+C`) and Close dialog (`Escape`). If push registration fails in
+"Copied"), and adds a **Keyboard** section with the computer layout's
+shortcuts: Settings (`F1`), side column (`F2`), Overview (`F10`), New
+session (`Alt+N` in a normal browser tab, `Ctrl+N` in the installed
+app), builder (`Ctrl+B`), terminal search (`Ctrl+F`), quick prompts
+(`F5`), previous/next session (`Shift+Up`/`Shift+Down`), session tabs
+(`Shift+Left`/`Shift+Right`), terminal text size (`Ctrl++`/`Ctrl+-`),
+close session (`F4`), the list keys (`j`/`k`, arrows, `Enter`, `n`,
+`r`/`p`/`c`, `d`, `Escape`), Copy selection (`Ctrl+Shift+C`), Paste
+(`Ctrl+V`), New line (`Shift+Enter`) and Interrupt (`Ctrl+C`). If push registration fails in
 Brave with a push service error, Settings tells you to open
 `brave://settings/privacy`, turn on "Use Google services for push
 messaging" and restart the browser; other registration failures name the

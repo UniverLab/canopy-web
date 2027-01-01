@@ -365,4 +365,43 @@
     min-height: 0;
     height: auto;
   }
+
+  /* Keyboard selection: the selected list item keeps a visible focus ring
+   * at all times, even after the focus moved elsewhere. */
+  [data-listix][data-selected] {
+    outline: 2px solid var(--home-ink);
+    outline-offset: 1px;
+  }
+
+  /* The find bar above the terminal on the session route. */
+  .term-search {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.35rem 0.75rem;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .term-search [data-term-search-input] {
+    flex: 1;
+    min-width: 0;
+    font: inherit;
+    color: inherit;
+    background: transparent;
+    border: 0;
+    outline: none;
+  }
+
+  .term-search-status {
+    font-size: 0.8rem;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+
+  .term-search button {
+    background: none;
+    border: 0;
+    box-shadow: none;
+    padding: 0.25rem;
+  }
 }

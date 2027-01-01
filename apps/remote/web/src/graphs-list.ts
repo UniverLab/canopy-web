@@ -143,7 +143,7 @@ function row(summary: GraphSummary): string {
   const side = bar(summary);
   const progress = side === "" ? "" : `<span class="graph-side">${side}</span>`;
   return (
-    `<li><button type="button" class="graph-row rail-row" data-graph="${esc(summary.id)}">` +
+    `<li><button type="button" class="graph-row rail-row" data-graph="${esc(summary.id)}" data-listix="graph:${esc(summary.id)}">` +
     `<span class="graph-main">` +
     `<span class="graph-top">` +
     `<span class="graph-name">${esc(summary.name || summary.id)}</span>` +
@@ -253,7 +253,7 @@ function paintBody(root: HTMLElement, items: GraphSummary[], callbacks: GraphsLi
       ? `<div class="graphs-loading"></div>`
       : items.length === 0
         ? `<p class="empty">No graphs running on this machine</p>`
-        : `<ul class="graph-list">${items.map(row).join("")}</ul>`;
+        : `<ul class="graph-list" data-listix-root="graphs">${items.map(row).join("")}</ul>`;
   mountLoading(root, body, loaded);
   wireRows(body, callbacks);
   if (focusedId !== null) {

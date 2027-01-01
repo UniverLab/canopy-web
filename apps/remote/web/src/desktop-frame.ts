@@ -67,7 +67,7 @@ function cardHtml(
   const harness = cardHarness(item);
   const kind = cardKindIcon(item);
   return (
-    `<li><button type="button" class="session-card" data-rail-session="${esc(item.id)}" data-session="${esc(item.id)}"${current} title="${esc(item.name || item.id)}">` +
+    `<li><button type="button" class="session-card" data-rail-session="${esc(item.id)}" data-session="${esc(item.id)}" data-listix="session:${esc(item.id)}"${current} title="${esc(item.name || item.id)}">` +
     `<span class="card-stripe ${cardStripeClass(stripe)}" aria-hidden="true"></span>` +
     `<span class="card-kind session-kind" data-kind="${kind}" aria-hidden="true">${icon(kind)}</span>` +
     `<span class="card-text">` +
@@ -106,14 +106,14 @@ export function renderDesktopColumn(state: DesktopColumnState): string {
   const overviewCurrent = state.active === "overview" ? ` aria-current="page"` : "";
   const filesCurrent = state.active === "files" ? ` aria-current="page"` : "";
   return (
-    `<nav class="desktop-column${state.collapsed ? " column-collapsed" : ""}" aria-label="Sections and sessions">` +
+    `<nav class="desktop-column${state.collapsed ? " column-collapsed" : ""}" aria-label="Sections and sessions" data-listix-root="column">` +
     `<button type="button" id="column-toggle" aria-expanded="${state.collapsed ? "false" : "true"}" ` +
     `aria-label="${state.collapsed ? "Expand the side column" : "Collapse the side column"}" ` +
     `title="${state.collapsed ? "Expand" : "Collapse"}">${icon(state.collapsed ? "panelLeftOpen" : "panelLeftClose")}</button>` +
     `<div class="column-entries">` +
-    `<button type="button" class="column-entry" data-column="overview"${overviewCurrent} title="Overview">` +
+    `<button type="button" class="column-entry" data-column="overview" data-listix="overview"${overviewCurrent} title="Overview">` +
     `<span class="column-icon" aria-hidden="true">${icon("house")}</span><span class="column-label">Overview</span></button>` +
-    `<button type="button" class="column-entry" data-column="files"${filesCurrent} title="Files">` +
+    `<button type="button" class="column-entry" data-column="files" data-listix="files"${filesCurrent} title="Files">` +
     `<span class="column-icon" aria-hidden="true">${icon("folder")}</span><span class="column-label">Files</span></button>` +
     `</div>` +
     groupHtml("agent", "Agents", agents, state) +

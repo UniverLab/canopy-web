@@ -674,6 +674,20 @@ export const SESSION_BAR_BUDGET = 1_792;
  * PERF-1 lowers it.
  */
 export const SETTINGS_DESKTOP_BUDGET = 1_536;
+/**
+ * Allowance for the computer keyboard spec (desktop-keys.ts with the
+ * document-level shortcuts, list navigation and focus ring, plus the
+ * Keyboard section rows and the session/terminal wiring): measured
+ * +2 680 B gzip over the allowed total (main 255 120 -> 257 800), JS
+ * and CSS; the shortcuts ride the main bundle beside SESSION_BAR_BUDGET.
+ */
+export const DESKTOP_KEYS_BUDGET = 3_072;
+/**
+ * Allowance for the terminal find spec (terminal-search.ts with the
+ * buffer-text search overlay): measured with DESKTOP_KEYS_BUDGET above;
+ * the overlay rides the main bundle beside the keyboard wiring.
+ */
+export const TERMINAL_SEARCH_BUDGET = 1_024;
 /** The one string only the PDF reader chunk ships. */
 export const PDF_MARKER = "canopy-pdf-reader";
 /** The one class only the PDF reader's stylesheet carries. */

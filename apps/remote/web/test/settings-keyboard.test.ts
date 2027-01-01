@@ -15,11 +15,33 @@ describe("keyboardShortcutsFor", () => {
   it("lists every computer-layout shortcut", () => {
     for (const installed of [false, true]) {
       const keys = keyboardShortcutsFor(installed).map((row) => row.keys);
-      expect(keys).toContain("Ctrl+Shift+C");
-      expect(keys).toContain("Ctrl+V");
-      expect(keys).toContain("Shift+Enter");
-      expect(keys).toContain("Ctrl+C");
-      expect(keys).toContain("Escape");
+      for (const expected of [
+        "F1",
+        "F2",
+        "F4",
+        "F5",
+        "F10",
+        "Ctrl+B",
+        "Ctrl+F",
+        "Shift+Up",
+        "Shift+Down",
+        "Shift+Left",
+        "Shift+Right",
+        "Ctrl++",
+        "Ctrl+-",
+        "n",
+        "r",
+        "p",
+        "c",
+        "d",
+        "Ctrl+Shift+C",
+        "Ctrl+V",
+        "Shift+Enter",
+        "Ctrl+C",
+        "Escape",
+      ]) {
+        expect(keys).toContain(expected);
+      }
       expect(keyboardShortcutsFor(installed)).toHaveLength(KEYBOARD_SHORTCUTS.length);
     }
   });

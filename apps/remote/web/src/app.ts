@@ -35,6 +35,7 @@ import { TermCopySheet } from "./term-copy.js";
 import { createAttachments, homeFilesSend } from "./attach-wiring.js";
 import { SessionDesktop } from "./session-desktop.js";
 import { createDesktopColumn } from "./desktop-column-hooks.js";
+import { wireDesktopKeys } from "./desktop-keys.js";
 import { syncSessionFilesTab, syncSessionHeader, sessionLinkIcon } from "./session-chrome.js";
 import { isDesktopLayout } from "./terminal-prefs.js";
 import { shellTitle } from "./titles.js";
@@ -463,6 +464,10 @@ export function createShell(
   );
   graphRoute.start();
   metricsRoute.start();
+  // The computer layout's keyboard: one document listener, gated on the
+  // desktop layout inside, so the phone keeps its touch behavior.
+  const keys = { route: () => route, store, sessionRoute, settingsRoute, graphRoute, desktopColumn, openNew, openGraph, goHome };
+  const unwireDesktopKeys = wireDesktopKeys(root, keys, callbacks);
 
   const stopStore = store.subscribe(() => {
     if (route === "session") sessionRoute.storeUpdated(store);
@@ -772,6 +777,7 @@ export function createShell(
     },
     tunnelFrames: sessionRoute.webView,
     dispose(): void {
+      unwireDesktopKeys();
       desktopColumn.dispose();
       installControl.dispose();
       settingsRoute.dispose();

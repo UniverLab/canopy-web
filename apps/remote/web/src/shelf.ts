@@ -102,6 +102,7 @@ export function buildShelfSection(
   heading.textContent = title;
   const grid = document.createElement("div");
   grid.className = "shelf-grid";
+  grid.dataset.listixRoot = "files";
   for (const item of items) {
     grid.append(buildShelfCell(owner, item, hooks));
   }
@@ -136,6 +137,7 @@ function buildShelfCell(owner: ShelfGridOwner, item: ShelfItem, hooks: ShelfCell
   cell.type = "button";
   cell.className = "shelf-cell";
   cell.dataset.fileId = item.file_id;
+  cell.dataset.listix = `file:${item.file_id}`;
   cell.title = item.name;
 
   const thumb = document.createElement("span");

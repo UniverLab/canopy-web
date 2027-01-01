@@ -315,6 +315,11 @@ export interface TermControls {
    */
   handleResized: (cols: number, rows: number) => void;
   /**
+   * The computer layout's text step: Ctrl with plus grows the glyphs and
+   * Ctrl with minus shrinks them by 1 px, exactly as the zoom buttons do.
+   */
+  stepFont: (deltaPx: 1 | -1) => void;
+  /**
    * Stop watching the panel; the session view is going away. A device that
    * asserted a size releases it, so the host is not left on this panel's
    * grid; anything else sends nothing.
@@ -441,26 +446,39 @@ export function wireTermControls(deps: TermControlsDeps): TermControls {
     }, SIZE_DEBOUNCE_MS);
   };
 
+  /**
+   * The computer layout's text step, shared by the zoom buttons and the
+   * keyboard: 1 px per press, clamped into the remembered range, applied
+   * to the open terminal and re-asserted once the face settles.
+   */
+  function stepFont(deltaPx: 1 | -1): void {
+    const view = deps.terminalView();
+    if (!view) {
+      return;
+    }
+    const before = desktopFontSize();
+    const px = stepDesktopFontSize(deltaPx);
+    needsReassert = needsReassert || foreignSize;
+    if (px !== before) {
+      view.setFontSize(px, false);
+    }
+    // The renderer may apply the face a frame later: measure once settled.
+    schedule();
+  }
+
   // The +/− buttons resize the PTY by one step: the remembered width
   // moves cols ± STEP inside the host-accepted range (40..max), and the
   // assert sends resize{id,cols,rows} with the rows fitted to the panel at
   // the new width. Rows come from rowsFor, so narrower glyphs fit more of
-  // them.
+  // them. On the computer layout they step the text size instead.
   function stepWidth(delta: number): void {
+    if (isDesktopLayout()) {
+      stepFont(delta < 0 ? 1 : -1);
+      return;
+    }
     const sessionId = deps.sessionId();
     const view = deps.terminalView();
     if (sessionId === null || !view) {
-      return;
-    }
-    if (isDesktopLayout()) {
-      const before = desktopFontSize();
-      const px = stepDesktopFontSize(delta < 0 ? 1 : -1);
-      needsReassert = needsReassert || foreignSize;
-      if (px !== before) {
-        view.setFontSize(px, false);
-      }
-      // The renderer may apply the face a frame later: measure once settled.
-      schedule();
       return;
     }
     const fitted = view.ownedSize();
@@ -615,6 +633,7 @@ export function wireTermControls(deps: TermControlsDeps): TermControls {
 
   return {
     latestButton,
+    stepFont,
     reassert: () => {
       const view = deps.terminalView();
       if (!view) {

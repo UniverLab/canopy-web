@@ -87,7 +87,7 @@ export function graphCard(summary: GraphSummary): string {
   const node = summary.current_node === "" ? "" : `<span class="graph-card-node">${esc(summary.current_node)}</span>`;
   const dir = dirBasename(summary.workdir);
   return (
-    `<li><button type="button" class="graph-card" data-graph="${esc(summary.id)}" data-status="${esc(word)}">` +
+    `<li><button type="button" class="graph-card" data-graph="${esc(summary.id)}" data-status="${esc(word)}" data-listix="graph:${esc(summary.id)}">` +
     `<span class="graph-card-head">` +
     `<span class="graph-card-title">` +
     `<span class="graph-name">${esc(summary.name || summary.id)}</span>` +
@@ -111,7 +111,7 @@ export function finishedRow(summary: GraphSummary): string {
   const unit = count === 1 ? "spec" : "specs";
   const dir = dirBasename(summary.workdir);
   return (
-    `<li><button type="button" class="graph-finished-row" data-graph="${esc(summary.id)}" data-status="completed">` +
+    `<li><button type="button" class="graph-finished-row" data-graph="${esc(summary.id)}" data-status="completed" data-listix="graph:${esc(summary.id)}">` +
     `<span class="graph-name">${esc(summary.name || summary.id)}</span>` +
     `<span class="graph-dir">${esc(dir)}</span>` +
     `<span class="graph-specs-total">${count} ${unit}</span>` +
@@ -189,7 +189,7 @@ function boardMarkup(running: GraphSummary[], finished: GraphSummary[]): string 
   if (running.length > 0) {
     parts.push(
       `<section class="graph-board-section" data-board-section="running" aria-label="Running">` +
-        `<ul class="graph-board-grid">${running.map(graphCard).join("")}</ul>` +
+        `<ul class="graph-board-grid" data-listix-root="graphs-running">${running.map(graphCard).join("")}</ul>` +
         `</section>`,
     );
   }
@@ -201,7 +201,7 @@ function boardMarkup(running: GraphSummary[], finished: GraphSummary[]): string 
     parts.push(
       `<section class="graph-board-section" data-board-section="finished" aria-label="Finished">` +
         heading +
-        `<ul class="graph-finished-list">${finished.map(finishedRow).join("")}</ul>` +
+        `<ul class="graph-finished-list" data-listix-root="graphs-finished">${finished.map(finishedRow).join("")}</ul>` +
         `</section>`,
     );
   }
