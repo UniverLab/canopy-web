@@ -32,8 +32,8 @@ for (const width of WIDTHS) {
     await expect(overview.locator(".metrics-strip")).toHaveCount(0);
     await expect(page.locator('.desktop-column [data-rail-session="smoke"]')).toBeVisible();
 
-    // Running section heading includes the count of active graphs (8: 4 default + g-wait, g-approval, g-long, g-big).
-    await expect(overview.locator(".graph-board-title")).toHaveText("Running 8");
+    // Running section heading includes the count of active graphs (9: 4 default + g-wait, g-approval, g-long, g-big, g-wide).
+    await expect(overview.locator(".graph-board-title")).toHaveText("Running 9");
     await expect(overview.locator('.graph-card[data-graph="g-loop"]')).toBeVisible();
     await expect(overview.locator('.graph-card[data-graph="g-paused"]')).toBeVisible();
     await expect(overview.locator('.graph-card[data-graph="g-wait"]')).toBeVisible();

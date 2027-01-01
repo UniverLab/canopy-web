@@ -319,11 +319,15 @@ function paint(main: HTMLElement, args: GraphViewArgs): void {
 }
 
 function viewHtml(args: GraphViewArgs): string {
+  const desktop = args.column !== undefined && args.column !== "";
+  const back = desktop
+    ? ""
+    : `<button type="button" id="graph-back" aria-label="Back to graphs">${icon("chevronLeft")}</button>`;
   const body =
     `<main class="graph-view">` +
     args.banner +
     `<div class="graph-bar">` +
-    `<button type="button" id="graph-back" aria-label="Back to graphs">${icon("chevronLeft")}</button>` +
+    back +
     `<span class="graph-title">${esc(args.name)}</span>` +
     `<span id="graph-chip"></span>` +
     `<span class="graph-count" id="graph-count" hidden></span>` +
@@ -341,7 +345,7 @@ function viewHtml(args: GraphViewArgs): string {
     `<ol class="spec-list" id="spec-list"></ol></div>` +
     `</div>` +
     `</main>`;
-  if (args.column !== undefined && args.column !== "") {
+  if (desktop) {
     return (
       `${args.header}` +
       `<div class="desktop-frame">` +

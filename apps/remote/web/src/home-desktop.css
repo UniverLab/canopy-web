@@ -291,7 +291,13 @@
 
   /* The graph screen: the drawing at the left filling the window below
    * its title row, the specs in a 380 px column at the right with its
-   * own scroll. */
+   * own scroll. Sans title, flat hairline spec rows (no boxes), and a
+   * stage that keeps the plate contained at every window width. */
+  main.graph-view .graph-title {
+    font-family: var(--font-body);
+    font-weight: 600;
+  }
+
   main.graph-view .graph-cols {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 380px;
@@ -300,16 +306,23 @@
   }
 
   main.graph-view .graph-stage {
+    min-width: 0;
     min-height: 300px;
     height: calc(100dvh - 16rem);
+    overflow: hidden;
   }
 
   /* The stage gives the size. With the drawing's own proportions still
-   * on, a wide graph at this height grew past the stage, over the specs. */
+   * on, a wide graph at this height grew past the stage, over the specs.
+   * Keep the figure strictly contained; viewport.ts fits the svg to the
+   * figure via transform without clamping its intrinsic layout box. */
   main.graph-view figure.plate.is-live {
     aspect-ratio: auto;
+    max-width: 100%;
     max-height: none;
+    width: 100%;
     height: 100%;
+    overflow: hidden;
   }
 
   main.graph-view .graph-specs {
@@ -317,6 +330,19 @@
     min-width: 0;
     overflow-y: auto;
     max-height: calc(100dvh - 16rem);
+  }
+
+  main.graph-view .spec-list {
+    gap: 0;
+  }
+
+  main.graph-view .spec-row,
+  main.graph-view .spec-row[data-status="running"] {
+    background: none;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+    border-radius: 0;
+    padding: 0.65rem 0;
   }
 
   /* The guest's shared sessions: the session cards in a grid of at

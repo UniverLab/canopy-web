@@ -246,10 +246,46 @@ export interface FakeGraphs {
 
 export type HeldKind = "list" | "graph";
 
+/** A 20-node horizontal pipeline for desktop graph-detail fit tests. */
+const WIDE_NODES = Array.from({ length: 20 }, (_, index) => {
+  const n = index + 1;
+  return index % 2 === 0
+    ? { name: `step-${n}`, kind: "check", position: n, config: { command: `echo step-${n}` } }
+    : { name: `step-${n}`, kind: "agent", position: n, config: { prompt_template: `Run step ${n}.` } };
+});
+
+const WIDE_DOC = {
+  name: "wide-pipeline",
+  nodes: WIDE_NODES,
+  edges: WIDE_NODES.slice(0, -1).map((node, index) => ({
+    from_node: node.name,
+    to_node: WIDE_NODES[index + 1].name,
+    condition: "pass",
+  })),
+};
+
+function wideState(nowMs: number, status = "running"): GraphState {
+  return {
+    status,
+    blocked: false,
+    blocker: null,
+    current_spec_id: "w2",
+    current_node: "step-2",
+    nodes: { "step-1": "pass", "step-2": "running" },
+    specs: [
+      { id: "w1", code: "WIDE-1", name: "Prepare the pipeline", status: "completed", attempts: 1 },
+      { id: "w2", code: "WIDE-2", name: "Scale the wide drawing", status: "running", attempts: 2 },
+      { id: "w3", code: "WIDE-3", name: "Verify every node fits", status: "pending", attempts: 1 },
+      { id: "w4", code: null, name: "Close out the run", status: "pending", attempts: 1 },
+    ],
+    updated_at: nowMs,
+  };
+}
+
 export interface FakeGraphsOptions {
   /** Serve the step-bar rows (`node_states`) besides the five fixtures. */
   steps?: boolean;
-  /** Serve the desktop board fixtures (`g-wait`, `g-approval`, `g-long`, `g-big`, `g-big-done`). */
+  /** Serve the desktop board fixtures (`g-wait`, `g-approval`, `g-long`, `g-big`, `g-big-done`, `g-wide`). */
   board?: boolean;
   /** Serve an empty graphs list (for empty-state tests). */
   empty?: boolean;
@@ -338,6 +374,20 @@ function boardFixtures(nowMs: number, settledAt: number): GraphSummary[] {
       blocked: false,
       updated_at: settledAt,
     },
+    {
+      id: "g-wide",
+      name: "wide-pipeline",
+      status: "running",
+      workdir: "/home/u/wide",
+      current_spec: "Scale the wide drawing",
+      current_node: "step-2",
+      done: 1,
+      total: 4,
+      node_done: 1,
+      node_total: 20,
+      blocked: false,
+      updated_at: nowMs,
+    },
   ];
 }
 
@@ -424,6 +474,7 @@ export function createFakeGraphs(
     ["g-failed", "failed"],
     ["g-done", "completed"],
     ["g-builder", "running"],
+    ["g-wide", "running"],
   ]);
   let loopTimer: ReturnType<typeof globalThis.setInterval> | null = null;
   let watched: string | null = null;
@@ -539,6 +590,9 @@ export function createFakeGraphs(
     }
     if (options.board === true && id === "g-big-done") {
       return { document: DONE_DOC, state: doneState };
+    }
+    if (options.board === true && id === "g-wide") {
+      return { document: WIDE_DOC, state: wideState(nowMs, statuses.get("g-wide") ?? "running") };
     }
     return null;
   };
