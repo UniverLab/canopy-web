@@ -646,16 +646,17 @@ export const DESKTOP_FRAME_FIX_BUDGET = 1024;
  * Allowance for the ICE-restart spec (the bounded restart controller, the
  * paired-state checks in peer.ts and the restart offer/answer handling):
  * measured +176 B gzip over the allowed total (main 249 920 vs 249 744),
- * JS only. Added in the feature commit like DESKTOP_FRAME_FIX_BUDGET: the
- * restart path rides the main bundle because the peer connection does.
+ * JS only. The restart path rides the main bundle because the peer
+ * connection does; PERF-1 lowers it with the other provisional budgets.
  */
 export const ICE_RESTART_BUDGET = 512;
 /**
  * Allowance for the computer Overview graphs board (overview-board.ts and
- * its rules in home-desktop.css): the board module rides the main bundle
- * beside graph-route.ts.
+ * its rules in home-desktop.css): measured +1 361 B gzip over the allowed
+ * total (main 249 920 -> 251 281), JS and CSS; the board module rides the
+ * main bundle beside graph-route.ts. PERF-1 lowers it.
  */
-export const OVERVIEW_BOARD_BUDGET = 2_048;
+export const OVERVIEW_BOARD_BUDGET = 1_536;
 /**
  * Allowance for the computer session bar (session-bar.ts with its name,
  * tabs, tool seating and menu, session-bar.css, and the ellipsis icon):
