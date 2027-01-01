@@ -622,10 +622,16 @@ for (const viewport of [
     }
     // The session row says what it is, and New wears its plus.
     await expect(page.locator('[data-session="smoke"] .session-kind')).toHaveAttribute("data-kind", "bot");
-    await expect(page.locator("#session-new svg.icon")).toBeVisible();
-    // A terminal spawned from the dialog is a square terminal.
-    await page.locator("#session-new").click();
-    await page.locator("#new-kind-terminal").check();
+    if (viewport.width >= 1024) {
+      // Computer layout: New lives in the side column, preset per kind.
+      await expect(page.locator('.desktop-column [data-new="terminal"] svg.icon')).toBeVisible();
+      await page.locator('.desktop-column [data-new="terminal"]').click();
+    } else {
+      await expect(page.locator("#session-new svg.icon")).toBeVisible();
+      // A terminal spawned from the dialog is a square terminal.
+      await page.locator("#session-new").click();
+      await page.locator("#new-kind-terminal").check();
+    }
     await page.locator("#new-directory").fill("/tmp");
     await page.locator("#new-create").click();
     await expect(page.locator("main.session-view")).toBeVisible();

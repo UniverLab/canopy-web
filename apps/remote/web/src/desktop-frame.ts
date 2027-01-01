@@ -65,10 +65,11 @@ function cardHtml(
   const current = openId === item.id ? ` aria-current="true"` : "";
   const age = shortAge(nowMs, item.lastOutputAt);
   const harness = cardHarness(item);
+  const kind = cardKindIcon(item);
   return (
-    `<li><button type="button" class="session-card" data-rail-session="${esc(item.id)}"${current} title="${esc(item.name || item.id)}">` +
+    `<li><button type="button" class="session-card" data-rail-session="${esc(item.id)}" data-session="${esc(item.id)}"${current} title="${esc(item.name || item.id)}">` +
     `<span class="card-stripe ${cardStripeClass(stripe)}" aria-hidden="true"></span>` +
-    `<span class="card-kind" aria-hidden="true">${icon(cardKindIcon(item))}</span>` +
+    `<span class="card-kind session-kind" data-kind="${kind}" aria-hidden="true">${icon(kind)}</span>` +
     `<span class="card-text">` +
     `<span class="card-line"><span class="card-name">${esc(item.name || item.id)}</span>` +
     `<span class="card-label">${esc(info.label)}</span></span>` +

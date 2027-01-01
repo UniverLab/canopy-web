@@ -650,6 +650,12 @@ export const DESKTOP_FRAME_FIX_BUDGET = 1024;
  * restart path rides the main bundle because the peer connection does.
  */
 export const ICE_RESTART_BUDGET = 512;
+/**
+ * Allowance for the computer Overview graphs board (overview-board.ts and
+ * its rules in home-desktop.css): the board module rides the main bundle
+ * beside graph-route.ts.
+ */
+export const OVERVIEW_BOARD_BUDGET = 2_048;
 /** The one string only the PDF reader chunk ships. */
 export const PDF_MARKER = "canopy-pdf-reader";
 /** The one class only the PDF reader's stylesheet carries. */

@@ -111,7 +111,7 @@ test("screenshots the guest list next to the owner list", async ({ page }, testI
   await expect(page.locator('[data-session="smoke"]')).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("guest-list.png") });
   await page.goto("/fake.html");
-  await expect(page.locator('#home-pane-overview [data-session="smoke"]')).toBeVisible();
+  await expect(page.locator('.desktop-column [data-rail-session="smoke"]')).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("owner-list.png") });
 });
 

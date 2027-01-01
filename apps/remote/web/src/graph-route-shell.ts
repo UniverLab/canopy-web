@@ -46,17 +46,15 @@ export function renderHomePanes(args: {
 }): string {
   const { desktop, tab, filesVisible } = args;
   if (desktop) {
-    // One Overview section holds both list hosts side by side; Files
-    // keeps its own tab. The swipe only ever flips Files and Overview.
+    // One Overview section holds only the graphs board host; sessions
+    // stay in the side column. Files keeps its own tab.
     const overviewHidden = tab === "files" ? " hidden" : "";
     const filesHidden = tab === "files" ? "" : " hidden";
     return (
       `<div class="swipe-panes" data-pane="${tab === "files" ? "files" : "sessions"}">` +
       `<section class="swipe-pane home-overview" id="home-pane-overview" aria-label="Overview"${overviewHidden}>` +
-      `<div class="home-overview-lists">` +
-      `<div id="${HOME_HOST_IDS["sessions"]}"></div>` +
       `<div id="${HOME_HOST_IDS["graphs"]}"></div>` +
-      `</div></section>` +
+      `</section>` +
       (filesVisible
         ? `<section class="swipe-pane" id="${HOME_PANE_IDS["files"]}" aria-label="${HOME_PANE_LABELS["files"]}"${filesHidden}>` +
           `<div id="${HOME_HOST_IDS["files"]}"></div></section>`

@@ -144,7 +144,7 @@ async function railBox(page: Page): Promise<{ left: number; right: number; width
 
 async function openOwner(page: Page): Promise<void> {
   await page.goto("/fake.html");
-  await expect(page.locator('#home-pane-overview [data-session="smoke"]')).toBeVisible();
+  await expect(page.locator('.desktop-column [data-rail-session="smoke"]')).toBeVisible();
   // The column card opens the session, like the list row would.
   await page.locator('.desktop-column [data-rail-session="smoke"]').click();
   await expect(page.locator("main.session-view")).toBeVisible();
@@ -533,38 +533,24 @@ for (const viewport of VIEWPORTS) {
   });
 }
 
-test("owner home overview wears short ages and label headings", async ({ page }) => {
+test("owner home overview wears board headings and borderless status words", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/fake.html");
-  await expect(page.locator('[data-session="smoke"]')).toBeVisible();
+  await expect(page.locator('.desktop-column [data-rail-session="smoke"]')).toBeVisible();
   const overview = page.locator("#home-pane-overview");
   await expect(overview).toBeVisible();
-  // Session times use the rail's short form, never the long sentence.
-  for (const age of await overview.locator(".session-age").allTextContents()) {
-    expect(age).not.toContain("last output");
+  await expect(overview.locator(".graph-card").first()).toBeVisible();
+  // No session list lives inside Overview; sessions stay in the side column.
+  await expect(overview.locator("[data-session]")).toHaveCount(0);
+  // Section headings wear the small muted label, not the title scale.
+  for (const heading of await overview.locator(".sessions-head h2").all()) {
+    await expect(heading).toHaveCSS("font-size", "13.6px");
+    await expect(heading).toHaveCSS("font-weight", "400");
   }
-  // Sessions, Graphs, Agents and Terminals wear the small muted label,
-  // not the title scale.
-  for (const selector of [
-    "#session-list .sessions-head h2",
-    "#home-graphs-host .sessions-head h2",
-    ".session-group",
-  ]) {
-    const heading = overview.locator(selector).first();
-    if ((await heading.count()) > 0) {
-      await expect(heading).toHaveCSS("font-size", "13.6px");
-      await expect(heading).toHaveCSS("font-weight", "400");
-    }
-  }
-  // Home graph rows match the panel: the same type, status with no box.
-  const homeName = overview.locator(".graph-row .graph-name").first();
-  await expect(homeName).toHaveCSS("font-size", "13.6px");
-  await expect(homeName).toHaveCSS("font-weight", "400");
-  await expect(overview.locator(".status-chip").first()).toHaveCSS("border-top-width", "0px");
-  await expect(overview.locator(".status-chip").first()).toHaveCSS(
-    "background-color",
-    "rgba(0, 0, 0, 0)",
-  );
+  // Status words inside board cards remain borderless with no box behind them.
+  const chip = overview.locator(".status-chip").first();
+  await expect(chip).toHaveCSS("border-top-width", "0px");
+  await expect(chip).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   // The home Files tab keeps its mosaic under small borderless controls.
   await page.locator('.desktop-column [data-column="files"]').click();
   const files = page.locator(".shelf-page");

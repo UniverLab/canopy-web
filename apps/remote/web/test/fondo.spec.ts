@@ -155,10 +155,12 @@ for (const viewport of [
     await testInfo.attach(`fondo-pair-${viewport.label}`, { body: pairShot, contentType: "image/png" });
 
     await page.goto("/fake.html");
-    // The desktop Overview names its pane overview; the phone tab keeps
-    // the sessions pane id, and both hold the smoke row beside the card.
-    const pane = viewport.width >= 1024 ? "#home-pane-overview" : "#home-pane-sessions";
-    await expect(page.locator(`${pane} [data-session="smoke"]`)).toBeVisible();
+    // The computer Overview shows graphs only; sessions stay in the side
+    // column. The phone tab keeps the sessions pane with the smoke row.
+    const smoke = viewport.width >= 1024
+      ? '.desktop-column [data-rail-session="smoke"]'
+      : '#home-pane-sessions [data-session="smoke"]';
+    await expect(page.locator(smoke)).toBeVisible();
     await expectHeaderBand(page);
     const sessionsShot = await page.screenshot({
       path: testInfo.outputPath(`fondo-sessions-${viewport.label}.png`),
@@ -168,7 +170,7 @@ for (const viewport of [
       contentType: "image/png",
     });
 
-    await page.locator(`${pane} [data-session="smoke"]`).click();
+    await page.locator(smoke).click();
     await expect(page.locator("main.session-view")).toBeVisible();
     // The computer layout shares the frame: the session keeps the header
     // band with its honeycomb over the flat deep body. The phone session

@@ -24,12 +24,12 @@ async function expectNoSidewaysScroll(page: Page, width: number): Promise<void> 
 }
 
 for (const viewport of VIEWPORTS) {
-  test(`the home overview shows sessions and graphs side by side at ${viewport.label}`, async ({
+  test(`the home overview shows the graphs board inside the shared frame at ${viewport.label}`, async ({
     page,
   }) => {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     await page.goto("/fake.html");
-    await expect(page.locator('[data-session="smoke"]')).toBeVisible();
+    await expect(page.locator('.desktop-column [data-rail-session="smoke"]')).toBeVisible();
 
     // One header row: the brand at the left, the controls at the right.
     // The phone DOM is kept (a .topbar-row wrapper plus the metrics strip
@@ -69,39 +69,23 @@ for (const viewport of VIEWPORTS) {
     await expect(page.locator('.desktop-column [data-column="overview"]')).toHaveText("Overview");
     await expect(page.locator('.desktop-column [data-column="files"]')).toHaveText("Files");
 
-    // Overview paints both lists: the sessions and the five graphs.
-    await expect(page.locator(".graph-row")).toHaveCount(5);
-    // Each Overview column carries its own title.
-    await expect(page.locator('#home-pane-overview #session-list .sessions-head h2')).toHaveText("Sessions");
-    await expect(page.locator('#home-pane-overview #home-graphs-host .sessions-head h2')).toHaveText("Graphs");
-    const lists = await page.evaluate(() => {
-      const sessions = document.getElementById("session-list")?.getBoundingClientRect() ?? null;
-      const graphs = document.getElementById("home-graphs-host")?.getBoundingClientRect() ?? null;
-      if (!sessions || !graphs) {
-        return null;
-      }
-      return {
-        sessionsRight: sessions.right,
-        graphsLeft: graphs.left,
-        sessionsTop: sessions.top,
-        graphsBottom: graphs.bottom,
-      };
-    });
-    expect(lists).not.toBeNull();
-    // Side by side: the graphs start where the sessions end, on the
-    // same band of the page.
-    expect(lists!.graphsLeft).toBeGreaterThanOrEqual(lists!.sessionsRight);
-    expect(lists!.graphsBottom).toBeGreaterThan(lists!.sessionsTop);
+    // Overview shows the graphs board only: 4 active cards + 1 finished row.
+    const overview = page.locator("#home-pane-overview");
+    await expect(overview.locator("[data-session]")).toHaveCount(0);
+    await expect(overview.locator(".graph-card")).toHaveCount(4);
+    await expect(overview.locator(".graph-finished-row")).toHaveCount(1);
+    await expect(overview.locator(".graph-board-title")).toHaveText("Running 4");
+    await expect(overview.locator('[data-board-section="finished"] h2')).toHaveText("Finished");
     await expectNoSidewaysScroll(page, viewport.width);
 
     // Files keeps its own entry: the flip shows the union page, and
-    // coming back restores Overview with both lists.
+    // coming back restores Overview with the board.
     await page.locator('.desktop-column [data-column="files"]').click();
     await expect(page.locator(".shelf-page")).toBeVisible();
     await expect(page.locator("#home-pane-overview")).toBeHidden();
     await page.locator('.desktop-column [data-column="overview"]').click();
-    await expect(page.locator('[data-session="smoke"]')).toBeVisible();
-    await expect(page.locator(".graph-row")).toHaveCount(5);
+    await expect(overview.locator(".graph-card")).toHaveCount(4);
+    await expect(overview.locator(".graph-finished-row")).toHaveCount(1);
     await expectNoSidewaysScroll(page, viewport.width);
   });
 
@@ -110,9 +94,9 @@ for (const viewport of VIEWPORTS) {
   }) => {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     await page.goto("/fake.html");
-    await expect(page.locator('[data-session="smoke"]')).toBeVisible();
+    await expect(page.locator('.desktop-column [data-rail-session="smoke"]')).toBeVisible();
     // The graphs list arrives after the Overview asks the host for it.
-    await expect(page.locator(".graph-row")).toHaveCount(5);
+    await expect(page.locator(".graph-card")).toHaveCount(4);
     await page.locator('[data-graph="g-loop"]').click();
     await expect(page.locator("main.graph-view")).toBeVisible();
     await expect(page.locator("#graph-stage .plate-svg")).toBeVisible();
@@ -140,28 +124,19 @@ for (const viewport of VIEWPORTS) {
     expect(plate?.width ?? Infinity).toBeLessThanOrEqual(stage?.width ?? 0);
   });
 
-  test(`the home reads as a flat desktop tool at ${viewport.label}`, async ({
+  test(`the home reads as a desktop tool at ${viewport.label}`, async ({
     page,
   }) => {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     await page.goto("/fake.html");
-    await expect(page.locator('[data-session="smoke"]')).toBeVisible();
-    await expect(page.locator(".graph-row")).toHaveCount(5);
+    await expect(page.locator('.desktop-column [data-rail-session="smoke"]')).toBeVisible();
+    await expect(page.locator(".graph-card")).toHaveCount(4);
 
-    // Sessions and graphs are flat rows: no card fill, border or shadow.
-    for (const selector of [".session-row[data-session]", ".graph-row[data-graph]"]) {
-      await expect(page.locator(selector).first()).toHaveCSS(
-        "background-color",
-        "rgba(0, 0, 0, 0)",
-      );
-      await expect(page.locator(selector).first()).toHaveCSS("border-top-width", "0px");
-      await expect(page.locator(selector).first()).toHaveCSS("box-shadow", "none");
-    }
-
-    // New session is a row in the list, not a button in the head.
-    await expect(page.locator(".sessions-head #session-new")).toHaveCount(0);
-    await expect(page.locator("#session-list li #session-new.rail-row")).toHaveCount(1);
-    await expect(page.locator("#session-new")).toContainText("New session");
+    // Finished rows are flat: no card fill or box border.
+    const finishedRow = page.locator(".graph-finished-row[data-graph]").first();
+    await expect(finishedRow).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expect(finishedRow).toHaveCSS("border-top-width", "0px");
+    await expect(finishedRow).toHaveCSS("box-shadow", "none");
 
     // Overview and Files are text entries without boxes.
     for (const entry of ['[data-column="overview"]', '[data-column="files"]']) {
@@ -192,20 +167,19 @@ for (const viewport of VIEWPORTS) {
     expect(headerBox!.height).toBeLessThan(100);
     await expect(page.locator("#brand-home")).toHaveCSS("white-space", "nowrap");
 
-    // Headings and rows wear the interface sans, never the phone serif.
+    // Headings and card names wear the interface sans, never the phone serif.
     const faces = await page.evaluate(() => {
       const pick = (selector: string): string => {
         const el = document.querySelector(selector);
         return el ? getComputedStyle(el).fontFamily : "";
       };
       return {
-        heading: pick("#home-pane-overview #session-list .sessions-head h2"),
-        group: pick("#home-pane-overview #session-list .session-group"),
-        row: pick(".session-row[data-session] .session-name"),
-        graph: pick(".graph-row[data-graph] .graph-name"),
+        heading: pick("#home-pane-overview .sessions-head h2"),
+        card: pick(".graph-card[data-graph] .graph-name"),
+        finished: pick(".graph-finished-row[data-graph] .graph-name"),
       };
     });
-    for (const face of [faces.heading, faces.group, faces.row, faces.graph]) {
+    for (const face of [faces.heading, faces.card, faces.finished]) {
       expect(face).toContain("system-ui");
       expect(face).not.toContain("Garamond");
     }
@@ -246,46 +220,14 @@ for (const viewport of VIEWPORTS) {
     await expectNoSidewaysScroll(page, viewport.width);
   });
 
-  test(`home graph rows share one height with state beside the name at ${viewport.label}`, async ({
+  test(`panel graph rows keep state beside the name at ${viewport.label}`, async ({
     page,
   }) => {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     await page.goto("/fake.html");
-    await expect(page.locator(".graph-row")).toHaveCount(5);
+    await expect(page.locator(".graph-card")).toHaveCount(4);
 
-    // Every row the same height, whether or not it shows a spec line.
-    const heights = await page
-      .locator("#home-pane-overview .graph-row")
-      .evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height));
-    expect(heights.length).toBeGreaterThan(1);
-    const specs = await page
-      .locator("#home-pane-overview .graph-spec")
-      .evaluateAll((els) => els.map((el) => el.textContent));
-    expect(specs.some((text) => text !== "")).toBe(true);
-    expect(specs.some((text) => text === "")).toBe(true);
-    for (const height of heights) {
-      expect(Math.abs(height - heights[0]!)).toBeLessThanOrEqual(1);
-    }
-
-    // The state sits on the name's line, in the home and in the panel.
-    const homeOffsets = await page.evaluate(() => {
-      const rows = [...document.querySelectorAll("#home-pane-overview .graph-row")];
-      return rows.map((row) => {
-        const name = row.querySelector(".graph-name")?.getBoundingClientRect() ?? null;
-        const chip = row.querySelector(".status-chip")?.getBoundingClientRect() ?? null;
-        if (!name || !chip) {
-          return null;
-        }
-        return Math.abs(chip.top - name.top);
-      });
-    });
-    expect(homeOffsets.length).toBeGreaterThan(0);
-    for (const offset of homeOffsets) {
-      expect(offset).not.toBeNull();
-      expect(offset!).toBeLessThanOrEqual(2);
-    }
-
-    await page.locator('#home-pane-overview [data-session="smoke"]').click();
+    await page.locator('.desktop-column [data-rail-session="smoke"]').click();
     await page.locator("#pane-tab-graphs").click();
     const panel = page.locator("#side-panel-body");
     await expect(panel.locator(".graph-row").first()).toBeVisible();
@@ -313,7 +255,7 @@ for (const viewport of VIEWPORTS) {
   }) => {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     await page.goto("/fake.html");
-    await expect(page.locator('[data-session="smoke"]')).toBeVisible();
+    await expect(page.locator('.desktop-column [data-rail-session="smoke"]')).toBeVisible();
     await page.locator('.desktop-column [data-column="files"]').click();
     const item = page.locator(".shelf-page .shelf-item").first();
     await expect(item.locator(".shelf-thumb")).toBeVisible();

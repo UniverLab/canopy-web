@@ -39,6 +39,7 @@ import { attachHomeSwipe } from "./home-swipe.js";
 import { disposeGraphView, renderGraphView, updateGraphView } from "./graph-view.js";
 import type { GraphViewArgs } from "./graph-view.js";
 import { renderGraphsList } from "./graphs-list.js";
+import { renderGraphsBoard } from "./overview-board.js";
 import { IDLE_SYNC_VIEW } from "./graphs-sync.js";
 import type { SyncView } from "./graphs-sync.js";
 import type { GraphControlAction } from "./protocol.js";
@@ -398,15 +399,21 @@ export class GraphRoute {
       : null;
   }
 
-  /** Paint the Graphs list into its host, wherever it is mounted. */
+  /** Paint the Graphs list (or desktop board) into its host, wherever it is mounted. */
   private paintGraphsList(): void {
     const slot = this.root.querySelector<HTMLElement>(`#${HOME_HOST_IDS["graphs"]}`);
     if (!slot) {
       return;
     }
-    renderGraphsList(slot, this.graphs?.list() ?? [], {
-      onOpen: (id, name) => this.hooks.openGraph(id, name),
-    }, (this.graphs?.hasListed() || this.graphs?.hasCachedList()) === true, this.hooks.graphsView?.() ?? IDLE_SYNC_VIEW);
+    const items = this.graphs?.list() ?? [];
+    const callbacks = { onOpen: (id: string, name: string) => this.hooks.openGraph(id, name) };
+    const loaded = (this.graphs?.hasListed() || this.graphs?.hasCachedList()) === true;
+    const view = this.hooks.graphsView?.() ?? IDLE_SYNC_VIEW;
+    if (this.desktopOverview()) {
+      renderGraphsBoard(slot, items, callbacks, loaded, view);
+    } else {
+      renderGraphsList(slot, items, callbacks, loaded, view);
+    }
     this.syncHomeFilesBadge();
   }
 
@@ -461,11 +468,7 @@ export class GraphRoute {
     this.paintColumn();
     const tab = this.effectiveTab();
     if (this.desktopOverview() && tab !== "files") {
-      // Overview paints both lists: Sessions and Graphs side by side.
-      const sessions = this.root.querySelector<HTMLElement>(`#${HOME_HOST_IDS["sessions"]}`);
-      if (sessions) {
-        this.renderSessionsList(sessions);
-      }
+      // Overview shows the graphs board only; sessions live in the side column.
       this.paintGraphsList();
       this.syncHomeFilesBadge();
       return;

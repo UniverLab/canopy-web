@@ -13,7 +13,7 @@ const WIDTHS = [1280, 1716, 2560] as const;
 async function openHome(page: Page, width: number): Promise<void> {
   await page.setViewportSize({ width, height: 800 });
   await page.goto("/fake.html");
-  await expect(page.locator('#home-pane-overview [data-session="smoke"]')).toBeVisible();
+  await expect(page.locator('.desktop-column [data-rail-session="smoke"]')).toBeVisible();
 }
 
 function columnCard(page: Page, id: string): ReturnType<Page["locator"]> {
@@ -156,14 +156,14 @@ for (const width of WIDTHS) {
     await expect(columnCard(page, "smoke").locator(".card-kind svg")).toBeVisible();
     await expect(columnCard(page, "smoke")).toHaveAttribute("title", "smoke");
     await page.reload();
-    await expect(page.locator('#home-pane-overview [data-session="smoke"]')).toBeVisible();
+    await expect(page.locator('.desktop-column [data-rail-session="smoke"]')).toBeVisible();
     await expect(page.locator(".desktop-column")).toHaveClass(/column-collapsed/);
     // Expanding sticks too.
     await page.locator("#column-toggle").click();
     await expect(page.locator(".desktop-column")).not.toHaveClass(/column-collapsed/);
     expect(await page.evaluate(() => localStorage.getItem("canopy.remote.rail.collapsed"))).toBe("0");
     await page.reload();
-    await expect(page.locator('#home-pane-overview [data-session="smoke"]')).toBeVisible();
+    await expect(page.locator('.desktop-column [data-rail-session="smoke"]')).toBeVisible();
     await expect(page.locator(".desktop-column")).not.toHaveClass(/column-collapsed/);
   });
 
@@ -218,7 +218,7 @@ for (const width of WIDTHS) {
 test(`the computer frame reads sans, never the phone serif at ${width}px`, async ({ page }) => {
   await page.setViewportSize({ width, height: 800 });
   await page.goto("/fake.html");
-  await expect(page.locator('#home-pane-overview [data-session="smoke"]')).toBeVisible();
+  await expect(page.locator('.desktop-column [data-rail-session="smoke"]')).toBeVisible();
   const faces = await page.evaluate(() => {
     const pick = (selector: string): string => {
       const el = document.querySelector(selector);
@@ -241,7 +241,7 @@ for (const width of WIDTHS) {
 test(`fresh cards read Quiet until a change of last output is seen at ${width}px`, async ({ page }) => {
   await page.setViewportSize({ width, height: 800 });
   await page.goto("/fake.html");
-  await expect(page.locator('#home-pane-overview [data-session="smoke"]')).toBeVisible();
+  await expect(page.locator('.desktop-column [data-rail-session="smoke"]')).toBeVisible();
   // A page that has just loaded has seen no change yet.
   await expect(columnCard(page, "smoke").locator(".card-label")).toHaveText("Quiet");
   await expect(columnCard(page, "shell").locator(".card-label")).toHaveText("Quiet");
@@ -273,7 +273,7 @@ for (const width of WIDTHS) {
 test(`an exited session reads its code and a lost link reads Disconnected at ${width}px`, async ({ page }) => {
   await page.setViewportSize({ width, height: 800 });
   await page.goto("/fake.html");
-  await expect(page.locator('#home-pane-overview [data-session="smoke"]')).toBeVisible();
+  await expect(page.locator('.desktop-column [data-rail-session="smoke"]')).toBeVisible();
   await expect(columnCard(page, "smoke").locator(".card-label")).toHaveText("Quiet");
   // A non-zero exit is an Error card with its own stripe and words.
   await page.evaluate(() => {

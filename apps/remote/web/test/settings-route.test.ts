@@ -5,7 +5,7 @@
 // stays until settings was opened once. No relay: the shell is driven by its
 // own setters and the push controller is a plain fake.
 import "../src/install-early.js";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createShell } from "../src/app.js";
 import type { Shell, ShellCallbacks } from "../src/app.js";
 import { CatalogStore } from "../src/catalog.js";
@@ -81,6 +81,10 @@ describe("the settings view", () => {
   };
 
   beforeEach(() => {
+    // Phone layout: these homes keep #session-list. happy-dom matches the
+    // desktop query by default, while the computer Overview shows sessions
+    // in the side column instead.
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
     localStorage.clear();
     history.replaceState(null, "", "/");
     root = document.createElement("div");
@@ -88,6 +92,7 @@ describe("the settings view", () => {
   });
 
   afterEach(() => {
+    vi.unstubAllGlobals();
     shell.dispose();
     sharedInstallPromptStore.take();
     root.remove();

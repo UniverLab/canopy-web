@@ -241,8 +241,11 @@ function main(): void {
       last_output_at: item.lastOutputAt === null ? null : Math.floor(item.lastOutputAt / 1000),
     }));
 
+  const fakeParams = new URLSearchParams(globalThis.location.search);
   const fakeGraphs = createFakeGraphs(deliver, {
-    steps: new URLSearchParams(globalThis.location.search).get("steps") === "on",
+    steps: fakeParams.get("steps") === "on",
+    board: fakeParams.get("board") === "on",
+    empty: fakeParams.get("graphs") === "empty",
   });
 
   const fakeMetrics = createFakeMetrics({ deliver });
@@ -260,7 +263,6 @@ function main(): void {
   // only granted ids and any other attach is forbidden. `grant=none`
   // names no session, so the guest is untrusted: an empty list and every
   // attach denied.
-  const fakeParams = new URLSearchParams(globalThis.location.search);
   // ?runfile=1: the two HTML files of the run tests (fake-run-shelf.ts).
   if (fakeParams.get("runfile") === "1") {
     putRunShelfFiles(putShelfFile);

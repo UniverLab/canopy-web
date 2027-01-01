@@ -80,20 +80,213 @@
     white-space: nowrap;
   }
 
-  /* The owner's home: Sessions and Graphs side by side, each with its
-   * title and its own scroll. The tab row offers Overview and Files. */
-  #home-pane-overview .home-overview-lists {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 1rem;
-    align-items: start;
-  }
-
-  #home-pane-overview #session-list,
+  /* The owner's home Overview: graphs board only, inside the shared frame.
+   * Sessions stay in the side column. */
   #home-pane-overview #home-graphs-host {
     min-width: 0;
-    overflow-y: auto;
-    max-height: calc(100dvh - 14rem);
+  }
+
+  .graph-board-section + .graph-board-section {
+    margin-top: 1.5rem;
+  }
+
+  .graph-board-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-bottom: 0.75rem;
+  }
+
+  .graph-board-head h2 {
+    margin: 0;
+  }
+
+  .graph-board-count {
+    color: var(--muted);
+    font-weight: 400;
+  }
+
+  .graph-board-grid {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+  }
+
+  .graph-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+    width: 100%;
+    height: 100%;
+    padding: 1rem;
+    text-align: left;
+    background: var(--surface-bg-raise);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-card);
+    box-shadow: none;
+    cursor: pointer;
+    min-width: 0;
+    color: var(--home-ink);
+  }
+
+  .graph-card[data-status="failed"] {
+    border-color: var(--err-label);
+  }
+
+  .graph-card-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.75rem;
+    min-width: 0;
+  }
+
+  .graph-card-title {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.5rem;
+    min-width: 0;
+    flex: 1;
+  }
+
+  #home-pane-overview .graph-card .graph-name {
+    font-size: 0.95rem;
+    font-weight: 600;
+    color: var(--home-ink);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .graph-card-node {
+    flex: none;
+    font-size: 0.8rem;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+
+  .graph-card-spec {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    font-size: 0.85rem;
+    line-height: 1.35;
+    min-height: 2.7em;
+    color: var(--muted);
+    overflow-wrap: anywhere;
+  }
+
+  .spec-bar {
+    display: flex;
+    gap: 3px;
+    width: 100%;
+    height: 6px;
+    margin-top: auto;
+  }
+
+  .spec-seg {
+    flex: 1 1 0;
+    min-width: 2px;
+    height: 100%;
+    border-radius: 2px;
+    background: var(--bg-deep);
+    border: 1px solid var(--tint-line);
+  }
+
+  .spec-seg[data-seg="done"] {
+    background: var(--dot-run);
+    border-color: var(--dot-run);
+  }
+
+  .spec-seg[data-seg="current"] {
+    background: var(--accent);
+    border-color: var(--accent);
+  }
+
+  .graph-card[data-status="failed"] .spec-seg[data-seg="current"] {
+    background: var(--err-label);
+    border-color: var(--err-label);
+  }
+
+  .graph-card[data-status="paused"] .spec-seg[data-seg="current"] {
+    background: var(--dot-idle);
+    border-color: var(--dot-idle);
+  }
+
+  .graph-card-foot {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.75rem;
+    font-size: 0.78rem;
+    color: var(--muted);
+    min-width: 0;
+  }
+
+  .graph-dir {
+    font-family: var(--font-mono);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+  }
+
+  .graph-specs-count,
+  .graph-specs-total {
+    flex: none;
+    font-family: var(--font-mono);
+    color: var(--muted);
+    white-space: nowrap;
+  }
+
+  .graph-finished-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .graph-finished-row {
+    display: flex;
+    align-items: baseline;
+    gap: 1rem;
+    width: 100%;
+    padding: 0.65rem 0;
+    background: none;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+    border-radius: 0;
+    box-shadow: none;
+    text-align: left;
+    cursor: pointer;
+    color: var(--home-ink);
+  }
+
+  #home-pane-overview .graph-finished-row .graph-name {
+    flex: 0 1 auto;
+    min-width: 0;
+    font-size: 0.85rem;
+    font-weight: 500;
+  }
+
+  .graph-finished-row .graph-dir {
+    flex: 1;
+    font-size: 0.78rem;
+    color: var(--muted);
+  }
+
+  .graph-finished-row .graph-specs-total {
+    font-size: 0.8rem;
+  }
+
+  .graph-board-empty {
+    margin: 0;
+    font-size: 0.9rem;
+    color: var(--muted);
   }
 
   /* The graph screen: the drawing at the left filling the window below
