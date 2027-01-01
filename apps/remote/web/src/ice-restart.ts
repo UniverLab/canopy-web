@@ -11,12 +11,14 @@ export function isPairedState(state: string): boolean {
 
 export class IceRestartController {
   private readonly onRestart: () => void;
+  private readonly onExhausted?: () => void;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private count = 0;
   private done = false;
 
-  constructor(onRestart: () => void) {
+  constructor(onRestart: () => void, onExhausted?: () => void) {
     this.onRestart = onRestart;
+    this.onExhausted = onExhausted;
   }
 
   get stopped(): boolean {
@@ -24,15 +26,21 @@ export class IceRestartController {
   }
 
   onAnswerApplied(): void {
-    if (this.done || this.count >= ICE_RESTART_MAX) {
+    if (this.done) {
       return;
     }
     this.clearTimer();
     this.timer = setTimeout(() => {
       this.timer = null;
-      if (!this.done && this.count < ICE_RESTART_MAX) {
+      if (this.done) {
+        return;
+      }
+      if (this.count < ICE_RESTART_MAX) {
         this.count += 1;
         this.onRestart();
+      } else {
+        this.done = true;
+        this.onExhausted?.();
       }
     }, ICE_RESTART_DELAY_MS);
   }

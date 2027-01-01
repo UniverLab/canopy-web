@@ -7,6 +7,8 @@
 import "./install-early.js";
 import { createShell } from "./app.js";
 import type { Shell } from "./app.js";
+import { createUpdateWatcher, hasUnsentDraft, showUpdateNotice } from "./app-update.js";
+import { onComposerChange } from "./builder-composer.js";
 import {
   armSessionExpiredNotice,
   clearSessionHint,
@@ -153,6 +155,15 @@ async function main(): Promise<void> {
   const catalog = new CatalogStore();
   let onlineHosts: OnlineHost[] = [];
   let manager: ConnectionManager | null = null;
+  const updater = createUpdateWatcher({
+    isConnected: () => manager?.connected === true,
+    hasUnsentText: () => hasUnsentDraft(),
+    onNotice: (show) => showUpdateNotice(root, show),
+  });
+  updater.start();
+  onComposerChange(() => {
+    updater.tryApply();
+  });
   // The shelf speaks only while the host's hello carries "shelf".
   // The push control speaks only while the host's hello carries "push";
   // its state changes repaint the sessions home in place, never leaving
@@ -362,6 +373,11 @@ async function main(): Promise<void> {
         // A viewer delete still waiting for its answer fails at once.
         shelf.connectionDropped();
         push.handleClosed();
+        if (state.startsWith("retrying") || state.startsWith("failed:")) {
+          void updater.check();
+        } else {
+          updater.tryApply();
+        }
       }
       if (state === "connected") {
         // A fresh connect and a reconnect both land here: refresh the
@@ -465,6 +481,7 @@ async function main(): Promise<void> {
     metrics.unwatch();
     manager?.stop();
     manager = null;
+    updater.tryApply();
     catalog.clear();
     shelf.reset();
     graphs.reset();
@@ -512,6 +529,7 @@ async function main(): Promise<void> {
     metrics.unwatch();
     manager?.stop();
     manager = null;
+    updater.tryApply();
     catalog.clear();
     shelf.reset();
     graphs.setScope(null);
@@ -536,6 +554,7 @@ async function main(): Promise<void> {
     metrics.unwatch();
     manager?.stop();
     manager = null;
+    updater.tryApply();
     catalog.clear();
     shelf.reset();
     graphs.reset();
@@ -647,6 +666,7 @@ async function main(): Promise<void> {
   try {
     await relay.connect();
   } catch {
+    void updater.check();
     shell.setPairError("Could not reach the relay");
     if (!manager) {
       shell.setConnectionState("failed: Could not reach the relay");

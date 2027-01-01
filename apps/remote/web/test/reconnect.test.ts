@@ -4,7 +4,12 @@ import { generateDeviceKey } from "../src/crypto.js";
 import type { DeviceKey } from "../src/crypto.js";
 import { clearTurnCache } from "../src/peer.js";
 import type { TurnFetcher } from "../src/peer.js";
-import { ConnectionManager, documentVisibility } from "../src/reconnect.js";
+import {
+  ConnectionManager,
+  RESTART_EXHAUSTED_BACKOFF_SECONDS,
+  documentVisibility,
+} from "../src/reconnect.js";
+import { ICE_RESTART_DELAY_MS } from "../src/ice-restart.js";
 import type { Network } from "../src/reconnect.js";
 import {
   createPeerHarness,
@@ -610,6 +615,128 @@ describe("ConnectionManager", () => {
     await settle(5);
     await waitForOffers(active, 2);
     expect(calls).toBe(2);
+  });
+
+  async function answerLatestWithoutPairing(setup: ManagerSetup): Promise<void> {
+    const offers = setup.relayHarness.sockets
+      .flatMap((socket) => socket.envelopes())
+      .filter((e) => e.body.t === "offer");
+    const last = offers[offers.length - 1];
+    if (!last) {
+      throw new Error("no offer to answer");
+    }
+    const sig = await signTestAnswer(
+      setup.host.privateKey,
+      setup.device.deviceId,
+      (last.body as unknown as { sig: string }).sig,
+      ANSWER_SDP,
+    );
+    const before = setup.peerHarness.latest().remoteDescriptions.length;
+    setup.relayHarness.latest().receive(`h:${setup.host.record.host_id}`, {
+      t: "answer",
+      sdp: ANSWER_SDP,
+      sig,
+    });
+    const deadline = realDateNow() + WAIT_MS;
+    while (setup.peerHarness.latest().remoteDescriptions.length <= before) {
+      if (realDateNow() > deadline) {
+        throw new Error("remote description was never set");
+      }
+      await pump();
+    }
+  }
+
+  async function exhaustTwoRestarts(setup: ManagerSetup, baseOffers: number): Promise<void> {
+    await answerLatestWithoutPairing(setup);
+    await vi.advanceTimersByTimeAsync(ICE_RESTART_DELAY_MS);
+    await waitForOffers(setup, baseOffers + 1);
+    await answerLatestWithoutPairing(setup);
+    await vi.advanceTimersByTimeAsync(ICE_RESTART_DELAY_MS);
+    await waitForOffers(setup, baseOffers + 2);
+    await answerLatestWithoutPairing(setup);
+    await vi.advanceTimersByTimeAsync(ICE_RESTART_DELAY_MS);
+    await settle(10);
+  }
+
+  it("after two ICE restarts exhaust, makes new attempts with growing waits, reuses TURN, and resets on success", async () => {
+    let turnCalls = 0;
+    const fetchTurn: TurnFetcher = async () => {
+      turnCalls += 1;
+      return {
+        ok: true,
+        json: async () => ({
+          iceServers: [{ urls: "turn:turn.example:3478" }],
+          ttl: 14400,
+        }),
+      };
+    };
+    const setup = await createManager(fetchTurn);
+    await startAndOffer(setup);
+    expect(turnCalls).toBe(1);
+
+    const delays = RESTART_EXHAUSTED_BACKOFF_SECONDS;
+    let totalOffers = 1;
+    for (let i = 0; i < 3; i += 1) {
+      await exhaustTwoRestarts(setup, totalOffers);
+      totalOffers += 2;
+      const peer = setup.peerHarness.peers[i];
+      expect(peer?.offerCalls).toEqual([undefined, { iceRestart: true }, { iceRestart: true }]);
+      expect(lastState(setup)).toBe(`retrying in ${delays[i]}s`);
+      await vi.advanceTimersByTimeAsync((delays[i] ?? 60) * 1000);
+      expect(lastState(setup)).toBe("connecting");
+      totalOffers += 1;
+      await waitForOffers(setup, totalOffers);
+      // New attempt uses a fresh RTCPeerConnection (not an ICE restart) and reuses TURN.
+      expect(setup.peerHarness.peers).toHaveLength(i + 2);
+      expect(setup.peerHarness.latest().offerCalls).toEqual([undefined]);
+      expect(turnCalls).toBe(1);
+    }
+
+    // Backoff resets on success.
+    await completeHandshake(setup);
+    expect(lastState(setup)).toBe("connected");
+    await dropChannel(setup);
+    expect(lastState(setup)).toBe("retrying in 1s");
+  });
+
+  it("stops retrying after restarts exhaust when hidden and resumes when visible", async () => {
+    const setup = await createManager();
+    await startAndOffer(setup);
+    await exhaustTwoRestarts(setup, 1);
+    expect(lastState(setup)).toBe("retrying in 2s");
+    setup.visibility.setVisible(false);
+    await vi.advanceTimersByTimeAsync(20000);
+    expect(setup.peerHarness.peers).toHaveLength(1);
+    setup.visibility.setVisible(true);
+    expect(lastState(setup)).toBe("connecting");
+    await waitForOffers(setup, 4);
+    expect(setup.peerHarness.peers).toHaveLength(2);
+  });
+
+  it("shows the TURN cap message and stops retrying when restarts exhaust under a daily cap", async () => {
+    const resetAt = Date.UTC(2026, 11, 23);
+    const fetchTurn: TurnFetcher = async () => ({
+      ok: false,
+      json: async () => ({ error: "daily_limited", resetAt }),
+    });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const setup = await createManager(fetchTurn);
+      await startAndOffer(setup);
+      await exhaustTwoRestarts(setup, 1);
+      expect(lastState(setup)).toContain("failed:");
+      expect(lastState(setup)).toContain("the relay is full today");
+      await vi.advanceTimersByTimeAsync(120000);
+      expect(setup.peerHarness.peers).toHaveLength(1);
+      expect(offerCount(setup)).toBe(3);
+      // Returning to visible must not resume retrying once cap-failed.
+      setup.visibility.setVisible(false);
+      setup.visibility.setVisible(true);
+      await settle(10);
+      expect(setup.peerHarness.peers).toHaveLength(1);
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
 

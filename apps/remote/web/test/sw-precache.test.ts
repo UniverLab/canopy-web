@@ -162,6 +162,7 @@ describe("offline-sw precache", () => {
       "https://remote.univerlab.org/mcp",
       "https://remote.univerlab.org/offline-sw.js",
       "https://remote.univerlab.org/push-sw.js",
+      "https://remote.univerlab.org/version.json",
       "https://remote.univerlab.org/home/story/desk-night.webp",
     ]) {
       const res = await sw.emitFetch(path);

@@ -11,6 +11,7 @@ import type { DeviceKey } from "./crypto.js";
 import type { HostRecord } from "./store.js";
 
 export const BACKOFF_SECONDS = [1, 2, 4, 8, 16, 30];
+export const RESTART_EXHAUSTED_BACKOFF_SECONDS = [2, 4, 8, 16, 32, 60];
 const DISCONNECT_GRACE_MS = 5000;
 const COUNTDOWN_TICK_MS = 1000;
 // Global deadline for one attempt (relay connect + peer open). Either phase
@@ -246,14 +247,9 @@ export class ConnectionManager {
         return;
       }
       if (this.phase === "attempting") {
-        const cap = this.peer?.getTurnCapMessage?.() ?? null;
-        if (cap !== null) {
-          this.detachPeer();
-          this.phase = "failed";
-          this.emit(`failed: ${cap}`);
-          return;
+        if (!this.failTurnCap(this.peer)) {
+          this.beginWait();
         }
-        this.beginWait();
       }
     }, ATTEMPT_TIMEOUT_MS);
     try {
@@ -286,13 +282,7 @@ export class ConnectionManager {
       }
       const cap = peer.getTurnCapMessage?.() ?? null;
       if (cap !== null && err instanceof Error && err.message === cap) {
-        if (this.attemptTimer !== null) {
-          clearTimeout(this.attemptTimer);
-          this.attemptTimer = null;
-        }
-        this.detachPeer();
-        this.phase = "failed";
-        this.emit(`failed: ${cap}`);
+        this.failTurnCap(peer);
         return;
       }
       this.beginWait();
@@ -319,9 +309,15 @@ export class ConnectionManager {
       }
       return;
     }
+    if (ev.type === "restarts_exhausted") {
+      if (this.phase === "attempting" && !this.failTurnCap(this.peer)) {
+        this.beginWait(RESTART_EXHAUSTED_BACKOFF_SECONDS);
+      }
+      return;
+    }
     if (ev.type === "failed") {
       if (this.phase === "attempting" || this.phase === "open") {
-        this.detachPeer();
+        this.clearTimers();
         this.phase = "failed";
         this.emit(`failed: ${ev.reason}`);
       }
@@ -366,13 +362,17 @@ export class ConnectionManager {
     }
   }
 
-  private beginWait(): void {
+  private beginWait(schedule: readonly number[] = BACKOFF_SECONDS): void {
     if (this.phase !== "attempting" && this.phase !== "open") {
       return;
     }
+    if (this.attemptTimer !== null) {
+      clearTimeout(this.attemptTimer);
+      this.attemptTimer = null;
+    }
     this.detachPeer();
     this.phase = "waiting";
-    const delay = BACKOFF_SECONDS[Math.min(this.failures, BACKOFF_SECONDS.length - 1)] ?? 30;
+    const delay = schedule[Math.min(this.failures, schedule.length - 1)] ?? 30;
     this.failures += 1;
     let remaining = delay;
     this.emit(`retrying in ${remaining}s`);
@@ -390,6 +390,17 @@ export class ConnectionManager {
         this.emit(`retrying in ${remaining}s`);
       }
     }, COUNTDOWN_TICK_MS);
+  }
+
+  private failTurnCap(peer: HostPeer | null): boolean {
+    const cap = peer?.getTurnCapMessage?.() ?? null;
+    if (cap === null) {
+      return false;
+    }
+    this.clearTimers();
+    this.phase = "failed";
+    this.emit(`failed: ${cap}`);
+    return true;
   }
 
   private detachPeer(): void {
