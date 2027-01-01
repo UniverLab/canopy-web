@@ -642,6 +642,14 @@ export const GUEST_FRAME_BUDGET = 512;
  * DESKTOP_FRAME_BUDGET; PERF-1 lowers it.
  */
 export const DESKTOP_FRAME_FIX_BUDGET = 1024;
+/**
+ * Allowance for the ICE-restart spec (the bounded restart controller, the
+ * paired-state checks in peer.ts and the restart offer/answer handling):
+ * measured +176 B gzip over the allowed total (main 249 920 vs 249 744),
+ * JS only. Added in the feature commit like DESKTOP_FRAME_FIX_BUDGET: the
+ * restart path rides the main bundle because the peer connection does.
+ */
+export const ICE_RESTART_BUDGET = 512;
 /** The one string only the PDF reader chunk ships. */
 export const PDF_MARKER = "canopy-pdf-reader";
 /** The one class only the PDF reader's stylesheet carries. */

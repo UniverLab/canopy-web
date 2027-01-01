@@ -5,6 +5,7 @@
 
 import { b64decode, importSpkiVerifyKey, signOffer, verifyAnswer } from "./crypto.js";
 import type { DeviceKey } from "./crypto.js";
+import { IceRestartController, isPairedState } from "./ice-restart.js";
 import type { RelayFrame, RelaySocket } from "./relay.js";
 import type { HostRecord } from "./store.js";
 
@@ -425,11 +426,15 @@ export class HostPeer {
   private readonly nowMs: () => number;
   private readonly handlers = new Set<(ev: PeerEvent) => void>();
   private readonly queuedCandidates: RTCIceCandidateInit[] = [];
+  private readonly iceRestart = new IceRestartController(() => {
+    void this.sendRestartOffer();
+  });
   private pc: RTCPeerConnection | null = null;
   private channel: RTCDataChannel | null = null;
   private unsubscribe: (() => void) | null = null;
   private hostKey: CryptoKey | null = null;
   private offerSig = "";
+  private awaitingAnswer: "none" | "initial" | "restart" = "none";
   private started = false;
   private state: "idle" | "starting" | "open" | "done" = "idle";
   private settleOpen: { resolve: () => void; reject: (err: Error) => void } | null = null;
@@ -498,6 +503,7 @@ export class HostPeer {
         if (this.state !== "starting") {
           return;
         }
+        this.iceRestart.markPaired();
         this.state = "open";
         this.settleOpen?.resolve();
         this.settleOpen = null;
@@ -514,7 +520,15 @@ export class HostPeer {
           this.fail(this.turnCap);
           return;
         }
+        if (isPairedState(pc.connectionState)) {
+          this.iceRestart.markPaired();
+        }
         this.emit({ type: "ice", state: pc.connectionState });
+      };
+      pc.oniceconnectionstatechange = () => {
+        if (isPairedState(pc.iceConnectionState)) {
+          this.iceRestart.markPaired();
+        }
       };
       pc.onicecandidate = (ev: RTCPeerConnectionIceEvent) => {
         if (ev.candidate) {
@@ -534,6 +548,7 @@ export class HostPeer {
       }
       const ts = String(Math.floor(this.nowMs() / 1000));
       this.offerSig = await signOffer(this.device.privateKey, this.host.host_id, ts, sdp);
+      this.awaitingAnswer = "initial";
       this.relay.send(this.target, {
         t: "offer",
         device_id: this.device.deviceId,
@@ -609,6 +624,11 @@ export class HostPeer {
     }
     const failReason = asConnectFail(body);
     if (failReason !== null) {
+      if (this.awaitingAnswer === "restart") {
+        this.awaitingAnswer = "none";
+        this.iceRestart.stop();
+        return;
+      }
       this.fail(connectFailMessage(failReason), false);
       return;
     }
@@ -627,33 +647,96 @@ export class HostPeer {
     }
   }
 
+  private hasSelectedPair(): boolean {
+    if (this.state === "open" || !this.pc) {
+      return true;
+    }
+    return isPairedState(this.pc.iceConnectionState) || isPairedState(this.pc.connectionState);
+  }
+
   private async onAnswer(answer: AnswerBody): Promise<void> {
     if (!this.pc || !this.hostKey || this.offerSig === "") {
       return;
     }
-    if (this.pc.remoteDescription) {
+    if (this.state !== "starting" || this.awaitingAnswer === "none") {
       return;
     }
-    const valid = await verifyAnswer(
-      this.hostKey,
-      this.device.deviceId,
-      this.offerSig,
-      answer.sdp,
-      answer.sig,
-    );
+    const kind = this.awaitingAnswer;
+    const offerSig = this.offerSig;
+    this.awaitingAnswer = "none";
+    const pc = this.pc;
+    let valid: boolean;
+    try {
+      valid = await verifyAnswer(this.hostKey, this.device.deviceId, offerSig, answer.sdp, answer.sig);
+    } catch {
+      valid = false;
+    }
+    if (this.state !== "starting" || this.pc !== pc) {
+      return;
+    }
     if (!valid) {
+      if (kind === "restart") {
+        this.iceRestart.stop();
+        return;
+      }
       this.fail("Host identity check failed", false);
       return;
     }
     try {
-      await this.pc.setRemoteDescription({ type: "answer", sdp: answer.sdp });
+      await pc.setRemoteDescription({ type: "answer", sdp: answer.sdp });
     } catch {
+      if (this.state !== "starting" || this.pc !== pc) {
+        return;
+      }
+      if (kind === "restart") {
+        this.iceRestart.stop();
+        return;
+      }
       this.fail("Connection failed");
+      return;
+    }
+    if (this.state !== "starting" || this.pc !== pc) {
       return;
     }
     const queued = this.queuedCandidates.splice(0, this.queuedCandidates.length);
     for (const init of queued) {
       await this.addRemoteCandidate(init);
+    }
+    if (this.state === "starting" && !this.hasSelectedPair()) {
+      this.iceRestart.onAnswerApplied();
+    }
+  }
+
+  private async sendRestartOffer(): Promise<void> {
+    if (this.state !== "starting" || !this.pc || this.hasSelectedPair()) {
+      this.iceRestart.markPaired();
+      return;
+    }
+    const pc = this.pc;
+    try {
+      const offer = await pc.createOffer({ iceRestart: true });
+      if (this.state !== "starting" || this.pc !== pc || this.iceRestart.stopped) {
+        return;
+      }
+      await pc.setLocalDescription(offer);
+      if (this.state !== "starting" || this.pc !== pc || this.iceRestart.stopped) {
+        return;
+      }
+      const sdp = pc.localDescription?.sdp ?? offer.sdp;
+      if (!sdp) {
+        throw new Error("Could not create a restart offer");
+      }
+      const ts = String(Math.floor(this.nowMs() / 1000));
+      const sig = await signOffer(this.device.privateKey, this.host.host_id, ts, sdp);
+      if (this.state !== "starting" || this.pc !== pc || this.iceRestart.stopped) {
+        return;
+      }
+      this.offerSig = sig;
+      this.awaitingAnswer = "restart";
+      this.relay.send(this.target, { t: "offer", device_id: this.device.deviceId, ts, sdp, sig });
+    } catch {
+      this.awaitingAnswer = "none";
+      this.iceRestart.stop();
     }
   }
 
@@ -675,6 +758,7 @@ export class HostPeer {
   private teardown(sendBye: boolean): void {
     const first = this.state !== "done";
     this.state = "done";
+    this.iceRestart.stop();
     this.unsubscribe?.();
     this.unsubscribe = null;
     if (this.channel) {
@@ -690,6 +774,7 @@ export class HostPeer {
     }
     if (this.pc) {
       this.pc.onconnectionstatechange = null;
+      this.pc.oniceconnectionstatechange = null;
       this.pc.onicecandidate = null;
       try {
         this.pc.close();
