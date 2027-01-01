@@ -161,6 +161,38 @@ choice per browser, apart from the phone's. With a mouse, dragging
 selects terminal text even while the program receives the mouse;
 Ctrl+C or Cmd+C with a selection copies it, without one it is sent.
 
+On a computer, the layout also responds to keyboard shortcuts and list
+navigation (the phone layout is unchanged). **Global and session
+shortcuts:** `F1` opens Settings, `F2` collapses or expands the side
+column, and `F10` goes to Overview. `Alt+N` starts a new session in a
+normal browser tab and `Ctrl+N` does in the installed app; Settings →
+**Keyboard** shows whichever key works here. In an open session, `Ctrl+B`
+opens the Prompt Builder, `F5` opens quick prompts without reloading the
+page (elsewhere `F5` reloads as the browser does), `Shift+Up` and
+`Shift+Down` open the previous and next session in the side column,
+`Shift+Left` and `Shift+Right` switch the session tab, `Ctrl++` and
+`Ctrl+-` step the terminal text size by 1 px like the zoom buttons, and
+`F4` asks for confirmation and closes the session. `Ctrl+F` opens a search
+bar above the terminal that counts case-insensitive matches in the last
+5,000 lines of output and steps through them (`Enter` or Down for next,
+`Shift+Enter` or Up for previous, `Escape` to close and return to the
+terminal).
+
+**List navigation** works in the side column, Overview cards and rows,
+Graphs, Sessions and Files lists whenever neither the terminal nor a text
+field has focus. `j` and `k` (or Down and Up) move the selection, which
+keeps a visible focus ring even after focus moves elsewhere; `Enter` opens
+the selected item and `n` starts a new session. On a selected graph, `r`
+opens it, `p` pauses it and `c` continues it. `d` deletes a selected file
+(or closes the selected session when it is the open one) after
+confirmation. `Escape` closes the search bar, menu or open overlay, or
+goes back one level (from another session tab back to Session, then to
+Overview). While the terminal has focus, only the shortcuts above are taken
+by the page — keys such as `Ctrl+C` (without a selection), `Ctrl+R`,
+`Escape`, `Tab` and bare arrow keys reach the program unchanged. While a
+text field or the search bar has focus, the list keys are ignored, and
+`Alt+N` and `Shift+Arrow` stay with the field.
+
 **Quick prompts** (the Quick tool in the toolbar) opens a sheet with the
 host's quick prompts: each one's name and a one-line description, in the
 order the host gives. One tap sends that prompt to the open session and
