@@ -2,6 +2,7 @@
 // Shared computer frame: side column beside every screen's content.
 
 import "./desktop-frame.css";
+import "./sr-only.css";
 import { icon } from "./icons-dom.js";
 import { shortAge } from "./protocol.js";
 import {
@@ -72,10 +73,10 @@ function cardHtml(
     `<span class="card-kind session-kind" data-kind="${kind}" aria-hidden="true">${icon(kind)}</span>` +
     `<span class="card-text">` +
     `<span class="card-line"><span class="card-name">${esc(item.name || item.id)}</span>` +
-    `<span class="card-label">${esc(info.label)}</span></span>` +
-    `<span class="card-line"><span class="card-harness">${esc(harness)}</span>` +
-    `<span class="card-age">${esc(age)}</span></span>` +
+    `<span class="card-meta"><span class="card-harness">${esc(harness)}</span>` +
+    `<span class="card-age">${esc(age)}</span></span></span>` +
     `<span class="card-line card-workdir">${esc(workdirTwoSegments(item.workdir))}</span>` +
+    `<span class="card-label sr-only">${esc(info.label)}</span>` +
     `</span></button></li>`
   );
 }
@@ -107,12 +108,14 @@ export function renderDesktopColumn(state: DesktopColumnState): string {
   const filesCurrent = state.active === "files" ? ` aria-current="page"` : "";
   return (
     `<nav class="desktop-column${state.collapsed ? " column-collapsed" : ""}" aria-label="Sections and sessions" data-listix-root="column">` +
+    `<div class="column-entries">` +
+    `<div class="column-top-row">` +
+    `<button type="button" class="column-entry" data-column="overview" data-listix="overview"${overviewCurrent} title="Overview">` +
+    `<span class="column-icon" aria-hidden="true">${icon("house")}</span><span class="column-label">Overview</span></button>` +
     `<button type="button" id="column-toggle" aria-expanded="${state.collapsed ? "false" : "true"}" ` +
     `aria-label="${state.collapsed ? "Expand the side column" : "Collapse the side column"}" ` +
     `title="${state.collapsed ? "Expand" : "Collapse"}">${icon(state.collapsed ? "panelLeftOpen" : "panelLeftClose")}</button>` +
-    `<div class="column-entries">` +
-    `<button type="button" class="column-entry" data-column="overview" data-listix="overview"${overviewCurrent} title="Overview">` +
-    `<span class="column-icon" aria-hidden="true">${icon("house")}</span><span class="column-label">Overview</span></button>` +
+    `</div>` +
     `<button type="button" class="column-entry" data-column="files" data-listix="files"${filesCurrent} title="Files">` +
     `<span class="column-icon" aria-hidden="true">${icon("folder")}</span><span class="column-label">Files</span></button>` +
     `</div>` +

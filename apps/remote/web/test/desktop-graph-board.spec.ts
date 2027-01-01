@@ -32,13 +32,20 @@ for (const width of WIDTHS) {
     await expect(overview.locator(".metrics-strip")).toHaveCount(0);
     await expect(page.locator('.desktop-column [data-rail-session="smoke"]')).toBeVisible();
 
-    // Running section heading includes the count of active graphs (9: 4 default + g-wait, g-approval, g-long, g-big, g-wide).
-    await expect(overview.locator(".graph-board-title")).toHaveText("Running 9");
+    // Needs attention holds blocked, waiting, failed and paused above Running.
+    await expect(overview.locator(".graph-board-title")).toHaveText("Needs attention 4");
+    await expect(overview.locator('[data-board-section="attention"] .graph-card')).toHaveCount(4);
+    await expect(overview.locator('[data-board-section="running"] h2')).toHaveText("Running 5");
+    await expect(overview.locator('[data-board-section="running"] .graph-card')).toHaveCount(5);
     await expect(overview.locator('.graph-card[data-graph="g-loop"]')).toBeVisible();
     await expect(overview.locator('.graph-card[data-graph="g-paused"]')).toBeVisible();
     await expect(overview.locator('.graph-card[data-graph="g-wait"]')).toBeVisible();
     await expect(overview.locator('.graph-card[data-graph="g-approval"]')).toBeVisible();
     await expect(overview.locator('.graph-card[data-graph="g-failed"]')).toBeVisible();
+    const order = await overview.locator("[data-board-section]").evaluateAll((els) =>
+      els.map((el) => el.getAttribute("data-board-section")),
+    );
+    expect(order).toEqual(["attention", "running", "finished"]);
 
     // A graph waiting for approval reads waiting in text as well as colour.
     const waiting = overview.locator('.graph-card[data-graph="g-approval"]');
@@ -57,7 +64,9 @@ for (const width of WIDTHS) {
     await expect(failed.locator(".graph-card-node")).toHaveText("gate");
 
     // Two equal columns on the Running grid.
-    const gridCols = await overview.locator(".graph-board-grid").evaluate((grid) => {
+    const gridCols = await overview
+      .locator('[data-board-section="running"] .graph-board-grid')
+      .evaluate((grid) => {
       const cards = [...grid.querySelectorAll<HTMLElement>(".graph-card")].slice(0, 2);
       return cards.map((card) => {
         const box = card.getBoundingClientRect();
@@ -100,9 +109,42 @@ for (const width of WIDTHS) {
     const bigDirFont = await big.locator(".graph-dir").evaluate((el) => getComputedStyle(el).fontFamily);
     expect(bigDirFont).toMatch(/mono/i);
 
+    // Step bar colors use the semantic palette, with muted pending steps.
+    const colors = await overview.evaluate(() => {
+      const bg = (sel: string): string => {
+        const el = document.querySelector(sel);
+        return el ? getComputedStyle(el).backgroundColor : "";
+      };
+      const token = (name: string): string => {
+        const probe = document.createElement("span");
+        probe.style.backgroundColor = `var(${name})`;
+        document.body.append(probe);
+        const color = getComputedStyle(probe).backgroundColor;
+        probe.remove();
+        return color;
+      };
+      return {
+        done: bg('.graph-card[data-graph="g-big"] .spec-seg[data-seg="done"]'),
+        runningCurrent: bg('.graph-card[data-graph="g-big"] .spec-seg[data-seg="current"]'),
+        pending: bg('.graph-card[data-graph="g-big"] .spec-seg[data-seg="pending"]'),
+        failedCurrent: bg('.graph-card[data-graph="g-failed"] .spec-seg[data-seg="current"]'),
+        pausedCurrent: bg('.graph-card[data-graph="g-paused"] .spec-seg[data-seg="current"]'),
+        accent: token("--accent"),
+        ink: token("--ink-hi"),
+        muted: token("--bg-deep"),
+        error: token("--err-label"),
+        paused: token("--dot-idle"),
+      };
+    });
+    expect(colors.done).toBe(colors.accent);
+    expect(colors.runningCurrent).toBe(colors.ink);
+    expect(colors.pending).toBe(colors.muted);
+    expect(colors.failedCurrent).toBe(colors.error);
+    expect(colors.pausedCurrent).toBe(colors.paused);
+
     // Finished section rows: no box, thin bottom separator, monospace dir, total specs.
     const finished = overview.locator('[data-board-section="finished"]');
-    await expect(finished.locator("h2")).toHaveText("Finished");
+    await expect(finished.locator("h2")).toHaveText("Finished 2");
     const bigDone = finished.locator('.graph-finished-row[data-graph="g-big-done"]');
     await expect(bigDone.locator(".graph-name")).toHaveText("archive-run");
     await expect(bigDone.locator(".graph-dir")).toHaveText("archive");
@@ -155,3 +197,15 @@ for (const width of WIDTHS) {
     await expectNoSidewaysScroll(page, width);
   });
 }
+
+test("failed graph in Needs attention is visible without scrolling at 1280x800", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/fake.html");
+  const overview = page.locator("#home-pane-overview");
+  await expect(overview).toHaveCSS("padding-top", "20px");
+  const failed = overview.locator('.graph-card[data-graph="g-failed"]');
+  await expect(failed).toBeVisible();
+  const box = await failed.boundingBox();
+  expect(box).not.toBeNull();
+  expect((box?.y ?? 999) + (box?.height ?? 999)).toBeLessThanOrEqual(800);
+});

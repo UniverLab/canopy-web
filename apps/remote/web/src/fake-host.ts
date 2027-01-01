@@ -27,6 +27,7 @@ import { createFakeResume } from "./fake-resume.js";
 import { createFakeScheduler } from "./fake-schedule.js";
 import { FAKE_CATALOG } from "./fake-catalog.js";
 import { createFakeQuickPrompts } from "./fake-quick-prompts.js";
+import { createFakeSessionsController } from "./fake-sessions.js";
 import { createFakeUploads } from "./fake-upload.js";
 import { MetricsStore } from "./metrics-store.js";
 import { PushController } from "./push.js";
@@ -84,28 +85,8 @@ function main(): void {
   let nextSpawn = 0;
   let promptError: { code: string; message: string } | null = null;
 
-  const sessions: SessionItem[] = [
-    {
-      id: "smoke",
-      name: "smoke",
-      cli: "muse",
-      model: "spark",
-      workdir: "/home/u/demo",
-      status: "running",
-      kind: "agent",
-      lastOutputAt: Date.now() - 30_000,
-    },
-    {
-      id: "shell",
-      name: "shell",
-      cli: "",
-      model: "",
-      workdir: "/home/u/demo",
-      status: "running",
-      kind: "terminal",
-      lastOutputAt: Date.now() - 120_000,
-    },
-  ];
+  const fakeParams = new URLSearchParams(globalThis.location.search);
+  const connDown = fakeParams.get("conn") === "down";
 
   // Deliveries land in the owner's channel handler — or the guest
   // session's, once guest mode repoints them. Late-bound because guest
@@ -114,6 +95,13 @@ function main(): void {
   const deliver = (frame: unknown): void => {
     deliverInto(JSON.stringify(frame));
   };
+
+  const fakeSessions = createFakeSessionsController({
+    deliver,
+    hasSession: (id) => store.get(id) !== null,
+    connDown,
+  });
+  const sessions: SessionItem[] = fakeSessions.sessions;
 
   // The shelf: three images for the smoke session, one on the host's
   // own shelf, one on the terminal's shelf the bridge never sends, and
@@ -182,19 +170,8 @@ function main(): void {
 
   const fakeUploads = createFakeUploads({ deliver, files: shelfFiles, sessions });
 
-  const sessionItems = () =>
-    sessions.map((item) => ({
-      id: item.id,
-      name: item.name,
-      cli: item.cli,
-      model: item.model,
-      workdir: item.workdir,
-      status: item.status,
-      kind: item.kind,
-      last_output_at: item.lastOutputAt === null ? null : Math.floor(item.lastOutputAt / 1000),
-    }));
+  const sessionItems = () => fakeSessions.wireItems();
 
-  const fakeParams = new URLSearchParams(globalThis.location.search);
   const fakeGraphs = createFakeGraphs(deliver, {
     steps: fakeParams.get("steps") === "on",
     board: fakeParams.get("board") === "on",
@@ -257,6 +234,7 @@ function main(): void {
     if (frame.t === "list") {
       if (guestGrant === null) {
         deliver({ t: "sessions", req: frame.req, items: sessionItems() });
+        fakeSessions.onOwnerListed();
       } else {
         // The owner holds smoke and secret; the grant decides what the
         // guest's list carries.
@@ -633,7 +611,7 @@ function main(): void {
     shell.showSessions();
     const goOnline = (): void => {
       connectFake();
-      shell.setConnectionState("connected");
+      shell.setConnectionState(connDown ? "retrying in 60s" : "connected");
       // ?mcp=on: the computer has announced its MCP tokens (the AI-chats section shows).
       const mcpOn = fakeParams.get("mcp") === "on";
       shell.setOnlineHosts([{ host_id: "smoke", label: "smoke host", ...(mcpOn ? { mcp: true } : {}) }]);

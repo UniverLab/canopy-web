@@ -165,6 +165,7 @@ function buildShelfCell(owner: ShelfGridOwner, item: ShelfItem, hooks: ShelfCell
   const name = document.createElement("span");
   name.className = "shelf-name";
   name.textContent = item.name;
+  name.title = item.name;
   text.append(name);
 
   if (item.caption?.trim()) {

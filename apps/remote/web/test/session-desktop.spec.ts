@@ -371,14 +371,46 @@ for (const viewport of VIEWPORTS) {
     const homeIcon = page.locator('.desktop-column [data-column="overview"] .column-icon');
     await expect(homeIcon.locator("svg")).toBeVisible();
     // The terminal reaches the pane's edges: stage black (#050505) to
-    // the edge with the text starting 8 px inside the left edge.
+    // the edge with the text starting 8 px inside the top and left edges.
     await expect(page.locator(".term-pane")).toHaveCSS("background-color", "rgb(5, 5, 5)");
+    await expect(page.locator(".term-scale")).toHaveCSS("padding-top", "8px");
     await expect(page.locator(".term-scale")).toHaveCSS("padding-left", "8px");
-    // The panel's file controls are small borderless rows aligned with
-    // the tab row's height, never boxes.
+    // The panel's header has no grey band, content shares one left margin,
+    // file names truncate to one line with title, and rows are compact.
     await page.locator("#bar-tab-files").click();
     const panel = page.locator("#side-panel");
     await expect(panel.locator("#side-panel-title")).toHaveText("Files");
+    await expect(panel.locator(".side-panel-bar")).toHaveCSS("background-color", "rgb(1, 29, 28)");
+    const fileLayout = await panel.evaluate((aside) => {
+      const title = aside.querySelector("#side-panel-title") as HTMLElement;
+      const thumb = aside.querySelector(".shelf-thumb") as HTMLElement;
+      const name = aside.querySelector(".shelf-name") as HTMLElement;
+      const item = aside.querySelector(".shelf-item") as HTMLElement;
+      const upload = aside.querySelector(".shelf-upload") as HTMLElement | null;
+      const nameStyle = getComputedStyle(name);
+      return {
+        titleLeft: title.getBoundingClientRect().left,
+        thumbLeft: thumb.getBoundingClientRect().left,
+        uploadLeft: upload && upload.offsetParent ? upload.getBoundingClientRect().left : null,
+        thumbWidth: thumb.getBoundingClientRect().width,
+        itemPadTop: getComputedStyle(item).paddingTop,
+        nameWhiteSpace: nameStyle.whiteSpace,
+        nameOverflow: nameStyle.overflow,
+        nameEllipsis: nameStyle.textOverflow,
+        nameTitle: name.title,
+        nameText: name.textContent ?? "",
+      };
+    });
+    expect(Math.abs(fileLayout.thumbLeft - fileLayout.titleLeft)).toBeLessThanOrEqual(1);
+    if (fileLayout.uploadLeft !== null) {
+      expect(Math.abs(fileLayout.uploadLeft - fileLayout.titleLeft)).toBeLessThanOrEqual(1);
+    }
+    expect(Math.abs(fileLayout.thumbWidth - 36)).toBeLessThanOrEqual(1);
+    expect(fileLayout.itemPadTop).toBe("4px");
+    expect(fileLayout.nameWhiteSpace).toBe("nowrap");
+    expect(fileLayout.nameOverflow).toBe("hidden");
+    expect(fileLayout.nameEllipsis).toBe("ellipsis");
+    expect(fileLayout.nameTitle).toBe(fileLayout.nameText);
     for (const selector of [".shelf-upload", ".shelf-order-toggle", ".shelf-view-toggle"]) {
       const control = panel.locator(selector).first();
       if ((await control.count()) > 0) {
@@ -433,7 +465,7 @@ test("owner panel covers the terminal in a narrower window", async ({ page }) =>
   await openOwner(page);
   // The rail still rides along below 1280 px.
   const rail = await railBox(page);
-  expect(Math.abs(rail.width - 280)).toBeLessThanOrEqual(2);
+  expect(Math.abs(rail.width - 284)).toBeLessThanOrEqual(2);
   // The panel covers the terminal instead of docking beside it.
   await page.locator("#bar-tab-graphs").click();
   const panel = page.locator("#side-panel");
@@ -459,10 +491,10 @@ test("owner home overview wears board headings and borderless status words", asy
   await expect(overview.locator(".graph-card").first()).toBeVisible();
   // No session list lives inside Overview; sessions stay in the side column.
   await expect(overview.locator("[data-session]")).toHaveCount(0);
-  // Section headings wear the small muted label, not the title scale.
+  // Section headings are legible above their card grids.
   for (const heading of await overview.locator(".sessions-head h2").all()) {
-    await expect(heading).toHaveCSS("font-size", "13.6px");
-    await expect(heading).toHaveCSS("font-weight", "400");
+    await expect(heading).toHaveCSS("font-size", "15.2px");
+    await expect(heading).toHaveCSS("font-weight", "600");
   }
   // Status words inside board cards remain borderless with no box behind them.
   const chip = overview.locator(".status-chip").first();
@@ -494,9 +526,9 @@ for (const viewport of VIEWPORTS) {
   }) => {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     await openOwner(page);
-    // The column is 280 px wide with Agents and Terminals groups of cards.
+    // The column is 284 px wide with Agents and Terminals groups of cards.
     const rail = await railBox(page);
-    expect(Math.abs(rail.width - 280)).toBeLessThanOrEqual(2);
+    expect(Math.abs(rail.width - 284)).toBeLessThanOrEqual(2);
     const column = page.locator(".desktop-column");
     await expect(column.locator('section[aria-label="Agents"]')).toBeVisible();
     await expect(column.locator('section[aria-label="Terminals"]')).toBeVisible();

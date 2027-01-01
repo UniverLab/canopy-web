@@ -160,7 +160,8 @@
     position: sticky;
     top: 0;
     z-index: 5;
-    background: var(--surface, canvas);
+    background: var(--bg-deep);
+    padding: 0 0.75rem;
   }
 
   #side-panel-body {
@@ -168,5 +169,6 @@
     min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
+    padding: 0 0.75rem;
   }
 }

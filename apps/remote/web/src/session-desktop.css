@@ -158,7 +158,8 @@ main.session-view > .desktop-body,
    * pinned to the view's left edge. */
   main.session-view:has(> .rail) {
     display: grid;
-    grid-template-columns: 280px minmax(0, 1fr);
+    padding: 0 2rem;
+    grid-template-columns: 284px minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
     grid-template-areas:
       "rail chrome"
@@ -175,7 +176,9 @@ main.session-view > .desktop-body,
     display: block;
     grid-area: rail;
     position: relative;
-    width: 280px;
+    width: 284px;
+    padding-right: 0.75rem;
+    border-right: 1px solid var(--line);
     min-height: 0;
     overflow-y: auto;
   }
@@ -185,6 +188,8 @@ main.session-view > .desktop-body,
    * overflow, so it stays clickable) and the terminal takes the width. */
   main.session-view.rail-collapsed > .rail {
     width: 0;
+    padding-right: 0;
+    border-right: 0;
     overflow: visible;
   }
 
@@ -488,7 +493,7 @@ main.session-view > .desktop-body,
   }
 
   main.session-view .term-scale {
-    padding-left: 8px;
+    padding: 8px 0 0 8px;
   }
 
   /* The top row stacks the chrome over the connection and spawn notices;
@@ -589,16 +594,16 @@ main.session-view > .desktop-body,
   #side-panel-body .shelf-item {
     flex-direction: row;
     align-items: center;
-    gap: 0.6rem;
-    padding: 0.45rem 0;
+    gap: 0.4rem;
+    padding: 0.25rem 0;
   }
 
   #side-panel-body .shelf-cell {
     flex: 1;
     min-width: 0;
     display: grid;
-    grid-template-columns: 3.5rem minmax(0, 1fr);
-    gap: 0.6rem;
+    grid-template-columns: 2.25rem minmax(0, 1fr);
+    gap: 0.5rem;
     align-items: center;
     padding: 0;
     text-align: left;
@@ -663,7 +668,7 @@ main.session-view > .desktop-body,
     position: absolute;
     inset: 0 0 0 auto;
     width: min(420px, 100%);
-    background: var(--surface, canvas);
+    background: var(--bg-deep);
     z-index: 10;
   }
 }

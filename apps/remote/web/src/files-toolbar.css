@@ -49,6 +49,18 @@
     color: var(--muted);
   }
 
+  .shelf-page .shelf-upload.shelf-upload {
+    padding-left: 0;
+  }
+
+  #side-panel-body .shelf-name,
+  #side-panel-body .shelf-caption {
+    display: block;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
   .shelf-page .shelf-upload.shelf-upload:hover,
   .shelf-page .shelf-controls .shelf-order-toggle:hover,
   .shelf-page .shelf-controls .shelf-view-toggle:hover,

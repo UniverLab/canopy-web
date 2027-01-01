@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { refitDesktopLayout } from "../src/terminal-grid-fit.js";
+import { ownedSizeOf, refitDesktopLayout } from "../src/terminal-grid-fit.js";
 import { TerminalView } from "../src/terminal.js";
 import type { TerminalFactory, TerminalHandle } from "../src/terminal.js";
 
@@ -117,6 +117,43 @@ describe("refitDesktopLayout", () => {
       pane.remove();
     }
   });
+
+  it("accounts for scaler padding in refitDesktopLayout and ownedSizeOf", () => {
+    const fit = document.createElement("div");
+    const scaler = document.createElement("div");
+    scaler.className = "term-scale";
+    scaler.style.padding = "8px 0 0 8px";
+    const host = document.createElement("div");
+    const pane = document.createElement("div");
+    document.body.appendChild(pane);
+    pane.appendChild(fit);
+    fit.appendChild(scaler);
+    scaler.appendChild(host);
+    try {
+      Object.defineProperty(fit, "clientWidth", { value: 1008, configurable: true });
+      Object.defineProperty(pane, "clientHeight", { value: 408, configurable: true });
+      refitDesktopLayout({
+        fit, scaler, host, pane,
+        fitWidth: 1008, naturalWidth: 800, naturalHeight: 384, rowHeight: 16,
+        alternate: false,
+      });
+      expect(host.style.width).toBe("1000px");
+      expect(scaler.style.width).toBe("1008px");
+      expect(scaler.style.height).toBe("392px");
+      expect(pane.style.getPropertyValue("--term-visual-h")).toBe("392px");
+      const size = ownedSizeOf({
+        handle: new FakeHandle(80, 24),
+        fit,
+        pane,
+        cols: 80,
+        rows: 24,
+        natural: { width: 800, height: 384 },
+      });
+      expect(size).toEqual({ cols: 100, rows: 25 });
+    } finally {
+      pane.remove();
+    }
+  });
 });
 
 /** The desktop media blocks of the computer-layout sheet, as text. */
@@ -175,6 +212,7 @@ describe("the desktop sheet's terminal edges", () => {
     }
     const scale = declarationsFor(desktop, ".term-scale");
     expect(scale.some((body) => /width\s*:\s*100%/.test(body))).toBe(true);
+    expect(scale.some((body) => /padding\s*:\s*8px\s+0\s+0\s+8px/.test(body))).toBe(true);
   });
 
   it("flattens every panel file cell into single-column rows, mosaic included", () => {

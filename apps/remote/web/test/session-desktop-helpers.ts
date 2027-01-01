@@ -47,9 +47,9 @@ export async function sessionGeometry(page: Page, topSelector: string): Promise<
 
 /** The terminal takes the window's width and the height the topbar leaves. */
 export function expectFillsWindow(geometry: SessionGeometry): void {
-  // The window width, inside the main's 1 rem padding each side.
-  expect(geometry.paneLeft).toBeLessThanOrEqual(20);
-  expect(geometry.winW - geometry.paneRight).toBeLessThanOrEqual(20);
+  // The window width, inside the main's 2 rem padding each side.
+  expect(geometry.paneLeft).toBeLessThanOrEqual(36);
+  expect(geometry.winW - geometry.paneRight).toBeLessThanOrEqual(36);
   // No bottom bar: the pane ends at the window's bottom edge.
   expect(geometry.winH - geometry.paneBottom).toBeLessThanOrEqual(24);
   // The pane is most of the window, not the phone's 40 dvh card.
@@ -58,12 +58,12 @@ export function expectFillsWindow(geometry: SessionGeometry): void {
   expect(geometry.pageScroll).toBeLessThanOrEqual(1);
 }
 
-/** The terminal fills the window beside the open 280 px rail. */
+/** The terminal fills the window beside the open 284 px rail. */
 export function expectFillsBesideRail(geometry: SessionGeometry, railRight: number): void {
   // The pane starts where the rail ends, inside the grid gap.
   expect(geometry.paneLeft).toBeGreaterThan(200);
   expect(Math.abs(geometry.paneLeft - railRight)).toBeLessThanOrEqual(32);
-  expect(geometry.winW - geometry.paneRight).toBeLessThanOrEqual(20);
+  expect(geometry.winW - geometry.paneRight).toBeLessThanOrEqual(36);
   expect(geometry.winH - geometry.paneBottom).toBeLessThanOrEqual(24);
   expect(geometry.paneBottom - geometry.paneTop).toBeGreaterThan(geometry.winH / 2);
   expect(geometry.pageScroll).toBeLessThanOrEqual(1);

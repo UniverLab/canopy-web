@@ -841,3 +841,10 @@ to end.
 The server card, which describes this gateway for tools that discover it, is
 served at `/.well-known/mcp/server-card.json` and `/mcp/server-card`. The card
 says the gateway needs OAuth and names the protected-resource metadata.
+
+On the computer Overview, blocked, waiting, failed and paused graphs appear
+under **Needs attention**, above the separately counted **Running** graphs.
+The attention group is hidden when empty. The computer Files panel aligns
+its contents to one margin and truncates long file names visually with an
+ellipsis while keeping the full name available on hover and to assistive
+technology.

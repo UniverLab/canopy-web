@@ -171,33 +171,64 @@ function wireOpens(body: HTMLElement, callbacks: GraphsListCallbacks): void {
   }
 }
 
-function splitGraphs(items: GraphSummary[]): { running: GraphSummary[]; finished: GraphSummary[] } {
+function splitGraphs(items: GraphSummary[]): {
+  attention: GraphSummary[];
+  running: GraphSummary[];
+  finished: GraphSummary[];
+} {
+  const attention: GraphSummary[] = [];
   const running: GraphSummary[] = [];
   const finished: GraphSummary[] = [];
   for (const item of items) {
     if (isFinishedGraph(item)) {
       finished.push(item);
+      continue;
+    }
+    const word = cardStatusWord(item);
+    if (word === "blocked" || word === "waiting" || word === "failed" || word === "paused") {
+      attention.push(item);
     } else {
       running.push(item);
     }
   }
-  return { running, finished };
+  return { attention, running, finished };
 }
 
-function boardMarkup(running: GraphSummary[], finished: GraphSummary[]): string {
+function sectionTitleHtml(label: string, count: number): string {
+  return `${label} <span class="graph-board-count">${count}</span>`;
+}
+
+function boardMarkup(
+  attention: GraphSummary[],
+  running: GraphSummary[],
+  finished: GraphSummary[],
+): string {
   const parts: string[] = [];
+  let hasTitle = false;
+  if (attention.length > 0) {
+    parts.push(
+      `<section class="graph-board-section" data-board-section="attention" aria-label="Needs attention">` +
+        `<ul class="graph-board-grid" data-listix-root="graphs-attention">${attention.map(graphCard).join("")}</ul>` +
+        `</section>`,
+    );
+    hasTitle = true;
+  }
   if (running.length > 0) {
+    const heading = hasTitle
+      ? `<div class="sessions-head graph-board-head"><h2>${sectionTitleHtml("Running", running.length)}</h2></div>`
+      : "";
     parts.push(
       `<section class="graph-board-section" data-board-section="running" aria-label="Running">` +
+        heading +
         `<ul class="graph-board-grid" data-listix-root="graphs-running">${running.map(graphCard).join("")}</ul>` +
         `</section>`,
     );
+    hasTitle = true;
   }
   if (finished.length > 0) {
-    const heading =
-      running.length > 0
-        ? `<div class="sessions-head graph-board-head"><h2>Finished</h2></div>`
-        : "";
+    const heading = hasTitle
+      ? `<div class="sessions-head graph-board-head"><h2>${sectionTitleHtml("Finished", finished.length)}</h2></div>`
+      : "";
     parts.push(
       `<section class="graph-board-section" data-board-section="finished" aria-label="Finished">` +
         heading +
@@ -230,13 +261,15 @@ function paintBody(root: HTMLElement, items: GraphSummary[], callbacks: GraphsLi
     title.textContent = "Graphs";
     body.innerHTML = `<p class="empty graph-board-empty">No graphs on this machine</p>`;
   } else {
-    const { running, finished } = splitGraphs(items);
-    if (running.length > 0) {
-      title.innerHTML = `Running <span class="graph-board-count">${running.length}</span>`;
+    const { attention, running, finished } = splitGraphs(items);
+    if (attention.length > 0) {
+      title.innerHTML = sectionTitleHtml("Needs attention", attention.length);
+    } else if (running.length > 0) {
+      title.innerHTML = sectionTitleHtml("Running", running.length);
     } else {
-      title.textContent = "Finished";
+      title.innerHTML = sectionTitleHtml("Finished", finished.length);
     }
-    body.innerHTML = boardMarkup(running, finished);
+    body.innerHTML = boardMarkup(attention, running, finished);
   }
   wireOpens(body, callbacks);
   if (focusedId !== null) {

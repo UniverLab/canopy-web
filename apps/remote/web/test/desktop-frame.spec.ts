@@ -172,44 +172,74 @@ for (const width of WIDTHS) {
     const look = await page.evaluate(() => {
       const toggle = document.querySelector("#column-toggle") as HTMLElement;
       const entry = document.querySelector('.desktop-column [data-column="overview"]') as HTMLElement;
+      const rail = document.querySelector("aside.rail") as HTMLElement;
       const open = document.querySelector('.desktop-column [data-rail-session="smoke"]') as HTMLElement;
       const other = document.querySelector('.desktop-column [data-rail-session="shell"]') as HTMLElement;
+      const quietStripe = other.querySelector(".card-stripe") as HTMLElement;
+      const toggleBox = toggle.getBoundingClientRect();
+      const entryBox = entry.getBoundingClientRect();
       return {
         toggleBorder: getComputedStyle(toggle).borderTopWidth,
-        toggleIconLeft: toggle.querySelector("svg")?.getBoundingClientRect().left ?? 0,
-        entryLeft: entry.getBoundingClientRect().left,
-        openBorder: getComputedStyle(open).borderTopColor,
-        otherBorder: getComputedStyle(other).borderTopColor,
+        toggleMidY: toggleBox.top + toggleBox.height / 2,
+        entryMidY: entryBox.top + entryBox.height / 2,
+        toggleLeft: toggleBox.left,
+        entryRight: entryBox.right,
+        railWidth: rail.getBoundingClientRect().width,
+        railDivider: getComputedStyle(rail).borderRightWidth,
+        openBorderWidth: getComputedStyle(open).borderTopWidth,
+        openBg: getComputedStyle(open).backgroundColor,
+        otherBg: getComputedStyle(other).backgroundColor,
+        quietStripeBg: getComputedStyle(quietStripe).backgroundColor,
         houseIcon: entry.querySelector(".column-icon")?.innerHTML ?? "",
       };
     });
     expect(look.toggleBorder).toBe("0px");
-    expect(Math.abs(look.toggleIconLeft - look.entryLeft)).toBeLessThanOrEqual(16);
-    expect(look.openBorder).not.toBe(look.otherBorder);
+    // Toggle shares the Overview row at its right edge.
+    expect(Math.abs(look.toggleMidY - look.entryMidY)).toBeLessThanOrEqual(4);
+    expect(look.toggleLeft).toBeGreaterThanOrEqual(look.entryRight - 1);
+    expect(Math.abs(look.railWidth - 284)).toBeLessThanOrEqual(2);
+    expect(look.railDivider).toBe("1px");
+    // Selected card is marked by background, not border.
+    expect(look.openBorderWidth).toBe("0px");
+    expect(look.openBg).not.toBe(look.otherBg);
+    // Quiet uses muted green (#2f7d52), not amber.
+    expect(look.quietStripeBg).toBe("rgb(47, 125, 82)");
     expect(look.houseIcon).toContain("M15 21v-8");
   });
 
-  test(`the bar keeps equal space at both edges at ${width}px`, async ({ page }) => {
+  test(`the bar spans full width with equal space at both edges at ${width}px`, async ({ page }) => {
     await openHome(page, width);
     await page.evaluate(() => document.fonts.ready);
     const gaps = await page.evaluate(() => {
       const inner = document.querySelector(".topbar-inner") as HTMLElement;
+      const col = document.querySelector("#desktop-column-host") as HTMLElement;
       const logo = document.querySelector("#brand-home svg") as unknown as Element;
       const login = document.querySelector(".topbar .login-name") as HTMLElement;
-      if (!inner || !logo || !login) {
+      if (!inner || !col || !logo || !login) {
         return null;
       }
       const innerBox = inner.getBoundingClientRect();
+      const colBox = col.getBoundingClientRect();
       const logoBox = logo.getBoundingClientRect();
       const range = document.createRange();
       range.selectNodeContents(login);
       const loginBox = range.getBoundingClientRect();
       return {
+        innerLeft: innerBox.left,
+        innerRight: innerBox.right,
+        colLeft: colBox.left,
+        colWidth: colBox.width,
+        colDivider: getComputedStyle(col).borderRightWidth,
         left: logoBox.left - innerBox.left,
         right: innerBox.right - loginBox.right,
       };
     });
     expect(gaps).not.toBeNull();
+    expect(gaps?.innerLeft).toBe(0);
+    expect(gaps?.innerRight).toBe(width);
+    expect(Math.abs((gaps?.colLeft ?? 0) - (gaps?.left ?? 99))).toBeLessThanOrEqual(2);
+    expect(Math.abs((gaps?.colWidth ?? 0) - 284)).toBeLessThanOrEqual(2);
+    expect(gaps?.colDivider).toBe("1px");
     expect(Math.abs((gaps?.left ?? 99) - (gaps?.right ?? 0))).toBeLessThanOrEqual(1);
   });
 }
@@ -317,3 +347,25 @@ test(`an exited session reads its code and a lost link reads Disconnected at ${w
   await expect(columnCard(page, "shell").locator(".card-stripe")).toHaveClass(/card-stripe-disconnected/);
 });
 }
+
+test("fake host serves 7 sessions with working, quiet, error, and disconnected states", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/fake.html");
+  await expect(page.locator(".desktop-column .session-card")).toHaveCount(7);
+  await expect(columnCard(page, "alpha").locator(".card-label")).toHaveText("Working");
+  await expect(columnCard(page, "beta").locator(".card-label")).toHaveText("Quiet");
+  await expect(columnCard(page, "gamma").locator(".card-label")).toHaveText("Exited with code 2");
+  await expect(columnCard(page, "smoke").locator(".card-label")).toHaveText("Quiet");
+  await expect(columnCard(page, "shell").locator(".card-label")).toHaveText("Quiet");
+  await expect(columnCard(page, "t-logs").locator(".card-label")).toHaveText("Quiet");
+  await expect(columnCard(page, "t-watch").locator(".card-label")).toHaveText("Quiet");
+  // Status label is sr-only; line 1 pairs name with harness + age.
+  await expect(columnCard(page, "alpha").locator(".card-label")).toHaveClass(/sr-only/);
+  await expect(columnCard(page, "alpha").locator(".card-meta .card-harness")).toHaveText("claude");
+  await expect(columnCard(page, "alpha").locator(".card-meta .card-age")).not.toBeEmpty();
+  // ?conn=down shows disconnected across every session card.
+  await page.goto("/fake.html?conn=down");
+  await expect(page.locator(".desktop-column .session-card")).toHaveCount(7);
+  await expect(columnCard(page, "alpha").locator(".card-label")).toHaveText("Disconnected");
+  await expect(columnCard(page, "gamma").locator(".card-label")).toHaveText("Disconnected");
+});

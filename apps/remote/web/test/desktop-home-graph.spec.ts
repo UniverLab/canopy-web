@@ -58,9 +58,8 @@ for (const viewport of VIEWPORTS) {
     // The controls sit beside the brand on the same row, not below it.
     expect(headerRow!.hostLeft).toBeGreaterThanOrEqual(headerRow!.brandRight);
     expect(headerRow!.overlap).toBeGreaterThan(0);
-    // The control group rides at the row's right edge (margin-left:auto on
-    // the first control): the last control ends at the desktop's 2rem
-    // gutter, so near the inner row's edge within that padding.
+    // The top bar spans the full viewport width with the last control at the 2rem gutter.
+    expect(headerRow!.innerRight).toBe(viewport.width);
     expect(headerRow!.innerRight - headerRow!.lastRight).toBeLessThanOrEqual(40);
 
     // The side column owns navigation: Overview and Files entries, no
@@ -69,18 +68,21 @@ for (const viewport of VIEWPORTS) {
     await expect(page.locator('.desktop-column [data-column="overview"]')).toHaveText("Overview");
     await expect(page.locator('.desktop-column [data-column="files"]')).toHaveText("Files");
 
-    // Overview shows the graphs board only: 4 active cards + 1 finished row.
+    // Overview shows the graphs board only: 2 Needs attention + 2 Running + 1 Finished.
     const overview = page.locator("#home-pane-overview");
+    await expect(overview).toHaveCSS("padding-top", "20px");
     await expect(overview.locator("[data-session]")).toHaveCount(0);
     await expect(overview.locator(".graph-card")).toHaveCount(4);
     await expect(overview.locator(".graph-finished-row")).toHaveCount(1);
-    await expect(overview.locator(".graph-board-title")).toHaveText("Running 4");
-    await expect(overview.locator('[data-board-section="finished"] h2')).toHaveText("Finished");
+    await expect(overview.locator(".graph-board-title")).toHaveText("Needs attention 2");
+    await expect(overview.locator('[data-board-section="running"] h2')).toHaveText("Running 2");
+    await expect(overview.locator('[data-board-section="finished"] h2')).toHaveText("Finished 1");
     await expectNoSidewaysScroll(page, viewport.width);
 
     // Files keeps its own entry: the flip shows the union page, and
     // coming back restores Overview with the board.
     await page.locator('.desktop-column [data-column="files"]').click();
+    await expect(page.locator("#home-pane-files")).toHaveCSS("padding-top", "20px");
     await expect(page.locator(".shelf-page")).toBeVisible();
     await expect(page.locator("#home-pane-overview")).toBeHidden();
     await page.locator('.desktop-column [data-column="overview"]').click();

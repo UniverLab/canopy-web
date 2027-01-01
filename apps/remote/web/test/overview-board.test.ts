@@ -101,7 +101,7 @@ describe("overview board helpers", () => {
 });
 
 describe("renderGraphsBoard", () => {
-  it("splits active and finished graphs and wires onOpen on both", () => {
+  it("splits attention, running, and finished graphs and wires onOpen", () => {
     const root = document.createElement("div");
     const onOpen = vi.fn();
     renderGraphsBoard(
@@ -109,6 +109,7 @@ describe("renderGraphsBoard", () => {
       [
         summary({ id: "g-run", name: "run-one", status: "running" }),
         summary({ id: "g-wait", name: "wait-one", status: "running", blocked: true }),
+        summary({ id: "g-approval", name: "approval-one", status: "running", node_states: ["passed", "approval"] }),
         summary({ id: "g-pause", name: "pause-one", status: "paused" }),
         summary({ id: "g-fail", name: "fail-one", status: "failed" }),
         summary({ id: "g-done", name: "done-one", status: "completed", done: 71, total: 71 }),
@@ -116,13 +117,53 @@ describe("renderGraphsBoard", () => {
       { onOpen },
       true,
     );
-    expect(root.querySelector(".graph-board-title")?.textContent).toBe("Running 4");
-    expect(root.querySelectorAll('[data-board-section="running"] .graph-card')).toHaveLength(4);
+    expect(root.querySelector(".graph-board-title")?.textContent).toBe("Needs attention 4");
+    expect(root.querySelectorAll('[data-board-section="attention"] .graph-card')).toHaveLength(4);
+    expect(root.querySelector('[data-board-section="running"] h2')?.textContent).toBe("Running 1");
+    expect(root.querySelectorAll('[data-board-section="running"] .graph-card')).toHaveLength(1);
+    expect(root.querySelector('[data-board-section="finished"] h2')?.textContent).toBe("Finished 1");
     expect(root.querySelectorAll('[data-board-section="finished"] .graph-finished-row')).toHaveLength(1);
+    const sections = [...root.querySelectorAll("[data-board-section]")].map((el) =>
+      el.getAttribute("data-board-section"),
+    );
+    expect(sections).toEqual(["attention", "running", "finished"]);
     (root.querySelector('[data-graph="g-run"]') as HTMLButtonElement).click();
     (root.querySelector('[data-graph="g-done"]') as HTMLButtonElement).click();
     expect(onOpen).toHaveBeenNthCalledWith(1, "g-run", "run-one");
     expect(onOpen).toHaveBeenNthCalledWith(2, "g-done", "done-one");
+  });
+
+  it("omits Needs attention when no graphs are blocked, waiting, failed, or paused", () => {
+    const root = document.createElement("div");
+    renderGraphsBoard(
+      root,
+      [
+        summary({ id: "g-run-1", name: "run-one", status: "running" }),
+        summary({ id: "g-run-2", name: "run-two", status: "running" }),
+        summary({ id: "g-done", name: "done-one", status: "completed", done: 3, total: 3 }),
+      ],
+      { onOpen: () => {} },
+      true,
+    );
+    expect(root.querySelector('[data-board-section="attention"]')).toBeNull();
+    expect(root.querySelector(".graph-board-title")?.textContent).toBe("Running 2");
+    expect(root.querySelector('[data-board-section="finished"] h2')?.textContent).toBe("Finished 1");
+  });
+
+  it("includes the count when only finished graphs exist", () => {
+    const root = document.createElement("div");
+    renderGraphsBoard(
+      root,
+      [
+        summary({ id: "g-done-1", name: "done-one", status: "completed", done: 2, total: 2 }),
+        summary({ id: "g-done-2", name: "done-two", status: "completed", done: 4, total: 4 }),
+      ],
+      { onOpen: () => {} },
+      true,
+    );
+    expect(root.querySelector('[data-board-section="attention"]')).toBeNull();
+    expect(root.querySelector('[data-board-section="running"]')).toBeNull();
+    expect(root.querySelector(".graph-board-title")?.textContent).toBe("Finished 2");
   });
 
   it("shows one empty line when there are no graphs", () => {

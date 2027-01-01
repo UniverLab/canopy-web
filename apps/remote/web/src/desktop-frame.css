@@ -99,18 +99,27 @@
   /* Frame: column left, content beside. */
   .desktop-frame {
     display: flex;
-    align-items: flex-start;
+    align-items: stretch;
     gap: 1rem;
-    max-width: 88rem;
-    margin: 0 auto;
-    padding-left: 2rem;
-    padding-right: 2rem;
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    padding: 0 2rem;
     min-height: 0;
   }
 
-  .desktop-frame > .desktop-column {
+  #desktop-column-host {
     flex: none;
-    width: 17.5rem;
+    width: 284px;
+    padding-right: 0.75rem;
+    border-right: 1px solid var(--line);
+  }
+
+  #desktop-column-host:has(> .column-collapsed) {
+    width: auto;
+  }
+
+  #desktop-column-host > .desktop-column {
     position: sticky;
     top: 0;
     max-height: calc(100dvh - 6rem);
@@ -147,7 +156,18 @@
   }
 
   .desktop-column #column-toggle {
-    align-self: flex-start;
+    flex: none;
+  }
+
+  .column-top-row {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+  }
+
+  .column-top-row > .column-entry {
+    flex: 1;
+    min-width: 0;
   }
 
   .desktop-column #column-toggle .icon {
@@ -231,17 +251,18 @@
     align-items: stretch;
     gap: 0.5rem;
     width: 100%;
-    padding: 0.5rem 0.5rem 0.5rem 0;
+    padding: 0.4rem 0.5rem 0.4rem 0;
     background: none;
-    border: 1px solid var(--line);
-    border-radius: var(--radius-card);
+    border: 0;
+    border-radius: var(--radius-ctl);
     box-shadow: none;
     text-align: left;
     min-width: 0;
   }
 
   .session-card[aria-current="true"] {
-    border-color: var(--accent);
+    background: var(--surface-bg-raise);
+    border: 0;
   }
 
   .card-stripe {
@@ -256,7 +277,7 @@
   }
 
   .card-stripe-quiet {
-    background: var(--dot-idle);
+    background: #2f7d52;
   }
 
   .card-stripe-error {
@@ -307,6 +328,13 @@
     color: var(--muted);
   }
 
+  .card-meta {
+    display: inline-flex;
+    gap: 0.35rem;
+    flex: none;
+    white-space: nowrap;
+  }
+
   .card-label,
   .card-age,
   .card-harness {
@@ -325,6 +353,15 @@
   /* Collapsed: icons only, names as hover labels. */
   .desktop-column.column-collapsed {
     align-items: flex-start;
+  }
+
+  .desktop-column.column-collapsed .column-top-row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .desktop-column.column-collapsed .column-top-row > .column-entry {
+    flex: none;
   }
 
   .desktop-column.column-collapsed .column-label,

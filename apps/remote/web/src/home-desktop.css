@@ -26,7 +26,7 @@
    * as its own item); CSS order alone arranges the computer row as host,
    * metrics, bell, settings, Disconnect. */
   .topbar-inner {
-    max-width: 88rem;
+    max-width: none;
     flex-wrap: nowrap;
   }
 
@@ -199,13 +199,13 @@
   }
 
   .spec-seg[data-seg="done"] {
-    background: var(--dot-run);
-    border-color: var(--dot-run);
+    background: var(--accent);
+    border-color: var(--accent);
   }
 
   .spec-seg[data-seg="current"] {
-    background: var(--accent);
-    border-color: var(--accent);
+    background: var(--ink-hi);
+    border-color: var(--ink-hi);
   }
 
   .graph-card[data-status="failed"] .spec-seg[data-seg="current"] {
@@ -216,6 +216,10 @@
   .graph-card[data-status="paused"] .spec-seg[data-seg="current"] {
     background: var(--dot-idle);
     border-color: var(--dot-idle);
+  }
+
+  .step-seg[data-state="current"] {
+    background: var(--ink-hi);
   }
 
   .graph-card-foot {
@@ -385,9 +389,19 @@
     padding: 0;
   }
 
-  /* The Overview columns wear the small muted label, not the title
-   * scale: Sessions and Graphs match their Agents and Terminals groups. */
-  #home-pane-overview .sessions-head h2,
+  /* Overview and Files clear the top bar with a balanced top gutter. */
+  #home-pane-overview,
+  #home-pane-files {
+    padding-top: 1.25rem;
+  }
+
+  /* The Overview group headings stay legible above their card grids. */
+  #home-pane-overview .sessions-head h2 {
+    font-size: 0.95rem;
+    font-weight: 600;
+    color: var(--home-ink);
+  }
+
   #home-pane-overview .session-group {
     font-size: 0.85rem;
     font-weight: 400;
