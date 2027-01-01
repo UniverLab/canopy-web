@@ -6,6 +6,7 @@
 // own setters and the push controller is a plain fake.
 import "../src/install-early.js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { BUILD_ID, shortBuildId } from "../src/app-update.js";
 import { createShell } from "../src/app.js";
 import type { Shell, ShellCallbacks } from "../src/app.js";
 import { CatalogStore } from "../src/catalog.js";
@@ -126,6 +127,7 @@ describe("the settings view", () => {
       "Signed in · sign-in lasts 30 days",
     );
     expect(view?.querySelector(".settings-version")?.textContent).toContain("Remote app v");
+    expect(view?.querySelector(".settings-version")?.textContent).toContain(shortBuildId(BUILD_ID));
     expect(root.querySelector("#session-list")).toBeNull();
   });
 

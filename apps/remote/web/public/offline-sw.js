@@ -53,7 +53,8 @@ function isNetworkOnlyPath(pathname) {
     pathname === "/turn" ||
     pathname.startsWith("/push/") ||
     pathname === "/offline-sw.js" ||
-    pathname === "/push-sw.js"
+    pathname === "/push-sw.js" ||
+    pathname === "/version.json"
   );
 }
 

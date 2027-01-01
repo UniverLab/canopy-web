@@ -85,26 +85,37 @@ export function loadComposer(storage?: ComposerStorage | null): ComposerDraft {
   }
 }
 
+let onChange: (() => void) | null = null;
+
+export function onComposerChange(listener: () => void): () => void {
+  onChange = listener;
+  return () => {
+    if (onChange === listener) {
+      onChange = null;
+    }
+  };
+}
+
 export function saveComposer(draft: ComposerDraft, storage?: ComposerStorage | null): void {
   const store = resolveStorage(storage);
-  if (!store) {
-    return;
+  if (store) {
+    try {
+      store.setItem(COMPOSER_STORAGE_KEY, JSON.stringify(draft));
+    } catch {
+      // Storage unavailable or full: the in-memory draft is still the truth.
+    }
   }
-  try {
-    store.setItem(COMPOSER_STORAGE_KEY, JSON.stringify(draft));
-  } catch {
-    // Storage unavailable or full: the in-memory draft is still the truth.
-  }
+  onChange?.();
 }
 
 export function clearComposer(storage?: ComposerStorage | null): void {
   const store = resolveStorage(storage);
-  if (!store) {
-    return;
+  if (store) {
+    try {
+      store.removeItem(COMPOSER_STORAGE_KEY);
+    } catch {
+      // Nothing to recover from.
+    }
   }
-  try {
-    store.removeItem(COMPOSER_STORAGE_KEY);
-  } catch {
-    // Nothing to recover from.
-  }
+  onChange?.();
 }

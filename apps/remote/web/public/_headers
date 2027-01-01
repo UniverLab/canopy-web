@@ -6,3 +6,6 @@
 /run/*
   ! Content-Security-Policy
   Content-Security-Policy: sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'
+
+/version.json
+  Cache-Control: no-store

@@ -631,6 +631,16 @@ export const WEB_TAB_BUDGET = 512;
  * connection does; PERF-1 lowers it with the other provisional budgets.
  */
 export const ICE_RESTART_BUDGET = 512;
+/**
+ * Allowance for the installed-app auto-update check, post-restart reconnect
+ * loop and Settings build id (app-update.ts, version.json check with
+ * one-reload guard and fixed overlay notice, reconnect backoff after ICE
+ * restarts exhaust, and 7-char build id in Settings): measured +668 B gzip
+ * over pre-change main (main 246 126 -> 246 794, +634 B over the 246 160 B
+ * allowed total), JS and CSS. Added with ~15% margin; PERF-1 lowers it with
+ * the other provisional budgets.
+ */
+export const AUTO_UPDATE_RECONNECT_BUDGET = 768;
 /** The one string only the PDF reader chunk ships. */
 export const PDF_MARKER = "canopy-pdf-reader";
 /** The one class only the PDF reader's stylesheet carries. */

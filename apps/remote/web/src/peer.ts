@@ -83,7 +83,8 @@ export type PeerEvent =
   | { type: "closed" }
   | { type: "failed"; reason: string }
   | { type: "message"; data: string }
-  | { type: "ice"; state: string };
+  | { type: "ice"; state: string }
+  | { type: "restarts_exhausted" };
 
 export interface PeerDeps {
   relay: RelaySocket;
@@ -429,9 +430,10 @@ export class HostPeer {
   private readonly nowMs: () => number;
   private readonly handlers = new Set<(ev: PeerEvent) => void>();
   private readonly queuedCandidates: RTCIceCandidateInit[] = [];
-  private readonly iceRestart = new IceRestartController(() => {
-    void this.sendRestartOffer();
-  });
+  private readonly iceRestart = new IceRestartController(
+    () => { void this.sendRestartOffer(); },
+    () => { this.emit({ type: "restarts_exhausted" }); },
+  );
   private pc: RTCPeerConnection | null = null;
   private channel: RTCDataChannel | null = null;
   private unsubscribe: (() => void) | null = null;
