@@ -294,6 +294,11 @@ to long-lived storage, and they are dropped when the tab closes, on sign-out,
 on session expiry, when a session ends or is refused, or on a change of
 account or host.
 
+If ICE has not found a connection path six seconds after the host answers,
+the browser tries up to two ICE restarts on the same connection. These retries
+reuse the existing TURN credentials and do not interrupt the session; the
+usual connection timeout still applies if no path is found.
+
 The relay also revokes them at once, so they stop working before they
 expire, when the session signs out, when its guest is dropped from the
 host's allow list, or when the host removes the device that asked for

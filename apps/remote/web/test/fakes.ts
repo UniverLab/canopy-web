@@ -164,10 +164,14 @@ export class FakePeerConnection {
   localDescription: { type: string; sdp?: string } | null = null;
   remoteDescription: { type: string; sdp?: string } | null = null;
   connectionState = "new";
+  iceConnectionState = "new";
   onconnectionstatechange: ((ev: Event) => void) | null = null;
+  oniceconnectionstatechange: ((ev: Event) => void) | null = null;
   onicecandidate: ((ev: { candidate: { toJSON: () => unknown } | null }) => void) | null = null;
   readonly channels: FakeDataChannel[] = [];
   readonly addedCandidates: unknown[] = [];
+  readonly offerCalls: (RTCOfferOptions | undefined)[] = [];
+  readonly remoteDescriptions: { type: string; sdp?: string }[] = [];
   readonly offerSdp: string;
   closed = false;
 
@@ -182,7 +186,8 @@ export class FakePeerConnection {
     return channel as unknown as RTCDataChannel;
   }
 
-  async createOffer(): Promise<{ type: string; sdp: string }> {
+  async createOffer(options?: RTCOfferOptions): Promise<{ type: string; sdp: string }> {
+    this.offerCalls.push(options);
     return { type: "offer", sdp: this.offerSdp };
   }
 
@@ -192,6 +197,7 @@ export class FakePeerConnection {
 
   async setRemoteDescription(desc: { type: string; sdp?: string }): Promise<void> {
     this.remoteDescription = desc;
+    this.remoteDescriptions.push(desc);
   }
 
   async addIceCandidate(init: unknown): Promise<void> {
@@ -220,6 +226,11 @@ export class FakePeerConnection {
   setConnectionState(state: string): void {
     this.connectionState = state;
     this.onconnectionstatechange?.(new Event("connectionstatechange"));
+  }
+
+  setIceConnectionState(state: string): void {
+    this.iceConnectionState = state;
+    this.oniceconnectionstatechange?.(new Event("iceconnectionstatechange"));
   }
 }
 
