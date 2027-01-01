@@ -8,6 +8,7 @@
 
 import "./settings-layout.css";
 import "./settings-desktop.css";
+import { shortBuildId } from "./app-update.js";
 import { icon } from "./icons-dom.js";
 import { presenceText, REMOTE_APP_VERSION } from "./host-status.js";
 import type { HostPresence } from "./host-status.js";
@@ -39,6 +40,8 @@ export interface SettingsModel {
   installMode?: InstallMode;
   /** The app version shown at the foot. */
   version?: string;
+  /** The running build id shown beside the version (shortened to 7 chars). */
+  buildId?: string;
   /** True when the connected computer announced its MCP tokens: shows the AI-chats section. */
   aiChats?: boolean;
 }
@@ -108,7 +111,7 @@ export function renderSettings(model: SettingsModel): string {
     `<p class="signout-error" id="signout-error-settings" role="alert"></p>` +
     `</section>` +
     installHtml(model.installMode ?? (model.canInstall ? "button" : "none")) +
-    `<p class="settings-version">Remote app v${esc(model.version ?? REMOTE_APP_VERSION)}</p>` +
+    `<p class="settings-version">Remote app v${esc(model.version ?? REMOTE_APP_VERSION)} (${esc(shortBuildId(model.buildId))})</p>` +
     `</section>`
   );
 }

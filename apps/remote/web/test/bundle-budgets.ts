@@ -675,19 +675,29 @@ export const SESSION_BAR_BUDGET = 1_792;
  */
 export const SETTINGS_DESKTOP_BUDGET = 1_536;
 /**
- * Allowance for the computer keyboard spec (desktop-keys.ts with the
- * document-level shortcuts, list navigation and focus ring, plus the
- * Keyboard section rows and the session/terminal wiring): measured
- * +2 680 B gzip over the allowed total (main 255 120 -> 257 800), JS
- * and CSS; the shortcuts ride the main bundle beside SESSION_BAR_BUDGET.
+ * Allowance for the computer keyboard shortcuts and terminal find specs
+ * (desktop-keys.ts, terminal-search.ts, Keyboard section rows and
+ * session/terminal wiring): measured +3 712 B gzip over pre-change main
+ * (main 254 348 -> 258 060), JS and CSS; DESKTOP_KEYS_BUDGET +
+ * TERMINAL_SEARCH_BUDGET = 4 096 B (+10% margin). PERF-1 lowers them.
  */
 export const DESKTOP_KEYS_BUDGET = 3_072;
 /**
- * Allowance for the terminal find spec (terminal-search.ts with the
- * buffer-text search overlay): measured with DESKTOP_KEYS_BUDGET above;
- * the overlay rides the main bundle beside the keyboard wiring.
+ * Paired allowance for terminal-search.ts beside DESKTOP_KEYS_BUDGET
+ * (combined measured delta +3 712 B gzip, main 254 348 -> 258 060);
+ * PERF-1 lowers it.
  */
 export const TERMINAL_SEARCH_BUDGET = 1_024;
+/**
+ * Allowance for the installed-app auto-update check, post-restart reconnect
+ * loop and Settings build id (app-update.ts, version.json check with
+ * one-reload guard and fixed overlay notice, reconnect backoff after ICE
+ * restarts exhaust, and 7-char build id in Settings): measured +668 B gzip
+ * over pre-change main (main 246 126 -> 246 794, +634 B over the 246 160 B
+ * allowed total), JS and CSS. Added with ~15% margin; PERF-1 lowers it with
+ * the other provisional budgets.
+ */
+export const AUTO_UPDATE_RECONNECT_BUDGET = 768;
 /** The one string only the PDF reader chunk ships. */
 export const PDF_MARKER = "canopy-pdf-reader";
 /** The one class only the PDF reader's stylesheet carries. */
