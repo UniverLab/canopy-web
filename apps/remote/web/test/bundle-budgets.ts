@@ -660,11 +660,11 @@ export const OVERVIEW_BOARD_BUDGET = 1_536;
 /**
  * Allowance for the computer session bar (session-bar.ts with its name,
  * tabs, tool seating and menu, session-bar.css, and the ellipsis icon):
- * a cap, not a measurement — the bar, its stylesheet and its icon ride
- * the main bundle beside the desktop frame. The deterministic gate
- * measures the true delta.
+ * measured +1 596 B gzip over the allowed total (main 251 281 -> 252 877),
+ * JS and CSS; the bar, its stylesheet and its icon ride the main bundle
+ * beside the desktop frame. PERF-1 lowers it.
  */
-export const SESSION_BAR_BUDGET = 3_072;
+export const SESSION_BAR_BUDGET = 1_792;
 /** The one string only the PDF reader chunk ships. */
 export const PDF_MARKER = "canopy-pdf-reader";
 /** The one class only the PDF reader's stylesheet carries. */
