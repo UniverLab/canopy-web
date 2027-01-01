@@ -668,11 +668,12 @@ export const SESSION_BAR_BUDGET = 1_792;
 /**
  * Allowance for the computer Settings restyle (the neutral #050505 main,
  * the copy fields with their morphing icons, the push-failure guidance,
- * the Keyboard section and the forget-browser dialog): a cap, not a
- * measurement — the desktop settings ride the main bundle beside
- * SESSION_BAR_BUDGET.
+ * the Keyboard section and the forget-browser dialog): measured +1 380 B
+ * gzip over the allowed total (main 252 877 -> 254 257), JS and CSS; the
+ * desktop settings ride the main bundle beside SESSION_BAR_BUDGET.
+ * PERF-1 lowers it.
  */
-export const SETTINGS_DESKTOP_BUDGET = 3_072;
+export const SETTINGS_DESKTOP_BUDGET = 1_536;
 /** The one string only the PDF reader chunk ships. */
 export const PDF_MARKER = "canopy-pdf-reader";
 /** The one class only the PDF reader's stylesheet carries. */
