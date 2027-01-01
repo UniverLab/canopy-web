@@ -103,22 +103,30 @@ above it and the pane keeps its last rows in view, with the header row and
 terminal controls stepping aside.
 
 Computer Settings stays inside the shared top bar and side column, on a
-near-black background. It includes the computer connection and
-notifications, AI chat setup commands in copyable monospace fields, and
-the Keyboard shortcuts. A normal browser tab shows Alt+N for a new
-session; the installed app shows Ctrl+N. If Brave rejects push
-registration with a push service error, Settings points to the privacy
-setting for Google push messaging and asks you to restart the browser.
-Other registration errors include the failure and a next step. Forget
-this browser opens a confirmation that explains the local keys, hosts,
-graphs, files and sign-in it clears. The phone Settings layout keeps its
-swipe tip and existing forget-device action.
+neutral `#050505` background with grey section lines and fields; teal
+marks only keyboard focus and status (connected and enabled), while the
+top bar and side column keep their green. It hides the swipe tip,
+shows the **AI chats** commands in monospace fields with a copy icon
+inside at the right (Copy changes to Check for two seconds and announces
+"Copied"), and adds a **Keyboard** section: New session (`Alt+N` in a
+normal browser tab, `Ctrl+N` in the installed app), Copy selection
+(`Ctrl+Shift+C`), Paste (`Ctrl+V`), New line (`Shift+Enter`), Interrupt
+(`Ctrl+C`) and Close dialog (`Escape`). If push registration fails in
+Brave with a push service error, Settings tells you to open
+`brave://settings/privacy`, turn on "Use Google services for push
+messaging" and restart the browser; other registration failures name the
+failure and tell you to check browser notification settings and try
+again. **Forget this browser** replaces **Forget this device** and
+opens a confirmation dialog explaining the pairing keys, hosts, graphs,
+files and sign-out it clears, acting only after you confirm. The phone
+Settings layout keeps its swipe tip, labelled copy buttons and existing
+**Forget this device** action.
 
 On phones (up to 639 px wide), the toolbar row above the key bar shows
 every tool as an icon-only 44 px-tall button that fits across 360 px
 without sliding the row; pressing or focusing a tool reveals its name.
 
-On a computer (1024 px and wider with a mouse or trackpad), every screen — the open session included — shares one frame: a top bar and a side column. The top bar carries the logo, the host name with its CPU, MEM and GPU readings, the notifications bell, the settings button and the user menu button with the signed-in login; the logo goes to Overview and there is no back arrow. The user menu names the host and its connection state, then Disconnect, Install app and Sign out; Forget this device lives in Settings, not in the menu. The side column holds Overview and Files, then an Agents group with a + button that starts a new agent session and a Terminals group with a + button that starts a new terminal session. Each session is a card: a status stripe on the left edge and the session name, the harness name and the time since its last output, and the last two segments of its working directory in monospace; the open card is highlighted and each card reads Working, Quiet, Exited with code N or Disconnected in words as well as colour. A button collapses the column to icons with each name as a hover label — the choice is remembered per browser. The open session fills the height the bar leaves, reaching the edges of its area with square corners and no frame. The page never scrolls and there is no bottom bar: the session bar carries the session name, the Session, Files, Graphs and Web tabs, and — at the far right — zoom out, the current size in px, zoom in, the Prompt Builder, quick prompts, Attach, dictate, fullscreen and a "…" menu, each naming itself on hover. The active tab wears the accent underline. The terminal keys, Copy, Paste and the close X stay on the phone layout; on a computer the "…" menu offers Rename session and Close session instead, and Close asks for confirmation first. The zoom steps the terminal text one pixel at a time and remembers the size in this browser. In the Files tab and the Files panel the header stays put while only the list scrolls, and the terminal keeps its size no matter how long the list is. A guest's rail holds only the shared sessions and starts collapsed while one is shared. At 1280 px and wider the Files, Graphs and Web
+On a computer (1024 px and wider with a mouse or trackpad), every screen — the open session included — shares one frame: a top bar and a side column. The top bar carries the logo, the host name with its CPU, MEM and GPU readings, the notifications bell, the settings button and the user menu button with the signed-in login; the logo goes to Overview and there is no back arrow. The user menu names the host and its connection state, then Disconnect, Install app and Sign out; Forget this browser lives in Settings, not in the menu. The side column holds Overview and Files, then an Agents group with a + button that starts a new agent session and a Terminals group with a + button that starts a new terminal session. Each session is a card: a status stripe on the left edge and the session name, the harness name and the time since its last output, and the last two segments of its working directory in monospace; the open card is highlighted and each card reads Working, Quiet, Exited with code N or Disconnected in words as well as colour. A button collapses the column to icons with each name as a hover label — the choice is remembered per browser. The open session fills the height the bar leaves, reaching the edges of its area with square corners and no frame. The page never scrolls and there is no bottom bar: the session bar carries the session name, the Session, Files, Graphs and Web tabs, and — at the far right — zoom out, the current size in px, zoom in, the Prompt Builder, quick prompts, Attach, dictate, fullscreen and a "…" menu, each naming itself on hover. The active tab wears the accent underline. The terminal keys, Copy, Paste and the close X stay on the phone layout; on a computer the "…" menu offers Rename session and Close session instead, and Close asks for confirmation first. The zoom steps the terminal text one pixel at a time and remembers the size in this browser. In the Files tab and the Files panel the header stays put while only the list scrolls, and the terminal keeps its size no matter how long the list is. A guest's rail holds only the shared sessions and starts collapsed while one is shared. At 1280 px and wider the Files, Graphs and Web
 tabs open a 420 px panel on the right with the terminal still usable:
 one replaces the other and its button closes it. The panel shows one
 title with its close icon at the far right, and its graphs and files
@@ -521,7 +529,11 @@ it subscribes. If that takes more than 10 seconds, or the host does not
 answer within 15 seconds, or the connection closes meanwhile, the row
 says so ("Notifications could not start in this browser. Try again.",
 "The host did not answer. Try again.", "The connection closed. Try
-again.") and the next tap starts again. Each host holds
+again.") and the next tap starts again. If registration fails in Brave
+with a push service error, the row tells you to open
+`brave://settings/privacy`, turn on "Use Google services for push
+messaging" and restart the browser; any other registration failure
+names the failure and a next step instead of showing a bare error code. Each host holds
 its own subscription, so one host never silences another. After a reload or
 a reconnection the row shows on again when the browser still holds the
 subscription and the permission is granted: the same subscription is sent to
@@ -757,11 +769,14 @@ renewed longest ago ends when a new one passes that) and 20 pending codes.
 ### Adding the connector from the settings
 
 The settings view of a connected computer shows an **AI chats** section,
-between Notifications and Computer, once that computer has announced its MCP
-tokens. Guests do not see it. It has three steps, each with its own copy
-button (the button says what it copies; after a copy it reads «Copied» for
-two seconds). If the browser refuses the copy, the text stays selected so
-you can copy it by hand.
+between Notifications and Computer: on a phone once that computer has
+announced its MCP tokens, and always on a computer layout. Guests do not
+see it. It has three steps: on a phone each has a labelled copy button
+(after a copy it reads «Copied» for two seconds), and on a computer each
+command sits in a monospace field with a copy icon inside at the right
+that morphs from Copy to Check for two seconds (and announces «Copied»).
+If the browser refuses the copy, the text stays selected so you can copy
+it by hand.
 
 1. **Allow it on your computer**: run `canopy remote mcp oauth read`. The
    `read` level lets the chat see sessions, graphs and results, but not
