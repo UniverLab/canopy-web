@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Computer Overview pieces: shared shell + column mount.
 
-import { REMOTE_FOOTER } from "./footer.js";
 import { renderDesktopColumn, wireDesktopColumn } from "./desktop-frame.js";
 import type { SessionItem } from "./protocol.js";
 import { readRailCollapsed, writeRailCollapsed } from "./terminal-prefs.js";
@@ -142,6 +141,5 @@ export function desktopOverviewShell(parts: {
         <div id="offline-hive"></div>
         ${parts.panes}
       </main>
-    </div>
-    ${REMOTE_FOOTER}`;
+    </div>`;
 }

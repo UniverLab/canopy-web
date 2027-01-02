@@ -214,8 +214,7 @@ function viewHtml(args: MetricsViewArgs): string {
       `<div class="desktop-frame">` +
       `<div id="desktop-column-host">${args.column}</div>` +
       body +
-      `</div>` +
-      REMOTE_FOOTER
+      `</div>`
     );
   }
   return `${args.header}` + body + REMOTE_FOOTER;

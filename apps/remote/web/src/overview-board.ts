@@ -85,6 +85,7 @@ export function graphCard(summary: GraphSummary): string {
   const showState = word !== "running";
   const stateChip = showState ? statusChip({ status: word, blocked: summary.blocked }) : "";
   const node = summary.current_node === "" ? "" : `<span class="graph-card-node">${esc(summary.current_node)}</span>`;
+  const spec = summary.current_spec === "" ? "" : `<span class="graph-card-spec">${esc(summary.current_spec)}</span>`;
   const dir = dirBasename(summary.workdir);
   return (
     `<li><button type="button" class="graph-card" data-graph="${esc(summary.id)}" data-status="${esc(word)}" data-listix="graph:${esc(summary.id)}">` +
@@ -95,7 +96,7 @@ export function graphCard(summary: GraphSummary): string {
     `</span>` +
     node +
     `</span>` +
-    `<span class="graph-card-spec">${esc(summary.current_spec)}</span>` +
+    spec +
     specSegments(safeDone, safeTotal, word) +
     `<span class="graph-card-foot">` +
     `<span class="graph-dir">${esc(dir)}</span>` +

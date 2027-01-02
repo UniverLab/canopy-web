@@ -70,10 +70,20 @@ function generalSwitch(status: PushStatus): string {
   return switchButton({ label: "Notifications", id: "push-toggle", checked: on, disabled: status === "busy", state });
 }
 
+/** The computer layout's switch: the thumb alone, named for readers, no repeated Off text. */
+function desktopSwitch(status: PushStatus): string {
+  const on = status === "on";
+  const lock = status === "busy" ? ` disabled aria-disabled="true"` : "";
+  return (
+    `<button type="button" role="switch" class="pk-switch" id="push-toggle"` +
+    ` aria-checked="${on}" aria-label="Notifications"${lock}><i></i></button>`
+  );
+}
+
 // The row paints the controller's exact state: a working toggle disables
 // itself, and every note — a refusal, a blocked permission, a dismissed
 // prompt — reads below it instead of failing silently.
-export function renderPushRow(model: PushRowModel): string {
+export function renderPushRow(model: PushRowModel, desktop = false): string {
   if (!model.supported) {
     return "";
   }
@@ -85,6 +95,18 @@ export function renderPushRow(model: PushRowModel): string {
         : model.status === "blocked"
           ? "Blocked"
           : "Off for this host";
+  if (desktop && !model.iosNeedsInstall) {
+    const toggle = desktopSwitch(model.status);
+    const note = model.note === null ? "" : `<p class="push-note" role="status">${esc(model.note)}</p>`;
+    return (
+      `<section class="push-row" aria-label="Notifications">` +
+      `<div class="push-head"><h3>Notifications</h3>${toggle}</div>` +
+      `<p class="push-about">Covers graphs, files sent by agents and messages from agents.</p>` +
+      `<p class="push-state">${esc(stateText)} · ${esc(model.hostLabel)}</p>` +
+      note +
+      `</section>`
+    );
+  }
   const toggle =
     model.iosNeedsInstall
       ? `<p class="push-note">Notifications on iPhone and iPad need Canopy on the home screen: ` +

@@ -291,9 +291,8 @@ export class SettingsRoute {
     this.root.innerHTML =
       `${this.hooks.header()}` +
       (column === ""
-        ? main
-        : `<div class="desktop-frame"><div id="desktop-column-host">${column}</div>${main}</div>`) +
-      `${REMOTE_FOOTER}`;
+        ? main + `${REMOTE_FOOTER}`
+        : `<div class="desktop-frame"><div id="desktop-column-host">${column}</div>${main}</div>`);
     this.wireColumn();
     this.hooks.wireBanner();
     this.root.querySelector("#settings-back")?.addEventListener("click", () => this.close());

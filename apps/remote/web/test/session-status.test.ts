@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { SessionItem } from "../src/protocol.js";
 import {
   WORKING_WINDOW_MS,
+  cardHarness,
   cardStatus,
   nextWorkingExpiryMs,
   resetCardNotes,
@@ -101,5 +102,15 @@ describe("cardStatus", () => {
     expect(workdirTwoSegments("/home/u/demo/")).toBe("u/demo");
     expect(workdirTwoSegments("/tmp")).toBe("tmp");
     expect(workdirTwoSegments("/")).toBe("/");
+  });
+
+  it("names a terminal without a cli as its shell, never session", () => {
+    expect(cardHarness(session({ kind: "terminal", cli: "", model: "" }))).toBe("shell");
+    expect(cardHarness(session({ kind: "terminal", cli: "bash", model: "" }))).toBe("bash");
+  });
+
+  it("names an agent by its cli, then its model", () => {
+    expect(cardHarness(session({ kind: "agent", cli: "claude", model: "" }))).toBe("claude");
+    expect(cardHarness(session({ kind: "agent", cli: "", model: "spark" }))).toBe("spark");
   });
 });

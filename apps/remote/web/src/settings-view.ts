@@ -46,11 +46,11 @@ export interface SettingsModel {
   aiChats?: boolean;
 }
 
-function pushHtml(push: PushRowModel | null): string {
+function pushHtml(push: PushRowModel | null, desktop: boolean): string {
   if (push === null) {
     return "";
   }
-  return renderPushRow(push) + (push.kinds ? renderPushKinds(push.kinds) : "");
+  return renderPushRow(push, desktop) + (push.kinds ? renderPushKinds(push.kinds) : "");
 }
 
 function accountLine(login: string | null): string {
@@ -96,7 +96,7 @@ export function renderSettings(model: SettingsModel): string {
     `${icon("chevronLeft")}<span>Back</span></button>` +
     `<h2 id="settings-title" tabindex="-1">Settings</h2>` +
     `</div>` +
-    `<section class="settings-section" aria-label="Notifications">${pushHtml(model.push)}</section>` +
+    `<section class="settings-section" aria-label="Notifications">${pushHtml(model.push, desktop)}</section>` +
     renderAiChatsSection(desktop ? true : model.aiChats === true, desktop) +
     (desktop ? "" : tutorialHtml()) +
     (desktop ? `<div id="settings-keyboard-host">${model.keyboardHtml ?? ""}</div>` : "") +

@@ -98,9 +98,12 @@ describe("renderTopbar", () => {
 
 describe("renderInstallMenuButton", () => {
   it("is a menu button naming the install", () => {
-    expect(renderInstallMenuButton()).toBe(
-      `<button type="button" id="install-menu"><span>Install app</span></button>`,
-    );
+    const root = document.createElement("div");
+    root.innerHTML = renderInstallMenuButton();
+    const button = root.querySelector("#install-menu") as HTMLElement;
+    expect(button?.tagName.toLowerCase()).toBe("button");
+    expect(button.querySelector("span")?.textContent).toBe("Install app");
+    expect(button.querySelector("svg")).not.toBeNull();
   });
 });
 

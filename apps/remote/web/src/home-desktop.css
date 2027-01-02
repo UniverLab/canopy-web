@@ -20,6 +20,12 @@
     padding-right: 2rem;
   }
 
+  .desktop-frame > main.sessions {
+    max-width: none;
+    margin: 0;
+    padding: 0 2rem 1rem 1rem;
+  }
+
   /* The header's inner row spans the same measure on one row: the brand
    * at the left, every control in one row at the right. The DOM keeps the
    * phone order (account, bell, host, Disconnect, then the metrics strip
@@ -82,6 +88,10 @@
 
   /* The owner's home Overview: graphs board only, inside the shared frame.
    * Sessions stay in the side column. */
+  #home-pane-overview {
+    container-type: inline-size;
+  }
+
   #home-pane-overview #home-graphs-host {
     min-width: 0;
   }
@@ -114,6 +124,12 @@
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 1rem;
+  }
+
+  @container (min-width: 1900px) {
+    .graph-board-grid {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
   }
 
   .graph-card {
@@ -176,7 +192,6 @@
     overflow: hidden;
     font-size: 0.85rem;
     line-height: 1.35;
-    min-height: 2.7em;
     color: var(--muted);
     overflow-wrap: anywhere;
   }
@@ -302,17 +317,42 @@
     font-weight: 600;
   }
 
+  #app:has(main.graph-view) {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    overflow: hidden;
+  }
+
+  .desktop-frame:has(main.graph-view) {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .desktop-frame > main.graph-view {
+    flex: 1;
+    min-height: 0;
+    max-width: none;
+    margin: 0;
+    padding: 0 2rem 1rem 1rem;
+    overflow: hidden;
+  }
+
   main.graph-view .graph-cols {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 380px;
+    grid-template-rows: minmax(0, 1fr);
     gap: 1rem;
-    align-items: start;
+    align-items: stretch;
+    flex: 1;
+    min-height: 0;
   }
 
   main.graph-view .graph-stage {
     min-width: 0;
-    min-height: 300px;
-    height: calc(100dvh - 16rem);
+    min-height: 0;
+    height: 100%;
     overflow: hidden;
   }
 
@@ -330,14 +370,19 @@
   }
 
   main.graph-view .graph-specs {
-    display: block;
+    display: flex;
+    flex-direction: column;
     min-width: 0;
-    overflow-y: auto;
-    max-height: calc(100dvh - 16rem);
+    min-height: 0;
+    max-height: none;
+    overflow: hidden;
   }
 
   main.graph-view .spec-list {
     gap: 0;
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
   }
 
   main.graph-view .spec-row,

@@ -76,7 +76,7 @@ export function signOutErrorHtml(error: string | null, id: string): string {
 
 /** The fixed Install app entry at the menu's top; the shell decides rest. */
 export function renderInstallMenuButton(): string {
-  return `<button type="button" id="install-menu"><span>Install app</span></button>`;
+  return `<button type="button" id="install-menu">${icon("download")}<span>Install app</span></button>`;
 }
 
 /** The gear opens the settings view; its mark asks once for notifications. */
@@ -84,7 +84,9 @@ export function gearHtml(mark: boolean): string {
   return (
     `<button type="button" id="settings-open" class="gear" aria-label="Settings" title="Settings">` +
     `${icon("settings")}` +
-    (mark ? `<span class="gear-mark" aria-hidden="true"></span>` : "") +
+    (mark
+      ? `<span class="gear-mark" role="img" aria-label="Notifications are off" title="Notifications are off"></span>`
+      : "") +
     `</button>`
   );
 }
@@ -100,11 +102,12 @@ function accountHtml(
   const host = hostLabel === "" ? "No computer" : hostLabel;
   return (
     `<details class="account" id="account"${open || signOutError !== null ? " open" : ""}>` +
-    `<summary class="login chip" aria-label="Account ${esc(login)}" title="Account"><span class="login-name">${esc(login)}</span></summary>` +
+    `<summary class="login chip" aria-label="Account ${esc(login)}" title="Account"><span class="login-name">${esc(login)}</span>${icon("chevronDown")}</summary>` +
     `<div class="account-menu">` +
     `<p class="account-host"><span class="account-host-name">${esc(host)}</span>` +
     `<span class="account-host-state">${esc(presenceText(presence))}</span></p>` +
-    `<button type="button" id="menu-disconnect"><span>Disconnect</span></button>` +
+    `<div class="account-sep" role="separator"></div>` +
+    `<button type="button" id="menu-disconnect">${icon("unplug")}<span>Disconnect</span></button>` +
     (showInstall ? renderInstallMenuButton() : "") +
     `<button type="button" id="signout-menu">${icon("logOut")}<span>Sign out</span></button>` +
     `<button type="button" id="forget-menu"><span>Forget this device</span></button>` +

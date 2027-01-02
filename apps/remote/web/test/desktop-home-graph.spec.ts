@@ -140,12 +140,24 @@ for (const viewport of VIEWPORTS) {
     await expect(finishedRow).toHaveCSS("border-top-width", "0px");
     await expect(finishedRow).toHaveCSS("box-shadow", "none");
 
-    // Overview and Files are text entries without boxes.
-    for (const entry of ['[data-column="overview"]', '[data-column="files"]']) {
-      const tab = page.locator(`.desktop-column ${entry}`);
-      await expect(tab).toHaveCSS("border-top-width", "0px");
-      await expect(tab).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-    }
+    // Overview and Files are text entries without boxes; the current view
+    // wears the same filled background as a selected session.
+    const selectedFill = await page.evaluate(() => {
+      const probe = document.createElement("span");
+      probe.style.backgroundColor = "var(--surface-bg-raise)";
+      document.body.append(probe);
+      const color = getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      return color;
+    });
+    const overviewTab = page.locator('.desktop-column [data-column="overview"]');
+    await expect(overviewTab).toHaveAttribute("aria-current", "page");
+    await expect(overviewTab).toHaveCSS("border-top-width", "0px");
+    await expect(overviewTab).toHaveCSS("background-color", selectedFill);
+    const filesTab = page.locator('.desktop-column [data-column="files"]');
+    await expect(filesTab).toHaveCSS("border-top-width", "0px");
+    await expect(filesTab).not.toHaveAttribute("aria-current", "page");
+    await expect(filesTab).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
 
     // The top bar controls are borderless with their names on hover.
     await expect(page.locator(".topbar .host")).toHaveCSS("border-top-width", "0px");

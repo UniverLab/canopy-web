@@ -216,7 +216,7 @@ function paintStage(stage: HTMLElement, args: GraphViewArgs): void {
   }
   stage.innerHTML = `<figure class="plate" data-plate>${next.svg}</figure>`;
   const figure = stage.querySelector<HTMLElement>("figure.plate[data-plate]");
-  viewer = figure === null ? null : mountPlateViewer(figure, PLATE_LABELS);
+  viewer = figure === null ? null : mountPlateViewer(figure, PLATE_LABELS, { minLabelPx: 11 });
 }
 
 /** The current spec's name: the live state's, else the row's, "" when none. */
@@ -351,8 +351,7 @@ function viewHtml(args: GraphViewArgs): string {
       `<div class="desktop-frame">` +
       `<div id="desktop-column-host">${args.column}</div>` +
       body +
-      `</div>` +
-      REMOTE_FOOTER
+      `</div>`
     );
   }
   return `${args.header}` + body + REMOTE_FOOTER;

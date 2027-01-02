@@ -176,9 +176,9 @@ function fit(state: State): void {
  * person has not zoomed or moved the drawing: any drag, wheel zoom or
  * button sets `userMoved` and stops the autofit.
  */
-function fitOnResize(state: State): void {
+function fitOnResize(state: State, open: () => void = () => fit(state)): void {
   if (!state.userMoved) {
-    fit(state);
+    open();
     return;
   }
   const viewport = viewportOf(state.figure);
@@ -202,11 +202,61 @@ function control(label: string, text: string, run: () => void): HTMLButtonElemen
   return button;
 }
 
+/** The node label's type size in viewBox units. */
+export const PLATE_LABEL_PX = 2.3;
+
+/** ViewBox width of a plate svg, or null when it cannot be read. */
+function viewBoxOf(svg: Element): PlateSize | null {
+  const raw = svg.getAttribute("viewBox");
+  if (raw === null) {
+    return null;
+  }
+  const parts = raw.trim().split(/[\s,]+/).map(Number);
+  if (parts.length !== 4 || parts.some((n) => !Number.isFinite(n))) {
+    return null;
+  }
+  const w = parts[2] ?? 0;
+  const h = parts[3] ?? 0;
+  return w > 0 && h > 0 ? { w, h } : null;
+}
+
+/** Pixels per viewBox unit for a sized svg. */
+function pxPerUnitOf(svg: Element, content: PlateSize): number | null {
+  const vb = viewBoxOf(svg);
+  if (vb === null || vb.w <= 0) {
+    return null;
+  }
+  return content.w / vb.w;
+}
+
+/** The zoom that draws node labels at `minLabelPx` screen pixels. */
+export function minZoomForLabels(pxPerUnit: number, minLabelPx: number): number {
+  return minLabelPx / (PLATE_LABEL_PX * pxPerUnit);
+}
+
+/** Centre of the running unit in content pixels, or null when none is drawn. */
+function runningCentre(svg: SVGSVGElement, pxPerUnit: number): { x: number; y: number } | null {
+  const running = svg.querySelector('[data-state="running"]');
+  if (running === null) {
+    return null;
+  }
+  const cx = Number(running.getAttribute("data-cx"));
+  const cy = Number(running.getAttribute("data-cy"));
+  if (!Number.isFinite(cx) || !Number.isFinite(cy)) {
+    return null;
+  }
+  return { x: cx * pxPerUnit, y: cy * pxPerUnit };
+}
+
 /**
  * Turn one figure into a pan-and-zoom viewport. Idempotent per figure;
  * figures without a sized svg answer null and keep scrolling.
  */
-export function mountPlateViewer(figure: HTMLElement, labels: PlateLabels): PlateViewer | null {
+export function mountPlateViewer(
+  figure: HTMLElement,
+  labels: PlateLabels,
+  options: { minLabelPx?: number } = {},
+): PlateViewer | null {
   if (figure.dataset["plateLive"] === "true") {
     return null;
   }
@@ -236,7 +286,56 @@ export function mountPlateViewer(figure: HTMLElement, labels: PlateLabels): Plat
   initial.style.width = `${content.w}px`;
   initial.style.height = `${content.h}px`;
   figure.style.setProperty("--plate-ratio", `${content.w} / ${content.h}`);
-  fit(state);
+  // Open at the fit scale, unless the caller names a minimum label size
+  // the fit would shrink below: then open at that zoom centred on the
+  // running unit (or the drawing's centre), still pannable. Fit remains a
+  // separate action that frames the whole drawing, even after wandering.
+  const openFitted = (): void => {
+    const viewport = viewportOf(figure);
+    state.fit = fitScale(state.content, viewport);
+    const min = options.minLabelPx;
+    if (min === undefined) {
+      state.view = fitView(state.content, viewport);
+      state.userMoved = false;
+      apply(state);
+      return;
+    }
+    const unit = pxPerUnitOf(state.svg, state.content);
+    const minZ = unit === null ? state.fit : minZoomForLabels(unit, min);
+    if (!(minZ > state.fit)) {
+      state.view = fitView(state.content, viewport);
+      state.userMoved = false;
+      apply(state);
+      return;
+    }
+    const centre =
+      unit === null ? null : runningCentre(state.svg, unit);
+    const z = minZ;
+    if (centre === null) {
+      state.view = clampPan(
+        {
+          x: (viewport.w - state.content.w * z) / 2,
+          y: (viewport.h - state.content.h * z) / 2,
+          z,
+        },
+        state.content,
+        viewport,
+      );
+    } else {
+      state.view = clampPan(
+        {
+          x: viewport.w / 2 - centre.x * z,
+          y: viewport.h / 2 - centre.y * z,
+          z,
+        },
+        state.content,
+        viewport,
+      );
+    }
+    state.userMoved = false;
+    apply(state);
+  };
+  openFitted();
 
   const cleanups: Array<() => void> = [];
   const on = <T extends EventTarget>(
@@ -446,13 +545,13 @@ export function mountPlateViewer(figure: HTMLElement, labels: PlateLabels): Plat
   let observer: ResizeObserver | null = null;
   if (typeof ResizeObserver !== "undefined") {
     observer = new ResizeObserver(() => {
-      fitOnResize(state);
+      fitOnResize(state, openFitted);
     });
     observer.observe(figure);
   }
   if (typeof window !== "undefined") {
     on(window, "resize", () => {
-      fitOnResize(state);
+      fitOnResize(state, openFitted);
     });
   }
 
@@ -478,7 +577,7 @@ export function mountPlateViewer(figure: HTMLElement, labels: PlateLabels): Plat
         apply(state);
       } else {
         state.content = size;
-        fit(state);
+        openFitted();
       }
     },
     dispose(): void {

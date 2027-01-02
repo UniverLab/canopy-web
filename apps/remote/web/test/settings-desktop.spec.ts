@@ -86,13 +86,46 @@ for (const viewport of VIEWPORTS) {
     page,
   }) => {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
-    await openSettings(page);
+    await page.goto("/fake.html");
+    await expect(page.locator("#home-pane-overview")).toBeVisible();
+    await expect(page.locator(".desktop-frame")).toBeVisible();
+    const overviewLeft = await page.evaluate(
+      () => document.querySelector("#home-pane-overview")?.getBoundingClientRect().left ?? -1,
+    );
+    await page.locator("#settings-open").click();
+    await expect(page.locator("#settings-view")).toBeVisible();
     await expect(page.locator(".topbar")).toBeVisible();
     await expect(page.locator(".desktop-column")).toBeVisible();
-    const background = await page.evaluate(
-      () => getComputedStyle(document.querySelector("main.settings-main") as HTMLElement).backgroundColor,
-    );
-    expect(background).toBe("rgb(5, 5, 5)");
+    await expect(page.locator("footer.look-colophon")).toHaveCount(0);
+    const metrics = await page.evaluate(() => {
+      const col = document.querySelector("#desktop-column-host") as HTMLElement;
+      const main = document.querySelector("main.settings-main") as HTMLElement;
+      const settings = document.querySelector("main.settings-main .settings") as HTMLElement;
+      const toggle = document.querySelector(".push-head #push-toggle") as HTMLElement | null;
+      const colRect = col.getBoundingClientRect();
+      const mainRect = main.getBoundingClientRect();
+      const rect = settings.getBoundingClientRect();
+      return {
+        background: getComputedStyle(main).backgroundColor,
+        mainLeftGap: Math.abs(mainRect.left - colRect.right),
+        mainRightGap: Math.abs(window.innerWidth - mainRect.right),
+        width: rect.width,
+        left: rect.left,
+        toggleBorder: toggle ? getComputedStyle(toggle).borderTopWidth : null,
+        toggleBg: toggle ? getComputedStyle(toggle).backgroundColor : null,
+        pushText: document.querySelector(".push-row")?.textContent ?? "",
+      };
+    });
+    expect(metrics.background).toBe("rgb(5, 5, 5)");
+    expect(metrics.mainLeftGap).toBeLessThanOrEqual(1);
+    expect(metrics.mainRightGap).toBeLessThanOrEqual(1);
+    expect(metrics.width).toBeLessThanOrEqual(760.5);
+    expect(Math.abs(metrics.left - overviewLeft)).toBeLessThanOrEqual(1);
+    if (metrics.toggleBorder !== null) {
+      expect(metrics.toggleBorder).toBe("0px");
+      expect(metrics.toggleBg).toBe("rgba(0, 0, 0, 0)");
+      expect(metrics.pushText).not.toMatch(/Notifications\s+Off/);
+    }
     const standalone = await page.evaluate(
       () => window.matchMedia("(min-width: 1024px) and (pointer: fine)").matches,
     );

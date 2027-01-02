@@ -94,8 +94,11 @@ export function cardKindIcon(item: SessionItem): "bot" | "squareTerminal" | "squ
   return item.kind === "terminal" ? "squareTerminal" : "bot";
 }
 
-/** Card second line: harness name. */
+/** Card second line: harness name; a terminal without a cli reads as its shell. */
 export function cardHarness(item: SessionItem): string {
+  if (item.kind === "terminal") {
+    return item.cli !== "" ? item.cli : "shell";
+  }
   if (item.cli !== "") {
     return item.cli;
   }

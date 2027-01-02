@@ -83,6 +83,19 @@ for (const width of WIDTHS) {
     await expect(column).toBeVisible();
     await expect(column.locator('[data-column="overview"]')).toHaveText("Overview");
     await expect(column.locator('[data-column="files"]')).toHaveText("Files");
+    const overviewBackground = await column
+      .locator('[data-column="overview"]')
+      .evaluate((entry) => getComputedStyle(entry).backgroundColor);
+    const selectedBackground = await page.evaluate(() => {
+      const probe = document.createElement("span");
+      probe.style.backgroundColor = "var(--surface-bg-raise)";
+      document.body.append(probe);
+      const color = getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      return color;
+    });
+    expect(overviewBackground).not.toBe("rgba(0, 0, 0, 0)");
+    expect(overviewBackground).toBe(selectedBackground);
     await expect(column.locator('[data-new="agent"]')).toHaveAttribute(
       "aria-label",
       "Start a new agent session",
@@ -112,12 +125,21 @@ for (const width of WIDTHS) {
 
   test(`the user menu names the host, Disconnect and Sign out at ${width}px`, async ({ page }) => {
     await openHome(page, width);
+    // The button shows the user name and a chevron.
+    await expect(page.locator("#account summary .login-name")).toHaveText("smoke");
+    await expect(page.locator("#account summary svg")).toBeVisible();
     await page.locator("#account summary").click();
     const menu = page.locator(".account-menu");
-    await expect(menu.locator(".account-host")).toContainText("smoke host");
-    await expect(menu.locator(".account-host")).toContainText("online");
+    // The computer name sits over its state, then a separator.
+    await expect(menu.locator(".account-host-name")).toContainText("smoke host");
+    await expect(menu.locator(".account-host-state")).toContainText("online");
+    await expect(menu.locator(".account-sep")).toBeVisible();
+    // Flat rows with an icon and a label at the interface size.
     await expect(menu.locator("#menu-disconnect")).toBeVisible();
+    await expect(menu.locator("#menu-disconnect svg")).toBeVisible();
+    await expect(menu.locator("#menu-disconnect")).toContainText("Disconnect");
     await expect(menu.locator("#signout-menu")).toBeVisible();
+    await expect(menu.locator("#signout-menu svg")).toBeVisible();
     // Forget this device left the menu for the settings screen.
     await expect(menu.locator("#forget-menu")).toBeHidden();
   });
@@ -214,16 +236,14 @@ for (const width of WIDTHS) {
       const inner = document.querySelector(".topbar-inner") as HTMLElement;
       const col = document.querySelector("#desktop-column-host") as HTMLElement;
       const logo = document.querySelector("#brand-home svg") as unknown as Element;
-      const login = document.querySelector(".topbar .login-name") as HTMLElement;
-      if (!inner || !col || !logo || !login) {
+      const summary = document.querySelector(".topbar #account summary") as HTMLElement;
+      if (!inner || !col || !logo || !summary) {
         return null;
       }
       const innerBox = inner.getBoundingClientRect();
       const colBox = col.getBoundingClientRect();
       const logoBox = logo.getBoundingClientRect();
-      const range = document.createRange();
-      range.selectNodeContents(login);
-      const loginBox = range.getBoundingClientRect();
+      const summaryBox = summary.getBoundingClientRect();
       return {
         innerLeft: innerBox.left,
         innerRight: innerBox.right,
@@ -231,7 +251,7 @@ for (const width of WIDTHS) {
         colWidth: colBox.width,
         colDivider: getComputedStyle(col).borderRightWidth,
         left: logoBox.left - innerBox.left,
-        right: innerBox.right - loginBox.right,
+        right: innerBox.right - summaryBox.right,
       };
     });
     expect(gaps).not.toBeNull();
@@ -241,6 +261,51 @@ for (const width of WIDTHS) {
     expect(Math.abs((gaps?.colWidth ?? 0) - 284)).toBeLessThanOrEqual(2);
     expect(gaps?.colDivider).toBe("1px");
     expect(Math.abs((gaps?.left ?? 99) - (gaps?.right ?? 0))).toBeLessThanOrEqual(1);
+  });
+
+  test(`a 24-character session name shows whole in the side column at ${width}px`, async ({ page }) => {
+    await openHome(page, width);
+    const longName = "alpha-refactor-telemetry";
+    expect(longName).toHaveLength(24);
+    await page.evaluate((name) => {
+      window.__fake.notifyBad({
+        t: "sessions",
+        items: [
+          {
+            id: "alpha-long",
+            name,
+            cli: "claude",
+            model: "",
+            workdir: "/home/u/projects/canopy-web",
+            status: "running",
+            kind: "agent",
+            last_output_at: Math.floor(Date.now() / 1000),
+          },
+          {
+            id: "shell",
+            name: "shell",
+            cli: "",
+            model: "",
+            workdir: "/home/u/demo",
+            status: "running",
+            kind: "terminal",
+            last_output_at: Math.floor(Date.now() / 1000) - 120,
+          },
+        ],
+      });
+    }, longName);
+    const card = columnCard(page, "alpha-long");
+    await expect(card).toBeVisible();
+    await expect(card.locator(".card-name")).toHaveText(longName);
+    await expect(card.locator(".card-name")).toHaveAttribute("title", longName);
+    await expect(card.locator(".card-kind")).toBeHidden();
+    await expect(card.locator(".card-meta")).toContainText("claude,");
+    await expect(card.locator(".card-workdir")).toHaveText("projects/canopy-web");
+    const fits = await card.locator(".card-name").evaluate((el) => ({
+      scrollWidth: el.scrollWidth,
+      clientWidth: el.clientWidth,
+    }));
+    expect(fits.scrollWidth).toBeLessThanOrEqual(fits.clientWidth + 1);
   });
 }
 
@@ -359,10 +424,14 @@ test("fake host serves 7 sessions with working, quiet, error, and disconnected s
   await expect(columnCard(page, "shell").locator(".card-label")).toHaveText("Quiet");
   await expect(columnCard(page, "t-logs").locator(".card-label")).toHaveText("Quiet");
   await expect(columnCard(page, "t-watch").locator(".card-label")).toHaveText("Quiet");
-  // Status label is sr-only; line 1 pairs name with harness + age.
+  // Status label is sr-only; the name has its own line, then harness and age.
   await expect(columnCard(page, "alpha").locator(".card-label")).toHaveClass(/sr-only/);
-  await expect(columnCard(page, "alpha").locator(".card-meta .card-harness")).toHaveText("claude");
-  await expect(columnCard(page, "alpha").locator(".card-meta .card-age")).not.toBeEmpty();
+  await expect(columnCard(page, "alpha").locator(".card-name")).toHaveAttribute(
+    "title",
+    "alpha-refactor-telemetry-pipeline",
+  );
+  await expect(columnCard(page, "alpha").locator(".card-meta")).toContainText("claude");
+  await expect(columnCard(page, "shell").locator(".card-meta")).toContainText("shell");
   // ?conn=down shows disconnected across every session card.
   await page.goto("/fake.html?conn=down");
   await expect(page.locator(".desktop-column .session-card")).toHaveCount(7);

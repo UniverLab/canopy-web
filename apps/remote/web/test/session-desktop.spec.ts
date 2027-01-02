@@ -555,9 +555,9 @@ for (const viewport of VIEWPORTS) {
     await expect(open).toHaveAttribute("data-rail-session", "smoke");
     await expect(open.locator(".card-name")).toHaveText("smoke");
     await expect(open.locator(".card-stripe")).toBeVisible();
-    await expect(open.locator(".card-kind svg")).toBeVisible();
-    await expect(open.locator(".card-harness")).toContainText("muse");
-    await expect(open.locator(".card-age")).not.toContainText("last output");
+    await expect(open.locator(".card-kind")).toBeHidden();
+    await expect(open.locator(".card-meta")).toContainText("muse");
+    await expect(open.locator(".card-meta")).not.toContainText("last output");
     await expect(open.locator(".card-workdir")).toHaveText("u/demo");
     const mono = await open
       .locator(".card-workdir")
@@ -696,24 +696,50 @@ test("guest lists several shared sessions flat", async ({ page }) => {
   await expect(page.locator(".session-bar .session-title")).toHaveText("shell");
 });
 
-test("owner terminal reaches the pane's right and bottom edges", async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await openOwner(page);
-  // The fit ends where the pane ends: no inset at the right or bottom.
-  const edges = await page.evaluate(() => {
-    const pane = document.querySelector(".term-pane") as HTMLElement;
-    const fit = document.querySelector(".term-fit") as HTMLElement;
-    if (!pane || !fit) {
-      return null;
-    }
-    const paneBox = pane.getBoundingClientRect();
-    const fitBox = fit.getBoundingClientRect();
-    return {
-      right: paneBox.right - fitBox.right,
-      bottom: paneBox.bottom - fitBox.bottom,
-    };
+for (const viewport of VIEWPORTS) {
+  test(`owner terminal reaches both edges and has no footer at ${viewport.label}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: viewport.width, height: viewport.height });
+    await openOwner(page);
+    await expect(page.locator("footer.look-colophon")).toHaveCount(0);
+    const edges = await page.evaluate(() => {
+      const rail = document.querySelector("aside.rail") as HTMLElement;
+      const pane = document.querySelector(".term-pane") as HTMLElement;
+      const fit = document.querySelector(".term-fit") as HTMLElement;
+      if (!rail || !pane || !fit) {
+        return null;
+      }
+      const railBox = rail.getBoundingClientRect();
+      const paneBox = pane.getBoundingClientRect();
+      const fitBox = fit.getBoundingClientRect();
+      return {
+        railToPane: Math.abs(paneBox.left - railBox.right),
+        paneToRightEdge: Math.abs(window.innerWidth - paneBox.right),
+        paneToBottomEdge: Math.abs(window.innerHeight - paneBox.bottom),
+        fitRightGap: paneBox.right - fitBox.right,
+        fitBottomGap: paneBox.bottom - fitBox.bottom,
+      };
+    });
+    expect(edges).not.toBeNull();
+    expect(edges?.railToPane ?? 99).toBeLessThanOrEqual(1);
+    expect(edges?.paneToRightEdge ?? 99).toBeLessThanOrEqual(1);
+    expect(edges?.paneToBottomEdge ?? 99).toBeLessThanOrEqual(1);
+    expect(edges?.fitRightGap ?? 99).toBeLessThanOrEqual(1);
+    expect(edges?.fitBottomGap ?? 99).toBeLessThanOrEqual(1);
+
+    // With Files docked beside the terminal, the terminal ends at the panel's line.
+    await page.locator("#bar-tab-files").click();
+    await expect(page.locator("#side-panel")).toBeVisible();
+    const docked = await page.evaluate(() => {
+      const pane = document.querySelector(".term-pane") as HTMLElement;
+      const panel = document.querySelector("#side-panel") as HTMLElement;
+      if (!pane || !panel) {
+        return null;
+      }
+      return Math.abs(panel.getBoundingClientRect().left - pane.getBoundingClientRect().right);
+    });
+    expect(docked).not.toBeNull();
+    expect(docked ?? 99).toBeLessThanOrEqual(1);
   });
-  expect(edges).not.toBeNull();
-  expect(edges?.right ?? 99).toBeLessThanOrEqual(1);
-  expect(edges?.bottom ?? 99).toBeLessThanOrEqual(1);
-});
+}

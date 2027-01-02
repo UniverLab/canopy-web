@@ -61,6 +61,17 @@
     text-overflow: ellipsis;
   }
 
+  .shelf-thumb {
+    background: var(--surface-bg-raise);
+    border: 1px solid var(--line);
+  }
+
+  .shelf-mark {
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+    opacity: 1;
+  }
+
   .shelf-page .shelf-upload.shelf-upload:hover,
   .shelf-page .shelf-controls .shelf-order-toggle:hover,
   .shelf-page .shelf-controls .shelf-view-toggle:hover,

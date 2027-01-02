@@ -102,8 +102,9 @@ keyboard is up the session view follows it: the terminal and the key bar stay
 above it and the pane keeps its last rows in view, with the header row and
 terminal controls stepping aside.
 
-Computer Settings stays inside the shared top bar and side column, on a
-neutral `#050505` background with grey section lines and fields; teal
+Computer Settings stays inside the shared top bar and side column, in a
+left-aligned column capped at 760 px on a neutral `#050505` background
+with grey section lines and fields; teal
 marks only keyboard focus and status (connected and enabled), while the
 top bar and side column keep their green. It hides the swipe tip,
 shows the **AI chats** commands in monospace fields with a copy icon
@@ -131,7 +132,7 @@ On phones (up to 639 px wide), the toolbar row above the key bar shows
 every tool as an icon-only 44 px-tall button that fits across 360 px
 without sliding the row; pressing or focusing a tool reveals its name.
 
-On a computer (1024 px and wider with a mouse or trackpad), every screen — the open session included — shares one frame: a top bar and a side column. The top bar carries the logo, the host name with its CPU, MEM and GPU readings, the notifications bell, the settings button and the user menu button with the signed-in login; the logo goes to Overview and there is no back arrow. The user menu names the host and its connection state, then Disconnect, Install app and Sign out; Forget this browser lives in Settings, not in the menu. The side column holds Overview and Files, then an Agents group with a + button that starts a new agent session and a Terminals group with a + button that starts a new terminal session. Each session is a card: a status stripe on the left edge and the session name, the harness name and the time since its last output, and the last two segments of its working directory in monospace; the open card is highlighted and each card reads Working, Quiet, Exited with code N or Disconnected in words as well as colour. A button collapses the column to icons with each name as a hover label — the choice is remembered per browser. The open session fills the height the bar leaves, reaching the edges of its area with square corners and no frame. The page never scrolls and there is no bottom bar: the session bar carries the session name, the Session, Files, Graphs and Web tabs, and — at the far right — zoom out, the current size in px, zoom in, the Prompt Builder, quick prompts, Attach, dictate, fullscreen and a "…" menu, each naming itself on hover. The active tab wears the accent underline. The terminal keys, Copy, Paste and the close X stay on the phone layout; on a computer the "…" menu offers Rename session and Close session instead, and Close asks for confirmation first. The zoom steps the terminal text one pixel at a time and remembers the size in this browser. In the Files tab and the Files panel the header stays put while only the list scrolls, and the terminal keeps its size no matter how long the list is. At 1280 px and wider the Files, Graphs and Web
+On a computer (1024 px and wider with a mouse or trackpad), every screen — the open session included — shares one frame: a top bar and a side column. The top bar carries the logo, the host name with its CPU, MEM and GPU readings, the notifications bell, the settings button and the user menu button with the signed-in login; the logo goes to Overview and there is no back arrow. The user menu names the host and its connection state, then Disconnect, Install app and Sign out; Forget this browser lives in Settings, not in the menu. The side column holds Overview and Files, then an Agents group with a + button that starts a new agent session and a Terminals group with a + button that starts a new terminal session. Each session is a card: a status stripe on the left edge, the full-width session name, the harness and state or elapsed time on the next line, and the last two segments of its working directory in monospace on the third; the open card is highlighted and each card reads Working, Quiet, Exited with code N or Disconnected in words as well as colour. A button collapses the column to icons with each name as a hover label — the choice is remembered per browser. The open session fills the height the bar leaves, reaching the edges of its area with square corners and no frame. The page never scrolls and there is no bottom bar: the session bar carries the session name, the Session, Files, Graphs and Web tabs, and — at the far right — zoom out, the current size in px, zoom in, the Prompt Builder, quick prompts, Attach, dictate, fullscreen and a "…" menu, each naming itself on hover. The active tab has the same filled background as the selected session. The terminal keys, Copy, Paste and the close X stay on the phone layout; on a computer the "…" menu offers Rename session and Close session instead, and Close asks for confirmation first. The zoom steps the terminal text one pixel at a time and remembers the size in this browser. In the Files tab and the Files panel the header stays put while only the list scrolls, and the terminal keeps its size no matter how long the list is. At 1280 px and wider the Files, Graphs and Web
 tabs open a 420 px panel on the right with the terminal still usable:
 one replaces the other and its button closes it. The panel shows one
 title with its close icon at the far right, and its graphs and files
@@ -161,6 +162,11 @@ hidden, and the Keys button shares its remembered choice with the phone
 layout rather than keeping a separate one. With a mouse, dragging
 selects terminal text even while the program receives the mouse;
 Ctrl+C or Cmd+C with a selection copies it, without one it is sent.
+
+The connected computer views (Overview, Files, session, graph detail and
+Settings) have no site footer. Overview content stays left-aligned as the
+window grows and adds a third card column at 1900 px of content width;
+files without previews use a filled type tile the size of an image preview.
 
 On a computer, the layout also responds to keyboard shortcuts and list
 navigation (the phone layout is unchanged). **Global and session
@@ -518,7 +524,7 @@ removing a paired host drops that host's. A guest stores nothing.
 Tapping a row opens the graph: the same plate the catalogue draws, with
 the running node lit, the passed and failed nodes badged, and the queue
 below it as a checklist that ticks as specs finish. The plate is a pan and
-zoom canvas at every size. On a computer the open graph shares the computer frame — the top bar and side column with no back arrow, so the way back is the logo or the Overview entry — with the drawing at the left and the specs in a 380 px column at the right; the drawing scales to fit its frame in width and height at any window width and never overflows it or scrolls the page, refitting on open and on window resize until zoomed or moved. The computer view reads in the interface sans face with monospace for paths and identifiers, and its spec rows are flat with a thin separator and no box. A guest's shared sessions form a card grid with columns of at least 320 px. While the graphs list or a graph's drawing is
+zoom canvas at every size. On a computer the open graph shares the computer frame — the top bar and side column with no back arrow, so the way back is the logo or the Overview entry — with the drawing at the left and the specs in a 380 px column at the right; the drawing opens centred on the running node when a whole-graph fit would make labels smaller than 11 px, stays pannable, and Fit shows the whole graph. It never overflows its frame or scrolls the page; the specs scroll in their own column. The computer view reads in the interface sans face with monospace for paths and identifiers, and its spec rows are flat with a thin separator and no box. A guest's shared sessions form a card grid with columns of at least 320 px. While the graphs list or a graph's drawing is
 still on its way, the stage shows the same dark honeycomb with a small
 quiet status line instead of a spinner, and it answers to taps the same
 way. Error edges (the dotted recovery links) stay

@@ -153,6 +153,71 @@ describe("fitOnResize", () => {
   });
 });
 
+describe("readability opening", () => {
+  const BARE = "translate(0px, 0px) scale(0.8)";
+
+  function readableFigure(cx: number, cy: number): HTMLElement {
+    const figure = document.createElement("figure");
+    figure.className = "plate";
+    // 1000 × 500 content in an 800 × 400 viewport fits at 0.8, below the
+    // 11 px label zoom — so the opening centres on the running unit.
+    figure.innerHTML =
+      `<svg class="plate-svg" viewBox="0 0 200 100" width="1000" height="500">` +
+      `<g data-state="running" data-cx="${cx}" data-cy="${cy}"></g></svg>`;
+    Object.defineProperty(figure, "clientWidth", { value: VIEWPORT.w, configurable: true });
+    Object.defineProperty(figure, "clientHeight", { value: VIEWPORT.h, configurable: true });
+    document.body.append(figure);
+    return figure;
+  }
+
+  function fitButton(figure: HTMLElement): HTMLButtonElement {
+    const fit = [...figure.querySelectorAll(".plate-controls button")].find(
+      (button) => button.getAttribute("aria-label") === "Fit the graph",
+    );
+    if (fit === undefined) {
+      throw new Error("no Fit control");
+    }
+    return fit as HTMLButtonElement;
+  }
+
+  it("opens on the running unit and Fit returns to the whole drawing", () => {
+    const figure = readableFigure(20, 25);
+    const viewer = mountPlateViewer(figure, LABELS, { minLabelPx: 11 });
+    if (viewer === null) {
+      throw new Error("the figure did not mount");
+    }
+    const opened = svgIn(figure).style.transform;
+    expect(opened).not.toBe(BARE);
+
+    // Wandering off the opening, then a push keeps the wandered view.
+    drag(figure, [100, 100], [150, 130]);
+    const wandered = svgIn(figure).style.transform;
+    expect(wandered).not.toBe(opened);
+    viewer.replaceSvg(
+      `<svg class="plate-svg" viewBox="0 0 200 100" width="1000" height="500">` +
+        `<g data-state="running" data-cx="70" data-cy="25"></g></svg>`,
+    );
+    expect(svgIn(figure).style.transform).toBe(wandered);
+
+    // Fit always returns to the whole drawing, including after wandering.
+    fitButton(figure).click();
+    expect(svgIn(figure).style.transform).toBe(BARE);
+    viewer.dispose();
+  });
+
+  it("Fit on a fresh readability-zoomed view frames the whole drawing", () => {
+    const figure = readableFigure(20, 25);
+    const viewer = mountPlateViewer(figure, LABELS, { minLabelPx: 11 });
+    if (viewer === null) {
+      throw new Error("the figure did not mount");
+    }
+    expect(svgIn(figure).style.transform).not.toBe(BARE);
+    fitButton(figure).click();
+    expect(svgIn(figure).style.transform).toBe(BARE);
+    viewer.dispose();
+  });
+});
+
 describe("dispose", () => {
   it("removes the controls and stops responding to pointer events", () => {
     const { figure, viewer } = setup();

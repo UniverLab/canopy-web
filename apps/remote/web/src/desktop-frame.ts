@@ -54,6 +54,24 @@ export interface DesktopColumnCallbacks {
   onToggle: (collapsed: boolean) => void;
 }
 
+function cardSecondLine(
+  status: CardStatus,
+  label: string,
+  harness: string,
+  age: string,
+): string {
+  if (status === "working") {
+    return `${harness}, working`;
+  }
+  if (status === "error") {
+    return `${harness}, ${label.toLowerCase()}`;
+  }
+  if (status === "disconnected") {
+    return `${harness}, disconnected`;
+  }
+  return age === "no output yet" ? `${harness}, quiet` : `${harness}, ${age} ago`;
+}
+
 function cardHtml(
   item: SessionItem,
   exitCode: number | null,
@@ -67,15 +85,16 @@ function cardHtml(
   const age = shortAge(nowMs, item.lastOutputAt);
   const harness = cardHarness(item);
   const kind = cardKindIcon(item);
+  const name = item.name || item.id;
+  const meta = cardSecondLine(info.status, info.label, harness, age);
   return (
-    `<li><button type="button" class="session-card" data-rail-session="${esc(item.id)}" data-session="${esc(item.id)}" data-listix="session:${esc(item.id)}"${current} title="${esc(item.name || item.id)}">` +
+    `<li><button type="button" class="session-card" data-rail-session="${esc(item.id)}" data-session="${esc(item.id)}" data-listix="session:${esc(item.id)}"${current} title="${esc(name)}">` +
     `<span class="card-stripe ${cardStripeClass(stripe)}" aria-hidden="true"></span>` +
     `<span class="card-kind session-kind" data-kind="${kind}" aria-hidden="true">${icon(kind)}</span>` +
     `<span class="card-text">` +
-    `<span class="card-line"><span class="card-name">${esc(item.name || item.id)}</span>` +
-    `<span class="card-meta"><span class="card-harness">${esc(harness)}</span>` +
-    `<span class="card-age">${esc(age)}</span></span></span>` +
-    `<span class="card-line card-workdir">${esc(workdirTwoSegments(item.workdir))}</span>` +
+    `<span class="card-name" title="${esc(name)}">${esc(name)}</span>` +
+    `<span class="card-meta">${esc(meta)}</span>` +
+    `<span class="card-workdir">${esc(workdirTwoSegments(item.workdir))}</span>` +
     `<span class="card-label sr-only">${esc(info.label)}</span>` +
     `</span></button></li>`
   );

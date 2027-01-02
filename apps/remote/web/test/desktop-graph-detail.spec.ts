@@ -25,10 +25,11 @@ for (const width of WIDTHS) {
   }) => {
     await openWideGraph(page, width);
 
-    // Shared frame: top bar and side column visible, no back arrow in DOM or a11y tree.
+    // Shared frame: top bar and side column visible, no back arrow, no footer.
     await expect(page.locator(".topbar")).toBeVisible();
     await expect(page.locator(".desktop-column")).toBeVisible();
     await expect(page.locator("#graph-back")).toHaveCount(0);
+    await expect(page.locator("footer.look-colophon")).toHaveCount(0);
 
     // Sans interface face on title, heading and row names; mono on identifiers and counts.
     const faces = await page.evaluate(() => {
@@ -94,10 +95,11 @@ for (const width of WIDTHS) {
     expect(pendingRow).toBeDefined();
     expect(runningRow?.markColor).not.toBe(pendingRow?.markColor);
 
-    // The 20-node plate is rendered and scaled to fit strictly inside its stage.
+    // The 20-node plate keeps node labels at >= 11 px on opening, fits the
+    // whole drawing when Fit is pressed, and the page itself never scrolls.
     const plateNodes = page.locator("#graph-stage .plate-svg g.node");
     await expect(plateNodes).toHaveCount(20);
-    const geometry = await page.evaluate(() => {
+    const open = await page.evaluate(() => {
       const stage = document.querySelector<HTMLElement>("#graph-stage");
       const plate = document.querySelector<HTMLElement>("#graph-stage figure.plate.is-live");
       const svg = document.querySelector<SVGSVGElement>("#graph-stage .plate-svg");
@@ -108,31 +110,50 @@ for (const width of WIDTHS) {
       const sr = stage.getBoundingClientRect();
       const pr = plate.getBoundingClientRect();
       const vr = svg.getBoundingClientRect();
+      const vb = (svg.getAttribute("viewBox") ?? "").trim().split(/[\s,]+/).map(Number);
+      const vbW = vb[2] ?? 0;
+      const labelPx = vbW > 0 ? 2.3 * (vr.width / vbW) : 0;
       return {
-        stage: { left: sr.left, right: sr.right, top: sr.top, bottom: sr.bottom, width: sr.width, height: sr.height },
-        plate: { left: pr.left, right: pr.right, top: pr.top, bottom: pr.bottom, width: pr.width, height: pr.height },
-        svg: { left: vr.left, right: vr.right, top: vr.top, bottom: vr.bottom, width: vr.width, height: vr.height },
+        stage: { left: sr.left, right: sr.right, top: sr.top, bottom: sr.bottom },
+        plate: { left: pr.left, right: pr.right, top: pr.top, bottom: pr.bottom },
+        labelPx,
         scrollWidth: doc.scrollWidth,
         innerWidth: window.innerWidth,
         scrollHeight: doc.scrollHeight,
         innerHeight: window.innerHeight,
       };
     });
-    expect(geometry).not.toBeNull();
-    const g = geometry!;
-    expect(g.plate.left).toBeGreaterThanOrEqual(g.stage.left - 1);
-    expect(g.plate.right).toBeLessThanOrEqual(g.stage.right + 1);
-    expect(g.plate.top).toBeGreaterThanOrEqual(g.stage.top - 1);
-    expect(g.plate.bottom).toBeLessThanOrEqual(g.stage.bottom + 1);
+    expect(open).not.toBeNull();
+    expect(open!.plate.left).toBeGreaterThanOrEqual(open!.stage.left - 1);
+    expect(open!.plate.right).toBeLessThanOrEqual(open!.stage.right + 1);
+    expect(open!.plate.top).toBeGreaterThanOrEqual(open!.stage.top - 1);
+    expect(open!.plate.bottom).toBeLessThanOrEqual(open!.stage.bottom + 1);
+    expect(open!.labelPx).toBeGreaterThanOrEqual(10.9);
+    expect(open!.innerWidth).toBe(width);
+    expect(open!.scrollWidth).toBeLessThanOrEqual(open!.innerWidth);
+    expect(open!.scrollHeight).toBeLessThanOrEqual(open!.innerHeight);
+
+    await page.locator('#graph-stage .plate-controls button[aria-label="Fit the graph"]').click();
+    const fitted = await page.evaluate(() => {
+      const plate = document.querySelector<HTMLElement>("#graph-stage figure.plate.is-live");
+      const svg = document.querySelector<SVGSVGElement>("#graph-stage .plate-svg");
+      if (!plate || !svg) {
+        return null;
+      }
+      const pr = plate.getBoundingClientRect();
+      const vr = svg.getBoundingClientRect();
+      return {
+        plate: { left: pr.left, right: pr.right, top: pr.top, bottom: pr.bottom, width: pr.width, height: pr.height },
+        svg: { left: vr.left, right: vr.right, top: vr.top, bottom: vr.bottom, width: vr.width, height: vr.height },
+      };
+    });
+    expect(fitted).not.toBeNull();
+    const g = fitted!;
     expect(g.svg.left).toBeGreaterThanOrEqual(g.plate.left - 1);
     expect(g.svg.right).toBeLessThanOrEqual(g.plate.right + 1);
     expect(g.svg.top).toBeGreaterThanOrEqual(g.plate.top - 1);
     expect(g.svg.bottom).toBeLessThanOrEqual(g.plate.bottom + 1);
-    // The wide graph fills its frame width instead of double-shrinking.
-    expect(g.svg.width).toBeGreaterThan(g.plate.width * 0.9);
-    // No sideways page scroll at this width.
-    expect(g.innerWidth).toBe(width);
-    expect(g.scrollWidth).toBeLessThanOrEqual(g.innerWidth);
+    expect(g.svg.width > g.plate.width * 0.9 || g.svg.height > g.plate.height * 0.9).toBe(true);
 
     // Way back is the Overview entry or logo.
     await page.locator('.desktop-column [data-column="overview"]').click();

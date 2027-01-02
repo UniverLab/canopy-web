@@ -5,7 +5,6 @@
 import type { DesktopApi } from "./desktop-lazy.js";
 import { columnSkeletonHtml } from "./desktop-lazy.js";
 import type { OverviewColumnHooks } from "./desktop-overview.js";
-import { REMOTE_FOOTER } from "./footer.js";
 import type { HomeTab } from "./graph-route.js";
 
 export { HOME_TAB_KEY } from "./terminal-prefs.js";
@@ -111,8 +110,7 @@ export function renderOverviewShell(
     `<div class="desktop-frame">` +
     `<div id="desktop-column-host">${columnSkeletonHtml()}</div>` +
     `<main class="sessions">${parts.banner}${parts.flash}${parts.expired}${parts.panes}</main>` +
-    `</div>` +
-    `${REMOTE_FOOTER}`
+    `</div>`
   );
 }
 

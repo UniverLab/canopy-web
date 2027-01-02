@@ -223,9 +223,46 @@ for (const size of [
     await expect.poll(() => litNodeKey(page)).not.toBe(first);
     await expect.poll(transform).toBe(zoomed);
 
-    // Fit returns to the fitted view.
+    // Fit frames the whole drawing, even when the opening kept labels
+    // readable at a closer zoom: the scale is the fit scale, centred.
     await controls.nth(2).click();
-    await expect.poll(transform).toBe(fitted);
+    const framed = await page.evaluate(() => {
+      const figure = document.querySelector("#graph-stage figure.plate") as HTMLElement | null;
+      const svg = document.querySelector("#graph-stage .plate-svg") as SVGSVGElement | null;
+      if (!figure || !svg) {
+        return null;
+      }
+      const cw = Number(svg.getAttribute("width"));
+      const ch = Number(svg.getAttribute("height"));
+      const vw = figure.clientWidth;
+      const vh = figure.clientHeight;
+      if (!(cw > 0 && ch > 0 && vw > 0 && vh > 0)) {
+        return null;
+      }
+      const z = Math.min(vw / cw, vh / ch);
+      return { x: (vw - cw * z) / 2, y: (vh - ch * z) / 2, z };
+    });
+    expect(framed).not.toBeNull();
+    await expect
+      .poll(async () => {
+        const current = await transform();
+        const match = current.match(/translate\(([^,]+)px,\s*([^)]+)px\)\s*scale\(([^)]+)\)/);
+        if (!match || !framed) {
+          return null;
+        }
+        return {
+          x: Number(match[1]),
+          y: Number(match[2]),
+          z: Number(match[3]),
+        };
+      })
+      .not.toBeNull();
+    const after = await transform();
+    const parts = after.match(/translate\(([^,]+)px,\s*([^)]+)px\)\s*scale\(([^)]+)\)/);
+    expect(parts).not.toBeNull();
+    expect(Math.abs(Number(parts![3]) - framed!.z)).toBeLessThan(0.001);
+    expect(Math.abs(Number(parts![1]) - framed!.x)).toBeLessThan(1);
+    expect(Math.abs(Number(parts![2]) - framed!.y)).toBeLessThan(1);
   });
 }
 
