@@ -439,7 +439,8 @@ with the labels beside the icons.
 A file that is still downloading when it opens shows the living honeycomb
 where the file will appear, the same one as the session's loading screen.
 The cells light from the centre of the view outwards, so the lit area grows
-as a circle. Only the cells the screen shows count: at 25% a quarter of
+as a circle. The loaded area stays alive as it grows, with each step flashing
+at its edge, and fades to a faint shadow when no data arrives. Only the cells the screen shows count: at 25% a quarter of
 those visible cells is lit, however many cells the comb has off screen. A
 small line under them gives the percentage and the size ("40% · 2.0 kB of
 5.0 kB"), also read by assistive technology as a progress bar. A resumed
