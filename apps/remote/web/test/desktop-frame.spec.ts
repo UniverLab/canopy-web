@@ -83,9 +83,6 @@ for (const width of WIDTHS) {
     await expect(column).toBeVisible();
     await expect(column.locator('[data-column="overview"]')).toHaveText("Overview");
     await expect(column.locator('[data-column="files"]')).toHaveText("Files");
-    const overviewBackground = await column
-      .locator('[data-column="overview"]')
-      .evaluate((entry) => getComputedStyle(entry).backgroundColor);
     const selectedBackground = await page.evaluate(() => {
       const probe = document.createElement("span");
       probe.style.backgroundColor = "var(--surface-bg-raise)";
@@ -94,8 +91,15 @@ for (const width of WIDTHS) {
       probe.remove();
       return color;
     });
-    expect(overviewBackground).not.toBe("rgba(0, 0, 0, 0)");
-    expect(overviewBackground).toBe(selectedBackground);
+    // The fake host pushes every 1.5 s and each push repaints the column,
+    // so a one-shot read can land on a detached node; poll instead.
+    await expect
+      .poll(() =>
+        column
+          .locator('[data-column="overview"]')
+          .evaluate((entry) => getComputedStyle(entry).backgroundColor),
+      )
+      .toBe(selectedBackground);
     await expect(column.locator('[data-new="agent"]')).toHaveAttribute(
       "aria-label",
       "Start a new agent session",

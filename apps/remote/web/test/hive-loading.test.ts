@@ -5,8 +5,13 @@
 // the 0/60/120 ms wave, hiding the page pauses the stepping, and destroy
 // stops everything. Happy-dom has no canvas 2d, so the tests inject small
 // synthetic geometry, a stub frame context and stub sprite stores.
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ON } from "../../../../packages/look/fondo/canopy.js";
 import { createSpriteStore } from "../../../../packages/look/fondo/sprites.js";
+import { LOADED_BASE, stepLoaded } from "../src/hive-download.js";
 import type { SpriteStore } from "../../../../packages/look/fondo/sprites.js";
 import { mountHiveLoading } from "../src/hive-loading.js";
 import type { HiveFrameCtx, HiveLoadingHandle, HiveLoadingMode } from "../src/hive-loading.js";
@@ -547,6 +552,250 @@ describe("mountHiveLoading keeps the comb moving", () => {
   afterEach(() => {
     vi.useRealTimers();
   });
+
+/** A line of `n` unit cells, each touching its neighbours. */
+function lineCells(n: number): Array<CanopyCell | null> {
+  return Array.from({ length: n }, (_, i) => ({
+    x: i,
+    y: 0,
+    w: 1,
+    h: 1,
+    n: [i - 1, i + 1].filter((j) => j >= 0 && j < n),
+  }));
+}
+
+/** A live (non-reduced) download hive over the line, in a pane `width` px wide. */
+function mountLiveLine(host: HTMLElement, log: string[], width: number): HiveLoadingHandle {
+  const box = paneBox(width);
+  host.getBoundingClientRect = () => box;
+  const handle = mountHiveLoading(host, {
+    initialStatus: "",
+    mode: "download",
+    reduced: false,
+    cells: lineCells(20),
+    mapSize: { w: 20, h: 1 },
+    comb: { source: {}, width: 20, height: 1 },
+    locate: () => 0,
+    createContext: () => stubCtx(log),
+    sprites: createSpriteStore(20, (n) => ({ sprite: n }) as unknown as CanvasImageSource),
+    pulseSprites: createSpriteStore(20, (n) => ({ sprite: n }) as unknown as CanvasImageSource),
+  });
+  for (const el of host.querySelectorAll(".hive-canvases")) {
+    (el as HTMLElement).getBoundingClientRect = () => box;
+  }
+  return handle;
+}
+
+/** The strongest painted alpha per sprite in the log window. */
+function maxAlpha(log: string[]): Map<number, number> {
+  const out = new Map<number, number>();
+  for (let i = 0; i + 1 < log.length; i++) {
+    const draw = /^drawImage:(\d+)$/.exec(log[i] ?? "");
+    const alpha = /^alpha:(.+)$/.exec(log[i + 1] ?? "");
+    if (draw && alpha && draw[1] !== undefined && alpha[1] !== undefined) {
+      const sprite = Number(draw[1]);
+      out.set(sprite, Math.max(out.get(sprite) ?? 0, Number(alpha[1])));
+    }
+  }
+  return out;
+}
+
+describe("stepLoaded", () => {
+  const cells = lineCells(5);
+
+  it("never lights a cell outside the loaded area", () => {
+    const filled = new Uint8Array([1, 1, 1, 1, 0]);
+    let state = new Uint8Array([ON, ON, 0, 0, ON]);
+    let next = new Uint8Array(5);
+    for (let step = 0; step < 20; step++) {
+      stepLoaded(state, next, cells, filled, () => 0);
+      const tmp = state;
+      state = next;
+      next = tmp;
+      for (let k = 0; k < 5; k++) {
+        if (state[k] === ON) {
+          expect(filled[k]).toBe(1);
+        }
+      }
+    }
+    // The unloaded cell is forced dark even while it claims to be lit.
+    expect(state[4]).toBe(0);
+  });
+
+  it("counts births only from loaded lit neighbours", () => {
+    const state = new Uint8Array([0, ON, 0, ON, 0]);
+    const next = new Uint8Array(5);
+    // Both neighbours loaded and lit: the middle cell is born.
+    stepLoaded(state, next, cells, new Uint8Array([1, 1, 1, 1, 1]), () => 0);
+    expect(next[2]).toBe(ON);
+    // The same lit neighbour unloaded: no birth.
+    stepLoaded(state, next, cells, new Uint8Array([1, 1, 1, 0, 1]), () => 0);
+    expect(next[2]).toBe(0);
+  });
+});
+
+describe("mountHiveLoading download automaton", () => {
+  let host: HTMLElement;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    host = document.createElement("div");
+    document.body.appendChild(host);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    host.remove();
+    vi.unstubAllGlobals();
+  });
+
+  // A 100 px pane over the twenty-cell line shows the middle ten
+  // (indices 5 to 14); centre-out order starts 9, 10, 8, 11, 7, ...
+  // so a half share loads exactly {7, 8, 9, 10, 11}.
+  it("runs the automaton only inside the loaded cells", () => {
+    const log: string[] = [];
+    const handle = mountLiveLine(host, log, 100);
+    handle.setFill(0.5);
+    for (let t = 0; t < 2000; t += 16) {
+      vi.advanceTimersByTime(16);
+    }
+    const peaks = maxAlpha(log);
+    expect(peaks.size).toBeGreaterThan(0);
+    for (const sprite of peaks.keys()) {
+      expect(sprite).toBeGreaterThanOrEqual(7);
+      expect(sprite).toBeLessThanOrEqual(11);
+    }
+    // The wave really ran: an edge cell flared near full brightness
+    // before fading (a flat base alone never gets there).
+    expect(Math.max(...peaks.values())).toBeGreaterThanOrEqual(0.4);
+    // With no new data the wave dies out: on a line no birth is possible,
+    // so every loaded cell settles back near the dim base. A flat fill
+    // would still show full brightness here.
+    log.length = 0;
+    for (let t = 0; t < 1000; t += 16) {
+      vi.advanceTimersByTime(16);
+    }
+    const settled = maxAlpha(log);
+    expect(settled.size).toBeGreaterThan(0);
+    for (const alpha of settled.values()) {
+      expect(alpha).toBeLessThan(0.2);
+    }
+    handle.destroy();
+  });
+
+  it("lights each progress step as a wave at the edge, then dims", () => {
+    // No births: the only lit cells are the progress edge itself.
+    // (Direct assignment: the file already leaks a random spy above, and
+    // stacking another spyOn here would disturb it for later tests.)
+    const realRandom = Math.random;
+    Math.random = () => 1;
+    const log: string[] = [];
+    const handle = mountLiveLine(host, log, 100);
+    handle.setFill(0.25);
+    for (let t = 0; t < 2000; t += 16) {
+      vi.advanceTimersByTime(16);
+    }
+    log.length = 0;
+    // A quarter share loads {9, 10}; a half share adds {7, 8, 11}.
+    handle.setFill(0.5);
+    for (let t = 0; t < 160; t += 16) {
+      vi.advanceTimersByTime(16);
+    }
+    const peaks = maxAlpha(log);
+    for (const k of [7, 8, 11]) {
+      expect(peaks.get(k) ?? 0).toBeGreaterThan(0.3);
+    }
+    for (const k of [9, 10]) {
+      expect(peaks.get(k) ?? 0).toBeLessThan(0.2);
+    }
+    // With no new data the fresh edge dims back to the base too. The
+    // first windows still carry the rise transient, so they are skipped.
+    for (let t = 0; t < 500; t += 16) {
+      vi.advanceTimersByTime(16);
+    }
+    log.length = 0;
+    for (let t = 0; t < 3000; t += 16) {
+      vi.advanceTimersByTime(16);
+    }
+    const settled = maxAlpha(log);
+    expect(settled.size).toBeGreaterThan(0);
+    for (const alpha of settled.values()) {
+      expect(alpha).toBeLessThan(0.2);
+    }
+    Math.random = realRandom;
+    handle.destroy();
+  });
+
+  it("stalls still and dim: one base paint, then nothing", () => {
+    const log: string[] = [];
+    const handle = mountLiveLine(host, log, 100);
+    handle.setFill(0.5);
+    for (let t = 0; t < 500; t += 16) {
+      vi.advanceTimersByTime(16);
+    }
+    log.length = 0;
+    handle.stall();
+    const peaks = maxAlpha(log);
+    expect(new Set(peaks.keys())).toEqual(new Set([7, 8, 9, 10, 11]));
+    for (const alpha of peaks.values()) {
+      expect(alpha).toBeCloseTo(LOADED_BASE, 1);
+    }
+    const frozen = log.length;
+    for (let t = 0; t < 3000; t += 16) {
+      vi.advanceTimersByTime(16);
+    }
+    expect(log.length).toBe(frozen);
+    handle.destroy();
+  });
+
+  it("never shrinks the loaded area, and fills everything at 100%", () => {
+    const log: string[] = [];
+    const { handle } = mountRow(host, log, 100);
+    handle.setFill(0.1);
+    expect(litSprites(log).size).toBe(1);
+    handle.setFill(0.5);
+    expect(litSprites(log).size).toBe(5);
+    handle.setFill(0.3);
+    expect(litSprites(log).size).toBe(5);
+    handle.setFill(1);
+    expect(litSprites(log)).toEqual(new Set([5, 6, 7, 8, 9, 10, 11, 12, 13, 14]));
+    handle.destroy();
+  });
+
+  it("with reduced motion paints the share at the base, with no loop", () => {
+    const log: string[] = [];
+    const { handle } = mountRow(host, log, 100);
+    handle.setFill(0.5);
+    const peaks = maxAlpha(log);
+    expect(new Set(peaks.keys())).toEqual(new Set([7, 8, 9, 10, 11]));
+    // No automaton flare: every loaded cell sits at the dim base.
+    for (const alpha of peaks.values()) {
+      expect(alpha).toBeCloseTo(LOADED_BASE, 1);
+    }
+    const painted = log.length;
+    vi.advanceTimersByTime(2000);
+    expect(log.length).toBe(painted);
+    handle.destroy();
+  });
+
+  it("keeps the loaded base in a single named constant", () => {
+    expect(LOADED_BASE).toBe(0.09);
+    const here = path.dirname(fileURLToPath(import.meta.url));
+    // Neither hive source may carry a bare 0.09: the only definition lives
+    // in hive-download.ts, and hive-loading.ts reaches it through helpers.
+    for (const name of ["hive-download.ts", "hive-loading.ts"]) {
+      const text = readFileSync(path.join(here, "..", "src", name), "utf8");
+      const raw = text
+        .split("\n")
+        .filter((line) => line.includes("0.09") && !line.includes("LOADED_BASE"));
+      expect(raw).toEqual([]);
+    }
+    const defined = readFileSync(path.join(here, "..", "src", "hive-download.ts"), "utf8")
+      .split("\n")
+      .filter((line) => line.includes("LOADED_BASE = "));
+    expect(defined).toHaveLength(1);
+  });
+});
 
   it("never goes blank on a wait that runs for half a minute", () => {
     const side = 20;

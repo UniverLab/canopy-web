@@ -24,7 +24,8 @@ import { decodeImage, loop } from "../../../../packages/look/fondo/runtime.js";
 import { createSpriteStore, drawCells, writeCellPixels } from "../../../../packages/look/fondo/sprites.js";
 import type { SpriteStore } from "../../../../packages/look/fondo/sprites.js";
 import { FONDO_ASSETS } from "./fondo.js";
-import { litCount, paneFillOrder } from "./hive-progress.js";
+import { easeDownloadLevels, settleToBase, stepLoaded, topUpLoaded } from "./hive-download.js";
+import { paneFillOrder } from "./hive-progress.js";
 import { scatter, seedGroups, visibleCells } from "./hive-seed.js";
 import { hexRgb } from "./hive-color.js";
 
@@ -251,63 +252,8 @@ export function mountHiveLoading(host: HTMLElement, opts: HiveLoadingOptions): H
 
   // No 2d canvas, no honeycomb: the container and the truthful status
   // line still mount, and every handler below guards the missing state.
-  // Download share: the lit cells grow from the centre as the fraction does.
-  // The fraction only rises, so a restarted count never darkens the comb.
-  let fraction = 0;
-  let stalled = false;
-  let order: number[] = [];
-  let filledCount = 0;
-  let filled = new Uint8Array(0);
-  const quietDownload = reduced && opts.mode === "download";
-  // Set once the comb's canvases exist; without a 2d canvas the fill is inert.
-  let filling = false;
-
-  const setFill = (f: number): void => {
-    if (!Number.isFinite(f) || stalled) {
-      return;
-    }
-    fraction = Math.max(fraction, Math.min(1, f));
-    if (filling) {
-      applyFill();
-    }
-  };
-
-  const stall = (): void => {
-    if (destroyed || stalled) {
-      return;
-    }
-    stalled = true;
-    stopLoop?.();
-    stopLoop = null;
-    clearRippleTimers();
-    stage.dataset["state"] = "stalled";
-  };
-
-  // Visible cells light in pane-centre order up to the share; reduced motion paints at once.
-  const applyFill = (): void => {
-    if (!ready || cells.length === 0) {
-      return;
-    }
-    const target = litCount(fraction, order.length);
-    while (filledCount < target) {
-      const k = order[filledCount];
-      filledCount += 1;
-      if (k !== undefined) {
-        filled[k] = 1;
-        vis[k] = 0.55;
-      }
-    }
-    if (reduced) {
-      paintLit();
-    }
-  };
-
-  const probe = document.createElement("canvas");
-  const hasCanvas = makeCtx(probe) !== null;
-  if (!hasCanvas) {
-    return { setStatus, setFill, stall, dissolve, destroy };
-  }
-
+  // Geometry and state live before the handlers: stall()/setFill() run
+  // before any canvas exists, so nothing they touch may be declared later.
   // Geometry: injected in tests, fetched from the kit's assets otherwise.
   let cells: Array<CanopyCell | null> = opts.cells ?? [];
   let mapW = opts.mapSize?.w ?? 0;
@@ -324,6 +270,58 @@ export function mountHiveLoading(host: HTMLElement, opts: HiveLoadingOptions): H
   // Cells whose centre lies in the pane, recomputed on every layout.
   let visible: number[] = [];
   let lastSeed = -Infinity;
+  let w = 0;
+  let h = 0;
+  // Download share: the lit cells grow from the centre as the fraction does.
+  // The fraction only rises, so a restarted count never darkens the comb.
+  let fraction = 0;
+  let stalled = false;
+  let order: number[] = [];
+  let filled = new Uint8Array(0);
+  const quietDownload = reduced && opts.mode === "download";
+  // Set once the comb's canvases exist; without a 2d canvas the fill is inert.
+  let filling = false;
+
+  const setFill = (f: number): void => {
+    if (!Number.isFinite(f) || stalled) {
+      return;
+    }
+    fraction = Math.max(fraction, Math.min(1, f));
+    if (filling) applyFill();
+  };
+
+  const stall = (): void => {
+    if (destroyed || stalled) {
+      return;
+    }
+    stalled = true;
+    stopLoop?.();
+    stopLoop = null;
+    clearRippleTimers();
+    stage.dataset["state"] = "stalled";
+    // Settle to the dim base once; nothing is seeded. Without a 2d canvas
+    // paintLit never runs on that path, so only settle the levels.
+    settleToBase(cells, filled, vis, pulse);
+    if (filling && w > 0 && h > 0) paintLit();
+  };
+
+  // The loaded set only grows up to the share; reduced motion paints at once.
+  const applyFill = (): void => {
+    if (!ready || cells.length === 0) {
+      return;
+    }
+    topUpLoaded(order, filled, state, fraction);
+    if (quietDownload) settleToBase(cells, filled, vis, pulse);
+    if (reduced) {
+      paintLit();
+    }
+  };
+
+  const probe = document.createElement("canvas");
+  const hasCanvas = makeCtx(probe) !== null;
+  if (!hasCanvas) {
+    return { setStatus, setFill, stall, dissolve, destroy };
+  }
 
   const bg = document.createElement("canvas");
   const lit = document.createElement("canvas");
@@ -351,8 +349,6 @@ export function mountHiveLoading(host: HTMLElement, opts: HiveLoadingOptions): H
   }
 
   filling = true;
-  let w = 0;
-  let h = 0;
   let s = 1;
   let ox = 0;
   let oy = 0;
@@ -395,9 +391,10 @@ export function mountHiveLoading(host: HTMLElement, opts: HiveLoadingOptions): H
     visible = visibleCells(cells, w, h, toPane);
     if (opts.mode === "download") {
       order = paneFillOrder(visible, cells, toPane, w, h);
-      filled = new Uint8Array(cells.length);
-      filledCount = 0;
-      vis.fill(0);
+      if (filled.length !== cells.length) {
+        filled = new Uint8Array(cells.length);
+      }
+      // The loaded area never shrinks: the kept fraction re-applies in the new order.
       applyFill();
     }
     bc.setTransform(1, 0, 0, 1, 0, 0);
@@ -504,9 +501,10 @@ export function mountHiveLoading(host: HTMLElement, opts: HiveLoadingOptions): H
     });
   };
 
-  // One automaton step, no paint: the comb's motion is seeded, then stepped.
+  // One automaton step: download masks it to the loaded cells, never seeded.
   const advance = (): void => {
-    stepCells(state, next, cells, Math.random);
+    if (opts.mode === "download") stepLoaded(state, next, cells, filled);
+    else stepCells(state, next, cells, Math.random);
     const tmp = state;
     state = next;
     next = tmp;
@@ -579,12 +577,14 @@ export function mountHiveLoading(host: HTMLElement, opts: HiveLoadingOptions): H
 
   /** Eases every cell's level toward its state; true while any cell still shows. */
   const easeLevels = (steps: number): boolean => {
+    // Download eases toward the lit edge over the dim base.
+    if (opts.mode === "download") return easeDownloadLevels(cells, state, filled, vis, pulse, steps);
     let litAny = false;
     for (let k = 0; k < cells.length; k++) {
       if (!cells[k]) {
         continue;
       }
-      const isLit = opts.mode === "download" ? filled[k] === 1 : state[k] === ON;
+      const isLit = state[k] === ON;
       const target = isLit ? 0.55 : 0;
       const rate = target > vis[k] ? 0.5 : 0.08;
       vis[k] += (target - vis[k]) * (1 - Math.pow(1 - rate, steps));

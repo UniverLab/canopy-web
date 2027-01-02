@@ -3,6 +3,7 @@
 
 import "./desktop-frame.css";
 import "./sr-only.css";
+import { selectedListix } from "./desktop-keys.js";
 import { icon } from "./icons-dom.js";
 import { shortAge } from "./protocol.js";
 import {
@@ -82,13 +83,16 @@ function cardHtml(
   const info = cardStatus(item, { exitCode, connected, nowMs });
   const stripe: CardStatus = info.status;
   const current = openId === item.id ? ` aria-current="true"` : "";
+  // The keyboard selection lives on the DOM node, so a repaint would drop
+  // it; re-mark the selected card from the module state instead.
+  const picked = selectedListix() === `session:${item.id}` ? ` data-selected="true"` : "";
   const age = shortAge(nowMs, item.lastOutputAt);
   const harness = cardHarness(item);
   const kind = cardKindIcon(item);
   const name = item.name || item.id;
   const meta = cardSecondLine(info.status, info.label, harness, age);
   return (
-    `<li><button type="button" class="session-card" data-rail-session="${esc(item.id)}" data-session="${esc(item.id)}" data-listix="session:${esc(item.id)}"${current} title="${esc(name)}">` +
+    `<li><button type="button" class="session-card" data-rail-session="${esc(item.id)}" data-session="${esc(item.id)}" data-listix="session:${esc(item.id)}"${current}${picked} title="${esc(name)}">` +
     `<span class="card-stripe ${cardStripeClass(stripe)}" aria-hidden="true"></span>` +
     `<span class="card-kind session-kind" data-kind="${kind}" aria-hidden="true">${icon(kind)}</span>` +
     `<span class="card-text">` +
@@ -125,17 +129,22 @@ export function renderDesktopColumn(state: DesktopColumnState): string {
   const terminals = state.items.filter((item) => item.kind === "terminal").sort(byName);
   const overviewCurrent = state.active === "overview" ? ` aria-current="page"` : "";
   const filesCurrent = state.active === "files" ? ` aria-current="page"` : "";
+  // Like the cards below, the entries re-mark the keyboard selection so a
+  // repaint keeps the visible focus ring on the selected item.
+  const picked = selectedListix();
+  const overviewPicked = picked === "overview" ? ` data-selected="true"` : "";
+  const filesPicked = picked === "files" ? ` data-selected="true"` : "";
   return (
     `<nav class="desktop-column${state.collapsed ? " column-collapsed" : ""}" aria-label="Sections and sessions" data-listix-root="column">` +
     `<div class="column-entries">` +
     `<div class="column-top-row">` +
-    `<button type="button" class="column-entry" data-column="overview" data-listix="overview"${overviewCurrent} title="Overview">` +
+    `<button type="button" class="column-entry" data-column="overview" data-listix="overview"${overviewCurrent}${overviewPicked} title="Overview">` +
     `<span class="column-icon" aria-hidden="true">${icon("house")}</span><span class="column-label">Overview</span></button>` +
     `<button type="button" id="column-toggle" aria-expanded="${state.collapsed ? "false" : "true"}" ` +
     `aria-label="${state.collapsed ? "Expand the side column" : "Collapse the side column"}" ` +
     `title="${state.collapsed ? "Expand" : "Collapse"}">${icon(state.collapsed ? "panelLeftOpen" : "panelLeftClose")}</button>` +
     `</div>` +
-    `<button type="button" class="column-entry" data-column="files" data-listix="files"${filesCurrent} title="Files">` +
+    `<button type="button" class="column-entry" data-column="files" data-listix="files"${filesCurrent}${filesPicked} title="Files">` +
     `<span class="column-icon" aria-hidden="true">${icon("folder")}</span><span class="column-label">Files</span></button>` +
     `</div>` +
     groupHtml("agent", "Agents", agents, state) +

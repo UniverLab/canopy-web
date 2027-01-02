@@ -154,6 +154,11 @@ function rootItems(root: HTMLElement): HTMLElement[] {
 /** The selection, kept module-wide so it survives repaints and blurs. */
 let selectedKey: string | null = null;
 
+/** The current selection key, so repaints can re-mark the selected item. */
+export function selectedListix(): string | null {
+  return selectedKey;
+}
+
 /** Mark one item selected (and nothing else in the document). */
 export function markSelected(el: HTMLElement | null, doc: Document = globalThis.document): void {
   for (const prev of doc.querySelectorAll(`${ITEM_SELECTOR}[data-selected]`)) {
