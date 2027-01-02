@@ -9,6 +9,7 @@
 
 import type { GraphDocument } from "../../../../packages/plate/document.js";
 import { renderPlate } from "../../../../packages/plate/render.js";
+import { ROOMY_GROUP_SIZING } from "../../../../packages/plate/units.js";
 import type { PlateState } from "../../../../packages/plate/render.js";
 import { mountPlateViewer, type PlateLabels, type PlateViewer } from "../../../../packages/plate/viewport.js";
 import { REMOTE_FOOTER } from "./footer.js";
@@ -138,8 +139,11 @@ function stageOf(args: GraphViewArgs): Stage {
     }
     return { wait: `<p class="graph-wait">Waiting for the drawing…</p>` };
   }
+  // Roomy ensemble boxes: titles stay whole at the small-mode floor instead
+  // of clipping with `…` at the fit zoom. Catalogue plates keep defaults.
   const svg = renderPlate(args.doc as GraphDocument, plateStateOf(args.state), undefined, "plate", {
     errorEdges: readErrorEdges(),
+    groupSizing: ROOMY_GROUP_SIZING,
   });
   return svg === ""
     ? { wait: `<p class="graph-wait">This drawing could not be read.</p>` }

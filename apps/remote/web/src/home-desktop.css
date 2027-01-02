@@ -354,21 +354,45 @@
     overflow: hidden;
   }
 
+  main.graph-view {
+    container-type: inline-size;
+  }
+
+  /* Below 1200 px of content the specs go under the drawing, which takes
+   * the full width; at 1200 px or more the specs stay at the right. The
+   * container (not the viewport) is measured, so the side column counts:
+   * at a 1280 px window the content is ~910 px, stacked. */
   main.graph-view .graph-cols {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 380px;
-    grid-template-rows: minmax(0, 1fr);
+    display: flex;
+    flex-direction: column;
     gap: 1rem;
     align-items: stretch;
     flex: 1;
     min-height: 0;
+    min-width: 0;
   }
 
   main.graph-view .graph-stage {
     min-width: 0;
     min-height: 0;
-    height: 100%;
+    flex: none;
+    width: 100%;
+    height: clamp(20rem, 60vh, 44rem);
     overflow: hidden;
+  }
+
+  @container (min-width: 1200px) {
+    main.graph-view .graph-cols {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 380px;
+      grid-template-rows: minmax(0, 1fr);
+      align-items: stretch;
+    }
+
+    main.graph-view .graph-stage {
+      width: auto;
+      height: 100%;
+    }
   }
 
   main.graph-view .graph-bar #graph-action:not([hidden]) {
@@ -408,13 +432,16 @@
   main.graph-view figure.plate.is-labels-small .plate-svg .group-subtitle,
   main.graph-view figure.plate.is-labels-small .plate-svg .member-label,
   main.graph-view figure.plate.is-labels-small .plate-svg .member .harness,
-  main.graph-view figure.plate.is-labels-small .plate-svg .harness {
+  main.graph-view figure.plate.is-labels-small .plate-svg .harness,
+  main.graph-view figure.plate.is-labels-small .plate-svg .mark,
+  main.graph-view figure.plate.is-labels-small .plate-svg .done {
     opacity: 0;
   }
 
   main.graph-view figure.plate.is-labels-small .plate-svg .group-title {
     opacity: 1;
     font-size: var(--plate-label-min-vb);
+    letter-spacing: 0;
   }
 
   main.graph-view figure.plate.is-labels-small .plate-svg g.node[data-state="running"] .label,
@@ -437,6 +464,11 @@
   main.graph-view figure.plate.is-labels-small .plate-svg g.node:focus .label,
   main.graph-view figure.plate.is-labels-small .plate-svg g.node:focus-visible .label {
     font-size: var(--plate-label-min-vb, 2.3px);
+    /* A halo instead of a move: the label keeps the shared layout
+     * geometry, and the stroke keeps it readable over boxes and names. */
+    paint-order: stroke;
+    stroke: #04110f;
+    stroke-width: .8px;
   }
 
   main.graph-view figure.plate.is-labels-small .plate-svg g.node[data-current="true"] .harness,

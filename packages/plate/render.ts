@@ -38,7 +38,7 @@ import {
   type PlateLayoutOptions,
 } from "./layout.js";
 import { GEOM, TYPE, harnessColor } from "./vocabulary.js";
-import { GROUP_LABEL_CHAR, GROUP_LABEL_PAD, clipGroupText } from "./units.js";
+import { GROUP_LABEL_PAD, clipGroupText, type GroupSizing } from "./units.js";
 import { happyRandom, type LitInterval } from "./walk.js";
 import { isArray, isNumber, isRecord, isString } from "./guards.js";
 import { markerCss, markerDefs, markerId } from "./markers.js";
@@ -125,18 +125,17 @@ function renderGroupLabel(
   maxWidth: number,
   full: string = text,
   tooltip: string | null = null,
-  lockWidth: boolean = false,
 ): string {
   const shown = clipGroupText(text, maxWidth);
   const tip = tooltip ?? (shown === full ? "" : full);
   const title = tip === "" ? "" : `<title>${escape(tip)}</title>`;
-  // The computer layout may enlarge the title past its drawn metrics (see
-  // home-desktop.css): lock its footprint to the layout's own advance
-  // model, inside maxWidth, so a taller title never leaves its box.
-  const fit = lockWidth
-    ? ` textLength="${num2(Math.min(shown.length * GROUP_LABEL_CHAR, maxWidth))}" lengthAdjust="spacingAndGlyphs"`
-    : "";
-  return `<text class="${cls}" x="${x}" y="${y}"${fit}>${title}${escape(shown)}</text>`;
+  // The viewer refits the title to the zoom from its own full text (see
+  // viewport.ts): the layout only clips, never stretches or squeezes.
+  const data =
+    cls === "group-title"
+      ? ` data-full="${escape(full)}" data-w="${num2(maxWidth)}"`
+      : "";
+  return `<text class="${cls}" x="${x}" y="${y}"${data}>${title}${escape(shown)}</text>`;
 }
 
 /**
@@ -550,7 +549,6 @@ function renderGroups(layout: PlateLayout, state: PlateState | undefined): strin
           maxLabelW,
           group.name.toUpperCase(),
           `${group.name} · ${group.minPass}/${group.members.length} members`,
-          true,
         ) +
         renderGroupLabel("group-subtitle", labelX, groupSubtitleY(group), group.subtitle, maxLabelW) +
         members +
@@ -738,6 +736,7 @@ function renderLayout(layout: PlateLayout, state: PlateState | undefined, prefix
 /** Options for `renderPlate` and `renderNodePlate`: `errorEdges` draws them. */
 export interface PlateRenderOptions {
   errorEdges?: boolean;
+  groupSizing?: GroupSizing; // roomy boxes when set, base advance otherwise
 }
 
 export function renderPlate(
@@ -747,7 +746,7 @@ export function renderPlate(
   markerSeed = "plate",
   options: PlateRenderOptions = {},
 ): string {
-  const layoutOptions: PlateLayoutOptions = { errorEdges: options.errorEdges };
+  const layoutOptions: PlateLayoutOptions = { errorEdges: options.errorEdges, groupSizing: options.groupSizing };
   const layout = layoutPlate(document, random, layoutOptions);
   return layout === null ? "" : renderLayout(layout, state, markerSeed);
 }

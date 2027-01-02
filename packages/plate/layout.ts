@@ -70,7 +70,7 @@ import {
   markBandInfraSources,
   nodeBottom,
   placeHandlerBand,
-  type PlacedGroup,
+  type GroupSizing, type PlacedGroup,
   type PlacedNode,
 } from "./units.js";
 
@@ -165,7 +165,7 @@ export function labelHalfOf(name: string, harness: string | null): number {
 }
 
 /** A unit's full width on the flow axis: a group's outline, a node's doubled label half-width. */
-function rankWidthOf(unit: Unit): number {
+function rankWidthOf(unit: Unit, sizing?: GroupSizing): number {
   if (unit.ensemble !== null) {
     const title = groupTitle(unit.ensemble.name);
     const subtitle = groupSubtitle(
@@ -173,7 +173,7 @@ function rankWidthOf(unit: Unit): number {
       unit.ensemble.minPass,
       unit.ensemble.members.length,
     );
-    return num(groupWidth(title, subtitle, unit.ensemble.members));
+    return num(groupWidth(title, subtitle, unit.ensemble.members, sizing));
   }
   if (unit.node !== null) {
     return num(2 * labelHalfOf(unit.node.name, unit.node.harness));
@@ -182,14 +182,14 @@ function rankWidthOf(unit: Unit): number {
 }
 
 /** One x per rank, cumulative: rank zero opens at 0, later ranks clear their neighbours by RANK_GAP, never closer than RANK_DX. */
-function rankXOf(byRank: Map<number, Unit[]>): Map<number, number> {
+function rankXOf(byRank: Map<number, Unit[]>, sizing?: GroupSizing): Map<number, number> {
   const at = new Map<number, number>();
   let prevX = 0;
   let prevHalf = 0;
   let first = true;
   for (const rank of [...byRank.keys()].sort((a, b) => a - b)) {
     const units = byRank.get(rank) ?? [];
-    const half = units.length === 0 ? 0 : Math.max(...units.map((unit) => rankWidthOf(unit) / 2));
+    const half = units.length === 0 ? 0 : Math.max(...units.map((unit) => rankWidthOf(unit, sizing) / 2));
     at.set(rank, first ? 0 : num(prevX + Math.max(RANK_DX, prevHalf + RANK_GAP + half)));
     first = false;
     prevX = at.get(rank) ?? 0;
@@ -211,7 +211,7 @@ export function forceArcOf(cls: EdgeClass, fromId: string, toId: string): boolea
 
 /** Options for `layoutPlate`: `errorEdges` restores the error channels. */
 export interface PlateLayoutOptions {
-  errorEdges?: boolean;
+  errorEdges?: boolean; groupSizing?: GroupSizing; // roomy boxes when set
 }
 
 export function layoutPlate(
@@ -240,7 +240,7 @@ export function layoutPlate(
   let mainTop = Number.POSITIVE_INFINITY;
   let mainLeft = Number.POSITIVE_INFINITY;
   let mainRight = Number.NEGATIVE_INFINITY;
-  const rankPos = rankXOf(byRank);
+  const rankPos = rankXOf(byRank, options.groupSizing);
   for (const rank of [...byRank.keys()].sort((a, b) => a - b)) {
     const x = rankPos.get(rank) ?? 0;
     // The rank's main-lane units stack around the shared axis: the rank's
@@ -303,7 +303,7 @@ export function layoutPlate(
           unit.ensemble.minPass,
           unit.ensemble.members.length,
         );
-        const w = num(groupWidth(title, subtitle, unit.ensemble.members));
+        const w = num(groupWidth(title, subtitle, unit.ensemble.members, options.groupSizing));
         const h = num(GROUP_HEAD + unit.ensemble.members.length * MEMBER_DY + GROUP_FOOT);
         const y = num(used + h / 2);
         used += h + 4;
@@ -364,7 +364,7 @@ export function layoutPlate(
     nodes,
     groups,
     atX,
-    atY,
+    atY, groupSizing: options.groupSizing,
   });
   if (parsed.infra !== null && !handlers.has(parsed.infra)) {
     const node = parsed.nodes.find((candidate) => candidate.name === parsed.infra);

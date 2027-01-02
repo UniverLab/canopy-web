@@ -453,3 +453,219 @@ for (const width of WIDTHS) {
     expect(zoomed!.currentOpacity).toBe("1");
   });
 }
+
+for (const width of [1280, 1716] as const) {
+  test(`draws ensemble names whole with no squeezed text at ${width}px`, async ({ page }) => {
+    await openGraph(page, "g-builder", width);
+
+    // No label is ever stretched or squeezed to fit its box.
+    const squeezed = await page.evaluate(() => {
+      const svg = document.querySelector("#graph-stage .plate-svg");
+      if (!svg) {
+        return null;
+      }
+      return {
+        textLength: svg.querySelectorAll("[textLength]").length,
+        lengthAdjust: svg.querySelectorAll("[lengthAdjust]").length,
+      };
+    });
+    expect(squeezed).not.toBeNull();
+    expect(squeezed!.textLength).toBe(0);
+    expect(squeezed!.lengthAdjust).toBe(0);
+
+    // The five ensemble names are whole, with tooltips naming the members.
+    const names = await page.evaluate(() => {
+      return [...document.querySelectorAll<SVGGElement>("#graph-stage .plate-svg g.ensemble")].map(
+        (group) => {
+          const title = group.querySelector<SVGTextElement>(".group-title");
+          const shown = [...(title?.childNodes ?? [])]
+            .filter((node) => node.nodeType === 3)
+            .map((node) => node.textContent ?? "")
+            .join("");
+          return {
+            name: group.dataset["name"] ?? "",
+            full: title?.getAttribute("data-full") ?? "",
+            shown,
+            tip: title?.querySelector("title")?.textContent ?? "",
+          };
+        },
+      );
+    });
+    expect(names.map((entry) => entry.name).sort()).toEqual([
+      "Auditor",
+      "Designer",
+      "Documenter",
+      "Implementer",
+      "Reviewer",
+    ]);
+    for (const entry of names) {
+      expect(entry.full).toBe(entry.name.toUpperCase());
+      expect(entry.shown).toBe(entry.full);
+      expect(entry.tip).toContain(entry.name);
+      expect(entry.tip).toMatch(/· \d+\/\d+ members/);
+    }
+
+    // Every visible text is drawn at 11 px or more.
+    const texts = await page.evaluate(() => {
+      const svg = document.querySelector<SVGSVGElement>("#graph-stage .plate-svg");
+      if (!svg) {
+        return null;
+      }
+      const vb = (svg.getAttribute("viewBox") ?? "").trim().split(/[\s,]+/).map(Number);
+      const vbW = vb[2] ?? 0;
+      const scale = vbW > 0 ? svg.getBoundingClientRect().width / vbW : 0;
+      return [...svg.querySelectorAll("text")].map((el) => ({
+        cls: el.getAttribute("class") ?? "",
+        opacity: getComputedStyle(el).opacity,
+        screenPx: parseFloat(getComputedStyle(el).fontSize) * scale,
+      }));
+    });
+    expect(texts).not.toBeNull();
+    expect(texts!.length).toBeGreaterThan(0);
+    for (const text of texts!) {
+      if (text.opacity === "1") {
+        expect(`${text.cls} ${text.screenPx}`).not.toMatch(/NaN/);
+        expect(text.screenPx).toBeGreaterThanOrEqual(10.9);
+      }
+    }
+
+    // Marks and done ends hide while small and return when zoomed in.
+    const marksWhileSmall = await page.evaluate(() => {
+      return {
+        small:
+          document
+            .querySelector("#graph-stage figure.plate.is-live")
+            ?.classList.contains("is-labels-small") ?? false,
+        marks: [...document.querySelectorAll("#graph-stage .plate-svg .mark")].map(
+          (el) => getComputedStyle(el).opacity,
+        ),
+        dones: [...document.querySelectorAll("#graph-stage .plate-svg .done")].map(
+          (el) => getComputedStyle(el).opacity,
+        ),
+      };
+    });
+    expect(marksWhileSmall.marks.length).toBeGreaterThan(0);
+    expect(marksWhileSmall.dones.length).toBeGreaterThan(0);
+    if (marksWhileSmall.small) {
+      for (const opacity of [...marksWhileSmall.marks, ...marksWhileSmall.dones]) {
+        expect(opacity).toBe("0");
+      }
+    }
+    const zoomIn = page.locator('#graph-stage .plate-controls button[aria-label="Zoom in"]');
+    for (let i = 0; i < 12; i += 1) {
+      const small = await page.evaluate(
+        () =>
+          document
+            .querySelector("#graph-stage figure.plate.is-live")
+            ?.classList.contains("is-labels-small") ?? false,
+      );
+      if (!small) {
+        break;
+      }
+      await zoomIn.click();
+    }
+    const marksZoomed = await page.evaluate(() => {
+      return {
+        small:
+          document
+            .querySelector("#graph-stage figure.plate.is-live")
+            ?.classList.contains("is-labels-small") ?? false,
+        marks: [...document.querySelectorAll("#graph-stage .plate-svg .mark")].map(
+          (el) => getComputedStyle(el).opacity,
+        ),
+        dones: [...document.querySelectorAll("#graph-stage .plate-svg .done")].map(
+          (el) => getComputedStyle(el).opacity,
+        ),
+      };
+    });
+    if (!marksZoomed.small) {
+      for (const opacity of [...marksZoomed.marks, ...marksZoomed.dones]) {
+        expect(opacity).toBe("1");
+      }
+    }
+    await page.locator('#graph-stage .plate-controls button[aria-label="Fit the graph"]').click();
+
+    // Below 1200 px of content the specs go under the drawing at full
+    // width; at 1200 px or more they stay at the right.
+    const layout = await page.evaluate(() => {
+      const content = document.querySelector<HTMLElement>("main.graph-view");
+      const stage = document.querySelector<HTMLElement>("#graph-stage");
+      const specs = document.querySelector<HTMLElement>(".graph-specs");
+      if (!content || !stage || !specs) {
+        return null;
+      }
+      const stageRect = stage.getBoundingClientRect();
+      const specsRect = specs.getBoundingClientRect();
+      return {
+        contentW: content.getBoundingClientRect().width,
+        stageBottom: stageRect.bottom,
+        stageRight: stageRect.right,
+        stageWidth: stageRect.width,
+        specsTop: specsRect.top,
+        specsLeft: specsRect.left,
+      };
+    });
+    expect(layout).not.toBeNull();
+    if (layout!.contentW < 1200) {
+      expect(layout!.specsTop).toBeGreaterThanOrEqual(layout!.stageBottom - 1);
+      expect(layout!.stageWidth).toBeGreaterThan(layout!.contentW * 0.9);
+    } else {
+      expect(layout!.specsLeft).toBeGreaterThanOrEqual(layout!.stageRight - 1);
+    }
+    expect(width === 1280 ? layout!.contentW < 1200 : layout!.contentW >= 1200).toBe(true);
+
+    // The current node name stays readable: it covers no ensemble box
+    // and no other name — the viewer seats the enlarged small-mode name
+    // clear (a sideways nudge, then the other side, then above the node)
+    // while its anchor stays outside every ensemble box, and the halo
+    // keeps it legible over the drawing beneath.
+    const overlap = await page.evaluate(() => {
+      const label = document.querySelector<SVGTextElement>(
+        '#graph-stage .plate-svg g.node[data-name="Lock repo"] .label',
+      );
+      if (!label) {
+        return null;
+      }
+      const style = getComputedStyle(label);
+      const lr = label.getBoundingClientRect();
+      const cx = (lr.left + lr.right) / 2;
+      const cy = (lr.top + lr.bottom) / 2;
+      const hits = (rect: DOMRect): boolean =>
+        lr.left < rect.right - 0.5 &&
+        rect.left < lr.right - 0.5 &&
+        lr.top < rect.bottom - 0.5 &&
+        rect.top < lr.bottom - 0.5;
+      const boxes = [...document.querySelectorAll("#graph-stage .plate-svg .group-box")].map(
+        (el) => {
+          const rect = el.getBoundingClientRect();
+          const penW = Math.min(lr.right, rect.right) - Math.max(lr.left, rect.left);
+          return {
+            name: el.closest("g.ensemble")?.getAttribute("data-name") ?? "?",
+            anchoredOutside:
+              cx < rect.left || cx > rect.right || cy < rect.top || cy > rect.bottom,
+            penFrac: penW <= 0 ? 0 : penW / (lr.right - lr.left),
+          };
+        },
+      );
+      const others = [
+        ...document.querySelectorAll<SVGTextElement>(
+          "#graph-stage .plate-svg g.node .label, #graph-stage .plate-svg .group-title",
+        ),
+      ]
+        .filter((el) => el !== label && hits(el.getBoundingClientRect()))
+        .map((el) => el.textContent ?? "?");
+      return {
+        halo: `${style.paintOrder} ${style.stroke} ${style.strokeWidth}`,
+        boxes,
+        others,
+      };
+    });
+    expect(overlap).not.toBeNull();
+    expect(overlap!.others, JSON.stringify(overlap)).toEqual([]);
+    for (const box of overlap!.boxes) {
+      expect(box.anchoredOutside, JSON.stringify(overlap)).toBe(true);
+      expect(box.penFrac, JSON.stringify(overlap)).toBe(0);
+    }
+    expect(overlap!.halo).toBe("stroke rgb(4, 17, 15) 0.8px");
+  });
+}

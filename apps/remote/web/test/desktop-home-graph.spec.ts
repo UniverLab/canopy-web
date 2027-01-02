@@ -4,8 +4,9 @@
 // use up to 88rem of width with a 2rem gutter and never scroll the page
 // sideways. The header is one row, the owner's home shows Sessions and
 // Graphs side by side under Overview with Files on its own tab, the graph
-// drawing fills the window beside its 380px specs column, and the guest's
-// sessions form a card grid with columns of at least 320px.
+// drawing fills the window beside its 380px specs column when the content
+// is 1200px or wider and above the full-width specs when narrower, and
+// the guest's sessions form a card grid with columns of at least 320px.
 import { expect, test, type Page } from "@playwright/test";
 
 const VIEWPORTS = [
@@ -103,18 +104,28 @@ for (const viewport of VIEWPORTS) {
     await expect(page.locator("main.graph-view")).toBeVisible();
     await expect(page.locator("#graph-stage .plate-svg")).toBeVisible();
 
-    // The specs ride a 380px column at the drawing's right.
+    // The specs ride a 380px column at the drawing's right when the
+    // content is 1200px or wider; below that they go under the drawing,
+    // which takes the full width.
     const specs = await page.locator(".graph-specs").boundingBox();
     expect(specs).not.toBeNull();
-    expect(Math.abs((specs?.width ?? 0) - 380)).toBeLessThanOrEqual(2);
-    // The drawing fills the window below the title row: at least 300px
-    // tall, beside the specs, with no sideways scroll.
     const stage = await page.locator("#graph-stage").boundingBox();
     expect(stage).not.toBeNull();
+    const content = await page.locator("main.graph-view").boundingBox();
+    if ((content?.width ?? 0) < 1200) {
+      // Stacked: drawing full width above the full-width specs.
+      expect(Math.abs((specs?.width ?? 0) - (stage?.width ?? 0))).toBeLessThanOrEqual(2);
+      expect(specs?.width ?? 0).toBeGreaterThan(400);
+      expect(specs?.y ?? 0).toBeGreaterThanOrEqual((stage?.y ?? 0) + (stage?.height ?? 0));
+    } else {
+      expect(Math.abs((specs?.width ?? 0) - 380)).toBeLessThanOrEqual(2);
+      // The drawing fills the window below the title row: at least 300px
+      // tall, beside the specs, with no sideways scroll.
+      expect((stage?.x ?? 0) + (stage?.width ?? 0)).toBeLessThanOrEqual(
+        (specs?.x ?? 0) + 2,
+      );
+    }
     expect(stage?.height ?? 0).toBeGreaterThanOrEqual(300);
-    expect((stage?.x ?? 0) + (stage?.width ?? 0)).toBeLessThanOrEqual(
-      (specs?.x ?? 0) + 2,
-    );
     await expect(page.locator("#spec-list .spec-row")).toHaveCount(4);
     await expectNoSidewaysScroll(page, viewport.width);
     // A much wider drawing stays inside the stage, zoom controls included.
