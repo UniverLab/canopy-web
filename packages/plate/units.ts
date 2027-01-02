@@ -74,6 +74,7 @@ export interface PlacedGroup {
   name: string;
   title: string;
   subtitle: string;
+  minPass: number;
   x: number;
   y: number;
   w: number;
@@ -263,7 +264,7 @@ export function placeHandlerBand(input: BandPlacementInput): BandPlacement {
           x,
           y: num(y - h / 2 + GROUP_HEAD + memberIndex * MEMBER_DY + MEMBER_DY / 2),
         }));
-        input.groups.push({ name: ensemble.name, title, subtitle, x, y, w, h, rank, members });
+        input.groups.push({ name: ensemble.name, title, subtitle, minPass: ensemble.minPass, x, y, w, h, rank, members });
       }
     }
   }

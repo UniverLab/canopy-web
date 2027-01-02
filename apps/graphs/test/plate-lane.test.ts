@@ -297,10 +297,11 @@ describe("no-handler plates", () => {
     // and the twins started handing off mid-leg with the token, then when
     // edges started running centre to centre with the head on the target border,
     // then when unit and edge glows switched to the dot's border-crossing timeline,
-    // then when channel edges sharing a unit spread to distinct centre offsets.
+    // then when channel edges sharing a unit spread to distinct centre offsets,
+    // then when ensemble titles gained tooltips and moved to the 2.3 px label size.
     const svg = renderPlate(qualityBubble as unknown as GraphDocument);
     const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(svg));
     const hex = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
-    expect(hex).toBe("7d3b26247a9f62b916a69849be0ade783dfea32bf1fecb699ad8ef982fbb9169");
+    expect(hex).toBe("7db16ef91d5a414f29084008b9665baeb4ac4d955d68ff449cc17b5f23b50dc8");
   });
 });

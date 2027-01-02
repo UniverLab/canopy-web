@@ -404,9 +404,17 @@
   }
 
   main.graph-view figure.plate.is-labels-small .plate-svg .label,
+  main.graph-view figure.plate.is-labels-small .plate-svg .edge-label,
+  main.graph-view figure.plate.is-labels-small .plate-svg .group-subtitle,
   main.graph-view figure.plate.is-labels-small .plate-svg .member-label,
+  main.graph-view figure.plate.is-labels-small .plate-svg .member .harness,
   main.graph-view figure.plate.is-labels-small .plate-svg .harness {
     opacity: 0;
+  }
+
+  main.graph-view figure.plate.is-labels-small .plate-svg .group-title {
+    opacity: 1;
+    font-size: var(--plate-label-min-vb);
   }
 
   main.graph-view figure.plate.is-labels-small .plate-svg g.node[data-state="running"] .label,
@@ -414,11 +422,6 @@
   main.graph-view figure.plate.is-labels-small .plate-svg g.node:hover .label,
   main.graph-view figure.plate.is-labels-small .plate-svg g.node:focus .label,
   main.graph-view figure.plate.is-labels-small .plate-svg g.node:focus-visible .label,
-  main.graph-view figure.plate.is-labels-small .plate-svg g.member[data-state="running"] .member-label,
-  main.graph-view figure.plate.is-labels-small .plate-svg g.member[data-current="true"] .member-label,
-  main.graph-view figure.plate.is-labels-small .plate-svg g.member:hover .member-label,
-  main.graph-view figure.plate.is-labels-small .plate-svg g.member:focus .member-label,
-  main.graph-view figure.plate.is-labels-small .plate-svg g.member:focus-visible .member-label,
   main.graph-view figure.plate.is-labels-small .plate-svg g.node:hover .harness,
   main.graph-view figure.plate.is-labels-small .plate-svg g.node:focus .harness,
   main.graph-view figure.plate.is-labels-small .plate-svg g.node:focus-visible .harness,

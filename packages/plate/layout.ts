@@ -314,7 +314,18 @@ export function layoutPlate(
           x,
           y: num(y - h / 2 + GROUP_HEAD + index * MEMBER_DY + MEMBER_DY / 2),
         }));
-        groups.push({ name: unit.ensemble.name, title, subtitle, x, y, w, h, rank, members });
+        groups.push({
+          name: unit.ensemble.name,
+          title,
+          subtitle,
+          minPass: unit.ensemble.minPass,
+          x,
+          y,
+          w,
+          h,
+          rank,
+          members,
+        });
         mainBottom = Math.max(mainBottom, y + h / 2);
         mainTop = Math.min(mainTop, y - h / 2);
         mainLeft = Math.min(mainLeft, x - w / 2);

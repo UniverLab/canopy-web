@@ -390,7 +390,41 @@ describe("plate invariants", () => {
   it("draws a round-robin group's third subtitle shape", () => {
     const svg = renderPlate(ROUND_ROBIN_GRAPH);
     expect(svg).toContain("ROUND ROBIN · 2 members");
+    expect(svg).toContain("<title>rotators · 1/2 members</title>");
     expect(svg).toMatchSnapshot();
+  });
+
+  it("clips a wide ensemble title with … and keeps the full name and count in its tooltip", () => {
+    const wide: GraphDocument = {
+      name: "wide-title",
+      nodes: [
+        { name: "before", kind: "agent", position: 1, config: {} },
+        { name: "after", kind: "agent", position: 2, config: {} },
+      ],
+      edges: [],
+      ensembles: [
+        {
+          name: "implementation-specialists",
+          kind: "parallel",
+          min_pass: 2,
+          members: [{}, {}, {}],
+          entry_from_node: "before",
+          entry_condition: "pass",
+          on_pass_to: "after",
+        },
+      ],
+    };
+    const svg = renderPlate(wide);
+    expect(svg).toContain("<title>implementation-specialists · 2/3 members</title>");
+    const title = svg.match(/<text class="group-title"[^>]*>(?:<title>[^<]*<\/title>)?([^<]*)<\/text>/);
+    expect(title?.[1]).toMatch(/…$/);
+  });
+
+  it("marks router route labels as edge labels, apart from node labels", () => {
+    const svg = renderPlate(helloGraph as unknown as GraphDocument);
+    expect(svg).toContain(`<text class="label edge-label"`);
+    expect(svg).toContain(">escalate</text>");
+    expect(svg).toContain(`<text class="label" x=`);
   });
 
   it("the token walks the main pass chain and rests under reduced motion", () => {
@@ -1248,7 +1282,7 @@ describe("group header clipping", () => {
     const svg = renderPlate(longEnsemble);
     const titleMatch = /<text class="group-title"[^>]*><title>([^<]+)<\/title>([^<]+)<\/text>/.exec(svg);
     expect(titleMatch).not.toBeNull();
-    expect(titleMatch?.[1]).toBe("ABCDEFGHIJKLMNOPQRSTUVWXYZ");
+    expect(titleMatch?.[1]).toBe("abcdefghijklmnopqrstuvwxyz · 1/12 members");
     expect(titleMatch?.[2]?.endsWith("…")).toBe(true);
     const subMatch = /<text class="group-subtitle"[^>]*><title>([^<]+)<\/title>([^<]+)<\/text>/.exec(svg);
     expect(subMatch).not.toBeNull();

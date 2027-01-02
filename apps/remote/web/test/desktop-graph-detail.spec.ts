@@ -272,5 +272,184 @@ for (const width of WIDTHS) {
         expect(current!.harnessOpacity).toBe("0");
       }
     }
+
+    // Every visible label is measured on screen, just opened and after
+    // zooming in: ensemble titles stay readable at >= 11 px while
+    // subtitles, member numbers and edge labels hide until zoomed in;
+    // every title carries the full name and the member count for its
+    // tooltip.
+    const measureLabels = () =>
+      page.evaluate(() => {
+        const plate = document.querySelector<HTMLElement>("#graph-stage figure.plate.is-live");
+        const svg = document.querySelector<SVGSVGElement>("#graph-stage .plate-svg");
+        if (!svg) {
+          return null;
+        }
+        const vb = (svg.getAttribute("viewBox") ?? "").trim().split(/[\s,]+/).map(Number);
+        const vbW = vb[2] ?? 0;
+        const scale = vbW > 0 ? svg.getBoundingClientRect().width / vbW : 0;
+        const screenPx = (el: Element | null): number | null =>
+          el === null ? null : parseFloat(getComputedStyle(el).fontSize) * scale;
+        const opacity = (el: Element | null): string | null =>
+          el === null ? null : getComputedStyle(el).opacity;
+        const currentLabel = document.querySelector<SVGTextElement>(
+          '#graph-stage .plate-svg g.node[data-name="Lock repo"] .label',
+        );
+        return {
+          small: plate?.classList.contains("is-labels-small") ?? false,
+          groups: [...document.querySelectorAll<SVGGElement>("#graph-stage .plate-svg g.ensemble")].map(
+            (group) => {
+              const title = group.querySelector<SVGTextElement>(".group-title");
+              const subtitle = group.querySelector<SVGTextElement>(".group-subtitle");
+              return {
+                name: group.dataset["name"] ?? "",
+                titlePx: screenPx(title),
+                titleOpacity: opacity(title),
+                tip: title?.querySelector("title")?.textContent ?? null,
+                subtitlePx: screenPx(subtitle),
+                subtitleOpacity: opacity(subtitle),
+                memberPx: [...group.querySelectorAll(".member-label")].map((member) =>
+                  screenPx(member),
+                ),
+                memberOpacities: [...group.querySelectorAll(".member-label")].map(
+                  (member) => getComputedStyle(member).opacity,
+                ),
+              };
+            },
+          ),
+          edges: [...document.querySelectorAll("#graph-stage .plate-svg .edge-label")].map((el) => ({
+            px: screenPx(el),
+            opacity: getComputedStyle(el).opacity,
+          })),
+          nodes: [...document.querySelectorAll<SVGGElement>("#graph-stage .plate-svg g.node")].map(
+            (node) => ({
+              name: node.dataset["name"] ?? "",
+              px: screenPx(node.querySelector(".label")),
+              opacity: opacity(node.querySelector(".label")),
+            }),
+          ),
+          currentPx: screenPx(currentLabel),
+          currentOpacity: opacity(currentLabel),
+        };
+      });
+
+    const labelled = await measureLabels();
+    expect(labelled).not.toBeNull();
+    expect(labelled!.groups.length).toBeGreaterThan(0);
+    expect(labelled!.nodes.length).toBeGreaterThan(0);
+    for (const group of labelled!.groups) {
+      expect(group.titlePx).not.toBeNull();
+      expect(group.titlePx!).toBeGreaterThanOrEqual(10.9);
+      expect(group.titleOpacity).toBe("1");
+      expect(group.tip).toContain(group.name);
+      expect(group.tip).toMatch(/· \d+\/\d+ members/);
+      expect(group.subtitlePx).not.toBeNull();
+      expect(group.memberPx.length).toBeGreaterThan(0);
+      for (const px of group.memberPx) {
+        expect(px).not.toBeNull();
+      }
+      expect(group.memberOpacities.length).toBeGreaterThan(0);
+    }
+    for (const edge of labelled!.edges) {
+      expect(edge.px).not.toBeNull();
+    }
+    for (const node of labelled!.nodes) {
+      expect(node.px).not.toBeNull();
+    }
+    expect(labelled!.currentPx).not.toBeNull();
+    expect(labelled!.currentPx!).toBeGreaterThanOrEqual(10.9);
+    expect(labelled!.currentOpacity).toBe("1");
+    for (const group of labelled!.groups) {
+      if (group.subtitleOpacity === "1") {
+        expect(group.subtitlePx!).toBeGreaterThanOrEqual(10.9);
+      }
+      group.memberOpacities.forEach((opacity, index) => {
+        if (opacity === "1") {
+          expect(group.memberPx[index]!).toBeGreaterThanOrEqual(10.9);
+        }
+      });
+    }
+    for (const edge of labelled!.edges) {
+      if (edge.opacity === "1") expect(edge.px!).toBeGreaterThanOrEqual(10.9);
+    }
+
+    if (labelled!.small) {
+      for (const group of labelled!.groups) {
+        expect(group.subtitleOpacity).toBe("0");
+        for (const opacity of group.memberOpacities) {
+          expect(opacity).toBe("0");
+        }
+      }
+      for (const edge of labelled!.edges) {
+        expect(edge.opacity).toBe("0");
+      }
+    } else {
+      for (const group of labelled!.groups) {
+        expect(group.subtitleOpacity).toBe("1");
+        for (const opacity of group.memberOpacities) {
+          expect(opacity).toBe("1");
+        }
+      }
+      for (const edge of labelled!.edges) {
+        expect(edge.opacity).toBe("1");
+      }
+    }
+
+    // Zoom until labels reach the shared 11 px cutoff or the viewport's
+    // maximum zoom. At either point, every visible label must be >= 11 px.
+    const zoomIn = page.locator('#graph-stage .plate-controls button[aria-label="Zoom in"]');
+    for (let i = 0; i < 12; i += 1) {
+      const small = await page.evaluate(
+        () =>
+          document
+            .querySelector("#graph-stage figure.plate.is-live")
+            ?.classList.contains("is-labels-small") ?? false,
+      );
+      if (!small) {
+        break;
+      }
+      await zoomIn.click();
+    }
+    const zoomed = await measureLabels();
+    expect(zoomed).not.toBeNull();
+    expect(zoomed!.groups.length).toBeGreaterThan(0);
+    for (const group of zoomed!.groups) {
+      expect(group.titlePx!).toBeGreaterThanOrEqual(10.9);
+      expect(group.titleOpacity).toBe("1");
+      expect(group.subtitlePx).not.toBeNull();
+      if (zoomed!.small) {
+        expect(group.subtitleOpacity).toBe("0");
+        expect(group.memberOpacities.every((opacity) => opacity === "0")).toBe(true);
+      } else {
+        expect(group.subtitleOpacity).toBe("1");
+        expect(group.subtitlePx!).toBeGreaterThanOrEqual(10.9);
+        group.memberOpacities.forEach((opacity, index) => {
+          expect(opacity).toBe("1");
+          expect(group.memberPx[index]!).toBeGreaterThanOrEqual(10.9);
+        });
+      }
+    }
+    for (let gi = 0; gi < zoomed!.groups.length; gi += 1) {
+      expect(zoomed!.groups[gi]!.subtitlePx!).toBeGreaterThan(labelled!.groups[gi]!.subtitlePx!);
+      for (let mi = 0; mi < zoomed!.groups[gi]!.memberPx.length; mi += 1) {
+        expect(zoomed!.groups[gi]!.memberPx[mi]!).toBeGreaterThan(
+          labelled!.groups[gi]!.memberPx[mi]!,
+        );
+      }
+    }
+    for (const edge of zoomed!.edges) {
+      expect(edge.px).not.toBeNull();
+      expect(edge.opacity).toBe(zoomed!.small ? "0" : "1");
+      if (edge.opacity === "1") expect(edge.px!).toBeGreaterThanOrEqual(10.9);
+    }
+    expect(zoomed!.edges.length).toBe(labelled!.edges.length);
+    for (let ei = 0; ei < zoomed!.edges.length; ei += 1) {
+      expect(zoomed!.edges[ei]!.px!).toBeGreaterThan(labelled!.edges[ei]!.px!);
+    }
+    for (const node of zoomed!.nodes) {
+      if (node.opacity === "1") expect(node.px!).toBeGreaterThanOrEqual(10.9);
+    }
+    expect(zoomed!.currentPx!).toBeGreaterThanOrEqual(10.9);
+    expect(zoomed!.currentOpacity).toBe("1");
   });
 }

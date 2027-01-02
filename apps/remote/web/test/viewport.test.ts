@@ -208,8 +208,10 @@ describe("readability labels and focus", () => {
     expect(figure.querySelector("g.node")?.getAttribute("tabindex")).toBe("0");
     expect(figure.querySelector("g.member")?.getAttribute("tabindex")).toBe("0");
 
-    // Zooming in past the 11 px threshold clears .is-labels-small and the variable.
-    controlButton(figure, "Zoom in").click();
+    // Zooming in until the smallest label reaches 11 px clears the small-label state.
+    for (let i = 0; i < 12 && figure.classList.contains("is-labels-small"); i += 1) {
+      controlButton(figure, "Zoom in").click();
+    }
     expect(figure.classList.contains("is-labels-small")).toBe(false);
     expect(figure.style.getPropertyValue("--plate-label-min-vb")).toBe("");
 

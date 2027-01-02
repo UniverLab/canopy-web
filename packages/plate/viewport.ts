@@ -228,8 +228,8 @@ function control(label: string, text: string, run: () => void): HTMLButtonElemen
   return button;
 }
 
-/** The node label's type size in viewBox units. */
-export const PLATE_LABEL_PX = 2.3;
+/** The smallest label type size in viewBox units (member and group subtitles). */
+export const PLATE_LABEL_PX = 1.9;
 
 /** ViewBox width of a plate svg, or null when it cannot be read. */
 function viewBoxOf(svg: Element): PlateSize | null {
@@ -255,7 +255,7 @@ function pxPerUnitOf(svg: Element, content: PlateSize): number | null {
   return content.w / vb.w;
 }
 
-/** The zoom that draws node labels at `minLabelPx` screen pixels. */
+/** The zoom that draws the smallest plate labels at `minLabelPx` screen pixels. */
 export function minZoomForLabels(pxPerUnit: number, minLabelPx: number): number {
   return minLabelPx / (PLATE_LABEL_PX * pxPerUnit);
 }

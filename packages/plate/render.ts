@@ -38,7 +38,7 @@ import {
   type PlateLayoutOptions,
 } from "./layout.js";
 import { GEOM, TYPE, harnessColor } from "./vocabulary.js";
-import { GROUP_LABEL_PAD, clipGroupText } from "./units.js";
+import { GROUP_LABEL_CHAR, GROUP_LABEL_PAD, clipGroupText } from "./units.js";
 import { happyRandom, type LitInterval } from "./walk.js";
 import { isArray, isNumber, isRecord, isString } from "./guards.js";
 import { markerCss, markerDefs, markerId } from "./markers.js";
@@ -124,10 +124,19 @@ function renderGroupLabel(
   text: string,
   maxWidth: number,
   full: string = text,
+  tooltip: string | null = null,
+  lockWidth: boolean = false,
 ): string {
   const shown = clipGroupText(text, maxWidth);
-  const title = shown === full ? "" : `<title>${escape(full)}</title>`;
-  return `<text class="${cls}" x="${x}" y="${y}">${title}${escape(shown)}</text>`;
+  const tip = tooltip ?? (shown === full ? "" : full);
+  const title = tip === "" ? "" : `<title>${escape(tip)}</title>`;
+  // The computer layout may enlarge the title past its drawn metrics (see
+  // home-desktop.css): lock its footprint to the layout's own advance
+  // model, inside maxWidth, so a taller title never leaves its box.
+  const fit = lockWidth
+    ? ` textLength="${num2(Math.min(shown.length * GROUP_LABEL_CHAR, maxWidth))}" lengthAdjust="spacingAndGlyphs"`
+    : "";
+  return `<text class="${cls}" x="${x}" y="${y}"${fit}>${title}${escape(shown)}</text>`;
 }
 
 /**
@@ -160,7 +169,8 @@ function plateStyle(prefix: string): string {
     `.plate-svg .label{font-size:2.3px;fill:#e8f6f1}` +
     `.plate-svg .harness{font-size:1.9px;fill:var(--nc, var(--canopy, #00a9a0));opacity:.9}` +
     `.plate-svg .group-box{fill:#04110f;stroke:var(--canopy,#00a9a0);stroke-width:.3;stroke-dasharray:1.2 .9;opacity:.8}` +
-    `.plate-svg .group-title,.plate-svg .group-subtitle{font-size:1.9px;fill:var(--canopy,#00a9a0);letter-spacing:.14em;text-transform:uppercase}` +
+    `.plate-svg .group-title{font-size:2.3px;fill:var(--canopy,#00a9a0);letter-spacing:.14em;text-transform:uppercase}` +
+    `.plate-svg .group-subtitle{font-size:1.9px;fill:var(--canopy,#00a9a0);letter-spacing:.14em;text-transform:uppercase}` +
     `.plate-svg .member-shape{fill:color-mix(in srgb, var(--nc, var(--canopy, #00a9a0)) 22%, #04110f);stroke:var(--nc, var(--canopy, #00a9a0));stroke-width:.3}` +
     `.plate-svg .member-label{font-size:1.9px;fill:#e8f6f1;text-anchor:middle}` +
     `.plate-svg .mark-error{fill:var(--attention,#ffb454);font-size:2.6px;text-anchor:middle}` +
@@ -297,7 +307,7 @@ function renderEdges(layout: PlateLayout, prefix: string, state: PlateState | un
       // plate's own label type; a route without a name shows none.
       const labelled = edge.label === null
         ? ""
-        : `<text class="label" x="${num2(edge.lx)}" y="${num2(edge.ly)}" text-anchor="middle" ` +
+        : `<text class="label edge-label" x="${num2(edge.lx)}" y="${num2(edge.ly)}" text-anchor="middle" ` +
           `data-from="${escape(edge.from)}" data-to="${escape(edge.to)}">${escape(edge.label)}</text>`;
       return intervals === undefined || intervals.length === 0
         ? base + head + labelled
@@ -539,6 +549,8 @@ function renderGroups(layout: PlateLayout, state: PlateState | undefined): strin
           group.title,
           maxLabelW,
           group.name.toUpperCase(),
+          `${group.name} · ${group.minPass}/${group.members.length} members`,
+          true,
         ) +
         renderGroupLabel("group-subtitle", labelX, groupSubtitleY(group), group.subtitle, maxLabelW) +
         members +
