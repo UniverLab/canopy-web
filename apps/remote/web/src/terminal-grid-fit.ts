@@ -18,6 +18,17 @@ export interface GridGeometry {
   natural: { width: number; height: number } | null;
 }
 
+function scalerPadding(el: HTMLElement | null): { x: number; y: number } {
+  if (!el || typeof globalThis.getComputedStyle !== "function") {
+    return { x: 0, y: 0 };
+  }
+  const style = globalThis.getComputedStyle(el);
+  return {
+    x: (Number.parseFloat(style.paddingLeft) || 0) + (Number.parseFloat(style.paddingRight) || 0),
+    y: (Number.parseFloat(style.paddingTop) || 0) + (Number.parseFloat(style.paddingBottom) || 0),
+  };
+}
+
 // The cols × rows that fit this device's panel: the cell is measured off
 // the open terminal (screen / grid) at its final size — the terminal
 // draws unscaled, so no base scale applies. Null until the terminal is
@@ -27,14 +38,15 @@ export function ownedSizeOf(g: GridGeometry): TermSize | null {
   if (!handle || !fit || !pane || !natural || g.cols <= 0 || g.rows <= 0) {
     return null;
   }
+  const pad = scalerPadding(fit.querySelector<HTMLElement>(".term-scale"));
   // The width comes from the fit (the pane's content width); the height
   // comes from the pane itself (the visible panel). The fit's own height
   // follows the scaled content (var(--term-visual-h)), so measuring rows
   // from it would feed the refit back into the asserted size on every
   // re-assert.
   return computeOwnedSize(
-    fit.clientWidth,
-    pane.clientHeight,
+    Math.max(0, fit.clientWidth - pad.x),
+    Math.max(0, pane.clientHeight - pad.y),
     natural.width / g.cols,
     natural.height / g.rows,
   );
@@ -60,14 +72,15 @@ export function refitDesktopLayout(args: {
   host.style.transform = "";
   scaler.style.transform = "";
   fit.style.transform = "";
-  const widthPx = Math.max(args.fitWidth, args.naturalWidth);
+  const pad = scalerPadding(scaler);
+  const widthPx = Math.max(Math.max(0, args.fitWidth - pad.x), args.naturalWidth);
   host.style.width = `${widthPx}px`;
-  scaler.style.width = `${widthPx}px`;
-  scaler.style.height = `${args.naturalHeight}px`;
+  scaler.style.width = `${widthPx + pad.x}px`;
+  scaler.style.height = `${args.naturalHeight + pad.y}px`;
   fit.dataset.scale = "1";
   fit.dataset.buffer = args.alternate ? "alternate" : "normal";
   fit.dataset.rowHeight = `${args.rowHeight}`;
-  pane?.style.setProperty("--term-visual-h", `${args.naturalHeight}px`);
+  pane?.style.setProperty("--term-visual-h", `${args.naturalHeight + pad.y}px`);
   pane?.parentElement?.style.setProperty("--term-row-px", `${args.rowHeight}px`);
   if (pane) {
     pane.scrollLeft = 0;

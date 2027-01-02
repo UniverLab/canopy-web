@@ -1,13 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 // The app chrome: the sticky topbar (banner home, account menu, host
-// chip and, on the sessions route, a Disconnect icon button), the
-// connection banner, the pair form's host options, and the one sign-out
-// control — the header account menu on every signed-in route. The shell
-// owns the state; this module only paints and wires it.
+// chip with its metrics strip, and a Disconnect icon button that the
+// phone row keeps beside the host chip), the connection banner, the
+// pair form's host options, and the one sign-out control — the header
+// account menu on every signed-in route. The shell owns the state; this
+// module only paints and wires it.
 
 import "./topbar-phone.css";
 import { icon, type RemoteIconName } from "./icons-dom.js";
+import { presenceText } from "./host-status.js";
+import type { HostPresence } from "./host-status.js";
 import { connectFailMessage } from "./peer.js";
+export type { HostPresence };
 import type { OnlineHost } from "./relay.js";
 import { renderRemoteHomeBanner } from "../../../../packages/look/banner/banner.js";
 
@@ -23,12 +27,12 @@ function esc(text: string): string {
 export interface TopbarState {
   login: string | null;
   hostLabel: string;
+  presence: HostPresence;
   connectionState: string;
   /** The host chip's link icon: wifi while connected, wifiOff otherwise. */
   link: RemoteIconName;
   signOutError: string | null;
   accountOpen: boolean;
-  /** Show the Disconnect icon button beside the host chip (sessions route). */
   showDisconnect?: boolean;
   /** Show the fixed Install app entry at the menu's top (owner, installable). */
   showInstall?: boolean;
@@ -72,7 +76,7 @@ export function signOutErrorHtml(error: string | null, id: string): string {
 
 /** The fixed Install app entry at the menu's top; the shell decides rest. */
 export function renderInstallMenuButton(): string {
-  return `<button type="button" id="install-menu"><span>Install app</span></button>`;
+  return `<button type="button" id="install-menu">${icon("download")}<span>Install app</span></button>`;
 }
 
 /** The gear opens the settings view; its mark asks once for notifications. */
@@ -80,17 +84,30 @@ export function gearHtml(mark: boolean): string {
   return (
     `<button type="button" id="settings-open" class="gear" aria-label="Settings" title="Settings">` +
     `${icon("settings")}` +
-    (mark ? `<span class="gear-mark" aria-hidden="true"></span>` : "") +
+    (mark
+      ? `<span class="gear-mark" role="img" aria-label="Notifications are off" title="Notifications are off"></span>`
+      : "") +
     `</button>`
   );
 }
 
-function accountHtml(login: string, signOutError: string | null, open: boolean, showInstall: boolean): string {
+function accountHtml(
+  login: string,
+  hostLabel: string,
+  presence: HostPresence,
+  signOutError: string | null,
+  open: boolean,
+  showInstall: boolean,
+): string {
+  const host = hostLabel === "" ? "No computer" : hostLabel;
   return (
     `<details class="account" id="account"${open || signOutError !== null ? " open" : ""}>` +
-    `<summary class="login chip" aria-label="Account ${esc(login)}" title="Account"><span class="login-name">${esc(login)}</span></summary>` +
+    `<summary class="login chip" aria-label="Account ${esc(login)}" title="Account"><span class="login-name">${esc(login)}</span>${icon("chevronDown")}</summary>` +
     `<div class="account-menu">` +
-    `<p class="account-name">${esc(login)}</p>` +
+    `<p class="account-host"><span class="account-host-name">${esc(host)}</span>` +
+    `<span class="account-host-state">${esc(presenceText(presence))}</span></p>` +
+    `<div class="account-sep" role="separator"></div>` +
+    `<button type="button" id="menu-disconnect">${icon("unplug")}<span>Disconnect</span></button>` +
     (showInstall ? renderInstallMenuButton() : "") +
     `<button type="button" id="signout-menu">${icon("logOut")}<span>Sign out</span></button>` +
     `<button type="button" id="forget-menu"><span>Forget this device</span></button>` +
@@ -112,6 +129,9 @@ export function renderTopbar(state: TopbarState): string {
       : `<span class="host chip" title="Host status">` +
         `<span class="icon-slot" id="conn-icon" data-morph="host" aria-hidden="true">${icon(state.link)}</span>` +
         `<span class="host-name">${esc(state.hostLabel)}</span></span>`;
+  // The Disconnect icon button rides the phone row beside the host chip
+  // on the sessions route; the computer layout hides it by CSS (the user
+  // menu carries Disconnect there), so the phone keeps its row as it is.
   const disconnect =
     state.showDisconnect === true
       ? `<button type="button" id="conn-disconnect" class="disconnect" aria-label="Disconnect" title="Disconnect">${icon("x")}<span class="disconnect-label">Disconnect</span></button>`
@@ -120,9 +140,9 @@ export function renderTopbar(state: TopbarState): string {
   // rides the stickiness for free; fondo.ts mounts the kit on it after
   // every repaint. Decoration only, like the graphs header band.
   // Phone order is account, bell, host, Disconnect, then the metrics
-  // strip as its own item; home-desktop.css reorders these into one
-  // computer row (host, metrics, bell, settings, Disconnect) with CSS
-  // order only, so outside the computer layout nothing changes.
+  // strip as its own item; the computer row reorders these with CSS
+  // order only (logo, host, metrics, bell, settings, user menu), so
+  // outside the computer layout nothing changes.
   return (
     `<header class="topbar" data-conn="${esc(state.connectionState)}">` +
     `<div class="fondo" id="fondo" aria-hidden="true"></div>` +
@@ -132,7 +152,14 @@ export function renderTopbar(state: TopbarState): string {
       (state.login === null
         ? ""
         : gearHtml(state.gearMark === true) +
-          accountHtml(state.login, state.signOutError, state.accountOpen, state.showInstall === true)) +
+          accountHtml(
+            state.login,
+            state.hostLabel,
+            state.presence,
+            state.signOutError,
+            state.accountOpen,
+            state.showInstall === true,
+          )) +
         (state.bell === undefined || state.bell === null ? "" : renderNotifBell(state.bell.count)) +
         host +
         disconnect,
@@ -182,11 +209,16 @@ export function renderHostOptions(online: OnlineHost[], draftHostId: string): st
   return [`<option value=""${placeholder}>Choose a host…</option>`, ...options].join("");
 }
 
-/** Wire the header account menu: the one sign-out control, on every view. */
+/**
+ * Wire the header account menu: Disconnect, install and sign-out, on
+ * every view. Forget this device left the menu; the settings screen
+ * offers it, while the phone menu keeps its own entry wired here.
+ */
 export function wireAccount(
   root: HTMLElement,
   callbacks: {
     onSignOut: () => void;
+    onDisconnect: () => void;
     onForget: () => void;
     onToggle: (open: boolean) => void;
     onInstall?: () => void;
@@ -196,6 +228,7 @@ export function wireAccount(
   details?.addEventListener("toggle", () => {
     callbacks.onToggle((details as HTMLDetailsElement).open);
   });
+  root.querySelector("#menu-disconnect")?.addEventListener("click", () => callbacks.onDisconnect());
   root.querySelector("#install-menu")?.addEventListener("click", () => callbacks.onInstall?.());
   root.querySelector("#signout-menu")?.addEventListener("click", () => callbacks.onSignOut());
   root.querySelector("#forget-menu")?.addEventListener("click", () => {

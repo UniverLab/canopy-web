@@ -17,6 +17,9 @@
  * `0`, arrows) drive the same view. `replaceSvg` swaps the drawing under a
  * live view, so a pushed state never resets pan or zoom.
  */
+import { clipForChar } from "./units.js";
+import { TYPE } from "./vocabulary.js";
+
 export interface PlateSize {
   w: number;
   h: number;
@@ -149,6 +152,7 @@ interface State {
   content: PlateSize;
   view: PlateView;
   fit: number;
+  minLabelPx: number | undefined;
   /** True once the person zooms or moves the drawing; stops the autofit. */
   userMoved: boolean;
   pointers: Map<number, { x: number; y: number }>;
@@ -160,6 +164,170 @@ interface State {
 function apply(state: State): void {
   const { x, y, z } = state.view;
   state.svg.style.transform = `translate(${x}px, ${y}px) scale(${z})`;
+  const min = state.minLabelPx;
+  const unit = min === undefined ? null : pxPerUnitOf(state.svg, state.content);
+  if (min === undefined || unit === null || !(z > 0)) {
+    state.figure.classList.remove("is-labels-small");
+    state.figure.style.removeProperty("--plate-label-min-vb");
+    return;
+  }
+  const s = unit * z;
+  const small = s * PLATE_LABEL_PX < min;
+  state.figure.classList.toggle("is-labels-small", small);
+  if (small && s > 0) {
+    const vb = Math.ceil((min / s) * 100) / 100;
+    state.figure.style.setProperty("--plate-label-min-vb", `${vb}px`);
+  } else {
+    state.figure.style.removeProperty("--plate-label-min-vb");
+  }
+  refitTitles(state.figure, state.svg);
+  seatCurrentLabel(state);
+}
+
+/** A measured box: a label rect or an obstruction, in screen pixels. */
+export interface SeatRect {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+/**
+ * The clearance the current node's name keeps from ensemble boxes and
+ * other names, in screen pixels. The browser suite tolerates half a pixel
+ * of touching rects; the seat keeps a full one.
+ */
+export const LABEL_SEAT_PX = 1;
+
+function touches(a: SeatRect, b: SeatRect, margin: number): boolean {
+  return (
+    a.left < b.right - margin &&
+    b.left < a.right - margin &&
+    a.top < b.bottom - margin &&
+    b.top < a.bottom - margin
+  );
+}
+
+function rectOf(el: Element): SeatRect {
+  const r = el.getBoundingClientRect();
+  return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+}
+
+/**
+ * How far (screen pixels, negative moves left) the label must travel to
+ * clear every block it vertically overlaps: the smaller of the left and
+ * right escapes, each with LABEL_SEAT_PX to spare. Null when the label
+ * already clears them all.
+ */
+export function seatShift(label: SeatRect, blocks: SeatRect[]): number | null {
+  if (label.right <= label.left || label.bottom <= label.top) {
+    return null;
+  }
+  let left = 0;
+  let right = 0;
+  for (const block of blocks) {
+    if (block.right <= block.left || block.bottom <= block.top) {
+      continue;
+    }
+    if (label.top >= block.bottom - LABEL_SEAT_PX || block.top >= label.bottom - LABEL_SEAT_PX) {
+      continue;
+    }
+    // A block the label already clears on one side stays clear riding
+    // further that way, so only the other escape must account for it.
+    if (block.right + LABEL_SEAT_PX > label.left) {
+      left = Math.max(left, label.right - block.left + LABEL_SEAT_PX);
+    }
+    if (label.right + LABEL_SEAT_PX > block.left) {
+      right = Math.max(right, block.right - label.left + LABEL_SEAT_PX);
+    }
+  }
+  if (left <= 0 && right <= 0) {
+    return null;
+  }
+  return left <= right ? -left : right;
+}
+
+/**
+ * Seat the current node's name clear of ensemble boxes and other names.
+ * The layout spaces ranks for the base type size, but the small mode
+ * enlarges the live name past the layout metrics (eleven screen pixels
+ * minimum), so a name next to a wide ensemble can cross its box edge.
+ * After every paint the viewer measures the live rects and nudges the
+ * name sideways — the smaller escape first, then the other side, then
+ * above the node — keeping the placement that clears everything, and
+ * restoring the layout geometry when none does. Pans re-run the same
+ * measurement, which is stable because the seat resets to the layout
+ * geometry before measuring.
+ */
+function seatCurrentLabel(state: State): void {
+  const label = state.svg.querySelector('g.node[data-current="true"] .label');
+  if (label === null || !(label instanceof SVGTextElement)) {
+    return;
+  }
+  const host = label.closest("g.node");
+  const cx = Number(host?.getAttribute("data-cx"));
+  const cy = Number(host?.getAttribute("data-cy"));
+  if (!Number.isFinite(cx) || !Number.isFinite(cy)) {
+    return;
+  }
+  const home = (): void => {
+    label.setAttribute("x", String(cx));
+    label.setAttribute("y", String(cy));
+    label.setAttribute("dy", String(TYPE.labelDy));
+    label.setAttribute("text-anchor", "middle");
+  };
+  home();
+  const unit = pxPerUnitOf(state.svg, state.content);
+  if (unit === null || !(unit > 0) || !(state.view.z > 0)) {
+    return;
+  }
+  const toUnits = (px: number): number => px / (unit * state.view.z);
+  // Only what the eye sees blocks the name: hidden small-mode texts keep
+  // their boxes (opacity never moves them), so the seat must ignore them
+  // or it dodges ghosts and can finish parked on a visible box.
+  const blocks: SeatRect[] = [
+    ...state.svg.querySelectorAll(".group-box"),
+    ...state.svg.querySelectorAll("text"),
+  ]
+    .filter((el) => el !== label && getComputedStyle(el).opacity !== "0")
+    .map(rectOf);
+  const clear = (): boolean => {
+    const lr = rectOf(label);
+    return !blocks.some((block) => touches(lr, block, LABEL_SEAT_PX));
+  };
+  if (rectOf(label).right <= rectOf(label).left) {
+    return;
+  }
+  if (clear()) {
+    return;
+  }
+  const shift = seatShift(rectOf(label), blocks);
+  const rides: Array<() => void> = [];
+  if (shift !== null && shift < 0) {
+    rides.push(() => label.setAttribute("x", String(cx + toUnits(shift))));
+    rides.push(() => label.setAttribute("x", String(cx - toUnits(shift))));
+  } else if (shift !== null) {
+    rides.push(() => label.setAttribute("x", String(cx + toUnits(shift))));
+    rides.push(() => label.setAttribute("x", String(cx - toUnits(shift))));
+  }
+  rides.push(() => label.setAttribute("dy", String(-TYPE.labelDy)));
+  for (const ride of rides) {
+    home();
+    ride();
+    if (clear()) {
+      return;
+    }
+  }
+  home();
+}
+
+/** Make every drawn node and ensemble member keyboard-focusable. */
+function focusable(svg: SVGSVGElement): void {
+  for (const el of svg.querySelectorAll("g.node, g.member")) {
+    if (!el.hasAttribute("tabindex")) {
+      el.setAttribute("tabindex", "0");
+    }
+  }
 }
 
 /** Refit around the live viewport and paint. */
@@ -202,11 +370,95 @@ function control(label: string, text: string, run: () => void): HTMLButtonElemen
   return button;
 }
 
+/** The smallest label type size in viewBox units (member and group subtitles). */
+export const PLATE_LABEL_PX = 1.9;
+
+/** ViewBox width of a plate svg, or null when it cannot be read. */
+function viewBoxOf(svg: Element): PlateSize | null {
+  const raw = svg.getAttribute("viewBox");
+  if (raw === null) {
+    return null;
+  }
+  const parts = raw.trim().split(/[\s,]+/).map(Number);
+  if (parts.length !== 4 || parts.some((n) => !Number.isFinite(n))) {
+    return null;
+  }
+  const w = parts[2] ?? 0;
+  const h = parts[3] ?? 0;
+  return w > 0 && h > 0 ? { w, h } : null;
+}
+
+/** Pixels per viewBox unit for a sized svg. */
+function pxPerUnitOf(svg: Element, content: PlateSize): number | null {
+  const vb = viewBoxOf(svg);
+  if (vb === null || vb.w <= 0) {
+    return null;
+  }
+  return content.w / vb.w;
+}
+
+/**
+ * Re-clip ensemble titles to the zoom: the layout clips each title to its
+ * box, and the small mode enlarges the type past the layout metrics, so
+ * every view change re-clips the full name (`data-full`) to the box
+ * (`data-w`) with the live char width — more letters as the zoom gives it
+ * room. Only the text node after `<title>` is replaced, so the tooltip
+ * keeps the full name and the member count.
+ */
+function refitTitles(figure: HTMLElement, svg: SVGSVGElement): void {
+  const vb = viewBoxOf(svg);
+  const layoutW = Number(svg.getAttribute("width"));
+  if (vb === null || vb.w <= 0 || !(layoutW > 0)) {
+    return;
+  }
+  const small = figure.classList.contains("is-labels-small");
+  for (const title of svg.querySelectorAll("text.group-title[data-full]")) {
+    const full = title.getAttribute("data-full") ?? "";
+    const w = Number(title.getAttribute("data-w"));
+    if (full === "" || !(w > 0)) {
+      continue;
+    }
+    // The computed size is the live one: the small-mode minimum from the
+    // figure's own variable, else the plate's title size. The variable
+    // fallback also covers DOMs without a cascade (happy-dom tests).
+    let fontPx = Number.parseFloat(getComputedStyle(title).fontSize);
+    if (!(fontPx > 0)) {
+      fontPx = Number.parseFloat(figure.style.getPropertyValue("--plate-label-min-vb"));
+    }
+    if (!(fontPx > 0)) {
+      continue;
+    }
+    // A computed `px` on SVG text is already a viewBox unit, so the live
+    // char width is the font size times the advance: small mode drops the
+    // title's letter spacing, normal keeps `.14em`.
+    const ch = fontPx * (small ? 0.6 : 0.74);
+    if (!(ch > 0)) {
+      continue;
+    }
+    const shown = clipForChar(full, w, ch);
+    for (const node of [...title.childNodes]) {
+      if (node.nodeType === 3) {
+        title.removeChild(node);
+      }
+    }
+    title.append(title.ownerDocument.createTextNode(shown));
+  }
+}
+
+/** The zoom that draws the smallest plate labels at `minLabelPx` screen pixels. */
+export function minZoomForLabels(pxPerUnit: number, minLabelPx: number): number {
+  return minLabelPx / (PLATE_LABEL_PX * pxPerUnit);
+}
+
 /**
  * Turn one figure into a pan-and-zoom viewport. Idempotent per figure;
  * figures without a sized svg answer null and keep scrolling.
  */
-export function mountPlateViewer(figure: HTMLElement, labels: PlateLabels): PlateViewer | null {
+export function mountPlateViewer(
+  figure: HTMLElement,
+  labels: PlateLabels,
+  options: { minLabelPx?: number } = {},
+): PlateViewer | null {
   if (figure.dataset["plateLive"] === "true") {
     return null;
   }
@@ -225,6 +477,7 @@ export function mountPlateViewer(figure: HTMLElement, labels: PlateLabels): Plat
     content,
     view: { x: 0, y: 0, z: 1 },
     fit: 1,
+    minLabelPx: options.minLabelPx,
     userMoved: false,
     pointers: new Map(),
     pinchPrev: null,
@@ -235,6 +488,7 @@ export function mountPlateViewer(figure: HTMLElement, labels: PlateLabels): Plat
   figure.classList.add("is-live");
   initial.style.width = `${content.w}px`;
   initial.style.height = `${content.h}px`;
+  focusable(initial);
   figure.style.setProperty("--plate-ratio", `${content.w} / ${content.h}`);
   fit(state);
 
@@ -471,6 +725,7 @@ export function mountPlateViewer(figure: HTMLElement, labels: PlateLabels): Plat
       const same = size.w === state.content.w && size.h === state.content.h;
       next.style.width = `${size.w}px`;
       next.style.height = `${size.h}px`;
+      focusable(next);
       figure.style.setProperty("--plate-ratio", `${size.w} / ${size.h}`);
       state.svg.replaceWith(next);
       state.svg = next;
@@ -490,8 +745,9 @@ export function mountPlateViewer(figure: HTMLElement, labels: PlateLabels): Plat
       observer = null;
       bar.remove();
       delete figure.dataset["plateLive"];
-      figure.classList.remove("is-live");
+      figure.classList.remove("is-live", "is-labels-small");
       figure.style.removeProperty("--plate-ratio");
+      figure.style.removeProperty("--plate-label-min-vb");
     },
   };
 }

@@ -4,6 +4,7 @@
 // detaches the session, a right swipe comes back and re-attaches it,
 // so exactly one attach is ever live. Escape returns too.
 import { expect, test, type Page } from "@playwright/test";
+import { touchHold, touchRelease, touchSwipe } from "./touch-swipe.js";
 
 test.use({ hasTouch: true });
 
@@ -20,9 +21,18 @@ async function center(page: Page, selector: string): Promise<Point> {
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
 
-// One finger from `from` to `to` through CDP touch events: a fast swipe
-// (two moves, 30 ms apart) stays well under the 500 ms swipe budget.
+// One finger from `from` to `to`, dispatched inside the page so no CDP
+// roundtrip lands mid-gesture: the whole gesture stays far inside the
+// swipe budget even on a loaded machine. The tests that watch the drag
+// follow the finger hold and release it around their reads instead.
 async function swipe(page: Page, from: Point, to: Point): Promise<void> {
+  await touchSwipe(page, from, to);
+}
+
+// Real CDP touch events for the gestures whose assertion needs the browser's
+// own pipeline: the tutorial listens for pointer events (which synthetic
+// touch events never produce) and the wide terminal asserts the native pan.
+async function cdpSwipe(page: Page, from: Point, to: Point): Promise<void> {
   const cdp = await page.context().newCDPSession(page);
   try {
     await cdp.send("Input.dispatchTouchEvent", {
@@ -36,7 +46,6 @@ async function swipe(page: Page, from: Point, to: Point): Promise<void> {
           { x: from.x + (to.x - from.x) * step, y: from.y + (to.y - from.y) * step, id: 1 },
         ],
       });
-      await page.waitForTimeout(30);
     }
     await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   } finally {
@@ -67,7 +76,23 @@ test.beforeEach(async ({ page }) => {
     .poll(() => page.evaluate(() => window.__fake.terminalText()))
     .toContain("hello from the host");
   await expect(page.locator("#session-pane")).toBeVisible();
+  await settleTermPane(page);
 });
+
+// The swipe yields to a sideways pan while the terminal has pan room, so a
+// swipe from the terminal first waits until the fitted terminal settles with
+// no horizontal overflow: under load the first fit can leave transient room
+// that would swallow the gesture instead of switching panes.
+async function settleTermPane(page: Page): Promise<void> {
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const pane = document.querySelector(".term-pane");
+        return pane ? pane.scrollWidth - pane.clientWidth : 99;
+      }),
+    )
+    .toBeLessThanOrEqual(1);
+}
 
 test("the tutorial shows once, swipes switch panes and move the attach", async ({ page }) => {
   // First run teaches the gesture.
@@ -83,8 +108,10 @@ test("the tutorial shows once, swipes switch panes and move the attach", async (
   // A left swipe lands on the graphs pane: the session detaches, the
   // overlay goes with the gesture, and the graphs list paints. The
   // gesture starts in the panes themselves, never on the chrome above.
+  // The tutorial answers pointer events, so this one swipe drives the
+  // real pipeline; it carries no time budget and cannot flake on load.
   const from = await center(page, "#session-pane-h");
-  await swipe(page, from, { x: from.x - 150, y: from.y });
+  await cdpSwipe(page, from, { x: from.x - 150, y: from.y });
   await expect(page.locator("#graphs-pane")).toBeVisible();
   await expect(page.locator("#session-pane")).toBeHidden();
   await expect(page.locator("#swipe-tutorial")).toBeHidden();
@@ -324,30 +351,14 @@ test("the pane follows the finger and springs back when abandoned", async ({ pag
   const home = await page
     .locator("#session-pane")
     .evaluate((node) => node.getBoundingClientRect().x);
-  const cdp = await page.context().newCDPSession(page);
-  try {
-    await cdp.send("Input.dispatchTouchEvent", {
-      type: "touchStart",
-      touchPoints: [{ x: term.x, y: term.y, id: 1 }],
-    });
-    await cdp.send("Input.dispatchTouchEvent", {
-      type: "touchMove",
-      touchPoints: [{ x: term.x - 60, y: term.y, id: 1 }],
-    });
-    await page.waitForTimeout(60);
-    const shifted = await page
-      .locator("#session-pane")
-      .evaluate((node) => node.getBoundingClientRect().x);
-    expect(shifted).toBeLessThan(-5);
-    // Back to the start and lift: no switch, the pane rests at home.
-    await cdp.send("Input.dispatchTouchEvent", {
-      type: "touchMove",
-      touchPoints: [{ x: term.x, y: term.y, id: 1 }],
-    });
-    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-  } finally {
-    await cdp.detach().catch(() => {});
-  }
+  await touchHold(page, term, { x: term.x - 60, y: term.y });
+  await page.waitForTimeout(60);
+  const shifted = await page
+    .locator("#session-pane")
+    .evaluate((node) => node.getBoundingClientRect().x);
+  expect(shifted).toBeLessThan(-5);
+  // Back to the start and lift: no switch, the pane rests at home.
+  await touchRelease(page, term, [term]);
   await expect(page.locator("#session-pane")).toBeVisible();
   await expect(page.locator("#graphs-pane")).toBeHidden();
   await expect
@@ -403,7 +414,7 @@ test("a wide terminal pans sideways, switching only at its edge", async ({ page 
 
   // Room to pan: the terminal slides under the finger, the pane stays.
   const term = await center(page, ".term-pane");
-  await swipe(page, term, { x: term.x - 150, y: term.y });
+  await cdpSwipe(page, term, { x: term.x - 150, y: term.y });
   await expect
     .poll(() => page.evaluate(() => (document.querySelector(".term-pane") as HTMLElement).scrollLeft))
     .toBeGreaterThan(0);
@@ -415,6 +426,16 @@ test("a wide terminal pans sideways, switching only at its edge", async ({ page 
     const pane = document.querySelector(".term-pane") as HTMLElement;
     pane.scrollLeft = pane.scrollWidth - pane.clientWidth;
   });
+  // The edge only holds while no refit moves it: confirm it is still the
+  // edge right before the gesture reads the layout.
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const pane = document.querySelector(".term-pane") as HTMLElement;
+        return pane.scrollWidth - pane.clientWidth - pane.scrollLeft;
+      }),
+    )
+    .toBeLessThanOrEqual(1);
   const edge = await center(page, ".term-pane");
   await swipe(page, edge, { x: edge.x - 150, y: edge.y });
   await expect(page.locator("#graphs-pane")).toBeVisible();

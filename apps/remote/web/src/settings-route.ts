@@ -7,7 +7,15 @@
 // while notifications could still be turned on for this host.
 
 import { hostHasMcp, wireAiChats } from "./ai-chats-section.js";
+import { FORGET_MESSAGE } from "./chrome.js";
+import { columnSkeletonHtml, withDesktop } from "./desktop-lazy.js";
+import type { DesktopApi } from "./desktop-lazy.js";
 import { REMOTE_FOOTER } from "./footer.js";
+import type { SessionItem } from "./protocol.js";
+import { isInstalledApp } from "./push-view.js";
+import { wireCopyFields } from "./settings-copy-field.js";
+import { Sheet, esc } from "./sheet.js";
+import { isDesktopLayout } from "./terminal-prefs.js";
 import { sharedInstallPromptStore } from "./install-banner.js";
 import { hostPresence } from "./host-status.js";
 import type { OnlineHost } from "./relay.js";
@@ -34,10 +42,28 @@ export interface SettingsRouteHooks {
   online: () => OnlineHost[];
   canInstall: () => boolean;
   install: () => void;
+  /** Forget this device from the settings screen (shell-owned). */
+  forget: () => void;
   /** Show the settings route (shell-owned route and render). */
   show: () => void;
   /** Settings closed: the sessions home comes back (shell-owned). */
   closed: () => void;
+  /** Sessions the side column lists. */
+  listSessions: () => SessionItem[];
+  /** Host exit code per session, or null. */
+  exitCodeOf?: (id: string) => number | null;
+  /** False while host link is down. */
+  connectionState: () => string;
+  /** Open a session from a card. */
+  openSession: (id: string) => void;
+  /** Open the New dialog from the column's Agents +. */
+  newSession: () => void;
+  /** Terminals + opener. */
+  newTerminal?: () => void;
+  /** The column's Overview entry goes home. */
+  showOverview: () => void;
+  /** The column's Files entry opens the Files tab. */
+  showFiles: () => void;
 }
 
 /** True when the address carries the settings query. */
@@ -74,6 +100,8 @@ export class SettingsRoute {
       this.mount();
     }
   });
+  private copyCleanup: (() => void) | null = null;
+  private forgetSheet: Sheet | null = null;
 
   // Back (or forward) past the settings entry closes the view.
   private readonly onPop = (): void => {
@@ -126,6 +154,14 @@ export class SettingsRoute {
     this.active = true;
   }
 
+  /** Drop the desktop's copy wiring and the forget dialog. */
+  private cleanupDesktop(): void {
+    this.copyCleanup?.();
+    this.copyCleanup = null;
+    this.forgetSheet?.close();
+    this.forgetSheet = null;
+  }
+
   /** The shell leaves for another route: the view stops listening for back,
    * and an address still naming settings drops it, so no route shows `?settings`. */
   leave(): void {
@@ -135,6 +171,7 @@ export class SettingsRoute {
     this.active = false;
     this.pushSection.leave();
     this.install.stop();
+    this.cleanupDesktop();
     if (isSettingsUrl()) {
       globalThis.history.replaceState(null, "", location.pathname);
     }
@@ -148,6 +185,7 @@ export class SettingsRoute {
     this.active = false;
     this.pushSection.leave();
     this.install.stop();
+    this.cleanupDesktop();
     if (globalThis.history.state?.canopySettings === true) {
       globalThis.history.back();
     } else {
@@ -161,21 +199,145 @@ export class SettingsRoute {
     this.root.querySelector("#settings-open")?.addEventListener("click", () => this.open());
   }
 
+  /** The loaded computer chunk, or null on a phone or before it lands. */
+  private desktopApi: DesktopApi | null = null;
+
+  private desktopLoading = false;
+
+  /** Load the computer chunk once on a computer; the gaps hydrate after. */
+  private ensureDesktopApi(): void {
+    if (this.desktopApi !== null || this.desktopLoading || !isDesktopLayout()) {
+      return;
+    }
+    this.desktopLoading = true;
+    withDesktop((api) => {
+      this.desktopApi = api;
+      if (!this.active) {
+        return;
+      }
+      // Fill the skeletons in place: never a full re-mount, which would
+      // drop the shell header's wiring with the old nodes.
+      this.paintColumn();
+      this.paintKeyboard();
+    });
+  }
+
+  /** The side column on the settings screen, or its skeleton. */
+  private columnHtml(): string {
+    if (!isDesktopLayout()) {
+      return "";
+    }
+    if (this.desktopApi === null) {
+      return columnSkeletonHtml();
+    }
+    return this.desktopApi.secondaryColumnHtml({
+      desktop: true,
+      listSessions: this.hooks.listSessions,
+      exitCodeOf: this.hooks.exitCodeOf,
+      connectionState: this.hooks.connectionState,
+    });
+  }
+
+  private wireColumn(): void {
+    if (this.desktopApi === null) {
+      return;
+    }
+    this.desktopApi.wireSecondaryColumn(this.root, {
+      onOverview: () => this.hooks.showOverview(),
+      onFiles: () => this.hooks.showFiles(),
+      onOpenSession: (id) => this.hooks.openSession(id),
+      onNewAgent: () => this.hooks.newSession(),
+      onNewTerminal: () => this.hooks.newTerminal?.() ?? this.hooks.newSession(),
+      repaint: () => this.paintColumn(),
+    });
+  }
+
+  /** Repaint the settings screen's column in place. */
+  paintColumn(): void {
+    if (!this.active || this.desktopApi === null || !isDesktopLayout()) {
+      return;
+    }
+    const host = this.root.querySelector("#desktop-column-host");
+    if (!host) {
+      return;
+    }
+    host.innerHTML = this.columnHtml();
+    this.wireColumn();
+  }
+
+  /** Fill the Keyboard section once the computer chunk lands. */
+  private paintKeyboard(): void {
+    if (!this.active || this.desktopApi === null || !isDesktopLayout()) {
+      return;
+    }
+    const host = this.root.querySelector("#settings-keyboard-host");
+    if (!host) {
+      return;
+    }
+    host.innerHTML = this.desktopApi.renderKeyboardSection(isInstalledApp());
+  }
+
   /** Paint the settings route: header, banner, the settings view, the footer. */
   mount(): void {
-    this.root.innerHTML = `
-    ${this.hooks.header()}
-    <main class="settings-main">
-      ${this.hooks.banner()}
-      ${renderSettings(this.model())}
-    </main>
-    ${REMOTE_FOOTER}`;
+    this.cleanupDesktop();
+    this.ensureDesktopApi();
+    const desktop = isDesktopLayout();
+    const column = this.columnHtml();
+    const main =
+      `<main class="settings-main">` +
+      `${this.hooks.banner()}` +
+      `${renderSettings(this.model())}` +
+      `</main>`;
+    this.root.innerHTML =
+      `${this.hooks.header()}` +
+      (column === ""
+        ? main + `${REMOTE_FOOTER}`
+        : `<div class="desktop-frame"><div id="desktop-column-host">${column}</div>${main}</div>`);
+    this.wireColumn();
     this.hooks.wireBanner();
     this.root.querySelector("#settings-back")?.addEventListener("click", () => this.close());
     this.root.querySelector("#settings-install")?.addEventListener("click", () => this.hooks.install());
+    if (desktop) {
+      this.root.querySelector("#settings-forget")?.addEventListener("click", () => this.openForgetSheet());
+    } else {
+      this.root.querySelector("#settings-forget")?.addEventListener("click", () => {
+        if (globalThis.confirm(FORGET_MESSAGE)) {
+          this.hooks.forget();
+        }
+      });
+    }
     this.root.querySelector("#settings-swipe-tip")?.addEventListener("click", () => this.showSwipeTip());
     this.pushSection.wire();
     wireAiChats(this.root);
+    if (desktop) {
+      this.copyCleanup = wireCopyFields(this.root);
+      this.paintKeyboard();
+    }
+  }
+
+  /** The desktop's forget dialog: what is forgotten, then Cancel or Forget. */
+  private openForgetSheet(): void {
+    this.forgetSheet?.close();
+    const sheet = new Sheet({ kind: "forget-browser", title: "Forget this browser?" }, () => {
+      this.forgetSheet = null;
+    });
+    this.forgetSheet = sheet;
+    const body = sheet.mount(this.root);
+    body.innerHTML =
+      `<p>${esc("This removes the pairing keys from this browser, forgets its hosts, graphs and files, and signs you out (sign-out).")}</p>` +
+      `<div class="sheet-actions">` +
+      `<button type="button" class="secondary" id="forget-cancel">Cancel</button>` +
+      `<button type="button" class="primary" id="forget-confirm">Forget this browser</button>` +
+      `</div>`;
+    body.querySelector("#forget-cancel")?.addEventListener("click", () => {
+      this.forgetSheet?.close();
+      this.forgetSheet = null;
+    });
+    body.querySelector("#forget-confirm")?.addEventListener("click", () => {
+      this.forgetSheet?.close();
+      this.forgetSheet = null;
+      this.hooks.forget();
+    });
   }
 
   /** Re-arm the swipe tutorial for the next session open and say so. */
@@ -191,11 +353,19 @@ export class SettingsRoute {
   private model(): SettingsModel {
     const hostId = this.hooks.hostId();
     const label = this.hooks.hostLabel();
+    const desktop = isDesktopLayout();
+    const installed = isInstalledApp();
     return {
       login: this.hooks.login(),
       hostName: label === "" ? hostId : label,
       presence: hostId === "" ? "offline" : hostPresence(hostId, this.hooks.online()),
-      push: this.pushSection.model(),
+      push: this.pushSection.model(desktop),
+      desktop,
+      keyboardHtml:
+        desktop && this.desktopApi !== null
+          ? this.desktopApi.renderKeyboardSection(installed)
+          : "",
+      installed,
       canInstall: this.hooks.canInstall(),
       installMode: this.install.mode(this.hooks.canInstall()),
       aiChats: hostId !== "" && hostHasMcp(hostId, this.hooks.online()),
@@ -204,6 +374,7 @@ export class SettingsRoute {
 
   dispose(): void {
     this.install.stop();
+    this.cleanupDesktop();
     globalThis.removeEventListener("popstate", this.onPop);
   }
 }

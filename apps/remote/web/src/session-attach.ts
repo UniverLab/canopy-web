@@ -22,12 +22,17 @@ export interface SessionAttachDeps {
  * write now if the terminal is already attached (the attach writes it
  * otherwise). Nothing happens while no session is open.
  */
-export function attachToSession(deps: SessionAttachDeps, id: string, path: string): void {
+export function attachToSession(
+  deps: SessionAttachDeps,
+  id: string,
+  path: string,
+  mime: string | null = null,
+): void {
   const openId = deps.route.openId;
   if (openId === null) {
     return;
   }
-  attachToSessionId(deps, openId, id, path);
+  attachToSessionId(deps, openId, id, path, mime);
 }
 
 /**
@@ -40,8 +45,9 @@ export function attachToSessionId(
   sessionId: string,
   id: string,
   path: string,
+  mime: string | null = null,
 ): void {
-  deps.attachments.queue(sessionId, id, path);
+  deps.attachments.queue(sessionId, id, path, mime);
   deps.showSession();
   deps.attachments.flush(sessionId);
 }
@@ -74,7 +80,12 @@ export function sessionAttach(deps: SessionAttachDeps): ShelfAttach {
       return id !== null && deps.attachments.offers(id);
     },
     onAttach: (item: ShelfItem) => {
-      attachToSession(deps, item.file_id, item.path ?? item.name);
+      attachToSession(
+        deps,
+        item.file_id,
+        item.path ?? item.name,
+        item.path !== undefined ? item.mime : null,
+      );
     },
   };
 }

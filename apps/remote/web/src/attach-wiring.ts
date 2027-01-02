@@ -68,7 +68,12 @@ export function homeFilesSend(deps: HomeSendDeps): ShelfPageSend {
         item,
         sessions,
         onPick: (sessionId) => {
-          deps.attachments.queue(sessionId, item.file_id, item.path ?? item.name);
+          deps.attachments.queue(
+            sessionId,
+            item.file_id,
+            item.path ?? item.name,
+            item.path !== undefined ? item.mime : null,
+          );
           deps.openSession(sessionId);
           deps.attachments.flush(sessionId);
         },
@@ -97,7 +102,7 @@ export function mountFilesPage(deps: FilesPageDeps): UploadView {
     sessionId: () => route.openId,
     origin: "files",
     attachments,
-    attachFile: (id, path) => attachToSession({ route, attachments, showSession }, id, path),
+    attachFile: (id, path, mime) => attachToSession({ route, attachments, showSession }, id, path, mime),
     typeText: deps.typeText,
   });
 }

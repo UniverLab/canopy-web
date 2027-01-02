@@ -157,6 +157,8 @@ describe("terminal pane text paste", () => {
           taken: taken.has(task.id),
           origin: "session" as const,
           sessionId: "s1",
+          mime: "text/plain",
+          hostPath: task.path,
         })),
       takeAttachment: (id: string) => {
         if (taken.has(id)) {
@@ -195,6 +197,95 @@ describe("terminal pane text paste", () => {
     expect(typed).toEqual(["Attachment: /s/a.txt ", "Attachment: /s/b.txt "]);
   });
 
+  it("writes a finished session image with a host path as a bracketed paste", () => {
+    const typed: string[] = [];
+    const shelf = stubShelf({
+      uploads: () => [
+        {
+          id: "u-img",
+          name: "shot.png",
+          size: 10,
+          status: "done",
+          progress: 1,
+          error: null,
+          fileId: "f1",
+          path: "/home/u/shelf/shot.png",
+          taken: false,
+          origin: "session",
+          sessionId: "s1",
+          mime: "image/png",
+          hostPath: "/home/u/shelf/shot.png",
+        },
+      ],
+    });
+    const root = document.createElement("div");
+    root.className = "session-view";
+    const tray = document.createElement("div");
+    tray.id = "upload-tray";
+    root.append(tray);
+    document.body.appendChild(root);
+    mountUploads({
+      root,
+      shelf,
+      sessionId: () => "s1",
+      origin: "session",
+      attachments: new AttachPending({
+        target: () => ({ openId: "s1", isGuest: false, attached: true, status: () => "running" }),
+        write: (text) => typed.push(text),
+      }),
+      typeText: (text) => typed.push(text),
+      bracketedPasteOn: () => false,
+    });
+    expect(typed).toEqual(["\x1b[200~/home/u/shelf/shot.png\x1b[201~"]);
+  });
+
+  it("keeps the Files chip and passes null mime when a finished image has no host path", () => {
+    const attached: { id: string; path: string; mime: string | null }[] = [];
+    const shelf = stubShelf({
+      uploads: () => [
+        {
+          id: "u-old",
+          name: "old.png",
+          size: 10,
+          status: "done",
+          progress: 1,
+          error: null,
+          fileId: "f2",
+          path: "old.png",
+          taken: false,
+          origin: "files",
+          sessionId: "s1",
+          mime: "image/png",
+          hostPath: null,
+        },
+      ],
+    });
+    const root = document.createElement("div");
+    root.className = "session-view";
+    const tray = document.createElement("div");
+    tray.id = "upload-tray";
+    root.append(tray);
+    document.body.appendChild(root);
+    const attachments = new AttachPending({
+      target: () => ({ openId: "s1", isGuest: false, attached: true, status: () => "running" }),
+      write: () => {},
+    });
+    mountUploads({
+      root,
+      shelf,
+      sessionId: () => "s1",
+      origin: "files",
+      attachments,
+      attachFile: (id, path, mime) => attached.push({ id, path, mime }),
+      typeText: () => {},
+      bracketedPasteOn: () => false,
+    });
+    const chip = root.querySelector<HTMLButtonElement>(".upload-attach");
+    expect(chip).not.toBeNull();
+    chip?.click();
+    expect(attached).toEqual([{ id: "u-old", path: "old.png", mime: null }]);
+  });
+
   it("retries a failed upload from the tray without reselecting", () => {
     const typed: string[] = [];
     const retried: string[] = [];
@@ -212,6 +303,8 @@ describe("terminal pane text paste", () => {
           taken: false,
       origin: "files",
       sessionId: null,
+          mime: "text/plain",
+          hostPath: null,
         },
       ],
       retryUpload: (id: string) => {
@@ -255,6 +348,8 @@ describe("terminal pane text paste", () => {
           taken: false,
           origin: "files",
           sessionId: null,
+          mime: "text/plain",
+          hostPath: null,
         },
         {
           id: "u2",
@@ -268,6 +363,8 @@ describe("terminal pane text paste", () => {
           taken: false,
           origin: "files",
           sessionId: null,
+          mime: "text/plain",
+          hostPath: null,
         },
       ],
     });

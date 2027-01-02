@@ -62,10 +62,60 @@ export interface TerminalHandle {
 
 export type TerminalFactory = (host: HTMLElement, cols: number, rows: number) => TerminalHandle;
 
+/** The computer chunk's key gate once it lands; null on a phone or before it. */
+let pageTakesTerminalKey: ((ev: KeyboardEvent) => boolean) | null = null;
+let keyGateWarming = false;
+
+/**
+ * Fetch the computer chunk's key gate on the computer layout only, so the
+ * phone never requests it. The first terminal keypress may land before the
+ * chunk resolves; then the bytes go through, as on the phone.
+ */
+function warmKeyGate(): void {
+  if (keyGateWarming || !isDesktopLayout()) {
+    return;
+  }
+  keyGateWarming = true;
+  void import("./desktop-key-gate.js").then(
+    (gate) => {
+      pageTakesTerminalKey = (ev) => gate.terminalKeyTakenByPage(ev);
+    },
+    () => {
+      // The chunk failed: every key reaches the program.
+    },
+  );
+}
+
+let keyGateArmed = false;
+
+/** A widen into the computer layout fetches the gate for an open terminal. */
+function armKeyGateOnWiden(): void {
+  if (keyGateArmed) {
+    return;
+  }
+  keyGateArmed = true;
+  try {
+    if (typeof globalThis.matchMedia !== "function") {
+      return;
+    }
+    const query = globalThis.matchMedia("(min-width: 1024px) and (pointer: fine)");
+    query.addEventListener?.("change", () => warmKeyGate());
+  } catch {
+    // No layout listener: the open-time warm above still applies.
+  }
+}
+
+/** Who may warm the computer chunk's key gate. The guest keeps the phone
+ * layout on every window, so its terminals never fetch the gate. */
+export interface XtermHandleOptions {
+  keyGate?: boolean;
+}
+
 export function createXtermHandle(
   host: HTMLElement,
   cols: number,
   rows: number,
+  opts?: XtermHandleOptions,
 ): TerminalHandle {
   // The computer layout draws at its final size (no transform), so the
   // face opens at its CSS size: 16 px at DPR 1, 14 px elsewhere
@@ -90,6 +140,12 @@ export function createXtermHandle(
     theme: { ...THEME },
   });
   terminal.open(host);
+  // The gate rides the computer chunk; the phone and the guest never
+  // fetch it. A widen arms the listener for an open terminal.
+  if (opts?.keyGate !== false) {
+    warmKeyGate();
+    armKeyGateOnWiden();
+  }
   // The WebGL renderer loads after the first frame: the terminal is already
   // on screen and working on the DOM renderer while its chunk is fetched.
   // A failed load or a context loss leaves xterm's DOM renderer running.
@@ -115,12 +171,14 @@ export function createXtermHandle(
     });
   }
   // Ctrl+Shift+C with a selection copies instead of reaching the session;
-  // Shift+Enter starts a new line; every other key (plain Ctrl+C
-  // included) still goes through.
+  // Shift+Enter starts a new line; the computer layout's own shortcuts
+  // (F1, Ctrl+B and the rest) are the page's and never reach the program;
+  // every other key (plain Ctrl+C included) still goes through.
   terminal.attachCustomKeyEventHandler(
     (ev) =>
       handleCopyKeydown(ev, () => terminal.getSelection()) &&
-      handleNewlineKeydown(ev, (data) => terminal.input(data)),
+      handleNewlineKeydown(ev, (data) => terminal.input(data)) &&
+      !(pageTakesTerminalKey?.(ev) ?? false),
   );
   // Test hook: the fake host's e2e reads the active buffer through it —
   // buffer reads work under WebGL too, where the DOM carries no row text.

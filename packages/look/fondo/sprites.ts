@@ -88,6 +88,8 @@ export interface CellPainter {
  * The only cell draw loop: cells at `vis >= 0.01` are drawn at their
  * visibility (building the sprite on first use) and everything else is
  * skipped, so the built count never exceeds the cells drawn so far.
+ * Pass `only` to visit just those indices (the mount's active set) instead
+ * of scanning every cell; omitted scans all cells as before.
  */
 export function drawCells(
   ctx: CellPainter,
@@ -95,15 +97,33 @@ export function drawCells(
   cells: Array<CellBox | null>,
   vis: ArrayLike<number>,
   halo: number,
+  only?: ArrayLike<number> | null,
 ): void {
-  for (let k = 0; k < cells.length; k++) {
-    if (vis[k] < 0.01) continue;
-    const cell = cells[k];
-    if (!cell) continue;
-    const sprite = store.get(k);
-    if (!sprite) continue;
-    ctx.globalAlpha = vis[k];
-    ctx.drawImage(sprite, cell.x * halo, cell.y * halo, cell.w * halo, cell.h * halo);
+  if (only) {
+    for (let i = 0; i < only.length; i++) {
+      drawOne(ctx, store, cells, vis, halo, only[i]);
+    }
+  } else {
+    for (let k = 0; k < cells.length; k++) {
+      drawOne(ctx, store, cells, vis, halo, k);
+    }
   }
   ctx.globalAlpha = 1;
+}
+
+function drawOne(
+  ctx: CellPainter,
+  store: SpriteStore,
+  cells: Array<CellBox | null>,
+  vis: ArrayLike<number>,
+  halo: number,
+  k: number,
+): void {
+  if (vis[k] < 0.01) return;
+  const cell = cells[k];
+  if (!cell) return;
+  const sprite = store.get(k);
+  if (!sprite) return;
+  ctx.globalAlpha = vis[k];
+  ctx.drawImage(sprite, cell.x * halo, cell.y * halo, cell.w * halo, cell.h * halo);
 }

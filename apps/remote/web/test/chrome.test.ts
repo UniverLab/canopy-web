@@ -9,6 +9,7 @@ function state(overrides: Partial<TopbarState> = {}): TopbarState {
   return {
     login: "octo",
     hostLabel: "demo host",
+    presence: "online",
     connectionState: "connected",
     link: "wifi",
     signOutError: null,
@@ -97,9 +98,12 @@ describe("renderTopbar", () => {
 
 describe("renderInstallMenuButton", () => {
   it("is a menu button naming the install", () => {
-    expect(renderInstallMenuButton()).toBe(
-      `<button type="button" id="install-menu"><span>Install app</span></button>`,
-    );
+    const root = document.createElement("div");
+    root.innerHTML = renderInstallMenuButton();
+    const button = root.querySelector("#install-menu") as HTMLElement;
+    expect(button?.tagName.toLowerCase()).toBe("button");
+    expect(button.querySelector("span")?.textContent).toBe("Install app");
+    expect(button.querySelector("svg")).not.toBeNull();
   });
 });
 
@@ -112,10 +116,11 @@ describe("account menu install entry", () => {
     return root;
   }
 
-  it("sits before sign-out when shown", () => {
+  it("sits after Disconnect and before sign-out when shown", () => {
     const menu = menuRoot(true).querySelector(".account-menu") as HTMLElement;
     const ids = [...menu.querySelectorAll("button")].map((button) => button.id);
-    expect(ids[0]).toBe("install-menu");
+    expect(ids[0]).toBe("menu-disconnect");
+    expect(ids[1]).toBe("install-menu");
     expect(ids).toContain("signout-menu");
   });
 
@@ -129,6 +134,7 @@ describe("account menu install entry", () => {
     let taps = 0;
     wireAccount(root, {
       onSignOut: () => {},
+      onDisconnect: () => {},
       onForget: () => {},
       onToggle: () => {},
       onInstall: () => {
@@ -146,12 +152,49 @@ describe("account menu install entry", () => {
       onSignOut: () => {
         signedOut += 1;
       },
+      onDisconnect: () => {},
       onForget: () => {},
       onToggle: () => {},
     });
     expect(root.querySelector("#install-menu")).toBeNull();
     root.querySelector<HTMLButtonElement>("#signout-menu")?.click();
     expect(signedOut).toBe(1);
+  });
+});
+
+describe("account menu frame entries", () => {
+  function menuRoot(): HTMLElement {
+    const root = document.createElement("div");
+    root.innerHTML = renderTopbar(state({ showInstall: true }));
+    return root;
+  }
+
+  it("leads with the host name and its connection state", () => {
+    const menu = menuRoot().querySelector(".account-menu") as HTMLElement;
+    const host = menu.querySelector(".account-host") as HTMLElement;
+    expect(host.textContent).toContain("demo host");
+    expect(host.textContent).toContain("online");
+  });
+
+  it("orders Disconnect, Install and Sign out after the host line", () => {
+    const menu = menuRoot().querySelector(".account-menu") as HTMLElement;
+    const ids = [...menu.querySelectorAll("button")].map((button) => button.id);
+    expect(ids).toEqual(["menu-disconnect", "install-menu", "signout-menu", "forget-menu"]);
+  });
+
+  it("wires the menu Disconnect to the shell's handler", () => {
+    const root = menuRoot();
+    let taps = 0;
+    wireAccount(root, {
+      onSignOut: () => {},
+      onDisconnect: () => {
+        taps += 1;
+      },
+      onForget: () => {},
+      onToggle: () => {},
+    });
+    root.querySelector<HTMLButtonElement>("#menu-disconnect")?.click();
+    expect(taps).toBe(1);
   });
 });
 

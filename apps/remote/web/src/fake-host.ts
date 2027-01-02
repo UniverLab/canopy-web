@@ -19,11 +19,15 @@ import { createFakeGraphs } from "./fake-graphs.js";
 import { createFakeGraphStores, fakeGraphHooks } from "./fake-graph-wiring.js";
 import { mountFakeGuest } from "./fake-guest.js";
 import { createFakeKiller } from "./fake-kill.js";
+import { createTunnelFromParams, sendToTunnel } from "./fake-tunnel.js";
+import { seedExtraShelfFiles } from "./fake-seed-files.js";
+import { b64, composeText, SMOKE_OUTPUT, textOf } from "./fake-smoke-screen.js";
 import { createFakeMetrics } from "./fake-metrics.js";
 import { createFakeResume } from "./fake-resume.js";
 import { createFakeScheduler } from "./fake-schedule.js";
 import { FAKE_CATALOG } from "./fake-catalog.js";
 import { createFakeQuickPrompts } from "./fake-quick-prompts.js";
+import { createFakeSessionsController } from "./fake-sessions.js";
 import { createFakeUploads } from "./fake-upload.js";
 import { MetricsStore } from "./metrics-store.js";
 import { PushController } from "./push.js";
@@ -49,59 +53,7 @@ import type { ShelfImage } from "../test/fixtures/shelf-images.js";
 import { putRunShelfFiles } from "./fake-run-shelf.js";
 import "./styles.css";
 import "./keybar-clusters.css";
-import "./session-desktop.css";
-import "./home-desktop.css";
-
-const b64 = (text: string): string => b64encode(new TextEncoder().encode(text));
-// The terminal's recorded writes are bytes, exactly as xterm receives them;
-// joining them before decoding keeps a character split across frames whole.
-const joinBytes = (chunks: Uint8Array[]): Uint8Array => {
-  const total = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
-  const joined = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    joined.set(chunk, offset);
-    offset += chunk.length;
-  }
-  return joined;
-};
-
-const textOf = (chunks: Uint8Array[]): string => new TextDecoder().decode(joinBytes(chunks));
-
-function composeText(draft: PromptDraft): string {
-  const parts: string[] = [];
-  if (draft.preset) {
-    parts.push(`preset: ${draft.preset}`);
-  }
-  for (const section of draft.sections) {
-    parts.push(`## ${section.title}\n${section.content}`);
-  }
-  if (draft.skills.length > 0) {
-    parts.push(`skills: ${draft.skills.join(", ")}`);
-  }
-  if (draft.project) {
-    parts.push(`project: ${draft.project}`);
-  }
-  return parts.join("\n\n");
-}
-
-// What the smoke session prints: a real canopy-like screen, so the
-// operator's screenshots show the palette, the box drawing and the block
-// elements instead of two grey lines.
-const SMOKE_OUTPUT = [
-  "$ muse run",
-  "hello from the host",
-  "",
-  "\x1b[30m██\x1b[31m██\x1b[32m██\x1b[33m██\x1b[34m██\x1b[35m██\x1b[36m██\x1b[37m██\x1b[0m  normal",
-  "\x1b[90m██\x1b[91m██\x1b[92m██\x1b[93m██\x1b[94m██\x1b[95m██\x1b[96m██\x1b[97m██\x1b[0m  bright",
-  "\x1b[38;2;63;184;176mtruecolor 3fb8b0\x1b[0m",
-  "┌──────────┐",
-  "│ canopy   │",
-  "│ session  │",
-  "└──────────┘",
-  "▁▂▃▄▅▆▇█",
-  "\x1b[32m●\x1b[0m smoke · running · 80×24 · 2.3k tok",
-].join("\r\n") + "\r\n";
+import "./desktop-skeleton.css";
 
 function main(): void {
   const root = document.getElementById("app");
@@ -131,28 +83,8 @@ function main(): void {
   let nextSpawn = 0;
   let promptError: { code: string; message: string } | null = null;
 
-  const sessions: SessionItem[] = [
-    {
-      id: "smoke",
-      name: "smoke",
-      cli: "muse",
-      model: "spark",
-      workdir: "/home/u/demo",
-      status: "running",
-      kind: "agent",
-      lastOutputAt: Date.now() - 30_000,
-    },
-    {
-      id: "shell",
-      name: "shell",
-      cli: "",
-      model: "",
-      workdir: "/home/u/demo",
-      status: "running",
-      kind: "terminal",
-      lastOutputAt: Date.now() - 120_000,
-    },
-  ];
+  const fakeParams = new URLSearchParams(globalThis.location.search);
+  const connDown = fakeParams.get("conn") === "down";
 
   // Deliveries land in the owner's channel handler — or the guest
   // session's, once guest mode repoints them. Late-bound because guest
@@ -161,6 +93,13 @@ function main(): void {
   const deliver = (frame: unknown): void => {
     deliverInto(JSON.stringify(frame));
   };
+
+  const fakeSessions = createFakeSessionsController({
+    deliver,
+    hasSession: (id) => store.get(id) !== null,
+    connDown,
+  });
+  const sessions: SessionItem[] = fakeSessions.sessions;
 
   // The shelf: three images for the smoke session, one on the host's
   // own shelf, one on the terminal's shelf the bridge never sends, and
@@ -229,20 +168,12 @@ function main(): void {
 
   const fakeUploads = createFakeUploads({ deliver, files: shelfFiles, sessions });
 
-  const sessionItems = () =>
-    sessions.map((item) => ({
-      id: item.id,
-      name: item.name,
-      cli: item.cli,
-      model: item.model,
-      workdir: item.workdir,
-      status: item.status,
-      kind: item.kind,
-      last_output_at: item.lastOutputAt === null ? null : Math.floor(item.lastOutputAt / 1000),
-    }));
+  const sessionItems = () => fakeSessions.wireItems();
 
   const fakeGraphs = createFakeGraphs(deliver, {
-    steps: new URLSearchParams(globalThis.location.search).get("steps") === "on",
+    steps: fakeParams.get("steps") === "on",
+    board: fakeParams.get("board") === "on",
+    empty: fakeParams.get("graphs") === "empty",
   });
 
   const fakeMetrics = createFakeMetrics({ deliver });
@@ -260,11 +191,12 @@ function main(): void {
   // only granted ids and any other attach is forbidden. `grant=none`
   // names no session, so the guest is untrusted: an empty list and every
   // attach denied.
-  const fakeParams = new URLSearchParams(globalThis.location.search);
   // ?runfile=1: the two HTML files of the run tests (fake-run-shelf.ts).
   if (fakeParams.get("runfile") === "1") {
     putRunShelfFiles(putShelfFile);
   }
+  seedExtraShelfFiles(putShelfFile, fakeParams);
+  const fakeTunnel = createTunnelFromParams(deliver, fakeParams);
   const guestGrant: string[] | null =
     fakeParams.get("screen") === "guest" ? (fakeParams.get("grant")?.split(",") ?? ["smoke"]) : null;
   const fakeNotifications = createFakeNotifications(deliver, guestGrant !== null);
@@ -300,6 +232,7 @@ function main(): void {
     if (frame.t === "list") {
       if (guestGrant === null) {
         deliver({ t: "sessions", req: frame.req, items: sessionItems() });
+        fakeSessions.onOwnerListed();
       } else {
         // The owner holds smoke and secret; the grant decides what the
         // guest's list carries.
@@ -567,6 +500,7 @@ function main(): void {
       onScheduledCancel: (scheduleId, req) => controller.sendScheduledCancel(scheduleId, req),
       onQuickList: (req) => controller.sendQuickPromptsList(req),
       onQuickPrompt: (name, req) => controller.sendQuickPrompt(name, req),
+      onTunnelSend: (data) => sendToTunnel(fakeTunnel, data),
       onGraphsRequest: () => {
         graphsSync.refresh();
       },
@@ -606,7 +540,21 @@ function main(): void {
   });
 
   // The smoke test drives the same routing the app uses.
-  const router = createFrameRouter({ store, controller, shell, catalog, shelf, graphs, metrics, push, notifications });
+  // Like production: the session's tunnel screen consumes its own list,
+  // fetch and error frames, so ?tunneled=1 shows the Web tab. Without a
+  // forwarded port no tunnel frame ever arrives and the tab stays hidden.
+  const router = createFrameRouter({
+    store,
+    controller,
+    shell,
+    catalog,
+    shelf,
+    graphs,
+    metrics,
+    push,
+    tunnel: shell.tunnelFrames ?? undefined,
+    notifications,
+  });
   const frames = createChannelHandler({
     onSnapshot: router.handleSnapshot,
     onFrame: router.handleFrame,
@@ -661,7 +609,7 @@ function main(): void {
     shell.showSessions();
     const goOnline = (): void => {
       connectFake();
-      shell.setConnectionState("connected");
+      shell.setConnectionState(connDown ? "retrying in 60s" : "connected");
       // ?mcp=on: the computer has announced its MCP tokens (the AI-chats section shows).
       const mcpOn = fakeParams.get("mcp") === "on";
       shell.setOnlineHosts([{ host_id: "smoke", label: "smoke host", ...(mcpOn ? { mcp: true } : {}) }]);
@@ -739,9 +687,7 @@ function main(): void {
     failNextKill: (code: string, message: string) => {
       killer.failNext(code, message);
     },
-    graphTick: () => {
-      fakeGraphs.tick();
-    },
+    graphTick: () => { fakeGraphs.tick(); },
     ...fakeGraphHooks(fakeGraphs),
     /** Send graph_control for the watched graph, straight at the host. */
     graphControl: createFakeControl(send, () => fakeGraphs.watchedId()),
@@ -752,9 +698,8 @@ function main(): void {
     resizeFromElsewhere: (cols: number, rows: number, id = "smoke") => {
       setPtySize(id, cols, rows);
     },
-    notifyBad: (payload) => {
-      deliver(payload);
-    },
+    notifyBad: (payload) => { deliver(payload); },
+    connection: (state: string) => { shell.setConnectionState(state); },
   };
 }
 
@@ -777,6 +722,7 @@ declare global {
       bufferLastLine?: () => string | null;
       failNextPrompt: (code: string, message: string) => void;
     notifyBad: (payload: unknown) => void;
+    connection?: (state: string) => void;
       /** Advance the running graph fixture one step and push its state. */
       graphTick: () => void;
       graphHold?: (kind: "list" | "graph", on: boolean) => void;

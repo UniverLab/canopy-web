@@ -8,6 +8,7 @@
 // DOM, no network beyond the injected send.
 
 import { b64encode, sha256Hex } from "./crypto.js";
+import { wrapBracketed } from "./paste-text.js";
 import { newReqId } from "./protocol.js";
 
 export const UPLOAD_CHUNK_BYTES = 12 * 1024;
@@ -20,7 +21,21 @@ export const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
  * a file picked off the shelf produce this one string, byte for byte.
  */
 export function attachmentText(path: string): string {
-  return `Attachment: ${path}`;
+  return attachmentTextFor(path, null);
+}
+
+/**
+ * The text one attach writes for a host path and its mime. An image goes
+ * in as its path alone, wrapped in its own bracketed paste (CLIs that
+ * accept images turn it into an image, the rest keep it as text); any
+ * other file goes in as `Attachment: <path> `. A null mime is a host
+ * that sends no path, and writes what attachmentText always wrote.
+ */
+export function attachmentTextFor(path: string, mime: string | null): string {
+  if (mime !== null && mime.startsWith("image/")) {
+    return wrapBracketed(path);
+  }
+  return `Attachment: ${path} `;
 }
 
 /** Where an upload was started: the session pane writes itself, Files never does. */
@@ -42,6 +57,10 @@ export interface UploadTaskView {
   origin: UploadOrigin;
   /** The session the upload was started in, or null. */
   sessionId: string | null;
+  /** The file's mime type, as the browser sent it. */
+  mime: string;
+  /** The host path, or null when the host sent none. */
+  hostPath: string | null;
 }
 
 export interface UploadAttachment {
@@ -90,6 +109,8 @@ interface UploadTask {
   path: string | null;
   taken: boolean;
   ended: boolean;
+  /** True when path came from the host's shelf_added item. */
+  pathFromHost: boolean;
 }
 
 export function buildShelfPutBegin(
@@ -211,6 +232,7 @@ export class UploadQueue {
         path: null,
         taken: false,
         ended: false,
+        pathFromHost: false,
       });
     }
     this.deps.notify();
@@ -230,6 +252,8 @@ export class UploadQueue {
       taken: task.taken,
       origin: task.origin,
       sessionId: task.sessionId,
+      mime: task.mime,
+      hostPath: task.pathFromHost ? task.path : null,
     }));
   }
 
@@ -278,15 +302,20 @@ export class UploadQueue {
   }
 
   /** The matching shelf_added: the upload finished host-side. */
-  confirmAdded(item: { file_id: string; path?: string; name?: string }): boolean {
+  confirmAdded(item: { file_id: string; path?: string; name?: string; mime?: string }): boolean {
     const task = this.tasks.find(
       (row) => row.fileId === item.file_id && (row.status === "uploading" || row.status === "waiting"),
     );
     if (!task) {
       return false;
     }
+    const hostPath = item.path !== undefined && item.path !== "" ? item.path : null;
     task.status = "done";
-    task.path = item.path ?? item.name ?? task.name;
+    task.path = hostPath ?? item.name ?? task.name;
+    task.pathFromHost = hostPath !== null;
+    if (item.mime !== undefined && item.mime !== "") {
+      task.mime = item.mime;
+    }
     task.fileId = item.file_id;
     this.deps.notify();
     this.pump();

@@ -246,14 +246,150 @@ export interface FakeGraphs {
 
 export type HeldKind = "list" | "graph";
 
+/** A 20-node horizontal pipeline for desktop graph-detail fit tests. */
+const WIDE_NODES = Array.from({ length: 20 }, (_, index) => {
+  const n = index + 1;
+  return index % 2 === 0
+    ? { name: `step-${n}`, kind: "check", position: n, config: { command: `echo step-${n}` } }
+    : { name: `step-${n}`, kind: "agent", position: n, config: { prompt_template: `Run step ${n}.` } };
+});
+
+const WIDE_DOC = {
+  name: "wide-pipeline",
+  nodes: WIDE_NODES,
+  edges: WIDE_NODES.slice(0, -1).map((node, index) => ({
+    from_node: node.name,
+    to_node: WIDE_NODES[index + 1].name,
+    condition: "pass",
+  })),
+};
+
+function wideState(nowMs: number, status = "running"): GraphState {
+  return {
+    status,
+    blocked: false,
+    blocker: null,
+    current_spec_id: "w2",
+    current_node: "step-2",
+    nodes: { "step-1": "pass", "step-2": "running" },
+    specs: [
+      { id: "w1", code: "WIDE-1", name: "Prepare the pipeline", status: "completed", attempts: 1 },
+      { id: "w2", code: "WIDE-2", name: "Scale the wide drawing", status: "running", attempts: 2 },
+      { id: "w3", code: "WIDE-3", name: "Verify every node fits", status: "pending", attempts: 1 },
+      { id: "w4", code: null, name: "Close out the run", status: "pending", attempts: 1 },
+    ],
+    updated_at: nowMs,
+  };
+}
+
 export interface FakeGraphsOptions {
   /** Serve the step-bar rows (`node_states`) besides the five fixtures. */
   steps?: boolean;
+  /** Serve the desktop board fixtures (`g-wait`, `g-approval`, `g-long`, `g-big`, `g-big-done`, `g-wide`). */
+  board?: boolean;
+  /** Serve an empty graphs list (for empty-state tests). */
+  empty?: boolean;
 }
 
 /** Per-node states of the two step-bar rows: all four states, once each. */
 const STEPS_STATES: NodeStateWord[] = ["passed", "passed", "passed", "current", "pending", "pending"];
 const GATE_STATES: NodeStateWord[] = ["passed", "passed", "approval", "pending", "pending", "pending"];
+const WAIT_STATES: NodeStateWord[] = ["passed", "approval", "pending"];
+const APPROVAL_STATES: NodeStateWord[] = ["passed", "passed", "approval", "pending"];
+
+const LONG_SPEC_TEXT =
+  "Implement the complete multi-line description clipping behavior across desktop board cards so that very long specification titles stay readable and strictly truncated after exactly two visible lines without breaking the grid, even on the widest computer monitor where each card stretches across half of the board and short titles would otherwise fit on a single line";
+
+function boardFixtures(nowMs: number, settledAt: number): GraphSummary[] {
+  return [
+    {
+      id: "g-wait",
+      name: "approval-sketch",
+      status: "running",
+      workdir: "/home/u/approval-app",
+      current_spec: "Wait for review",
+      current_node: "Approval",
+      done: 1,
+      total: 3,
+      node_done: 1,
+      node_total: 3,
+      node_states: WAIT_STATES,
+      blocked: true,
+      updated_at: nowMs,
+    },
+    {
+      id: "g-approval",
+      name: "review-sketch",
+      status: "running",
+      workdir: "/home/u/review-app",
+      current_spec: "Approve the report",
+      current_node: "gate",
+      done: 2,
+      total: 4,
+      node_done: 2,
+      node_total: 4,
+      node_states: APPROVAL_STATES,
+      blocked: false,
+      updated_at: nowMs,
+    },
+    {
+      id: "g-long",
+      name: "long-spec-sketch",
+      status: "running",
+      workdir: "/home/u/long-app",
+      current_spec: LONG_SPEC_TEXT,
+      current_node: "implementer",
+      done: 2,
+      total: 5,
+      node_done: 2,
+      node_total: 5,
+      blocked: false,
+      updated_at: nowMs,
+    },
+    {
+      id: "g-big",
+      name: "big-queue",
+      status: "running",
+      workdir: "/home/u/big-repo",
+      current_spec: "Wire the seventeenth spec",
+      current_node: "verify",
+      done: 13,
+      total: 17,
+      node_done: 13,
+      node_total: 17,
+      blocked: false,
+      updated_at: nowMs,
+    },
+    {
+      id: "g-big-done",
+      name: "archive-run",
+      status: "completed",
+      workdir: "/home/u/archive",
+      current_spec: "",
+      current_node: "",
+      done: 71,
+      total: 71,
+      node_done: 71,
+      node_total: 71,
+      blocked: false,
+      updated_at: settledAt,
+    },
+    {
+      id: "g-wide",
+      name: "wide-pipeline",
+      status: "running",
+      workdir: "/home/u/wide",
+      current_spec: "Scale the wide drawing",
+      current_node: "step-2",
+      done: 1,
+      total: 4,
+      node_done: 1,
+      node_total: 20,
+      blocked: false,
+      updated_at: nowMs,
+    },
+  ];
+}
 
 function stepsSummary(id: string, name: string, states: NodeStateWord[], nowMs: number): GraphSummary {
   const done = states.filter((state) => state === "passed").length;
@@ -338,6 +474,7 @@ export function createFakeGraphs(
     ["g-failed", "failed"],
     ["g-done", "completed"],
     ["g-builder", "running"],
+    ["g-wide", "running"],
   ]);
   let loopTimer: ReturnType<typeof globalThis.setInterval> | null = null;
   let watched: string | null = null;
@@ -448,6 +585,15 @@ export function createFakeGraphs(
     if (options.steps === true && (id === "g-steps" || id === "g-gate")) {
       return { document: BUILDER_DOC, state: { ...BUILDER_STATE, updated_at: nowMs } };
     }
+    if (options.board === true && (id === "g-wait" || id === "g-approval" || id === "g-long" || id === "g-big")) {
+      return { document: BUILDER_DOC, state: { ...BUILDER_STATE, updated_at: nowMs } };
+    }
+    if (options.board === true && id === "g-big-done") {
+      return { document: DONE_DOC, state: doneState };
+    }
+    if (options.board === true && id === "g-wide") {
+      return { document: WIDE_DOC, state: wideState(nowMs, statuses.get("g-wide") ?? "running") };
+    }
     return null;
   };
 
@@ -460,6 +606,14 @@ export function createFakeGraphs(
           ...row,
           status: statuses.get(row.id) ?? row.status,
         });
+        if (options.empty === true) {
+          emit("list", {
+            t: "graphs",
+            req: typeof frame.req === "string" ? frame.req : null,
+            graphs: [],
+          });
+          return true;
+        }
         const rows = [
           live(loopSummary(startedAt, loopState())),
           live(pausedSummary(startedAt)),
@@ -470,6 +624,9 @@ export function createFakeGraphs(
         if (options.steps === true) {
           rows.push(stepsSummary("g-steps", "step-bar-sketch", STEPS_STATES, startedAt));
           rows.push(stepsSummary("g-gate", "gate-sketch", GATE_STATES, startedAt));
+        }
+        if (options.board === true) {
+          rows.push(...boardFixtures(startedAt, settledAt));
         }
         emit("list", {
           t: "graphs",

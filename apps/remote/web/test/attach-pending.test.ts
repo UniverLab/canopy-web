@@ -60,7 +60,7 @@ describe("AttachPending", () => {
     pending.queue("s2", "u1", "a.txt");
     pending.flush("s1");
     expect(written).toEqual([]);
-    expect(pending.list("s2")).toEqual([{ id: "u1", path: "a.txt" }]);
+    expect(pending.list("s2")).toEqual([{ id: "u1", path: "a.txt", mime: null }]);
   });
 
   it("does not re-queue an id while its flush is still writing it", () => {
@@ -114,6 +114,70 @@ describe("AttachPending", () => {
     home.pending.queue("s1", "u1", "a.txt");
     home.pending.flush("s1");
     expect(home.written).toEqual([]);
+  });
+});
+
+describe("host paths and mime", () => {
+  it("writes an image's host path as its own bracketed paste, with no prefix", () => {
+    const { pending, written } = harness();
+    pending.queue("s1", "f1", "/home/u/shelf/shot.png", "image/png");
+    pending.flush("s1");
+    expect(written).toEqual([{ text: "\x1b[200~/home/u/shelf/shot.png\x1b[201~", id: "f1" }]);
+  });
+
+  it("writes a text file's host path with the Attachment prefix", () => {
+    const { pending, written } = harness();
+    pending.queue("s1", "f1", "/home/u/shelf/notes.txt", "text/plain");
+    pending.flush("s1");
+    expect(written).toEqual([{ text: "Attachment: /home/u/shelf/notes.txt ", id: "f1" }]);
+  });
+
+  it("writes today's text when the item carries no mime", () => {
+    const { pending, written } = harness();
+    pending.queue("s1", "u1", "a.txt");
+    pending.flush("s1");
+    expect(written).toEqual([{ text: "Attachment: a.txt ", id: "u1" }]);
+  });
+
+  it("writes a repeated host path once, by id and across ids", () => {
+    const { pending, written, target } = harness({ attached: false });
+    pending.queue("s1", "f1", "/home/u/shelf/shot.png", "image/png");
+    pending.queue("s1", "f1", "/home/u/shelf/shot.png", "image/png");
+    pending.queue("s1", "f2", "/home/u/shelf/shot.png", "image/png");
+    pending.flush("s1");
+    expect(written).toEqual([]);
+    target.attached = true;
+    pending.flush("s1");
+    pending.flush("s1");
+    expect(written).toEqual([{ text: "\x1b[200~/home/u/shelf/shot.png\x1b[201~", id: "f1" }]);
+  });
+
+  it("ignores a re-entrant queue of the same host path under another id during flush", () => {
+    const written: { text: string; id: string }[] = [];
+    const target: AttachTarget = { openId: "s1", isGuest: false, attached: true, status: () => "running" };
+    const pending = new AttachPending({
+      target: () => target,
+      write: (text, id) => {
+        written.push({ text, id });
+        pending.queue("s1", "f2", "/home/u/shelf/shot.png", "image/png");
+      },
+    });
+    pending.queue("s1", "f1", "/home/u/shelf/shot.png", "image/png");
+    pending.flush("s1");
+    pending.flush("s1");
+    expect(written).toEqual([{ text: "\x1b[200~/home/u/shelf/shot.png\x1b[201~", id: "f1" }]);
+  });
+
+  it("keeps spaces and non-ASCII in the path intact", () => {
+    const path = "/home/u/mi m\u00fasica/caf\u00e9/\u65e5\u672c\u8a9e file.png";
+    const { pending, written } = harness();
+    pending.queue("s1", "f1", path, "image/png");
+    pending.flush("s1");
+    expect(written).toEqual([{ text: `\x1b[200~${path}\x1b[201~`, id: "f1" }]);
+    const { pending: textPending, written: textWritten } = harness();
+    textPending.queue("s1", "f1", path, "text/plain");
+    textPending.flush("s1");
+    expect(textWritten).toEqual([{ text: `Attachment: ${path} `, id: "f1" }]);
   });
 });
 

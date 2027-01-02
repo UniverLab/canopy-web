@@ -12,7 +12,7 @@ import { icon } from "./icons-dom.js";
 import { confirmPasteLines, insertPaste, readClipboardText } from "./paste-text.js";
 import type { ShelfHandle } from "./shelf-controller.js";
 import type { AttachPending, PendingAttachment } from "./attach-pending.js";
-import { attachmentText } from "./upload.js";
+import { attachmentTextFor } from "./upload.js";
 import type { UploadOrigin, UploadTaskView } from "./upload.js";
 
 export interface UploadViewOptions {
@@ -25,7 +25,7 @@ export interface UploadViewOptions {
   /** The one attachment path. Absent where no session can take text (home). */
   attachments?: AttachPending;
   /** Files pane only: a finished file's chip was tapped; attach it to the session. */
-  attachFile?: (id: string, path: string) => void;
+  attachFile?: (id: string, path: string, mime: string | null) => void;
   /** Type text into the terminal through the key-byte path (pastes). */
   typeText: (text: string) => void;
   /** True while the session has bracketed paste on; read at paste time. */
@@ -97,13 +97,13 @@ function progressRow(task: UploadTaskView, shelf: ShelfHandle, render: () => voi
 }
 
 /** The Attach chip: its tap runs `onTap`, the one attachment path. */
-function attachChip(id: string, path: string, onTap: () => void): HTMLElement {
+function attachChip(id: string, path: string, mime: string | null, onTap: () => void): HTMLElement {
   const chip = document.createElement("button");
   chip.type = "button";
   chip.className = "upload-attach";
   chip.dataset.uploadId = id;
   chip.textContent = `Attach ${path}`;
-  chip.title = `Type “${attachmentText(path)}”`;
+  chip.title = `Type “${attachmentTextFor(path, mime)}”`;
   chip.addEventListener("click", onTap);
   return chip;
 }
@@ -120,19 +120,24 @@ export function mountUploads(opts: UploadViewOptions): UploadView {
   const queueFinished = (attachments: AttachPending): void => {
     for (const task of shelf.uploads()) {
       if (task.status === "done" && !task.taken && task.origin === "session" && task.sessionId !== null) {
-        attachments.queue(task.sessionId, task.id, task.path ?? task.name);
+        attachments.queue(
+          task.sessionId,
+          task.id,
+          task.path ?? task.name,
+          task.hostPath !== null ? task.mime : null,
+        );
       }
     }
   };
 
   const filesChip = (task: UploadTaskView): HTMLElement =>
-    attachChip(task.id, task.path ?? task.name, () => {
-      opts.attachFile?.(task.id, task.path ?? task.name);
+    attachChip(task.id, task.path ?? task.name, task.hostPath !== null ? task.mime : null, () => {
+      opts.attachFile?.(task.id, task.path ?? task.name, task.hostPath !== null ? task.mime : null);
       render();
     });
 
   const pendingChip = (entry: PendingAttachment): HTMLElement =>
-    attachChip(entry.id, entry.path, () => {
+    attachChip(entry.id, entry.path, entry.mime, () => {
       const open = opts.sessionId();
       if (open !== null) {
         opts.attachments?.flush(open);
@@ -183,14 +188,28 @@ export function mountUploads(opts: UploadViewOptions): UploadView {
     if (!controls) {
       return;
     }
+    // The computer layout re-parents the paperclip into the session bar
+    // (the guest's desktop toolbar for guests), outside this root: every
+    // lookup below spans those copies too, so a repaint after the move
+    // never makes two.
+    const barAttach =
+      document.querySelector<HTMLElement>("#session-bar .bar-tools #term-attach") ??
+      document.querySelector<HTMLElement>(".desktop-tools #term-attach");
     const enabled = shelf.uploadEnabled();
     if (!enabled) {
       root.querySelector("#term-attach")?.remove();
+      barAttach?.remove();
       input?.remove();
       input = null;
       return;
     }
-    if (!root.querySelector("#term-attach")) {
+    let attach = root.querySelector<HTMLElement>("#term-attach");
+    if (attach && barAttach && attach !== barAttach) {
+      // A repaint made two: the bar's copy stays reachable, this one goes.
+      attach.remove();
+      attach = null;
+    }
+    if (!attach && !barAttach) {
       const button = document.createElement("button");
       button.type = "button";
       button.id = "term-attach";
@@ -204,15 +223,22 @@ export function mountUploads(opts: UploadViewOptions): UploadView {
       } else {
         controls.append(button);
       }
+      attach = button;
     }
     // The computer layout hides the bottom row: a paperclip created after
-    // the topbar move still rides the bar, so it stays reachable.
-    const tools = root.querySelector<HTMLElement>(".desktop-tools");
-    const attach = root.querySelector<HTMLElement>("#term-attach");
+    // the bar move still rides the bar, so it stays reachable.
+    const tools =
+      document.querySelector<HTMLElement>("#session-bar .bar-tools") ??
+      root.querySelector<HTMLElement>(".desktop-tools") ??
+      document.querySelector<HTMLElement>(".desktop-tools");
+    attach ??= barAttach;
     if (tools && attach && attach.parentElement !== tools) {
       const copy = tools.querySelector("#term-copy");
+      const after = tools.querySelector("#term-dictate, #term-fullscreen, #bar-menu");
       if (copy) {
         copy.before(attach);
+      } else if (after) {
+        after.before(attach);
       } else {
         tools.append(attach);
       }

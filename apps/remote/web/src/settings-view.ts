@@ -3,8 +3,8 @@
 // state, how long the sign-in lasts, the app version, and the install
 // entry while the app is not installed. Pure markup from the model the
 // settings route passes in: no fetch, so it works offline with what the
-// browser already knows. Sign out and Forget this device stay in the
-// account menu.
+// browser already knows. Sign out stays in the account menu; Forget this
+// device lives here, not in the menu.
 
 import "./settings-layout.css";
 import { shortBuildId } from "./app-update.js";
@@ -28,6 +28,12 @@ export interface SettingsModel {
   presence: HostPresence;
   /** The notifications row; null hides it (no host push feature). */
   push: PushRowModel | null;
+  /** True on the computer layout: neutral main, copy fields, Keyboard. */
+  desktop?: boolean;
+  /** The Keyboard section's markup, painted only with the computer chunk. */
+  keyboardHtml?: string;
+  /** True while the page runs as the installed app: the TUI's own keys. */
+  installed?: boolean;
   /** True while the browser can install the app and it is not installed. */
   canInstall: boolean;
   /** The install section's mode; defaults to the button when canInstall, else none. */
@@ -40,11 +46,11 @@ export interface SettingsModel {
   aiChats?: boolean;
 }
 
-function pushHtml(push: PushRowModel | null): string {
+function pushHtml(push: PushRowModel | null, desktop: boolean): string {
   if (push === null) {
     return "";
   }
-  return renderPushRow(push) + (push.kinds ? renderPushKinds(push.kinds) : "");
+  return renderPushRow(push, desktop) + (push.kinds ? renderPushKinds(push.kinds) : "");
 }
 
 function accountLine(login: string | null): string {
@@ -81,6 +87,8 @@ function tutorialHtml(): string {
 /** The settings view's markup: the back control, then the sections. */
 export function renderSettings(model: SettingsModel): string {
   const name = model.hostName === "" ? "No computer" : model.hostName;
+  const desktop = model.desktop === true;
+  const forgetLabel = desktop ? "Forget this browser" : "Forget this device";
   return (
     `<section class="settings" id="settings-view" aria-labelledby="settings-title">` +
     `<div class="settings-head">` +
@@ -88,16 +96,19 @@ export function renderSettings(model: SettingsModel): string {
     `${icon("chevronLeft")}<span>Back</span></button>` +
     `<h2 id="settings-title" tabindex="-1">Settings</h2>` +
     `</div>` +
-    `<section class="settings-section" aria-label="Notifications">${pushHtml(model.push)}</section>` +
-    renderAiChatsSection(model.aiChats === true) +
-    tutorialHtml() +
+    `<section class="settings-section" aria-label="Notifications">${pushHtml(model.push, desktop)}</section>` +
+    renderAiChatsSection(desktop ? true : model.aiChats === true, desktop) +
+    (desktop ? "" : tutorialHtml()) +
+    (desktop ? `<div id="settings-keyboard-host">${model.keyboardHtml ?? ""}</div>` : "") +
     `<section class="settings-section settings-computer" aria-label="Computer">` +
     `<h3>Computer</h3>` +
     `<p class="settings-name">${esc(name)}</p>` +
-    `<p class="settings-state">${esc(presenceText(model.presence))}</p>` +
+    `<p class="settings-state" data-presence="${esc(model.presence)}">${esc(presenceText(model.presence))}</p>` +
     `</section>` +
     `<section class="settings-section settings-account" aria-label="Account">` +
     `<p class="settings-signin">${esc(accountLine(model.login))}</p>` +
+    `<p><button type="button" id="settings-forget"><span>${esc(forgetLabel)}</span></button></p>` +
+    `<p class="signout-error" id="signout-error-settings" role="alert"></p>` +
     `</section>` +
     installHtml(model.installMode ?? (model.canInstall ? "button" : "none")) +
     `<p class="settings-version">Remote app v${esc(model.version ?? REMOTE_APP_VERSION)} (${esc(shortBuildId(model.buildId))})</p>` +

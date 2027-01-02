@@ -30,6 +30,21 @@ test("a trusted guest sees the granted session only", async ({ page }) => {
   await expect(page.locator("#session-new")).toHaveCount(0);
 });
 
+test("a guest on a computer keeps the phone layout", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/fake.html?screen=guest");
+  await page.locator('[data-session="smoke"]').click();
+  await expect(page.locator("#term-pane .xterm-screen")).toBeVisible();
+  // The guest never loads the computer chunk, so even a wide window keeps
+  // the phone layout: the back arrow stays, and there is no side rail.
+  await expect(page.locator("#session-back")).toBeVisible();
+  await expect(page.locator("main.session-view .rail")).toHaveCount(0);
+  await expect(page.locator("main.session-view .desktop-tools")).toHaveCount(0);
+  await expect(page.locator("main.session-view .term-controls")).toBeVisible();
+  await page.locator("#session-back").click();
+  await expect(page.locator(".sessions-head h2")).toHaveText("Shared sessions");
+});
+
 test("a guest joins a granted session with the owner's terminal", async ({ page }) => {
   await page.goto("/fake.html?screen=guest");
   await page.locator('[data-session="smoke"]').click();
@@ -97,7 +112,7 @@ test("screenshots the guest list next to the owner list", async ({ page }, testI
   await expect(page.locator('[data-session="smoke"]')).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("guest-list.png") });
   await page.goto("/fake.html");
-  await expect(page.locator('[data-session="smoke"]')).toBeVisible();
+  await expect(page.locator('.desktop-column [data-rail-session="smoke"]')).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("owner-list.png") });
 });
 
@@ -175,11 +190,10 @@ async function openSmokeSession(page: import("@playwright/test").Page): Promise<
 }
 
 async function controlOrder(page: import("@playwright/test").Page): Promise<string[]> {
-  // The computer layout re-parents the controls into the session bar's
-  // topbar tools; the phone row keeps them. Read whichever holds them.
-  const scope = (await page.locator(".desktop-tools").count()) > 0 ? ".desktop-tools" : ".term-controls";
+  // The guest keeps the phone layout on every window: the bottom row
+  // holds the controls, never the session bar's topbar tools.
   return page
-    .locator(`${scope} button:not([hidden])`)
+    .locator(".term-controls button:not([hidden])")
     .evaluateAll((els) => els.map((el) => el.id));
 }
 

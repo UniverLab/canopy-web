@@ -23,12 +23,9 @@ import {
   GUEST_FONT_MAX,
   GUEST_FONT_MIN,
   fitGuestFontSize,
-  isDesktopLayout,
   pointerIsFine,
-  readDesktopKeyBarVisible,
   readGuestFontSize,
   readKeyBarVisible,
-  writeDesktopKeyBarVisible,
   writeGuestFontSize,
   writeKeyBarVisible,
 } from "./terminal-prefs.js";
@@ -152,22 +149,18 @@ export function wireGuestTermControls(
   zoomOut?.addEventListener("click", () => stepFont(-1));
 
   // The Keys switch hides the key bar and nothing else: the zoom buttons,
-  // the builder and copy stay put. The computer layout remembers its own
-  // choice apart from the phone's, starting hidden. The choice is
-  // remembered per browser.
-  const desktopKeyBar = isDesktopLayout();
-  const readKeyBar = desktopKeyBar ? readDesktopKeyBarVisible : readKeyBarVisible;
-  const writeKeyBar = desktopKeyBar ? writeDesktopKeyBarVisible : writeKeyBarVisible;
+  // the builder and copy stay put. The guest keeps the phone layout on
+  // every window, so it always uses the phone's remembered choice.
   const showKeyBar = (visible: boolean): void => {
     keysButton?.setAttribute("aria-pressed", visible ? "true" : "false");
     if (keyBar) {
       keyBar.hidden = !visible;
     }
   };
-  showKeyBar(!deps.isReadOnly() && readKeyBar());
+  showKeyBar(!deps.isReadOnly() && readKeyBarVisible());
   keysButton?.addEventListener("click", () => {
     const next = keysButton.getAttribute("aria-pressed") !== "true";
-    writeKeyBar(next);
+    writeKeyBarVisible(next);
     showKeyBar(next);
   });
 
@@ -336,7 +329,7 @@ export function wireGuestTermControls(
           control.hidden = readOnly;
         }
       }
-      showKeyBar(!readOnly && readKeyBar());
+      showKeyBar(!readOnly && readKeyBarVisible());
     },
     dispose: () => {
       copyFloatDispose?.();

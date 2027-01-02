@@ -102,33 +102,41 @@ keyboard is up the session view follows it: the terminal and the key bar stay
 above it and the pane keeps its last rows in view, with the header row and
 terminal controls stepping aside.
 
+Computer Settings stays inside the shared top bar and side column, in a
+left-aligned column capped at 760 px on a neutral `#050505` background
+with flat sections separated by thin grey lines and neutral grey fields;
+the **Notifications** switch sits at the right of its section title with
+no box around it and no repeated "Notifications Off" label. Teal
+marks only keyboard focus and status (connected and enabled), while the
+top bar and side column keep their green. It hides the swipe tip,
+shows the **AI chats** commands in monospace fields with a copy icon
+inside at the right (Copy changes to Check for two seconds and announces
+"Copied"), and adds a **Keyboard** section with the computer layout's
+shortcuts: Settings (`F1`), side column (`F2`), Overview (`F10`), New
+session (`Alt+N` in a normal browser tab, `Ctrl+N` in the installed
+app), builder (`Ctrl+B`), terminal search (`Ctrl+F`), quick prompts
+(`F5`), previous/next session (`Shift+Up`/`Shift+Down`), session tabs
+(`Shift+Left`/`Shift+Right`), terminal text size (`Ctrl++`/`Ctrl+-`),
+close session (`F4`), the list keys (`j`/`k`, arrows, `Enter`, `n`,
+`r`/`p`/`c`, `d`, `Escape`), Copy selection (`Ctrl+Shift+C`), Paste
+(`Ctrl+V`), New line (`Shift+Enter`) and Interrupt (`Ctrl+C`), laid out
+in two columns when the section is at least 720 px wide and in one
+column below that. If push registration fails in
+Brave with a push service error, Settings tells you to open
+`brave://settings/privacy`, turn on "Use Google services for push
+messaging" and restart the browser; other registration failures name the
+failure and tell you to check browser notification settings and try
+again. **Forget this browser** replaces **Forget this device** and
+opens a confirmation dialog explaining the pairing keys, hosts, graphs,
+files and sign-out it clears, acting only after you confirm. The phone
+Settings layout keeps its swipe tip, labelled copy buttons and existing
+**Forget this device** action.
+
 On phones (up to 639 px wide), the toolbar row above the key bar shows
 every tool as an icon-only 44 px-tall button that fits across 360 px
 without sliding the row; pressing or focusing a tool reveals its name.
 
-On a computer (1024 px and wider with a mouse or trackpad), the open
-session fills the window like a desktop tool: one thin topbar carries
-the session name on the left with Files, Session and Graphs as
-text tabs (plus Web while the tunnel has something to show),
-and the terminal takes all the width and all the height the bar
-leaves, reaching the edges of its area with square corners and no
-frame. The page never scrolls and there is no bottom bar: Attach,
-dictate, Quick, Builder, copy, paste, text size, fullscreen and the
-Keys switch ride the topbar as small borderless icons, each naming
-itself
-(and its shortcut, where one exists) on hover, and every action stays
-reachable there. The topbar menu, back and close, the rail-collapse
-toggle and the panel close are the same borderless icons, the toggle
-lined up with the rail rows. A 280 px rail on the left lists the
-sessions as flat
-one-line rows — status dot, agent-or-terminal icon, name, short elapsed
-time (`2 min`), the folder dimmed —
-with New session and Home (Back and Home for a guest) as rows with an
-icon, not buttons; the open row carries a thin left stripe and a
-barely different background. A row opens that session in place, and a
-button collapses the rail — the choice is remembered per browser. A
-guest's rail holds only the shared sessions and starts collapsed
-while one is shared. At 1280 px and wider the Files, Graphs and Web
+On a computer (1024 px and wider with a mouse or trackpad), every screen — the open session and Settings included — shares one fixed frame: a top bar and a side column stay in place while only the content area scrolls (and the side column scrolls inside itself when taller than the window). The top bar carries the logo, the host name with its CPU, MEM and GPU readings, the notifications bell, the settings button and the user menu button with the signed-in login and a chevron; the logo goes to Overview and there is no back arrow. The user menu shows the host with its connection state below it, a separator, then flat icon rows for Disconnect, Install app (when available) and Sign out; Forget this browser lives in Settings, not in the menu. The side column holds Overview and Files (the current entry uses the same filled background as the selected session), then an Agents group with a + button that starts a new agent session and a Terminals group with a + button that starts a new terminal session. Each session is a card: a status stripe on the left edge, the full-width session name (no icon while expanded; a truncated name shows its full text on hover), the harness (or shell for a terminal) and state or elapsed time on the next line (with the reason for sessions in error), and the last two segments of its working directory in monospace on the third; the open card is highlighted and each card reads Working, Quiet, Exited with code N or Disconnected in words as well as colour. A button collapses the column to icons with each name as a hover label — the choice is remembered per browser. The open session fills the height the bar leaves, reaching the edges of its area with square corners and no frame. The page never scrolls and there is no bottom bar: the session bar carries the session name, the Session, Files, Graphs and Web tabs, and — at the far right — zoom out, the current size in px, zoom in, the Prompt Builder, quick prompts, Attach, dictate, fullscreen and a "…" menu, each naming itself on hover. The active tab wears the accent underline. The terminal keys, Copy, Paste and the close X stay on the phone layout; on a computer the "…" menu offers Rename session and Close session instead, and Close asks for confirmation first. The zoom steps the terminal text one pixel at a time and remembers the size in this browser. In the Files tab and the Files panel the header stays put while only the list scrolls, and the terminal keeps its size no matter how long the list is. At 1280 px and wider the Files, Graphs and Web
 tabs open a 420 px panel on the right with the terminal still usable:
 one replaces the other and its button closes it. The panel shows one
 title with its close icon at the far right, and its graphs and files
@@ -146,17 +154,56 @@ closes the tunnel. The page runs isolated from the Remote — it reads
 neither its storage, cookies nor session — and guests see neither the
 tab nor the screen. When the host is too old to offer the tunnel, the
 tab says to update Canopy on the host instead of listing ports. In a narrower window the
-panel covers the terminal, as on a phone. Rail rows and panel buttons
+panel covers the terminal, as on a phone. Column cards and panel buttons
 work with the keyboard and show a visible focus, and the terminal
-refits once when the rail or panel finishes opening or closing. The
+refits once when the column or panel finishes opening or closing. The
 interface uses one sans face with JetBrains Mono for technical text,
-and green marks only status and focus. Guests see one top row with
-the way back, the session name, the connection state and settings, and their
-terminal keeps the host's columns and rows, centred when smaller. The
-key bar starts hidden there and the Keys button remembers its own
-choice per browser, apart from the phone's. With a mouse, dragging
+and green marks only status and focus. Guests keep the phone layout on every window size — no side rail, the
+top bar, footer and back arrow stay visible, the terminal controls stay
+in the bottom row, and their terminal keeps the host's columns and rows,
+centred when smaller. Under a mouse or trackpad the key bar still starts
+hidden, and the Keys button shares its remembered choice with the phone
+layout rather than keeping a separate one. With a mouse, dragging
 selects terminal text even while the program receives the mouse;
 Ctrl+C or Cmd+C with a selection copies it, without one it is sent.
+
+The connected computer views (Overview, Files, session, graph detail and
+Settings) have no site footer. Overview content stays left-aligned as the
+window grows and adds a third card column at 1900 px of content width;
+a card whose current spec has no title leaves no empty gap.
+Files without previews use a filled type tile the size of an image preview.
+
+On a computer, the layout also responds to keyboard shortcuts and list
+navigation (the phone layout is unchanged). **Global and session
+shortcuts:** `F1` opens Settings, `F2` collapses or expands the side
+column, and `F10` goes to Overview. `Alt+N` starts a new session in a
+normal browser tab and `Ctrl+N` does in the installed app; Settings →
+**Keyboard** shows whichever key works here. In an open session, `Ctrl+B`
+opens the Prompt Builder, `F5` opens quick prompts without reloading the
+page (elsewhere `F5` reloads as the browser does), `Shift+Up` and
+`Shift+Down` open the previous and next session in the side column,
+`Shift+Left` and `Shift+Right` switch the session tab, `Ctrl++` and
+`Ctrl+-` step the terminal text size by 1 px like the zoom buttons, and
+`F4` asks for confirmation and closes the session. `Ctrl+F` opens a search
+bar above the terminal that counts case-insensitive matches in the last
+5,000 lines of output and steps through them (`Enter` or Down for next,
+`Shift+Enter` or Up for previous, `Escape` to close and return to the
+terminal).
+
+**List navigation** works in the side column, Overview cards and rows,
+Graphs, Sessions and Files lists whenever neither the terminal nor a text
+field has focus. `j` and `k` (or Down and Up) move the selection, which
+keeps a visible focus ring even after focus moves elsewhere; `Enter` opens
+the selected item and `n` starts a new session. On a selected graph, `r`
+opens it, `p` pauses it and `c` continues it. `d` deletes a selected file
+(or closes the selected session when it is the open one) after
+confirmation. `Escape` closes the search bar, menu or open overlay, or
+goes back one level (from another session tab back to Session, then to
+Overview). While the terminal has focus, only the shortcuts above are taken
+by the page — keys such as `Ctrl+C` (without a selection), `Ctrl+R`,
+`Escape`, `Tab` and bare arrow keys reach the program unchanged. While a
+text field or the search bar has focus, the list keys are ignored, and
+`Alt+N` and `Shift+Arrow` stay with the field.
 
 **Quick prompts** (the Quick tool in the toolbar) opens a sheet with the
 host's quick prompts: each one's name and a one-line description, in the
@@ -350,7 +397,7 @@ union, newest first by default — on the home screen beside Sessions
 and Graphs, and inside a session as the first pane, before Session. Terminal sessions
 contribute none of their files to the union. New arrivals badge the
 Files tab until it is shown, which clears the badge. A List/Mosaic switch above the grid
-changes the layout and the choice is remembered on the device. A **Newest first** / **Oldest first** button beside it shows the order in use and switches it; switching goes back to the top of the list without downloading anything again. The order is remembered on the device, and a file that arrives keeps the place you are reading. An **Upload** button above the grid sends files (on a phone it shares a row with the order and view buttons, with the same gap the home's tabs use) to the host — or to the open session from its Files pane — on hosts that speak `shelf_upload`. To give the open session a file that is already on the shelf, open it from the session's Files pane and tap **Attach to session** beside Download: the viewer closes, the session shows, and the file's reference is typed into the input once the terminal attaches, followed by one space and never submitted. A file uploaded from the session's own paperclip, drop or paste is typed into that session by itself when it finishes (once, with the same trailing space), and waits for the session if it is not attached yet. Files uploaded from the Files pane show an **Attach** chip there instead; tapping it shows the session and types the reference the same way. No chip is offered once the session has ended or when you are a guest of it; the file stays on the shelf and nothing is typed. Small
+changes the layout and the choice is remembered on the device. A **Newest first** / **Oldest first** button beside it shows the order in use and switches it; switching goes back to the top of the list without downloading anything again. The order is remembered on the device, and a file that arrives keeps the place you are reading. An **Upload** button above the grid sends files (on a phone it shares a row with the order and view buttons, with the same gap the home's tabs use) to the host — or to the open session from its Files pane — on hosts that speak `shelf_upload`. To give the open session a file that is already on the shelf, open it from the session's Files pane and tap **Attach to session** beside Download: the viewer closes, the session shows, and the file's full host path is typed into the input once the terminal attaches, never submitted — as `Attachment: <path>` with one trailing space, or, for an image, as the path alone in its own bracketed paste (hosts that send no path keep Attach visible and write `Attachment: <name>` with one trailing space). A file uploaded from the session's own paperclip, drop or paste is typed into that session by itself when it finishes (once, in the same form), and waits for the session if it is not attached yet. Files uploaded from the Files pane show an **Attach** chip there instead; tapping it shows the session and types the reference the same way. No chip is offered once the session has ended or when you are a guest of it; the file stays on the shelf and nothing is typed. Small
 files (256 KiB or less) are fetched ahead so their previews are local,
 as are HTML files of 512 KiB or less for their thumbnails;
 larger images load as their cells come into view, and other larger files
@@ -394,7 +441,8 @@ with the labels beside the icons.
 A file that is still downloading when it opens shows the living honeycomb
 where the file will appear, the same one as the session's loading screen.
 The cells light from the centre of the view outwards, so the lit area grows
-as a circle. Only the cells the screen shows count: at 25% a quarter of
+as a circle. The loaded area stays alive as it grows, with each step flashing
+at its edge, and fades to a faint shadow when no data arrives. Only the cells the screen shows count: at 25% a quarter of
 those visible cells is lit, however many cells the comb has off screen. A
 small line under them gives the percentage and the size ("40% · 2.0 kB of
 5.0 kB"), also read by assistive technology as a progress bar. A resumed
@@ -453,7 +501,7 @@ and says "This page could not be run.".
 
 Every wait shows the same living honeycomb. It is already moving when it first paints and keeps moving while it is on screen; a tap or a drag adds its ripple to the motion without restarting it. On the home, while the first session list has not arrived, the honeycomb fills the area below the header with "Connecting to the host…" as its line, and Sessions, Graphs and the New session entry appear in one step when the first session list arrives. An offline or retrying home keeps that one honeycomb and changes only its line; offline with cached shelf files, it also shows one Files tab that opens the cached shelf. A Graphs list that is still loading fills the height below its heading down to the bottom of the screen. A shelf with no files shows the honeycomb in the file grid's place, with "No files on this shelf yet." as its line at its bottom left and the upload controls above it. The honeycomb starts below the controls and runs to the bottom of the screen (in a session's Files pane, in the home's Files section and in the Files sheet), never shorter than 320 px, and it follows a change of screen size or orientation. Upload rows in progress sit above it and take the space that is left; the honeycomb leaves when the first file appears and returns when the last file is deleted, and an upload row does not remove it. With reduced motion the honeycomb is a still scatter of softly lit cells, with no continuous animation. Each honeycomb is removed when its place is left, and none animates while the page is hidden.
 
-The home screen switches between three tabs — **Files**, **Sessions** and **Graphs**, in that order — and remembers the open one on the device across reloads. On a computer (1024 px and wider with a mouse or trackpad) the header stays on one row and the home offers **Overview** and **Files** instead: Overview shows Sessions and Graphs side by side, each with its own title and scroll. The computer home reads as a desktop tool: headings and rows wear the interface sans face, Sessions and Graphs are flat rows with no card, border or green fill — status dot or status text, name, dimmed detail and age or progress, with colour marking only status and focus — Overview and Files are text tabs without boxes, **New session** is a row with an icon rather than a button, and the top-bar controls (host status, notifications, settings, account, disconnect) are borderless icons or text that name themselves on hover. The header stays short with the wordmark on one line while the machines' background is unchanged; phones keep the card design. The Files tab shows the files page described below and carries the unseen-files count; when the host offers no files (guests never get any) the tab is hidden. Graphs lists
+The home screen switches between three tabs — **Files**, **Sessions** and **Graphs**, in that order — and remembers the open one on the device across reloads. On a computer (1024 px and wider with a mouse or trackpad) the header stays on one row and the home shares the computer frame: the top bar described above and a side column with **Overview** and **Files**, then **Agents** and **Terminals** groups with their own + buttons. Overview shows only graphs, with no session or machine panels; sessions stay in the side column. A **Running** section lists every running, paused, waiting, blocked or failed graph as cards in two equal columns, with the count in its heading; beneath it, a **Finished** section lists done graphs as flat rows with no box and only a thin bottom separator. When only finished graphs exist, the top heading reads **Finished**. A Running card shows the graph name with its current node at the right, the spec it is working on clipped at two lines, a progress bar with one segment per spec (completed segments filled and the current one marked apart), and the directory basename in monospace with "N of M specs" at the bottom; paused, waiting, blocked and failed cards name their state in words as well as colour. A Finished row shows the name, the directory basename in monospace and the spec count (such as "71 specs" or "1 spec"). A card or a row opens the graph and nothing on it changes the graph's state; with no graphs the Overview shows one line ("No graphs on this machine"). The computer home reads as a desktop tool: headings and rows wear the interface sans face, colour marks only status and focus, and the top-bar controls (host status with metrics, notifications, settings, account) are borderless icons or text that name themselves on hover, with Disconnect in the account menu rather than the bar. The header stays short with the wordmark on one line while the machines' background is unchanged; phones keep the card design. The Files tab shows the files page described below and carries the unseen-files count; when the host offers no files (guests never get any) the tab is hidden. Graphs lists
 every graph running on the machine — name, status, `done/total` with a
 step bar that draws one segment per node of the running spec (passed
 nodes filled, the running node taller, a node waiting for approval
@@ -467,7 +515,10 @@ and when the tab opens, the page returns or the connection comes back.
 A small dot in the heading shows the sync: pulsing while a request is in
 progress, and the warning colour after a request that got no reply in 15
 seconds, until the next good reply. With reduced motion the dot changes
-colour without pulsing. The dot is not a button, and there is no reload.
+colour without pulsing. The dot is not a button, and there is no reload;
+hovering shows its state as a tooltip. On a computer the sync dot is
+hidden; when graphs cannot be updated, **Could not update** appears
+beside the heading and is announced to assistive technology.
 Running graphs sort first, the rest by name; a row moves as its status
 changes.
 
@@ -482,7 +533,7 @@ removing a paired host drops that host's. A guest stores nothing.
 Tapping a row opens the graph: the same plate the catalogue draws, with
 the running node lit, the passed and failed nodes badged, and the queue
 below it as a checklist that ticks as specs finish. The plate is a pan and
-zoom canvas at every size. On a computer the drawing sits at the left, filling the window height below its title row, with the specs in a 380 px column at the right; the drawing refits on open and on window resize until zoomed or moved. A guest's shared sessions form a card grid with columns of at least 320 px. While the graphs list or a graph's drawing is
+zoom canvas at every size. On a computer the open graph shares the computer frame — the top bar and side column with no back arrow, so the way back is the logo or the Overview entry — with the drawing at the left and the specs in a 380 px column at the right when the content area is at least 1200 px wide; when it is narrower than 1200 px (such as a 1280 px window with the side column open), the specs move under the drawing and the drawing takes the full width. The drawing opens fitted whole inside its frame (the same as pressing Fit) and stays fitted when the window or side column changes size until you zoom or pan, with Fit returning to it. When zoomed out so labels would be smaller than 11 px on screen, the current node's name stays readable at 11 px or more (with its harness line hidden), shifts clear of ensemble boxes and other names when needed, and wears a dark halo so it stays legible over lines beneath. Ensemble names stay at least 11 px inside their boxes using natural letter widths (never stretched or squeezed, and with no extra letter spacing while zoomed out); names wider than their box are cut with `…` and reveal more letters as you zoom in, keeping the full name and member count in the tooltip. Member counts, member numbers, edge labels, error/fail marks at edge ends and `✓ done` labels stay hidden until they reach 11 px on screen; other node names and harness lines hide until you hover, focus them with the keyboard, or zoom in. It never overflows its frame or scrolls the page; the specs scroll in their own column. The computer view reads in the interface sans face with monospace for paths and identifiers, and its spec rows are flat with a thin separator and no box. A guest's shared sessions form a card grid with columns of at least 320 px. While the graphs list or a graph's drawing is
 still on its way, the stage shows the same dark honeycomb with a small
 quiet status line instead of a spinner, and it answers to taps the same
 way. Error edges (the dotted recovery links) stay
@@ -494,14 +545,17 @@ arrived, then resumes on reconnect.
 
 Watching never resets a graph, and the controls live only in the open
 view, never in the list rows. While a graph runs, the view offers
-**Pause**; a paused or refused graph offers **Continue** instead. Pause
+**Pause**; a paused or refused graph offers **Continue** instead (on a
+computer, sized to match the other controls of that bar). Pause
 takes no confirmation: it is reversible, and the running node finishes
 first. The new status arrives live through the same pushes, and a refused
 request names itself on the view's note. The buttons need a host that
 speaks `graph_control` — against an older host the view stays read-only
-and shows no button. Against the fake host (`/fake.html` in development) two fixture
-graphs — one running with an ensemble, one completed — exercise the whole
-view, the running one advancing every 2 seconds.
+and shows no button. Against the fake host (`/fake.html` in development) the default fixture
+graphs exercise the whole view, with the running one advancing every 2 seconds;
+`?board=on` adds desktop Overview fixtures (blocked, waiting for approval, a
+two-line-clipped spec, a 13-of-17 segmented bar and a 71-spec finished row),
+and `?graphs=empty` serves an empty graphs list.
 
 ## Notifications
 
@@ -529,7 +583,11 @@ it subscribes. If that takes more than 10 seconds, or the host does not
 answer within 15 seconds, or the connection closes meanwhile, the row
 says so ("Notifications could not start in this browser. Try again.",
 "The host did not answer. Try again.", "The connection closed. Try
-again.") and the next tap starts again. Each host holds
+again.") and the next tap starts again. If registration fails in Brave
+with a push service error, the row tells you to open
+`brave://settings/privacy`, turn on "Use Google services for push
+messaging" and restart the browser; any other registration failure
+names the failure and a next step instead of showing a bare error code. Each host holds
 its own subscription, so one host never silences another. After a reload or
 a reconnection the row shows on again when the browser still holds the
 subscription and the permission is granted: the same subscription is sent to
@@ -557,7 +615,8 @@ them on again in the same page shows the same choices without asking the host,
 and a reload asks the host again.
 
 Until settings is opened once, and while notifications are off or blocked
-for the host, the gear carries a small mark. The sessions home
+for the host, the gear carries a small mark whose tooltip reads
+"Notifications are off" (the mark is not shown in the computer layout). The sessions home
 itself starts with New session and the session list: it carries no
 notification row, no install notice and no computer card.
 Settings works offline with what the browser already knows.
@@ -576,10 +635,7 @@ session. A prompt the browser offers while the page is still loading is kept,
 so the entry appears as soon as the signed-in screen does.
 
 The connected host's badge in the header names its state. From 360 px the
-header's controls (settings, account, bell, host and Disconnect) share one
-row under the logo, with the metrics below; a long account or host name is
-cut with an ellipsis. Below 640 px Disconnect shows only its icon, and
-screen readers still hear its name. When the host's
+header's controls share one row under the logo, with the metrics below; a long account or host name is cut with an ellipsis. On a phone that row is settings, account, bell, host and Disconnect, and below 640 px Disconnect shows only its icon while screen readers still hear its name. On a computer the row is ordered logo, host, metrics, bell, settings and the account menu, with Disconnect in the menu rather than the bar. The SysInfo screen has no back arrow; the header logo returns home (and on a computer the side column is there too). When the host's
 sign-in expired, the sessions home says so above the session list: the fix
 is to run `canopy remote login` on the host, with a **Copy** button. That
 host is never offered for connection. A host whose relay socket just
@@ -768,11 +824,14 @@ renewed longest ago ends when a new one passes that) and 20 pending codes.
 ### Adding the connector from the settings
 
 The settings view of a connected computer shows an **AI chats** section,
-between Notifications and Computer, once that computer has announced its MCP
-tokens. Guests do not see it. It has three steps, each with its own copy
-button (the button says what it copies; after a copy it reads «Copied» for
-two seconds). If the browser refuses the copy, the text stays selected so
-you can copy it by hand.
+between Notifications and Computer: on a phone once that computer has
+announced its MCP tokens, and always on a computer layout. Guests do not
+see it. It has three steps: on a phone each has a labelled copy button
+(after a copy it reads «Copied» for two seconds), and on a computer each
+command sits in a monospace field with a copy icon inside at the right
+that morphs from Copy to Check for two seconds (and announces «Copied»).
+If the browser refuses the copy, the text stays selected so you can copy
+it by hand.
 
 1. **Allow it on your computer**: run `canopy remote mcp oauth read`. The
    `read` level lets the chat see sessions, graphs and results, but not
@@ -800,3 +859,10 @@ to end.
 The server card, which describes this gateway for tools that discover it, is
 served at `/.well-known/mcp/server-card.json` and `/mcp/server-card`. The card
 says the gateway needs OAuth and names the protected-resource metadata.
+
+On the computer Overview, blocked, waiting, failed and paused graphs appear
+under **Needs attention**, above the separately counted **Running** graphs.
+The attention group is hidden when empty. The computer Files panel aligns
+its contents to one margin and truncates long file names visually with an
+ellipsis while keeping the full name available on hover and to assistive
+technology.

@@ -43,6 +43,33 @@ const GROUP_W_MAX = 38;
 const GROUP_NAME_MAX = 20;
 /** Mono advance at the group/member type size, in viewBox units. */
 export const GROUP_CHAR = TYPE.harness * 0.6;
+/** Horizontal padding on each side of a group header label, in viewBox units. */
+export const GROUP_LABEL_PAD = 2;
+/** Mono advance for uppercase letter-spaced group header labels, in viewBox units. */
+export const GROUP_LABEL_CHAR = TYPE.harness * 0.75;
+
+/**
+ * Ensemble box sizing: which advance the title term uses and how wide a
+ * box may grow. Absent, boxes size headers at the base-type advance and
+ * the catalogue cap — the public plates keep their current drawing.
+ */
+export interface GroupSizing {
+  /** Advance per title char, in viewBox units. Defaults to GROUP_LABEL_CHAR. */
+  titleChar?: number;
+  /** Widest a group outline may grow. Defaults to GROUP_W_MAX. */
+  widthMax?: number;
+}
+
+/**
+ * Roomy title sizing for the remote graph detail. The detail draws titles
+ * at the small-mode floor (11 screen px, no letter spacing) when a drawing
+ * opens fitted, so the title term uses that floor's advance at the stacked
+ * fit zoom — 0.6 em at about two screen px per unit — instead of the
+ * base-type advance: an 11-char name stays whole at 1280 and 1716 px
+ * instead of clipping with `…`. The cap rises with it so a long title can
+ * claim the room; longer names still clip with `…` per the zoom.
+ */
+export const ROOMY_GROUP_SIZING: GroupSizing = { titleChar: 3.3, widthMax: 44 };
 
 export interface PlacedNode {
   name: string;
@@ -70,6 +97,7 @@ export interface PlacedGroup {
   name: string;
   title: string;
   subtitle: string;
+  minPass: number;
   x: number;
   y: number;
   w: number;
@@ -98,9 +126,40 @@ export function groupTitle(name: string): string {
   return clipped.toUpperCase();
 }
 
-export function groupWidth(title: string, subtitle: string, members: string[]): number {
-  const chars = Math.max(title.length, subtitle.length, ...members.map((m) => m.length));
-  return Math.min(GROUP_W_MAX, Math.max(MEMBER_W + 4, chars * GROUP_CHAR + 6));
+/** Clip a header label to `width` viewBox units with an explicit char width, adding `…` when cut. */
+export function clipForChar(text: string, width: number, ch: number): string {
+  const max = Math.max(1, Math.floor(width / ch));
+  if (text.length <= max) {
+    return text;
+  }
+  return `${text.slice(0, max - 1)}…`;
+}
+
+/** Clip a group header label to `width` viewBox units, adding `…` when cut. */
+export function clipGroupText(text: string, width: number): string {
+  return clipForChar(text, width, GROUP_LABEL_CHAR);
+}
+
+export function groupWidth(
+  title: string,
+  subtitle: string,
+  members: string[],
+  sizing: GroupSizing = {},
+): number {
+  // Subtitles are 1.9 px type, honest at GROUP_LABEL_CHAR; titles are
+  // 2.3 px type grown to the small-mode floor, so only the title term
+  // takes the override — short titles never move their box.
+  const titleChar = sizing.titleChar ?? GROUP_LABEL_CHAR;
+  const widthMax = sizing.widthMax ?? GROUP_W_MAX;
+  return Math.min(
+    widthMax,
+    Math.max(
+      MEMBER_W + 4,
+      title.length * titleChar + GROUP_LABEL_PAD * 2,
+      subtitle.length * GROUP_LABEL_CHAR + GROUP_LABEL_PAD * 2,
+      members.reduce((max, m) => Math.max(max, m.length), 0) * GROUP_CHAR + 6,
+    ),
+  );
 }
 
 /** The lowest point of a node: its harness line when it has one, else its label. */
@@ -135,6 +194,8 @@ export interface BandPlacementInput {
   groups: PlacedGroup[];
   atX: Map<string, number>;
   atY: Map<string, number>;
+  /** Ensemble box sizing; absent, handler ensembles size like the main flow. */
+  groupSizing?: GroupSizing;
 }
 
 /** The handler band's placement: the band, its units and the main extents. */
@@ -171,7 +232,7 @@ export function placeHandlerBand(input: BandPlacementInput): BandPlacement {
       }
       const title = groupTitle(ensemble.name);
       const subtitle = groupSubtitle(ensemble.strategy, ensemble.minPass, ensemble.members.length);
-      const w = num(groupWidth(title, subtitle, ensemble.members));
+      const w = num(groupWidth(title, subtitle, ensemble.members, input.groupSizing));
       const h = num(GROUP_HEAD + ensemble.members.length * MEMBER_DY + GROUP_FOOT);
       units.push({ handler, node: null, group: ensemble, hw: w / 2, hh: h / 2, bottom: h / 2 });
     }
@@ -234,7 +295,7 @@ export function placeHandlerBand(input: BandPlacementInput): BandPlacement {
         const ensemble = unit.group;
         const title = groupTitle(ensemble.name);
         const subtitle = groupSubtitle(ensemble.strategy, ensemble.minPass, ensemble.members.length);
-        const w = num(groupWidth(title, subtitle, ensemble.members));
+        const w = num(groupWidth(title, subtitle, ensemble.members, input.groupSizing));
         const h = num(GROUP_HEAD + ensemble.members.length * MEMBER_DY + GROUP_FOOT);
         const members = ensemble.members.map((label, memberIndex) => ({
           label,
@@ -242,7 +303,7 @@ export function placeHandlerBand(input: BandPlacementInput): BandPlacement {
           x,
           y: num(y - h / 2 + GROUP_HEAD + memberIndex * MEMBER_DY + MEMBER_DY / 2),
         }));
-        input.groups.push({ name: ensemble.name, title, subtitle, x, y, w, h, rank, members });
+        input.groups.push({ name: ensemble.name, title, subtitle, minPass: ensemble.minPass, x, y, w, h, rank, members });
       }
     }
   }

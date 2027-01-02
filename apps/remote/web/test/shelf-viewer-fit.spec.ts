@@ -12,8 +12,13 @@ async function openViewer(page: Page, name: string): Promise<void> {
   await page.goto("/fake.html");
   await expect(page.locator('[data-session="smoke"]')).toBeVisible();
   await page.locator('[data-session="smoke"]').click();
-  await expect(page.locator("#pane-tab-files")).toBeVisible();
-  await page.locator("#pane-tab-files").click();
+  // The computer layout hides the phone tabs: the bar carries its own.
+  if (await page.locator("#bar-tab-files").isVisible()) {
+    await page.locator("#bar-tab-files").click();
+  } else {
+    await expect(page.locator("#pane-tab-files")).toBeVisible();
+    await page.locator("#pane-tab-files").click();
+  }
   await page.locator(`.shelf-cell[title="${name}"]`).first().click();
   await expect(page.locator("#shelf-viewer")).toBeVisible();
 }

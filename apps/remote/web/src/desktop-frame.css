@@ -1,0 +1,502 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* Shared computer frame: top bar + side column on every screen. */
+
+#menu-disconnect {
+  display: none;
+}
+
+@media (min-width: 1024px) and (pointer: fine) {
+  /* Sans tool: the bar and column sit outside the mains, and the graph,
+   * metrics and settings screens sit outside the frame, so set the face
+   * at the body. Home-story keeps its explicit Garamond/Old Standard
+   * faces (scoped under .home-story), designer-approved. */
+  body {
+    --font-body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --font-display: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --font-serif: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    font-family: var(--font-body);
+  }
+
+  .topbar,
+  .desktop-frame {
+    font-family: var(--font-body);
+  }
+
+  body h1,
+  body h2,
+  body h3,
+  body .look-colophon .colophon-title,
+  body .look-colophon .colophon-col a {
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+
+  /* Symmetric bar: equal gutters so both free spaces match. */
+  .topbar .topbar-inner {
+    padding: 0.4rem 2rem;
+  }
+
+  .topbar #brand-home {
+    padding: 0;
+    margin: 0;
+  }
+
+  .topbar .account > summary.login {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding-left: 0;
+    padding-right: 0;
+    border: 0;
+    font-size: 0.9rem;
+  }
+
+  .topbar .account > summary.login .icon {
+    width: 16px;
+    height: 16px;
+    color: var(--muted);
+    flex: none;
+  }
+
+  /* No Disconnect icon, no back arrow: menu + logo/Overview instead.
+   * The guest's way back is the rail's Home row, never the bar arrow. */
+  .topbar .topbar-inner #conn-disconnect,
+  .topbar .account-menu #forget-menu,
+  main.session-view .session-chrome button#session-back,
+  body main.session-view.guest .session-bar #session-back,
+  .graph-view .graph-bar #graph-back,
+  main.settings-main #settings-view #settings-back {
+    display: none;
+  }
+
+  /* Menu Disconnect: computer only. */
+  .topbar .account-menu #menu-disconnect {
+    display: flex;
+  }
+
+  /* Menu host: the computer name over its state, then a separator. */
+  .topbar .account-host {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    margin: 0;
+    font-size: 0.8rem;
+    color: var(--muted);
+    min-width: 0;
+  }
+
+  .topbar .account-host-name {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--home-ink);
+  }
+
+  .topbar .account-host-state {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--muted);
+  }
+
+  .topbar .account-sep {
+    border: 0;
+    border-top: 1px solid var(--line);
+    margin: 0.25rem 0;
+  }
+
+  .topbar .account-menu button {
+    background: none;
+    border: 0;
+    box-shadow: none;
+    border-radius: 0;
+    font-size: 0.9rem;
+    color: var(--home-ink);
+  }
+
+  .topbar .account-menu button .icon {
+    width: 16px;
+    height: 16px;
+    color: var(--muted);
+    flex: none;
+  }
+
+  /* Borderless controls, shared reset. The body prefix outranks the
+   * base .topbar .chip border whatever the stylesheet order. */
+  body .topbar .chip,
+  body .topbar .gear,
+  body .topbar .notif-bell,
+  body .topbar .metrics-strip,
+  .desktop-column #column-toggle,
+  .column-entry,
+  .column-new {
+    background: none;
+    border: 0;
+    box-shadow: none;
+  }
+
+  .topbar .gear .gear-mark {
+    display: none;
+  }
+
+  /* Frame: column left, content beside. */
+  #app:has(> .desktop-frame) {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    overflow: hidden;
+  }
+
+  .topbar {
+    flex: none;
+  }
+
+  .desktop-frame {
+    display: flex;
+    align-items: stretch;
+    gap: 0;
+    flex: 1 1 0;
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    padding: 0 0 0 2rem;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  #desktop-column-host {
+    flex: none;
+    width: 284px;
+    padding-right: 0.75rem;
+    border-right: 1px solid var(--line);
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  #desktop-column-host:has(> .column-collapsed) {
+    width: auto;
+  }
+
+  #desktop-column-host > .desktop-column {
+    position: static;
+    max-height: none;
+    overflow-y: visible;
+  }
+
+  .desktop-frame > main {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    max-width: none;
+    margin: 0;
+    padding: 0 2rem 1rem 1rem;
+    overflow-y: auto;
+  }
+
+  /* Column: entries then groups. */
+  .desktop-column {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    min-width: 0;
+  }
+
+  .desktop-column #column-toggle,
+  .column-new {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+    padding: 0.25rem;
+    border-radius: 0;
+    color: var(--muted);
+  }
+
+  .desktop-column #column-toggle {
+    flex: none;
+  }
+
+  .column-top-row {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+  }
+
+  .column-top-row > .column-entry {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .desktop-column #column-toggle .icon {
+    width: 20px;
+    height: 20px;
+  }
+
+  .column-entries {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+  }
+
+  .column-entry {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 2.75rem;
+    padding: 0.25rem 0.5rem;
+    border-radius: 0;
+    font-size: 0.9rem;
+    color: var(--home-ink);
+    text-align: left;
+  }
+
+  .column-entry[aria-current="page"] {
+    background: var(--surface-bg-raise);
+    border-radius: var(--radius-ctl);
+    box-shadow: none;
+  }
+
+  .column-icon {
+    display: inline-flex;
+    flex: none;
+    color: var(--muted);
+  }
+
+  .column-icon .icon,
+  .column-new .icon,
+  .card-kind .icon {
+    width: 16px;
+    height: 16px;
+  }
+
+  .column-group {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    min-width: 0;
+  }
+
+  .column-group-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+
+  .column-group-head h2 {
+    margin: 0;
+    font-size: 0.85rem;
+    font-weight: 400;
+  }
+
+
+  .column-cards {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+
+  .column-empty {
+    margin: 0;
+    font-size: 0.85rem;
+  }
+
+  /* Session card. */
+  .session-card {
+    display: flex;
+    align-items: stretch;
+    gap: 0.5rem;
+    width: 100%;
+    padding: 0.4rem 0.5rem 0.4rem 0;
+    background: none;
+    border: 0;
+    border-radius: var(--radius-ctl);
+    box-shadow: none;
+    text-align: left;
+    min-width: 0;
+  }
+
+  .session-card[aria-current="true"] {
+    background: var(--surface-bg-raise);
+    border: 0;
+  }
+
+  .card-stripe {
+    flex: none;
+    width: 4px;
+    border-radius: 2px;
+    background: var(--dot-unknown);
+  }
+
+  .card-stripe-working {
+    background: var(--dot-run);
+  }
+
+  .card-stripe-quiet {
+    background: #2f7d52;
+  }
+
+  .card-stripe-error {
+    background: var(--danger);
+  }
+
+  .card-stripe-disconnected {
+    background: var(--dot-dead);
+  }
+
+  .card-kind {
+    display: none;
+    flex: none;
+    align-self: flex-start;
+    color: var(--muted);
+  }
+
+  .card-text {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    min-width: 0;
+    flex: 1;
+    font-size: 0.85rem;
+  }
+
+  .card-line {
+    display: contents;
+  }
+
+  .card-name {
+    display: block;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--home-ink);
+  }
+
+  .card-label,
+  .card-meta,
+  .card-workdir,
+  .column-empty,
+  .column-group-head h2 {
+    color: var(--muted);
+  }
+
+  .card-meta {
+    display: block;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .card-label {
+    flex: none;
+  }
+
+  .card-workdir {
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    display: block;
+  }
+
+  /* Collapsed: icons only, names as hover labels. */
+  .desktop-column.column-collapsed {
+    align-items: flex-start;
+  }
+
+  .desktop-column.column-collapsed .column-top-row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .desktop-column.column-collapsed .column-top-row > .column-entry {
+    flex: none;
+  }
+
+  .desktop-column.column-collapsed .column-label,
+  .desktop-column.column-collapsed .column-group-head h2,
+  .desktop-column.column-collapsed .card-text {
+    display: none;
+  }
+
+  .desktop-column.column-collapsed .column-entry,
+  .desktop-column.column-collapsed .column-new {
+    padding-left: 0.25rem;
+    padding-right: 0.25rem;
+  }
+
+  .desktop-column.column-collapsed .session-card {
+    border: 0;
+    padding: 0.25rem;
+    width: auto;
+  }
+
+  .desktop-column.column-collapsed .card-kind {
+    display: inline-flex;
+    align-self: center;
+  }
+
+  /* Session route joins the frame. */
+  body[data-view="session"] #app {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+  }
+
+  body[data-view="session"] #app > .topbar {
+    flex: none;
+  }
+
+  body[data-view="session"] #app > main.session-view {
+    flex: 1;
+    min-height: 0;
+    height: auto;
+  }
+
+  /* Keyboard selection: the selected list item keeps a visible focus ring
+   * at all times, even after the focus moved elsewhere. */
+  [data-listix][data-selected] {
+    outline: 2px solid var(--home-ink);
+    outline-offset: 1px;
+  }
+
+  /* The find bar above the terminal on the session route. */
+  .term-search {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.35rem 0.75rem;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .term-search [data-term-search-input] {
+    flex: 1;
+    min-width: 0;
+    font: inherit;
+    color: inherit;
+    background: transparent;
+    border: 0;
+    outline: none;
+  }
+
+  .term-search-status {
+    font-size: 0.8rem;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+
+  .term-search button {
+    background: none;
+    border: 0;
+    box-shadow: none;
+    padding: 0.25rem;
+  }
+}

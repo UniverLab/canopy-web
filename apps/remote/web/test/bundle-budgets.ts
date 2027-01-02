@@ -425,29 +425,13 @@ export const GUEST_HIVE_BUDGET = 128;
  */
 export const GUEST_CONTROLS_BUDGET = 1_280;
 /**
- * Allowance for the computer layout on the guest chunk (the session bar's
- * connection state and settings menu, the desktop key-bar choice apart
- * from the phone's, and the shared control-click focus): measured +156 B
- * gzip over the allowed guest total (9 820 vs 9 664). Added in the feature
- * commit like GUEST_CONTROLS_BUDGET: the session bar rides that chunk.
+ * Remainder for the guest chunk's session bar (its connection state and
+ * settings menu, and the shared control-click focus): the rail and the
+ * desktop tools are gone — the guest keeps the phone layout on every
+ * window and uses the phone's key-bar choice — so PERF-1 deletes those
+ * allowances and keeps this 256 B as the measured remainder.
  */
 export const GUEST_DESKTOP_BUDGET = 256;
-/**
- * Allowance for the session rail on the guest chunk (the shared sessions
- * beside the open one, collapsed while one or none is shared, and the
- * guest's own remembered choice): measured +192 B gzip over the allowed
- * guest total (9 920 → 10 112). Added in the feature commit like
- * GUEST_DESKTOP_BUDGET: the rail rides that chunk.
- */
-export const GUEST_RAIL_BUDGET = 512;
-/**
- * Allowance for the guest's desktop topbar tools (the guest view moves
- * the terminal controls into the session bar under the computer layout
- * and back on shrink, mirroring the owner): measured +21 B gzip over
- * the allowed guest total (10 453 vs 10 432), JS only. Added in the
- * feature commit like DESKTOP_TOOLS_BUDGET: the move rides that chunk.
- */
-export const GUEST_DESKTOP_TOOLS_BUDGET = 512;
 /**
  * Allowance for the swipe tutorial (the first-run layer, its inline hand and
  * arrow, its gesture and the settings row that re-arms it). Measured: the main
@@ -589,12 +573,11 @@ export const SESSION_ATTACH_BUDGET = 1_024;
 export const WEB_VIEW_BUDGET = 5_120;
 /**
  * Allowance for the desktop topbar tools (the Attach paperclip riding the
- * topbar beside Builder, the late-created paperclip's move into the bar,
- * and the copy/paste shortcut hints on hover): measured +28 B gzip over
- * the allowed total (main 238 508 vs 238 480), JS only. Added in the fix
- * commit like SESSION_ATTACH_BUDGET: the tree sat on the allowed total.
+ * topbar beside Builder, and the copy/paste shortcut hints on hover):
+ * session-bar.ts now rides the computer chunk, so PERF-1 lowers this to
+ * the measured remainder for the seating that stays in the main bundle.
  */
-export const DESKTOP_TOOLS_BUDGET = 512;
+export const DESKTOP_TOOLS_BUDGET = 256;
 /**
  * Allowance for the computer home's flat tool style (the Overview's flat
  * session/graph rows reusing the rail, the icon New-session row, the

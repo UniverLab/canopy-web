@@ -21,8 +21,14 @@ for (const viewport of [
   }) => {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     await page.goto("/fake.html");
-    await expect(page.locator('[data-session="smoke"]')).toBeVisible();
-    await expect(page.locator("#session-list")).toBeVisible();
+    if (viewport.width >= 1024) {
+      // Computer Overview shows graphs only; sessions stay in the side column.
+      await expect(page.locator('.desktop-column [data-rail-session="smoke"]')).toBeVisible();
+      await expect(page.locator("#home-pane-overview #session-list")).toHaveCount(0);
+    } else {
+      await expect(page.locator('[data-session="smoke"]')).toBeVisible();
+      await expect(page.locator("#session-list")).toBeVisible();
+    }
     // Gone from the home: the card, the notification row, the install banner.
     await expect(page.locator("#host-status")).toHaveCount(0);
     await expect(page.locator(".push-row")).toHaveCount(0);
@@ -35,9 +41,18 @@ for (const viewport of [
     await expect(page.locator(".settings-signin")).toContainText("sign-in lasts 30 days");
     await expect(page.locator(".settings-version")).toContainText("Remote app v");
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
-    // Back closes settings and returns to the session list.
-    await page.locator("#settings-back").click();
-    await expect(page.locator("#session-list")).toBeVisible();
+    // Back closes settings and returns to the session list; the computer
+    // layout has no back arrow, so the logo goes Overview instead.
+    if (await page.locator("#settings-back").isVisible()) {
+      await page.locator("#settings-back").click();
+    } else {
+      await page.locator("#brand-home").click();
+    }
+    if (viewport.width >= 1024) {
+      await expect(page.locator('.desktop-column [data-rail-session="smoke"]')).toBeVisible();
+    } else {
+      await expect(page.locator("#session-list")).toBeVisible();
+    }
   });
 
   test(`keeps the dark home contrast under a light scheme at ${viewport.label}`, async ({
@@ -47,7 +62,11 @@ for (const viewport of [
     // The app is dark-only: a light OS preference must not wash the home.
     await page.emulateMedia({ colorScheme: "light" });
     await page.goto("/fake.html");
-    await expect(page.locator("#session-list")).toBeVisible();
+    if (viewport.width >= 1024) {
+      await expect(page.locator('.desktop-column [data-rail-session="smoke"]')).toBeVisible();
+    } else {
+      await expect(page.locator("#session-list")).toBeVisible();
+    }
     // Body text on the home background clears the 7:1 floor.
     const contrast = await page.evaluate((): number => {
       const channels = (color: string): [number, number, number] => {

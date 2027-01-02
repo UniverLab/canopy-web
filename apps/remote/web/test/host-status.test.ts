@@ -146,6 +146,10 @@ describe("the sessions home expired notice", () => {
   let connected: string[];
 
   beforeEach(() => {
+    // Phone layout: the sessions home keeps #session-list here. happy-dom
+    // matches the desktop query by default, while the computer Overview
+    // shows sessions in the side column instead.
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
     root = document.createElement("div");
     document.body.appendChild(root);
     connected = [];
@@ -167,6 +171,7 @@ describe("the sessions home expired notice", () => {
   afterEach(() => {
     root.remove();
     document.body.innerHTML = "";
+    vi.unstubAllGlobals();
   });
 
   it("is absent while the host is fine, and the card is gone from home", () => {

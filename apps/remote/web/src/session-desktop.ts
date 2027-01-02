@@ -10,12 +10,18 @@ import type { AttachPending } from "./attach-pending.js";
 import { mountFilesPage } from "./attach-wiring.js";
 import type { GraphStore } from "./graph-store.js";
 import type { SyncView } from "./graphs-sync.js";
-import { SessionGraphsPane } from "./session-graphs-pane.js";
-import type { SessionGraphsPaneCallbacks } from "./session-graphs-pane.js";
-import { switchSessionPane } from "./session-pane-switch.js";
-import { moveControlsToBar, restoreControlsToBar } from "./term-controls.js";
+import type { SessionGraphsPane, SessionPane } from "./session-graphs-pane.js";
+
+import { restoreControlsToBar } from "./term-controls.js";
+import {
+  placeBarTools,
+  renderDesktopSessionBar,
+  restoreBarTools,
+  syncDesktopSessionBar,
+  wireDesktopSessionBar,
+} from "./session-bar.js";
 import { paintSessionGraphs } from "./session-graphs-paint.js";
-import { renderRail } from "./session-rail.js";
+import { renderDesktopColumn, wireDesktopColumn } from "./desktop-frame.js";
 import type { SessionRoute } from "./session-route.js";
 import type { SessionStore } from "./sessions.js";
 import type { ShelfHandle } from "./shelf-controller.js";
@@ -36,6 +42,12 @@ export interface SessionDesktopDeps {
   onOpenSession: (id: string) => void;
   onLeaveSession: () => void;
   onOpenNew: () => void;
+  /** The Terminals + button's opener; the agent one reuses onOpenNew. */
+  onNewTerminal?: () => void;
+  /** False while the browser has no link to the host: every card waits. */
+  isConnected: () => boolean;
+  /** The breakpoint flipped: the shell repaints what the layout owns. */
+  onLayoutMode: () => void;
   onGraphsRequest: () => void;
   onOpenGraph: (id: string, name: string) => void;
 }
@@ -77,10 +89,16 @@ export class SessionDesktop {
     if (next) {
       this.mountDesktopSession();
       this.paintRail();
-      this.mountDesktopTools();
+      this.mountDesktopBar();
     } else {
+      const bar = this.deps.root.querySelector<HTMLElement>("#session-bar");
+      if (bar) {
+        bar.hidden = true;
+      }
+      restoreBarTools(this.deps.root);
       restoreControlsToBar(this.deps.root);
     }
+    this.deps.onLayoutMode();
   };
 
   constructor(private readonly deps: SessionDesktopDeps) {
@@ -170,17 +188,66 @@ export class SessionDesktop {
     this.typeText = typeText;
   }
 
-  /** The session pane with its tab routing, phone and computer alike. */
-  createPane(): SessionGraphsPane {
-    const pane = new SessionGraphsPane(this.paneCallbacks());
+  /**
+   * Adopt the shell's session pane, created before this chrome loaded.
+   * The pane's callbacks already forward docking and the Web panel here
+   * once adopted; before that they run the phone behavior alone.
+   */
+  adoptPane(pane: SessionGraphsPane): void {
     this.sessionPane = pane;
-    return pane;
+  }
+
+  /**
+   * Dock a pane switch in the computer layout; false when the shell runs
+   * its own phone tail instead.
+   */
+  dockPane(pane: SessionPane): boolean {
+    if (pane === "session") {
+      if (this.desktopMode && !this.reverting) {
+        this.sidePanel.close();
+      }
+      return false;
+    }
+    if (!this.desktopMode) {
+      return false;
+    }
+    // Files and Graphs dock in the right panel on a computer; the
+    // session pane (and its terminal) stays visible behind it.
+    if (pane === "files" && this.deps.shelf?.enabled() !== true) {
+      this.reverting = true;
+      try {
+        this.sessionPane?.setPane("session");
+      } finally {
+        this.reverting = false;
+      }
+      return true;
+    }
+    // Back on the session pane first; the revert must not close the
+    // panel the tab is about to toggle. The toggle replaces the other
+    // kind, and the same tab closes it.
+    this.reverting = true;
+    try {
+      this.sessionPane?.setPane("session");
+    } finally {
+      this.reverting = false;
+    }
+    this.sidePanel.toggle(pane, this.openerFor(pane));
+    if (this.deps.shelf) {
+      this.deps.shelf.setPageVisible(pane === "files");
+      if (pane === "files") {
+        this.panelUploads?.render();
+      } else {
+        this.route().shelfUpdated();
+      }
+    }
+    return true;
   }
 
   /** The session view mounted: snap the layout, shape the chrome. */
   mountChrome(): void {
     this.desktopMode = isDesktopLayout();
     this.mountDesktopSession();
+    this.mountDesktopBar();
     this.wireWebTab();
     // A fresh chrome hides the tab by default: sync it at once so ports
     // (or an open page) already held by the route's screen show it
@@ -218,10 +285,11 @@ export class SessionDesktop {
     if (!visible && this.sidePanel.pane === "web") {
       this.closeWeb();
       this.sessionPane?.syncWebTab(false);
-      this.deps.root.querySelector<HTMLElement>("#pane-tab-session")?.focus();
+      this.openerFor("session")?.focus();
       return;
     }
     this.sessionPane?.syncWebTab(visible);
+    this.syncDesktopBar();
   }
 
   /** The route rendered into the chrome: lift the flash, fill rail and panes. */
@@ -248,44 +316,133 @@ export class SessionDesktop {
     if (this.deps.shelf) {
       this.mountPageUploads(hosts.filesHost);
     }
-    this.mountDesktopTools();
+    this.mountDesktopBar();
   }
 
   /** A repaint while the view stays mounted: chrome and graphs follow. */
   paint(): void {
     this.paintGraphs();
     this.paintRail();
-    this.mountDesktopTools();
+    this.mountDesktopBar();
   }
 
   /**
-   * The computer layout's thin topbar tools: the terminal controls ride
-   * the session chrome instead of the hidden bottom row, in topbar order.
-   * The buttons keep their ids and handlers; only their parent changes.
-   * A re-render recreates the bottom row, so every fill and repaint
-   * re-applies the move.
+   * The computer layout's session bar: the name, the tabs and the tools
+   * in one thin row. The bar renders once (a rebuild would drop the tool
+   * buttons riding it); every fill and repaint re-seats those buttons in
+   * bar order and syncs the name, the tabs and the font readout. The
+   * buttons keep their ids and handlers; only their parent changes. The
+   * Keys, Copy and Paste buttons never ride it: they stay in the phone
+   * layout, hidden under the computer breakpoint with the old chrome.
    */
-  private mountDesktopTools(): void {
+  private mountDesktopBar(): void {
     if (!this.deps.isSessionRoute() || !this.desktopMode) {
       return;
     }
-    const chrome = this.deps.root.querySelector<HTMLElement>(".session-chrome");
-    let tools = chrome?.querySelector<HTMLElement>(":scope > .desktop-tools") ?? null;
-    if (chrome && !tools) {
-      tools = document.createElement("div");
-      tools.className = "desktop-tools";
-      tools.setAttribute("role", "toolbar");
-      tools.setAttribute("aria-label", "Terminal tools");
-      const close = chrome.querySelector(":scope > #session-close");
-      if (close) {
-        close.before(tools);
-      } else {
-        chrome.append(tools);
-      }
+    const root = this.deps.root;
+    const main = root.querySelector<HTMLElement>("#swipe-session-view");
+    const bar = root.querySelector<HTMLElement>("#session-bar");
+    if (!main || !bar) {
+      return;
     }
-    if (tools) {
-      moveControlsToBar(this.deps.root, tools);
+    const top = main.querySelector<HTMLElement>(":scope > .session-top");
+    if (top && bar.parentElement !== top) {
+      top.prepend(bar);
     }
+    bar.hidden = false;
+    if (!bar.querySelector(".bar-tabs")) {
+      bar.innerHTML = renderDesktopSessionBar({
+        name: this.route().openName,
+        active: this.panelKind ?? "session",
+        filesVisible: this.deps.shelf?.enabled() === true,
+        webVisible: this.webVisible(),
+      });
+    }
+    placeBarTools(bar, root);
+    wireDesktopSessionBar(bar, {
+      onTab: (pane) => {
+        if (pane === "session") {
+          // The pane routing already sits on session while a panel is
+          // open, so its own change never fires: close the panel here.
+          this.sessionPane?.setPane("session");
+          if (this.sidePanel.pane !== null) {
+            this.sidePanel.close(bar.querySelector<HTMLElement>(`#bar-tab-${pane}`));
+          }
+          return;
+        }
+        this.sessionPane?.setPane(pane);
+      },
+      onWebToggle: () => this.toggleWeb(),
+      onRename: () => this.renameSession(),
+      onClose: () => this.closeSession(),
+    });
+    this.syncDesktopBar();
+  }
+
+  /** The bar's live state: name, active tab, Files/Web visibility. */
+  private syncDesktopBar(): void {
+    const bar = this.deps.root.querySelector<HTMLElement>("#session-bar");
+    if (!bar || !bar.querySelector(".bar-tabs")) {
+      return;
+    }
+    syncDesktopSessionBar(bar, {
+      name: this.sessionPaneName(),
+      active: this.panelKind ?? "session",
+      filesVisible: this.deps.shelf?.enabled() === true,
+      webVisible: this.webVisible(),
+    });
+  }
+
+  /** The tunnel shows a port or an open page: the Web tab shows with it. */
+  private webVisible(): boolean {
+    const view = this.route().webView;
+    return !!view && (view.listedPorts.length > 0 || view.isPageOpen);
+  }
+
+  /** The open session's name: the route's, like the phone title. */
+  private sessionPaneName(): string {
+    return this.route().openName;
+  }
+
+  /**
+   * Rename through the store: prompt for the name, patch the row and the
+   * chrome in place, so the terminal never drops to rename it. A blank
+   * answer or a dismissal keeps the name.
+   */
+  private renameSession(): void {
+    const id = this.route().openId;
+    if (id === null) {
+      return;
+    }
+    const item = this.deps.store.get(id);
+    if (item === null) {
+      return;
+    }
+    const current = item.name !== "" ? item.name : this.route().openName;
+    const next = globalThis.prompt("Rename session", current);
+    if (next === null) {
+      return;
+    }
+    const name = next.trim();
+    if (name === "" || name === current) {
+      return;
+    }
+    this.deps.store.add({ ...item, name });
+    this.sessionPane?.setSessionName(name);
+    this.syncDesktopBar();
+  }
+
+  /**
+   * Close behind the menu's confirm: only an acceptance closes anything.
+   * The route's closer is a two-tap (arm, then kill); the confirm above
+   * replaces the arming tap, so both go out together.
+   */
+  private closeSession(): void {
+    if (globalThis.confirm(`Close session "${this.route().openName}"?`) !== true) {
+      return;
+    }
+    this.route().tapClose();
+    this.route().tapClose();
   }
 
   /** The side panel's open kind, for the shell's on-screen checks. */
@@ -293,7 +450,7 @@ export class SessionDesktop {
     return this.sidePanel.pane;
   }
 
-  /** The store changed while the session shows: the rail follows in place. */
+  /** The store changed while the session shows: the column follows in place. */
   paintRail(): void {
     if (!this.deps.isSessionRoute() || !this.desktopMode) {
       return;
@@ -304,19 +461,33 @@ export class SessionDesktop {
     if (!main || !railHost) {
       return;
     }
+    // No back arrow on the computer layout: the way back is the logo or
+    // the column's Overview entry; the rail's Back and Home left with it.
+    // Collapsed, the rail column is 0 and the terminal takes the width.
+    const sessionRoute = this.route();
     const collapsed = readRailCollapsed();
     main.classList.toggle("rail-collapsed", collapsed);
-    const sessionRoute = this.route();
-    renderRail(railHost, this.deps.store.list(), sessionRoute.openId, {
+    railHost.innerHTML = renderDesktopColumn({
+      items: this.deps.store.list(),
+      exitCodeOf: (id) => this.deps.store.exitCode(id),
+      openId: sessionRoute.openId,
+      active: null,
       collapsed,
-      guest: false,
-      onOpen: (id) => {
+      connected: this.deps.isConnected(),
+      nowMs: Date.now(),
+    });
+    wireDesktopColumn(railHost, {
+      onOverview: () => this.deps.onLeaveSession(),
+      onFiles: () => {
+        this.sessionPane?.setPane("files");
+      },
+      onOpenSession: (id) => {
         if (id !== sessionRoute.openId) {
           this.deps.onOpenSession(id);
         }
       },
-      onNew: () => this.deps.onOpenNew(),
-      onHome: () => this.deps.onLeaveSession(),
+      onNewAgent: () => this.deps.onOpenNew(),
+      onNewTerminal: () => this.deps.onNewTerminal?.() ?? this.deps.onOpenNew(),
       onToggle: (next) => {
         writeRailCollapsed(next);
         this.paintRail();
@@ -359,71 +530,6 @@ export class SessionDesktop {
     return this.deps.getSessionRoute();
   }
 
-  private paneCallbacks(): SessionGraphsPaneCallbacks {
-    return {
-      onGraphsRequest: () => this.deps.onGraphsRequest(),
-      onBack: () => this.deps.onLeaveSession(),
-      onClose: () => this.route().tapClose(),
-      onWebToggle: () => this.toggleWeb(),
-      onWebClose: () => this.closeWeb(),
-      isFilesAvailable: () => this.deps.shelf?.enabled() === true,
-      hasSelection: () => this.deps.hasSelection(),
-      onPaneChange: (pane) => {
-        if (this.desktopMode && pane !== "session") {
-          // Files and Graphs dock in the right panel on a computer; the
-          // session pane (and its terminal) stays visible behind it.
-          if (pane === "files" && this.deps.shelf?.enabled() !== true) {
-            this.reverting = true;
-            try {
-              this.sessionPane?.setPane("session");
-            } finally {
-              this.reverting = false;
-            }
-            return;
-          }
-          // Back on the session pane first; the revert must not close the
-          // panel the tab is about to toggle. The toggle replaces the other
-          // kind, and the same tab closes it.
-          this.reverting = true;
-          try {
-            this.sessionPane?.setPane("session");
-          } finally {
-            this.reverting = false;
-          }
-          this.sidePanel.toggle(pane, this.deps.root.querySelector<HTMLElement>(`#pane-tab-${pane}`));
-          if (this.deps.shelf) {
-            this.deps.shelf.setPageVisible(pane === "files");
-            if (pane === "files") {
-              this.panelUploads?.render();
-            } else {
-              this.route().shelfUpdated();
-            }
-          }
-          return;
-        }
-        if (pane === "session" && this.desktopMode && !this.reverting) {
-          this.sidePanel.close();
-        }
-        switchSessionPane(this.deps.root, pane);
-        this.route().setPaneVisible(pane === "session");
-        if (pane === "graphs") {
-          this.paintGraphs();
-          this.deps.onGraphsRequest();
-        }
-        if (this.deps.shelf) {
-          this.deps.shelf.setPageVisible(pane === "files");
-          if (pane === "files") {
-            this.pageUploads?.render();
-          } else if (pane === "session") {
-            this.route().shelfUpdated();
-            this.panelUploads?.render();
-          }
-        }
-        this.sessionPane?.focusHeading(this.deps.root);
-      },
-    };
-  }
-
   private refitWhenSettled(el: HTMLElement | null): void {
     let done = false;
     const refit = (): void => {
@@ -446,10 +552,25 @@ export class SessionDesktop {
     this.deps.root
       .querySelector("#pane-tab-web")
       ?.setAttribute("aria-selected", String(open === "web"));
+    // The computer bar's tabs follow the panel with the phone ones: the
+    // Session tab reads selected while no panel shows.
+    this.syncDesktopBar();
+  }
+
+  /**
+   * The opener the panel hands focus back to: the bar's tab on a
+   * computer, the phone tab anywhere else (the other one is hidden).
+   */
+  private openerFor(tab: string): HTMLElement | null {
+    const root = this.deps.root;
+    if (this.desktopMode) {
+      return root.querySelector<HTMLElement>(`#bar-tab-${tab}`);
+    }
+    return root.querySelector<HTMLElement>(`#pane-tab-${tab}`);
   }
 
   /** The Web tab: the same side panel on phone and computer alike. */
-  private toggleWeb(): void {
+  toggleWeb(): void {
     if (this.sidePanel.pane === "web") {
       this.closeWeb();
       return;
@@ -467,7 +588,7 @@ export class SessionDesktop {
       this.reverting = false;
     }
     if (this.desktopMode) {
-      this.sidePanel.open("web", this.deps.root.querySelector<HTMLElement>("#pane-tab-web"));
+      this.sidePanel.open("web", this.openerFor("web"));
       return;
     }
     // A phone has no docked panel: the same aside mounts as an overlay.
@@ -478,12 +599,12 @@ export class SessionDesktop {
     this.deps.root.append(overlay);
     this.webOverlay = overlay;
     this.sidePanel.mount(overlay);
-    this.sidePanel.open("web", this.deps.root.querySelector<HTMLElement>("#pane-tab-web"));
+    this.sidePanel.open("web", this.openerFor("web"));
   }
 
   /** Closing drops the DOM and the listener, never the forward: reopening
    * resumes the same page. Only the screen's own Close ends the tunnel. */
-  private closeWeb(): void {
+  closeWeb(): void {
     this.sidePanel.close();
     this.route().webView?.unmount();
     this.webOverlay?.remove();
@@ -494,22 +615,31 @@ export class SessionDesktop {
   // the left column, a top row holds the chrome and the notices, and a
   // body row carries the panes with the side panel docked at its right.
   // Below the breakpoint the same nodes flatten back into the phone flow.
+  // Idempotent: the shell may paint the rail skeleton before this chunk
+  // loads, so every piece is created only when missing.
   private mountDesktopSession(): void {
     const main = this.deps.root.querySelector<HTMLElement>("#swipe-session-view");
-    if (!main || !this.desktopMode || main.querySelector(":scope > .rail")) {
+    if (!main || !this.desktopMode) {
       return;
     }
-    const rail = document.createElement("aside");
-    rail.className = "rail";
-    main.prepend(rail);
-    const body = document.createElement("div");
-    body.className = "desktop-body";
-    const panelHost = document.createElement("div");
-    panelHost.id = "desktop-sidepanel";
+    if (main.querySelector(":scope > .rail") === null) {
+      const rail = document.createElement("aside");
+      rail.className = "rail";
+      main.prepend(rail);
+    }
+    const body = main.querySelector(":scope > .desktop-body") ?? document.createElement("div");
+    if (!body.classList.contains("desktop-body")) {
+      body.className = "desktop-body";
+    }
+    let panelHost = main.querySelector<HTMLElement>("#desktop-sidepanel");
+    if (panelHost === null) {
+      panelHost = document.createElement("div");
+      panelHost.id = "desktop-sidepanel";
+    }
     const panes = main.querySelector(".swipe-panes");
     const chrome = main.querySelector(".session-chrome");
-    let top: HTMLElement | null = null;
-    if (chrome) {
+    let top = main.querySelector<HTMLElement>(":scope > .session-top");
+    if (chrome && top === null) {
       top = document.createElement("div");
       top.className = "session-top";
       const notices = document.createElement("div");
@@ -517,24 +647,32 @@ export class SessionDesktop {
       chrome.before(top);
       top.append(chrome, notices);
     }
-    if (panes) {
+    if (panes && panes.parentElement !== body) {
       body.append(panes, panelHost);
       if (top) {
         top.after(body);
       } else {
         main.append(body);
       }
-    } else {
-      main.append(panelHost);
+    } else if (panelHost.parentElement !== body) {
+      body.append(panelHost);
+      if (top && body.parentElement !== main) {
+        top.after(body);
+      } else if (body.parentElement !== main) {
+        main.append(body);
+      }
     }
     const sessionTab = main.querySelector<HTMLElement>("#pane-tab-session");
-    sessionTab?.addEventListener("click", () => {
-      // The pane routing already sits on session while a panel is open, so
-      // the Session tab's own pane change never fires: close it here.
-      if (this.desktopMode && this.sidePanel.pane !== null) {
-        this.sidePanel.close(sessionTab);
-      }
-    });
+    if (sessionTab && sessionTab.dataset.desktopWired !== "1") {
+      sessionTab.dataset.desktopWired = "1";
+      sessionTab.addEventListener("click", () => {
+        // The pane routing already sits on session while a panel is open, so
+        // the Session tab's own pane change never fires: close it here.
+        if (this.desktopMode && this.sidePanel.pane !== null) {
+          this.sidePanel.close(sessionTab);
+        }
+      });
+    }
     this.sidePanel.mount(panelHost);
   }
 
@@ -559,7 +697,7 @@ export class SessionDesktop {
   // closing the side panel first, since the pane routing never left
   // session while it was open.
   private showSessionPane(): void {
-    this.sidePanel.close(this.deps.root.querySelector<HTMLElement>("#pane-tab-session"));
+    this.sidePanel.close(this.openerFor("session"));
     this.sessionPane?.setPane("session");
   }
 }

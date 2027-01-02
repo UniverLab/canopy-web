@@ -506,6 +506,16 @@ export class SessionRoute {
     this.hooks.openQuickPrompts?.();
   }
 
+  /** Ctrl with plus or minus on the computer layout: the zoom buttons' step. */
+  stepFontSize(delta: 1 | -1): void {
+    this.termControls?.stepFont(delta);
+  }
+
+  /** The open terminal's buffer tail for the computer layout's find. */
+  searchText(): string {
+    return this.terminalView?.bufferText(5000) ?? "";
+  }
+
   ensureTerminal(id: string, cols: number, rows: number): void {
     if (this.hooks.route() !== "session" || id !== this.sessionId) {
       return;

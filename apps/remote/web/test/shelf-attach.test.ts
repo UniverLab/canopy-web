@@ -140,6 +140,11 @@ describe("Attach to session in a session's Files viewer", () => {
   });
 
   it("is absent on the home, where there is no session", () => {
+    // The Files tab is the phone layout: the test window reports a wide
+    // viewport with a fine pointer, which would hide the tab switch for
+    // the computer column instead.
+    const realMatchMedia = globalThis.matchMedia;
+    globalThis.matchMedia = (() => ({ matches: false })) as unknown as typeof globalThis.matchMedia;
     const h = attachHarness();
     h.sessions.replace([session("s1", "build")]);
     h.shelf.handleHello(["shelf", "shelf_upload"]);
@@ -151,6 +156,7 @@ describe("Attach to session in a session's Files viewer", () => {
     expect(viewer.querySelector("#shelf-attach")).toBeNull();
     expect(viewer.querySelector("#shelf-download")).not.toBeNull();
     h.shell.dispose();
+    globalThis.matchMedia = realMatchMedia;
   });
 });
 
@@ -206,12 +212,30 @@ describe("sessionAttach, the session side of the button", () => {
     expect(attachFor("s1", false, store).canAttach()).toBe(false);
   });
 
-  it("shows the session, then writes the path once with a trailing space", () => {
+  it("shows the session, then writes the image path as its own bracketed paste", () => {
     const store = new SessionStore();
     store.replace([session("s1", "build")]);
     const probe = attachFor("s1", false, store);
     probe.onAttach(item);
     expect(probe.shown.count).toBe(1);
-    expect(probe.typed).toEqual(["Attachment: /home/u/shelf/gradient.png "]);
+    expect(probe.typed).toEqual(["\x1b[200~/home/u/shelf/gradient.png\x1b[201~"]);
+  });
+
+  it("writes the Attachment text for a non-image file with a host path", () => {
+    const store = new SessionStore();
+    store.replace([session("s1", "build")]);
+    const probe = attachFor("s1", false, store);
+    probe.onAttach(shelfItem({ path: "/home/u/shelf/notes.txt", mime: "text/plain", name: "notes.txt" }));
+    expect(probe.shown.count).toBe(1);
+    expect(probe.typed).toEqual(["Attachment: /home/u/shelf/notes.txt "]);
+  });
+
+  it("writes today's text when the host sends no path", () => {
+    const store = new SessionStore();
+    store.replace([session("s1", "build")]);
+    const probe = attachFor("s1", false, store);
+    probe.onAttach(shelfItem());
+    expect(probe.shown.count).toBe(1);
+    expect(probe.typed).toEqual(["Attachment: gradient.png "]);
   });
 });

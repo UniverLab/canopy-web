@@ -82,8 +82,8 @@ export function termControlsHtml(quick = false, dictate = false): string {
     : "";
   return `
       <div class="term-controls">
-        <button type="button" id="term-zoom-out" aria-label="Show smaller text" title="Show smaller text">${icon("minus")}</button>
-        <button type="button" id="term-zoom-in" aria-label="Show larger text" title="Show larger text">${icon("plus")}</button>
+        <button type="button" id="term-zoom-out" aria-label="Show smaller text" title="Show smaller text">${icon("zoomOut")}</button>
+        <button type="button" id="term-zoom-in" aria-label="Show larger text" title="Show larger text">${icon("zoomIn")}</button>
         <button
           type="button"
           id="term-keys"
@@ -243,8 +243,22 @@ function currentOwnedCols(sessionId: string | null, fittedCols: number | null): 
 }
 
 /** The computer layout's text size now: the remembered one, or the face's own. */
-function desktopFontSize(): number {
+export function desktopFontSize(): number {
   return readDesktopFontSize() ?? terminalFontSizeForDpr(globalThis.devicePixelRatio);
+}
+
+/**
+ * Step the computer layout's terminal text size by delta px, clamped into
+ * the remembered range and persisted in this browser. Returns the size
+ * now showing. The readout beside the zoom buttons paints from this.
+ */
+export function stepDesktopFontSize(delta: number): number {
+  const now = desktopFontSize();
+  const px = Math.min(DESKTOP_FONT_MAX, Math.max(DESKTOP_FONT_MIN, now + delta));
+  if (px !== now) {
+    writeDesktopFontSize(px);
+  }
+  return px;
 }
 
 /** The slice of the open TerminalView the controls drive. */
@@ -300,6 +314,11 @@ export interface TermControls {
    * scale with no answer back, and the next assertNow takes it back.
    */
   handleResized: (cols: number, rows: number) => void;
+  /**
+   * The computer layout's text step: Ctrl with plus grows the glyphs and
+   * Ctrl with minus shrinks them by 1 px, exactly as the zoom buttons do.
+   */
+  stepFont: (deltaPx: 1 | -1) => void;
   /**
    * Stop watching the panel; the session view is going away. A device that
    * asserted a size releases it, so the host is not left on this panel's
@@ -427,27 +446,39 @@ export function wireTermControls(deps: TermControlsDeps): TermControls {
     }, SIZE_DEBOUNCE_MS);
   };
 
+  /**
+   * The computer layout's text step, shared by the zoom buttons and the
+   * keyboard: 1 px per press, clamped into the remembered range, applied
+   * to the open terminal and re-asserted once the face settles.
+   */
+  function stepFont(deltaPx: 1 | -1): void {
+    const view = deps.terminalView();
+    if (!view) {
+      return;
+    }
+    const before = desktopFontSize();
+    const px = stepDesktopFontSize(deltaPx);
+    needsReassert = needsReassert || foreignSize;
+    if (px !== before) {
+      view.setFontSize(px, false);
+    }
+    // The renderer may apply the face a frame later: measure once settled.
+    schedule();
+  }
+
   // The +/− buttons resize the PTY by one step: the remembered width
   // moves cols ± STEP inside the host-accepted range (40..max), and the
   // assert sends resize{id,cols,rows} with the rows fitted to the panel at
   // the new width. Rows come from rowsFor, so narrower glyphs fit more of
-  // them.
+  // them. On the computer layout they step the text size instead.
   function stepWidth(delta: number): void {
+    if (isDesktopLayout()) {
+      stepFont(delta < 0 ? 1 : -1);
+      return;
+    }
     const sessionId = deps.sessionId();
     const view = deps.terminalView();
     if (sessionId === null || !view) {
-      return;
-    }
-    if (isDesktopLayout()) {
-      const now = desktopFontSize();
-      const px = Math.min(DESKTOP_FONT_MAX, Math.max(DESKTOP_FONT_MIN, now + (delta < 0 ? 1 : -1)));
-      needsReassert = needsReassert || foreignSize;
-      if (px !== now) {
-        writeDesktopFontSize(px);
-        view.setFontSize(px, false);
-      }
-      // The renderer may apply the face a frame later: measure once settled.
-      schedule();
       return;
     }
     const fitted = view.ownedSize();
@@ -602,6 +633,7 @@ export function wireTermControls(deps: TermControlsDeps): TermControls {
 
   return {
     latestButton,
+    stepFont,
     reassert: () => {
       const view = deps.terminalView();
       if (!view) {

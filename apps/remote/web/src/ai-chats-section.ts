@@ -9,6 +9,7 @@
 
 import type { OnlineHost } from "./relay.js";
 import { esc } from "./sheet.js";
+import { renderCopyField } from "./settings-copy-field.js";
 import { copyText, TERM_COPY_FAILURE, TERM_COPY_FLASH_MS } from "./term-copy.js";
 
 /** The gateway address an AI chat adds as its connector. */
@@ -67,16 +68,19 @@ export function hostHasMcp(hostId: string, online: OnlineHost[]): boolean {
   return online.some((host) => host.host_id === hostId && host.mcp === true);
 }
 
-function stepHtml(step: AiChatStep, index: number): string {
+function stepHtml(step: AiChatStep, index: number, desktop = false): string {
+  const copyRow = desktop
+    ? renderCopyField(step.copy, index, step.button)
+    : `<p class="ai-copy-row">` +
+      `<code class="ai-text" id="ai-chats-text-${index}">${esc(step.copy)}</code>` +
+      `<button type="button" class="ai-copy" data-ai-step="${index}" aria-label="${esc(step.button)}">${esc(step.button)}</button>` +
+      `</p>` +
+      `<span class="ai-status" role="status" data-ai-status="${index}"></span>`;
   return (
     `<div class="ai-step">` +
     `<h4>${esc(`${index + 1}. ${step.heading}`)}</h4>` +
     `<p>${esc(step.sentence)}</p>` +
-    `<p class="ai-copy-row">` +
-    `<code class="ai-text" id="ai-chats-text-${index}">${esc(step.copy)}</code>` +
-    `<button type="button" class="ai-copy" data-ai-step="${index}" aria-label="${esc(step.button)}">${esc(step.button)}</button>` +
-    `</p>` +
-    `<span class="ai-status" role="status" data-ai-status="${index}"></span>` +
+    copyRow +
     `</div>`
   );
 }
@@ -92,14 +96,14 @@ function whereHtml(): string {
 }
 
 /** The section's markup, or "" while the computer has not announced MCP tokens. */
-export function renderAiChatsSection(show: boolean): string {
+export function renderAiChatsSection(show: boolean, desktop = false): string {
   if (!show) {
     return "";
   }
   return (
     `<section class="settings-section settings-ai-chats" aria-label="AI chats">` +
     `<h3>AI chats</h3>` +
-    AI_CHATS_STEPS.map((step, index) => stepHtml(step, index)).join("") +
+    AI_CHATS_STEPS.map((step, index) => stepHtml(step, index, desktop)).join("") +
     whereHtml() +
     `<p class="ai-end">To end the access, run on the computer: <code>canopy remote mcp token list</code> ` +
     `and <code>canopy remote mcp token revoke &lt;id&gt;</code>.</p>` +
@@ -108,7 +112,7 @@ export function renderAiChatsSection(show: boolean): string {
 }
 
 /** Select the whole text of an element, so the user can copy it by hand. */
-function selectText(element: Element): void {
+export function selectText(element: Element): void {
   const selection = globalThis.getSelection?.();
   if (!selection || typeof document === "undefined") {
     return;

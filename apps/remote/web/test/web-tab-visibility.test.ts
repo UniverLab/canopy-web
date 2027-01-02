@@ -5,7 +5,8 @@
 // or the focus. A guest never sees it.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SessionDesktop } from "../src/session-desktop.js";
-import type { SessionGraphsPane } from "../src/session-graphs-pane.js";
+import { SessionGraphsPane } from "../src/session-graphs-pane.js";
+import { switchSessionPane } from "../src/session-pane-switch.js";
 import type { SessionRoute } from "../src/session-route.js";
 import type { SessionStore } from "../src/sessions.js";
 import { WebView } from "../src/web-view.js";
@@ -38,7 +39,7 @@ function setup(desktopMode: boolean, guestLike: boolean): Harness {
   const route = { webView: guestLike ? null : view, setPaneVisible: () => {} } as unknown as SessionRoute;
   const desktop = new SessionDesktop({
     root,
-    store: { list: () => [] } as unknown as SessionStore,
+    store: { list: () => [], exitCode: () => null } as unknown as SessionStore,
     getSessionRoute: () => route,
     shelf: null,
     graphsStore: null,
@@ -48,10 +49,24 @@ function setup(desktopMode: boolean, guestLike: boolean): Harness {
     onOpenSession: () => {},
     onLeaveSession: () => {},
     onOpenNew: () => {},
+    isConnected: () => true,
+    onLayoutMode: () => {},
     onGraphsRequest: () => {},
     onOpenGraph: () => {},
   });
-  const pane = desktop.createPane();
+  const pane = new SessionGraphsPane({
+    onGraphsRequest: () => {},
+    onPaneChange: (next) => {
+      if (!desktop.dockPane(next)) {
+        switchSessionPane(root, next);
+      }
+    },
+    onWebToggle: () => desktop.toggleWeb(),
+    onWebClose: () => desktop.closeWeb(),
+    onBack: () => {},
+    onClose: () => {},
+  });
+  desktop.adoptPane(pane);
   const hosts = pane.mount(root);
   desktop.mountChrome();
   return {
@@ -192,8 +207,9 @@ describe("the web tab visibility", () => {
         expect(harness.desktop.panelPane).toBeNull();
         expect(harness.root.querySelector("#web-overlay")).toBeNull();
         expect(harness.pane.pane).toBe("session");
-        // Focus leaves the hidden tab: the view is back on Session.
-        expect(document.activeElement?.id).toBe("pane-tab-session");
+        // Focus leaves the hidden tab: the view is back on Session — the
+        // bar's tab on the computer layout, the phone tab anywhere else.
+        expect(document.activeElement?.id).toBe(desktopMode ? "bar-tab-session" : "pane-tab-session");
       } finally {
         harness.cleanup();
       }

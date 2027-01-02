@@ -1,0 +1,154 @@
+/* SPDX-License-Identifier: Apache-2.0
+ * The computer frame's reserve: space for the side column from the first
+ * paint, before the computer chunk (and its stylesheet) lands. Only the
+ * geometry that prevents a layout jump lives here; every color, card and
+ * toggle rule rides the lazy chunk. Kept tiny on purpose: it stays in the
+ * main bundle beside the phone styles. */
+
+@media (min-width: 1024px) and (pointer: fine) {
+  .desktop-frame {
+    display: flex;
+    align-items: stretch;
+    gap: 0;
+    flex: 1 0 auto;
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    padding: 0 0 0 2rem;
+    min-height: 0;
+  }
+
+  #desktop-column-host {
+    flex: none;
+    width: 284px;
+    padding-right: 0.75rem;
+    border-right: 1px solid var(--line);
+  }
+
+  .desktop-frame > main {
+    flex: 1;
+    min-width: 0;
+    max-width: none;
+    margin: 0;
+    padding: 0 2rem 1rem 1rem;
+  }
+
+  #session-bar {
+    display: none;
+  }
+
+  /* The header's one row, before the chunk lands: the brand at the
+   * left, every control in one row at the right, names ellipsised. */
+  .topbar-inner {
+    max-width: none;
+    flex-wrap: nowrap;
+  }
+
+  .topbar .topbar-row {
+    display: contents;
+  }
+
+  /* Signed-out views keep the full banner: the sign-in screen wears it
+   * at its 145 px scale (home-desktop.css). */
+  body:not([data-view="signin"]) .topbar .topbar-inner .brand-home {
+    flex-basis: auto;
+    flex-shrink: 0;
+    order: 0;
+    white-space: nowrap;
+  }
+
+  body:not([data-view="signin"]) .topbar .topbar-inner .brand-home svg {
+    width: auto;
+    height: 56px;
+  }
+
+  .topbar .topbar-inner .host {
+    order: 1;
+    margin-left: auto;
+  }
+
+  .topbar .topbar-inner .login .login-name,
+  .topbar .topbar-inner .host .host-name {
+    display: block;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* The guest's sessions grid, before the chunk lands: the guest never
+   * loads it, so the grid lives here, not there. */
+  main.sessions #guest-list .sessions-head,
+  main.sessions #guest-list .session-group {
+    grid-column: 1 / -1;
+  }
+
+  main.sessions #guest-list .session-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+    gap: 1rem;
+    align-items: start;
+  }
+
+  /* The phone session chrome stays out on a computer, so the way home
+   * is the logo and the menu hides with the chrome that owns it. */
+  main.session-view:not(.guest) .session-chrome,
+  main.session-view:not(.guest) #keybar {
+    display: none;
+  }
+
+  /* The frameless terminal, before the chunk lands: the panes reach
+   * the area edges with the text starting 8 px inside the left edge. */
+  main.session-view .swipe-panes,
+  main.session-view .term-pane,
+  main.session-view .term-fit {
+    padding: 0;
+    margin: 0;
+  }
+
+  main.session-view .term-fit,
+  main.session-view .term-pane,
+  main.session-view .term-scale {
+    border: 0;
+    border-radius: 0;
+  }
+
+  main.session-view .term-pane {
+    background: var(--stage-bg, #050505);
+  }
+
+  main.session-view .term-scale {
+    width: 100%;
+    padding: 8px 0 0 8px;
+  }
+
+  /* The fitted terminal's flex column, before the chunk lands: the
+   * stage takes the free column and the fit fills the pane, so the
+   * first refit measures the desktop panel, never the phone card. */
+  main.session-view {
+    flex: none;
+    height: 100dvh;
+    overflow: hidden;
+  }
+
+  .session-view .term-stage {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .session-view .term-pane {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .session-view .term-pane[data-size-owner] .term-fit,
+  .session-view .term-pane .term-fit {
+    flex: 1 1 0;
+    height: 0;
+    min-height: 0;
+  }
+}

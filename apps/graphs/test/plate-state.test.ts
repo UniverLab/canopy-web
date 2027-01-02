@@ -218,9 +218,27 @@ describe("renderPlate with a state", () => {
     });
     expect(svg.match(/class="unit-lit"/g) ?? []).toHaveLength(1);
     expect(svg).toMatch(/<rect class="unit-lit"[^>]*data-lit data-name="second"/);
+    expect(tagOf(svg, /<g class="node[^"]*" data-name="second"[^>]*>/)).toContain(`data-current="true"`);
+    expect(tagOf(svg, /<g class="node[^"]*" data-name="first"[^>]*>/)).not.toContain(`data-current`);
     expect(svg).not.toContain("edge-lit");
     expect(svg).not.toContain("<animate");
     expect(svg).not.toContain("<animateMotion");
+  });
+
+  it("marks the current ensemble member with data-current", () => {
+    const plain = renderPlate(TUI_POLISH_GRAPH);
+    const label = memberLabel(plain, "proposers", 1);
+    const svg = renderPlate(TUI_POLISH_GRAPH, {
+      nodes: { [label]: "running" },
+      current: label,
+    });
+    expect(tagOf(svg, /<g class="member[^"]*" data-name="proposers" data-i="1"[^>]*>/)).toContain(
+      `data-current="true"`,
+    );
+    expect(tagOf(svg, /<g class="member[^"]*" data-name="proposers" data-i="2"[^>]*>/)).not.toContain(
+      `data-current`,
+    );
+    expect(plain).not.toContain(`data-current`);
   });
 
   it("sits the token and glow on a running ensemble group with no edge lit", () => {

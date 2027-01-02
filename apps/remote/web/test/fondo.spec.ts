@@ -155,7 +155,12 @@ for (const viewport of [
     await testInfo.attach(`fondo-pair-${viewport.label}`, { body: pairShot, contentType: "image/png" });
 
     await page.goto("/fake.html");
-    await expect(page.locator('[data-session="smoke"]')).toBeVisible();
+    // The computer Overview shows graphs only; sessions stay in the side
+    // column. The phone tab keeps the sessions pane with the smoke row.
+    const smoke = viewport.width >= 1024
+      ? '.desktop-column [data-rail-session="smoke"]'
+      : '#home-pane-sessions [data-session="smoke"]';
+    await expect(page.locator(smoke)).toBeVisible();
     await expectHeaderBand(page);
     const sessionsShot = await page.screenshot({
       path: testInfo.outputPath(`fondo-sessions-${viewport.label}.png`),
@@ -165,12 +170,17 @@ for (const viewport of [
       contentType: "image/png",
     });
 
-    await page.locator('[data-session="smoke"]').click();
+    await page.locator(smoke).click();
     await expect(page.locator("main.session-view")).toBeVisible();
-    // Full screen: the session view paints no header and no honeycomb,
-    // only the flat deep body.
-    await expect(page.locator(".topbar")).toHaveCount(0);
-    await expect(page.locator("#fondo")).toHaveCount(0);
+    // The computer layout shares the frame: the session keeps the header
+    // band with its honeycomb over the flat deep body. The phone session
+    // stays full screen with neither.
+    if (viewport.width >= 1024) {
+      await expectHeaderBand(page);
+    } else {
+      await expect(page.locator(".topbar")).toHaveCount(0);
+      await expect(page.locator("#fondo")).toHaveCount(0);
+    }
     expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe(FLAT_BODY);
     const sessionShot = await page.screenshot({
       path: testInfo.outputPath(`fondo-session-${viewport.label}.png`),

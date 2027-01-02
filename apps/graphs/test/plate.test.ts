@@ -25,6 +25,7 @@ import {
 } from "../../../packages/plate/document.js";
 import { renderNodePlate, renderPlate } from "../../../packages/plate/render.js";
 import { layoutPlate } from "../../../packages/plate/layout.js";
+import { GROUP_LABEL_CHAR, GROUP_LABEL_PAD, ROOMY_GROUP_SIZING, clipForChar, clipGroupText, groupWidth } from "../../../packages/plate/units.js";
 import { CHANNEL_DX } from "../../../packages/plate/channel-offsets.js";
 import { nodeBox } from "../../../packages/plate/vocabulary.js";
 import { mulberry32 } from "../../../packages/plate/walk.js";
@@ -389,7 +390,41 @@ describe("plate invariants", () => {
   it("draws a round-robin group's third subtitle shape", () => {
     const svg = renderPlate(ROUND_ROBIN_GRAPH);
     expect(svg).toContain("ROUND ROBIN · 2 members");
+    expect(svg).toContain("<title>rotators · 1/2 members</title>");
     expect(svg).toMatchSnapshot();
+  });
+
+  it("clips a wide ensemble title with … and keeps the full name and count in its tooltip", () => {
+    const wide: GraphDocument = {
+      name: "wide-title",
+      nodes: [
+        { name: "before", kind: "agent", position: 1, config: {} },
+        { name: "after", kind: "agent", position: 2, config: {} },
+      ],
+      edges: [],
+      ensembles: [
+        {
+          name: "implementation-specialists",
+          kind: "parallel",
+          min_pass: 2,
+          members: [{}, {}, {}],
+          entry_from_node: "before",
+          entry_condition: "pass",
+          on_pass_to: "after",
+        },
+      ],
+    };
+    const svg = renderPlate(wide);
+    expect(svg).toContain("<title>implementation-specialists · 2/3 members</title>");
+    const title = svg.match(/<text class="group-title"[^>]*>(?:<title>[^<]*<\/title>)?([^<]*)<\/text>/);
+    expect(title?.[1]).toMatch(/…$/);
+  });
+
+  it("marks router route labels as edge labels, apart from node labels", () => {
+    const svg = renderPlate(helloGraph as unknown as GraphDocument);
+    expect(svg).toContain(`<text class="label edge-label"`);
+    expect(svg).toContain(">escalate</text>");
+    expect(svg).toContain(`<text class="label" x=`);
   });
 
   it("the token walks the main pass chain and rests under reduced motion", () => {
@@ -1212,5 +1247,100 @@ describe("channel return offsets", () => {
       const two = layoutPlate(document);
       expect(one?.edges.map((edge) => edge.d)).toEqual(two?.edges.map((edge) => edge.d));
     }
+  });
+});
+
+describe("group header clipping", () => {
+  it("keeps short text whole and clips text wider than the box with an ellipsis", () => {
+    expect(clipGroupText("REVIEW", 20)).toBe("REVIEW");
+    const long = "VERY-LONG-ENSEMBLE-TITLE-TEXT-BEYOND-LIMIT";
+    const clipped = clipGroupText(long, 12);
+    expect(clipped.endsWith("…")).toBe(true);
+    expect(clipped.length).toBeLessThan(long.length);
+    expect(clipped.length).toBe(Math.max(1, Math.floor(12 / GROUP_LABEL_CHAR)));
+  });
+
+  it("clips with an explicit char width through clipForChar", () => {
+    expect(clipForChar("REVIEW", 20, 1)).toBe("REVIEW");
+    expect(clipForChar("REVIEW", 4, 1)).toBe("REV…");
+    expect(clipForChar("REVIEW", 20, GROUP_LABEL_CHAR)).toBe(clipGroupText("REVIEW", 20));
+  });
+
+  it("never stretches or squeezes ensemble names with textLength", () => {
+    const svg = renderPlate(canopyBuilder as unknown as GraphDocument);
+    expect(svg).not.toContain("textLength");
+    expect(svg).not.toContain("lengthAdjust");
+  });
+
+  it("carries the full name and box width on the group title for the zoom refit", () => {
+    const designer: GraphDocument = {
+      name: "designer-tip",
+      nodes: [],
+      edges: [],
+      ensembles: [
+        {
+          name: "Designer",
+          kind: "parallel",
+          min_pass: 1,
+          members: [{ model: "a" }, { model: "b" }],
+        },
+      ],
+    };
+    const svg = renderPlate(designer);
+    const titleMatch = /<text class="group-title"([^>]*)><title>([^<]+)<\/title>([^<]+)<\/text>/.exec(svg);
+    expect(titleMatch).not.toBeNull();
+    expect(titleMatch?.[2]).toBe("Designer · 1/2 members");
+    expect(titleMatch?.[1]).toContain('data-full="DESIGNER"');
+    expect(titleMatch?.[1]).toMatch(/data-w="[0-9.]+"/);
+    expect(titleMatch?.[3]).toBe("DESIGNER");
+  });
+
+  it("sizes groupWidth from GROUP_LABEL_CHAR for header labels and adds a tooltip when clipped", () => {
+    const title = "A".repeat(12);
+    const subtitle = "PARALLEL · 1/2";
+    const expected = Math.min(38, Math.max(18, subtitle.length * GROUP_LABEL_CHAR + GROUP_LABEL_PAD * 2));
+    expect(groupWidth(title, subtitle, ["1·a"])).toBeCloseTo(expected, 5);
+
+    const longEnsemble: GraphDocument = {
+      name: "clipped-ensemble",
+      nodes: [],
+      edges: [],
+      ensembles: [
+        {
+          name: "abcdefghijklmnopqrstuvwxyz",
+          kind: "round_robin",
+          min_pass: 1,
+          members: Array.from({ length: 12 }, (_, i) => ({ model: `m${i}` })),
+        },
+      ],
+    };
+    const svg = renderPlate(longEnsemble);
+    const titleMatch = /<text class="group-title"[^>]*><title>([^<]+)<\/title>([^<]+)<\/text>/.exec(svg);
+    expect(titleMatch).not.toBeNull();
+    expect(titleMatch?.[1]).toBe("abcdefghijklmnopqrstuvwxyz · 1/12 members");
+    expect(titleMatch?.[2]?.endsWith("…")).toBe(true);
+    const subMatch = /<text class="group-subtitle"[^>]*><title>([^<]+)<\/title>([^<]+)<\/text>/.exec(svg);
+    expect(subMatch).not.toBeNull();
+    expect(subMatch?.[1]).toBe("ROUND ROBIN · 12 members");
+    expect(subMatch?.[2]?.endsWith("…")).toBe(true);
+  });
+
+  it("sizes long titles roomy on request while the default keeps its box", () => {
+    const title = "IMPLEMENTER";
+    const subtitle = "ROUND ROBIN · 4 members";
+    const members = ["1", "2", "3", "4"];
+    const plain = groupWidth(title, subtitle, members);
+    // The subtitle already drives the default box; a short title moves nothing.
+    expect(groupWidth("AUDITOR", subtitle, members)).toBe(plain);
+    const roomy = groupWidth(title, subtitle, members, ROOMY_GROUP_SIZING);
+    expect(roomy).toBeGreaterThan(plain);
+    expect(roomy).toBeLessThanOrEqual(ROOMY_GROUP_SIZING.widthMax ?? 44);
+    // An 11-char title at the small-mode floor fits roomy with room to spare.
+    expect(roomy).toBeCloseTo(11 * 3.3 + GROUP_LABEL_PAD * 2, 9);
+    expect(roomy - GROUP_LABEL_PAD * 2).toBeGreaterThan(title.length * 3.2);
+    // ...but a 20-char title still clips with `…`, per the zoom.
+    expect("A".repeat(20).length * 3.3 + GROUP_LABEL_PAD * 2).toBeGreaterThan(
+      groupWidth("A".repeat(20), subtitle, members, ROOMY_GROUP_SIZING),
+    );
   });
 });

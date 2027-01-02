@@ -3225,10 +3225,6 @@ figure.plate.is-live {
   gap: 0.5rem;
 }
 
-.metrics-bar #metrics-back {
-  min-width: 2.75rem;
-}
-
 .metrics-title {
   font-family: var(--font-mono);
   font-size: 0.95rem;

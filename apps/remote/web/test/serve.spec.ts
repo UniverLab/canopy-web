@@ -268,9 +268,15 @@ test("sign-in wears the header banner and a one-row colophon at 1280x900", async
   await expect(page.locator(".topbar a[href*='univerlab.org/canopy']")).toHaveCount(0);
   await expect(page.locator("main.signin .look-banner")).toHaveCount(0);
   // About 145 px tall at desktop width, from the viewBox's 1:2 cells.
-  const box = await banner.boundingBox();
-  expect(box).not.toBeNull();
-  expect(Math.abs((box?.height ?? 0) - 145)).toBeLessThanOrEqual(6);
+  // Wait for the shared banner sheet before measuring: a one-shot
+  // boundingBox can catch the pre-CSS layout under a loaded server.
+  await expect(banner).toHaveCSS("width", "436px");
+  await expect
+    .poll(async () => (await banner.boundingBox())?.height ?? 0)
+    .toBeGreaterThanOrEqual(139);
+  await expect
+    .poll(async () => (await banner.boundingBox())?.height ?? 0)
+    .toBeLessThanOrEqual(151);
   // The teal gradient survives the relay's CSP: the ink is a `fill`
   // presentation attribute (or banner.css), never an inline style. A
   // refused load would log here.

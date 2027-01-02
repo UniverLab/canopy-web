@@ -1,0 +1,174 @@
+/* SPDX-License-Identifier: Apache-2.0
+ * The computer layout's session bar: the open session's name, its tabs
+ * and its tools in one thin row above the terminal. Below the computer
+ * breakpoint the host stays hidden and the phone chrome shows instead. */
+
+#session-bar {
+  display: none;
+}
+
+@media (min-width: 1024px) and (pointer: fine) {
+  /* One thin row: the name and the text tabs at the left, the tools at
+   * the far right. The bar lives in the session-top column above the
+   * connection and spawn notices. */
+  #session-bar {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 2.5rem;
+    padding: 0 0.5rem;
+  }
+
+  #session-bar[hidden] {
+    display: none;
+  }
+
+  #session-bar .bar-session-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+  }
+
+  #session-bar .bar-tabs {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  #session-bar .bar-tabs button {
+    background: none;
+    border: 0;
+    border-radius: 0;
+    padding: 0.25rem 0.5rem;
+    min-height: 2rem;
+    min-width: 0;
+    font-family: var(--font-body);
+    font-size: 0.85rem;
+    letter-spacing: normal;
+    text-transform: none;
+    color: var(--muted);
+    box-shadow: none;
+  }
+
+  #session-bar .bar-tabs button:hover {
+    color: var(--home-ink);
+  }
+
+  /* The active tab's underline wears the accent colour. */
+  #session-bar .bar-tabs button[aria-selected="true"] {
+    color: var(--home-ink);
+    box-shadow: inset 0 -2px 0 var(--accent);
+  }
+
+  #session-bar .bar-tabs button[hidden] {
+    display: none;
+  }
+
+  #session-bar .bar-tabs button:focus-visible,
+  #session-bar .bar-tools button:focus-visible {
+    outline: 2px solid var(--teal);
+    outline-offset: 2px;
+  }
+
+  #session-bar .bar-tools {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    justify-self: end;
+  }
+
+  #session-bar .bar-tools button {
+    background: none;
+    border: 0;
+    border-radius: 4px;
+    padding: 0.25rem;
+    min-height: 2rem;
+    min-width: 2rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--muted);
+    box-shadow: none;
+  }
+
+  #session-bar .bar-tools button:hover {
+    color: var(--home-ink);
+  }
+
+  #session-bar .bar-tools button span {
+    display: none;
+  }
+
+  #session-bar .bar-tools button[hidden] {
+    display: none;
+  }
+
+  #session-bar .bar-tools button:disabled {
+    opacity: 0.4;
+  }
+
+  /* The size readout between the zoom buttons: technical text, quiet. */
+  #session-bar .bar-font-px {
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+    color: var(--muted);
+    white-space: nowrap;
+    min-width: 3.2em;
+    text-align: center;
+  }
+
+  /* The menu under the ellipsis: Rename and Close, nothing else. */
+  #session-bar .bar-menu {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 0.25rem);
+    z-index: 20;
+    min-width: 12rem;
+    background: var(--surface-bg-raise);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-card);
+    padding: 0.5rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+  }
+
+  #session-bar .bar-menu[hidden] {
+    display: none;
+  }
+
+  #session-bar .bar-menu button {
+    justify-content: flex-start;
+    font-family: var(--font-body);
+    font-size: 0.85rem;
+    min-height: 2.75rem;
+  }
+
+  /* The right panel's header stays put while its list scrolls on its
+   * own: the aside never scrolls, the body is the scroll container. */
+  #side-panel {
+    overflow: hidden;
+  }
+
+  #side-panel .side-panel-bar {
+    flex: none;
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    background: var(--bg-deep);
+    padding: 0 0.75rem;
+  }
+
+  #side-panel-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 0 0.75rem;
+  }
+}

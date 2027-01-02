@@ -19,10 +19,11 @@ function dotClasses(view: SyncView): string {
 
 /** The dot and its live region, as one heading fragment. */
 export function syncDotHtml(view: SyncView): string {
+  const text = syncDotText(view);
   return (
-    `<span class="${dotClasses(view)}" role="img" aria-label="${syncDotText(view)}" ` +
+    `<span class="${dotClasses(view)}" role="img" aria-label="${text}" title="${text}" ` +
     `data-failed="${String(view.failed)}"></span>` +
-    `<span class="sr-only" role="status"></span>`
+    `<span class="sr-only" role="status">${view.failed ? "Could not update" : ""}</span>`
   );
 }
 
@@ -33,7 +34,9 @@ export function patchSyncDot(root: HTMLElement, view: SyncView): void {
     const failed = String(view.failed);
     const flipped = dot.dataset.failed !== failed;
     dot.className = dotClasses(view);
-    dot.setAttribute("aria-label", syncDotText(view));
+    const text = syncDotText(view);
+    dot.setAttribute("aria-label", text);
+    dot.setAttribute("title", text);
     dot.dataset.failed = failed;
     const live = dot.nextElementSibling;
     if (flipped && live?.getAttribute("role") === "status") {

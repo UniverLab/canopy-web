@@ -9,6 +9,7 @@
 
 import type { GraphDocument } from "../../../../packages/plate/document.js";
 import { renderPlate } from "../../../../packages/plate/render.js";
+import { ROOMY_GROUP_SIZING } from "../../../../packages/plate/units.js";
 import type { PlateState } from "../../../../packages/plate/render.js";
 import { mountPlateViewer, type PlateLabels, type PlateViewer } from "../../../../packages/plate/viewport.js";
 import { REMOTE_FOOTER } from "./footer.js";
@@ -22,6 +23,8 @@ export interface GraphViewArgs {
   header: string;
   /** The connection banner, "" while nothing is wrong. */
   banner: string;
+  /** The side column markup on the computer layout; "" on the phone. */
+  column?: string;
   id: string;
   name: string;
   summary: GraphSummary | null;
@@ -136,8 +139,11 @@ function stageOf(args: GraphViewArgs): Stage {
     }
     return { wait: `<p class="graph-wait">Waiting for the drawing…</p>` };
   }
+  // Roomy ensemble boxes: titles stay whole at the small-mode floor instead
+  // of clipping with `…` at the fit zoom. Catalogue plates keep defaults.
   const svg = renderPlate(args.doc as GraphDocument, plateStateOf(args.state), undefined, "plate", {
     errorEdges: readErrorEdges(),
+    groupSizing: ROOMY_GROUP_SIZING,
   });
   return svg === ""
     ? { wait: `<p class="graph-wait">This drawing could not be read.</p>` }
@@ -214,7 +220,7 @@ function paintStage(stage: HTMLElement, args: GraphViewArgs): void {
   }
   stage.innerHTML = `<figure class="plate" data-plate>${next.svg}</figure>`;
   const figure = stage.querySelector<HTMLElement>("figure.plate[data-plate]");
-  viewer = figure === null ? null : mountPlateViewer(figure, PLATE_LABELS);
+  viewer = figure === null ? null : mountPlateViewer(figure, PLATE_LABELS, { minLabelPx: 11 });
 }
 
 /** The current spec's name: the live state's, else the row's, "" when none. */
@@ -317,12 +323,15 @@ function paint(main: HTMLElement, args: GraphViewArgs): void {
 }
 
 function viewHtml(args: GraphViewArgs): string {
-  return (
-    `${args.header}` +
+  const desktop = args.column !== undefined && args.column !== "";
+  const back = desktop
+    ? ""
+    : `<button type="button" id="graph-back" aria-label="Back to graphs">${icon("chevronLeft")}</button>`;
+  const body =
     `<main class="graph-view">` +
     args.banner +
     `<div class="graph-bar">` +
-    `<button type="button" id="graph-back" aria-label="Back to graphs">${icon("chevronLeft")}</button>` +
+    back +
     `<span class="graph-title">${esc(args.name)}</span>` +
     `<span id="graph-chip"></span>` +
     `<span class="graph-count" id="graph-count" hidden></span>` +
@@ -339,9 +348,17 @@ function viewHtml(args: GraphViewArgs): string {
     `<div class="graph-specs"><h2>Specs</h2>` +
     `<ol class="spec-list" id="spec-list"></ol></div>` +
     `</div>` +
-    `</main>` +
-    REMOTE_FOOTER
-  );
+    `</main>`;
+  if (desktop) {
+    return (
+      `${args.header}` +
+      `<div class="desktop-frame">` +
+      `<div id="desktop-column-host">${args.column}</div>` +
+      body +
+      `</div>`
+    );
+  }
+  return `${args.header}` + body + REMOTE_FOOTER;
 }
 
 /** Mount the graph view (or update it in place when it is already up). */
