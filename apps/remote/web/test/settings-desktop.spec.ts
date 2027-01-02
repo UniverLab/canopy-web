@@ -231,3 +231,70 @@ for (const viewport of VIEWPORTS) {
     expect(keys).not.toContain("Alt+N");
   });
 }
+
+test("scrolling Settings to the end keeps the top bar and side column still", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await openSettings(page);
+  const result = await page.evaluate(() => {
+    const bar = document.querySelector(".topbar") as HTMLElement;
+    const col = document.querySelector("#desktop-column-host") as HTMLElement;
+    const main = document.querySelector("main.settings-main") as HTMLElement;
+    const beforeBar = bar.getBoundingClientRect();
+    const beforeCol = col.getBoundingClientRect();
+    main.scrollTop = main.scrollHeight;
+    const afterBar = bar.getBoundingClientRect();
+    const afterCol = col.getBoundingClientRect();
+    return {
+      scrolled: main.scrollTop,
+      scrollable: main.scrollHeight > main.clientHeight,
+      windowScrollY: window.scrollY,
+      barTopDiff: Math.abs(afterBar.top - beforeBar.top),
+      barBottomDiff: Math.abs(afterBar.bottom - beforeBar.bottom),
+      colTopDiff: Math.abs(afterCol.top - beforeCol.top),
+      colBottomDiff: Math.abs(afterCol.bottom - beforeCol.bottom),
+    };
+  });
+  expect(result.scrollable).toBe(true);
+  expect(result.scrolled).toBeGreaterThan(0);
+  expect(result.windowScrollY).toBe(0);
+  expect(result.barTopDiff).toBeLessThanOrEqual(1);
+  expect(result.barBottomDiff).toBeLessThanOrEqual(1);
+  expect(result.colTopDiff).toBeLessThanOrEqual(1);
+  expect(result.colBottomDiff).toBeLessThanOrEqual(1);
+});
+
+test("Keyboard shortcuts use two columns at 720px+ and one column below", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openSettings(page);
+  const wide = await page.evaluate(() => {
+    const section = document.querySelector("#settings-keyboard") as HTMLElement;
+    const list = document.querySelector("#settings-keyboard .keyboard-list") as HTMLElement;
+    return {
+      width: section.getBoundingClientRect().width,
+      cols: getComputedStyle(list).gridTemplateColumns.trim().split(/\s+/).length,
+    };
+  });
+  expect(wide.width).toBeGreaterThanOrEqual(720);
+  expect(wide.cols).toBe(2);
+
+  await page.setViewportSize({ width: 1024, height: 800 });
+  const narrow = await page.evaluate(() => {
+    const section = document.querySelector("#settings-keyboard") as HTMLElement;
+    const list = document.querySelector("#settings-keyboard .keyboard-list") as HTMLElement;
+    return {
+      width: section.getBoundingClientRect().width,
+      cols: getComputedStyle(list).gridTemplateColumns.trim().split(/\s+/).length,
+    };
+  });
+  expect(narrow.width).toBeLessThan(720);
+  expect(narrow.cols).toBe(1);
+});
+
+test("the gear mark dot stays hidden in the computer layout", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/fake.html");
+  await expect(page.locator("#settings-open")).toBeVisible();
+  const gearMark = page.locator("#settings-open .gear-mark");
+  await expect(gearMark).toHaveCount(1);
+  await expect(gearMark).toBeHidden();
+});

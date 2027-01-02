@@ -153,68 +153,76 @@ describe("fitOnResize", () => {
   });
 });
 
-describe("readability opening", () => {
+describe("readability labels and focus", () => {
   const BARE = "translate(0px, 0px) scale(0.8)";
 
   function readableFigure(cx: number, cy: number): HTMLElement {
     const figure = document.createElement("figure");
     figure.className = "plate";
-    // 1000 × 500 content in an 800 × 400 viewport fits at 0.8, below the
-    // 11 px label zoom — so the opening centres on the running unit.
+    // 1000 × 500 content in an 800 × 400 viewport fits at 0.8. With
+    // viewBox 200 × 100, pxPerUnit is 5, so s = 5 * 0.8 = 4 px/vb and
+    // 2.3 * 4 = 9.2 px < 11 px.
     figure.innerHTML =
       `<svg class="plate-svg" viewBox="0 0 200 100" width="1000" height="500">` +
-      `<g data-state="running" data-cx="${cx}" data-cy="${cy}"></g></svg>`;
+      `<g class="node" data-state="running" data-cx="${cx}" data-cy="${cy}"></g>` +
+      `<g class="member" data-name="team" data-i="1"></g></svg>`;
     Object.defineProperty(figure, "clientWidth", { value: VIEWPORT.w, configurable: true });
     Object.defineProperty(figure, "clientHeight", { value: VIEWPORT.h, configurable: true });
     document.body.append(figure);
     return figure;
   }
 
-  function fitButton(figure: HTMLElement): HTMLButtonElement {
-    const fit = [...figure.querySelectorAll(".plate-controls button")].find(
-      (button) => button.getAttribute("aria-label") === "Fit the graph",
+  function controlButton(figure: HTMLElement, label: string): HTMLButtonElement {
+    const button = [...figure.querySelectorAll(".plate-controls button")].find(
+      (candidate) => candidate.getAttribute("aria-label") === label,
     );
-    if (fit === undefined) {
-      throw new Error("no Fit control");
+    if (button === undefined) {
+      throw new Error(`no control: ${label}`);
     }
-    return fit as HTMLButtonElement;
+    return button as HTMLButtonElement;
   }
 
-  it("opens on the running unit and Fit returns to the whole drawing", () => {
+  it("opens fitted, marks small labels with --plate-label-min-vb, and makes units focusable", () => {
     const figure = readableFigure(20, 25);
     const viewer = mountPlateViewer(figure, LABELS, { minLabelPx: 11 });
     if (viewer === null) {
       throw new Error("the figure did not mount");
     }
-    const opened = svgIn(figure).style.transform;
-    expect(opened).not.toBe(BARE);
+    expect(svgIn(figure).style.transform).toBe(BARE);
+    expect(figure.classList.contains("is-labels-small")).toBe(true);
+    // ceil(11 / (5 * 0.8) * 100) / 100 = 2.75px
+    expect(figure.style.getPropertyValue("--plate-label-min-vb")).toBe("2.75px");
+    expect(figure.querySelector("g.node")?.getAttribute("tabindex")).toBe("0");
+    expect(figure.querySelector("g.member")?.getAttribute("tabindex")).toBe("0");
 
-    // Wandering off the opening, then a push keeps the wandered view.
+    // Wandering then replacing the svg keeps the wandered view and sets tabindex on new nodes.
     drag(figure, [100, 100], [150, 130]);
     const wandered = svgIn(figure).style.transform;
-    expect(wandered).not.toBe(opened);
+    expect(wandered).not.toBe(BARE);
     viewer.replaceSvg(
       `<svg class="plate-svg" viewBox="0 0 200 100" width="1000" height="500">` +
-        `<g data-state="running" data-cx="70" data-cy="25"></g></svg>`,
+        `<g class="node" data-state="running" data-cx="70" data-cy="25"></g>` +
+        `<g class="member" data-name="team" data-i="1"></g></svg>`,
     );
     expect(svgIn(figure).style.transform).toBe(wandered);
+    expect(figure.querySelector("g.node")?.getAttribute("tabindex")).toBe("0");
+    expect(figure.querySelector("g.member")?.getAttribute("tabindex")).toBe("0");
 
-    // Fit always returns to the whole drawing, including after wandering.
-    fitButton(figure).click();
-    expect(svgIn(figure).style.transform).toBe(BARE);
-    viewer.dispose();
-  });
+    // Zooming in past the 11 px threshold clears .is-labels-small and the variable.
+    controlButton(figure, "Zoom in").click();
+    expect(figure.classList.contains("is-labels-small")).toBe(false);
+    expect(figure.style.getPropertyValue("--plate-label-min-vb")).toBe("");
 
-  it("Fit on a fresh readability-zoomed view frames the whole drawing", () => {
-    const figure = readableFigure(20, 25);
-    const viewer = mountPlateViewer(figure, LABELS, { minLabelPx: 11 });
-    if (viewer === null) {
-      throw new Error("the figure did not mount");
-    }
-    expect(svgIn(figure).style.transform).not.toBe(BARE);
-    fitButton(figure).click();
+    // Fit returns to the whole drawing and re-enables .is-labels-small.
+    controlButton(figure, "Fit the graph").click();
     expect(svgIn(figure).style.transform).toBe(BARE);
+    expect(figure.classList.contains("is-labels-small")).toBe(true);
+    expect(figure.style.getPropertyValue("--plate-label-min-vb")).toBe("2.75px");
+
+    // Dispose clears both the class and the CSS custom property.
     viewer.dispose();
+    expect(figure.classList.contains("is-labels-small")).toBe(false);
+    expect(figure.style.getPropertyValue("--plate-label-min-vb")).toBe("");
   });
 });
 

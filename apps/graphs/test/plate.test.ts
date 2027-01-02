@@ -25,6 +25,7 @@ import {
 } from "../../../packages/plate/document.js";
 import { renderNodePlate, renderPlate } from "../../../packages/plate/render.js";
 import { layoutPlate } from "../../../packages/plate/layout.js";
+import { GROUP_LABEL_CHAR, GROUP_LABEL_PAD, clipGroupText, groupWidth } from "../../../packages/plate/units.js";
 import { CHANNEL_DX } from "../../../packages/plate/channel-offsets.js";
 import { nodeBox } from "../../../packages/plate/vocabulary.js";
 import { mulberry32 } from "../../../packages/plate/walk.js";
@@ -1212,5 +1213,46 @@ describe("channel return offsets", () => {
       const two = layoutPlate(document);
       expect(one?.edges.map((edge) => edge.d)).toEqual(two?.edges.map((edge) => edge.d));
     }
+  });
+});
+
+describe("group header clipping", () => {
+  it("keeps short text whole and clips text wider than the box with an ellipsis", () => {
+    expect(clipGroupText("REVIEW", 20)).toBe("REVIEW");
+    const long = "VERY-LONG-ENSEMBLE-TITLE-TEXT-BEYOND-LIMIT";
+    const clipped = clipGroupText(long, 12);
+    expect(clipped.endsWith("…")).toBe(true);
+    expect(clipped.length).toBeLessThan(long.length);
+    expect(clipped.length).toBe(Math.max(1, Math.floor(12 / GROUP_LABEL_CHAR)));
+  });
+
+  it("sizes groupWidth from GROUP_LABEL_CHAR for header labels and adds a tooltip when clipped", () => {
+    const title = "A".repeat(12);
+    const subtitle = "PARALLEL · 1/2";
+    const expected = Math.min(38, Math.max(18, subtitle.length * GROUP_LABEL_CHAR + GROUP_LABEL_PAD * 2));
+    expect(groupWidth(title, subtitle, ["1·a"])).toBeCloseTo(expected, 5);
+
+    const longEnsemble: GraphDocument = {
+      name: "clipped-ensemble",
+      nodes: [],
+      edges: [],
+      ensembles: [
+        {
+          name: "abcdefghijklmnopqrstuvwxyz",
+          kind: "round_robin",
+          min_pass: 1,
+          members: Array.from({ length: 12 }, (_, i) => ({ model: `m${i}` })),
+        },
+      ],
+    };
+    const svg = renderPlate(longEnsemble);
+    const titleMatch = /<text class="group-title"[^>]*><title>([^<]+)<\/title>([^<]+)<\/text>/.exec(svg);
+    expect(titleMatch).not.toBeNull();
+    expect(titleMatch?.[1]).toBe("ABCDEFGHIJKLMNOPQRSTUVWXYZ");
+    expect(titleMatch?.[2]?.endsWith("…")).toBe(true);
+    const subMatch = /<text class="group-subtitle"[^>]*><title>([^<]+)<\/title>([^<]+)<\/text>/.exec(svg);
+    expect(subMatch).not.toBeNull();
+    expect(subMatch?.[1]).toBe("ROUND ROBIN · 12 members");
+    expect(subMatch?.[2]?.endsWith("…")).toBe(true);
   });
 });

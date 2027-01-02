@@ -103,9 +103,24 @@
   .graph-board-head {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
+    justify-content: flex-start;
+    gap: 0.75rem;
     margin-bottom: 0.75rem;
+  }
+
+  .sync-dot {
+    display: none;
+  }
+
+  .sync-dot.is-failed + [role="status"] {
+    position: static;
+    width: auto;
+    height: auto;
+    margin: 0;
+    overflow: visible;
+    clip-path: none;
+    font-size: 0.85rem;
+    color: var(--dot-idle);
   }
 
   .graph-board-head h2 {
@@ -356,6 +371,21 @@
     overflow: hidden;
   }
 
+  main.graph-view .graph-bar #graph-action:not([hidden]) {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    font-size: 0.85rem;
+    line-height: 1.2;
+    min-height: 1.75rem;
+    padding: 0.2rem 0.6rem;
+  }
+
+  main.graph-view .graph-bar #graph-action .icon {
+    width: 14px;
+    height: 14px;
+  }
+
   /* The stage gives the size. With the drawing's own proportions still
    * on, a wide graph at this height grew past the stage, over the specs.
    * Keep the figure strictly contained; viewport.ts fits the svg to the
@@ -367,6 +397,50 @@
     width: 100%;
     height: 100%;
     overflow: hidden;
+  }
+
+  main.graph-view figure.plate.is-live .plate-svg {
+    overflow: visible;
+  }
+
+  main.graph-view figure.plate.is-labels-small .plate-svg .label,
+  main.graph-view figure.plate.is-labels-small .plate-svg .member-label,
+  main.graph-view figure.plate.is-labels-small .plate-svg .harness {
+    opacity: 0;
+  }
+
+  main.graph-view figure.plate.is-labels-small .plate-svg g.node[data-state="running"] .label,
+  main.graph-view figure.plate.is-labels-small .plate-svg g.node[data-current="true"] .label,
+  main.graph-view figure.plate.is-labels-small .plate-svg g.node:hover .label,
+  main.graph-view figure.plate.is-labels-small .plate-svg g.node:focus .label,
+  main.graph-view figure.plate.is-labels-small .plate-svg g.node:focus-visible .label,
+  main.graph-view figure.plate.is-labels-small .plate-svg g.member[data-state="running"] .member-label,
+  main.graph-view figure.plate.is-labels-small .plate-svg g.member[data-current="true"] .member-label,
+  main.graph-view figure.plate.is-labels-small .plate-svg g.member:hover .member-label,
+  main.graph-view figure.plate.is-labels-small .plate-svg g.member:focus .member-label,
+  main.graph-view figure.plate.is-labels-small .plate-svg g.member:focus-visible .member-label,
+  main.graph-view figure.plate.is-labels-small .plate-svg g.node:hover .harness,
+  main.graph-view figure.plate.is-labels-small .plate-svg g.node:focus .harness,
+  main.graph-view figure.plate.is-labels-small .plate-svg g.node:focus-visible .harness,
+  main.graph-view figure.plate.is-labels-small .plate-svg g.member:hover .harness,
+  main.graph-view figure.plate.is-labels-small .plate-svg g.member:focus .harness,
+  main.graph-view figure.plate.is-labels-small .plate-svg g.member:focus-visible .harness {
+    opacity: 1;
+  }
+
+  main.graph-view figure.plate.is-labels-small .plate-svg g.node[data-state="running"] .label,
+  main.graph-view figure.plate.is-labels-small .plate-svg g.node[data-current="true"] .label,
+  main.graph-view figure.plate.is-labels-small .plate-svg g.node:hover .label,
+  main.graph-view figure.plate.is-labels-small .plate-svg g.node:focus .label,
+  main.graph-view figure.plate.is-labels-small .plate-svg g.node:focus-visible .label {
+    font-size: var(--plate-label-min-vb, 2.3px);
+  }
+
+  main.graph-view figure.plate.is-labels-small .plate-svg g.node[data-current="true"] .harness,
+  main.graph-view figure.plate.is-labels-small .plate-svg g.node[data-state="running"] .harness,
+  main.graph-view figure.plate.is-labels-small .plate-svg g.member[data-current="true"] .harness,
+  main.graph-view figure.plate.is-labels-small .plate-svg g.member[data-state="running"] .harness {
+    opacity: 0;
   }
 
   main.graph-view .graph-specs {

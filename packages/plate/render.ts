@@ -38,6 +38,7 @@ import {
   type PlateLayoutOptions,
 } from "./layout.js";
 import { GEOM, TYPE, harnessColor } from "./vocabulary.js";
+import { GROUP_LABEL_PAD, clipGroupText } from "./units.js";
 import { happyRandom, type LitInterval } from "./walk.js";
 import { isArray, isNumber, isRecord, isString } from "./guards.js";
 import { markerCss, markerDefs, markerId } from "./markers.js";
@@ -113,7 +114,20 @@ function groupSubtitleY(group: { y: number; h: number }): number {
 }
 
 function groupLabelX(group: { x: number; w: number }): number {
-  return group.x - group.w / 2 + 2;
+  return group.x - group.w / 2 + GROUP_LABEL_PAD;
+}
+
+function renderGroupLabel(
+  cls: string,
+  x: number,
+  y: number,
+  text: string,
+  maxWidth: number,
+  full: string = text,
+): string {
+  const shown = clipGroupText(text, maxWidth);
+  const title = shown === full ? "" : `<title>${escape(full)}</title>`;
+  return `<text class="${cls}" x="${x}" y="${y}">${title}${escape(shown)}</text>`;
 }
 
 /**
@@ -455,12 +469,14 @@ function renderMember(
   member: PlacedMember,
   index: number,
   mark: Mark | null,
+  current: boolean,
 ): string {
   const harness = member.harness === null
     ? ""
     : `<text class="harness" x="${member.x}" y="${member.y}" dy="${MEMBER_HARNESS_DY}" text-anchor="middle">${escape(member.harness)}</text>`;
   const stateCls = mark === null ? "" : ` state-${mark.status}`;
   const stateData = mark === null ? "" : ` data-state="${mark.status}"`;
+  const currentData = current ? ` data-current="true"` : "";
   const title = mark === null
     ? ""
     : `<title>${escape(member.label)} — ${STATE_WORD[mark.status]}</title>`;
@@ -473,7 +489,7 @@ function renderMember(
     : "";
   return (
     `<g class="member${stateCls}" data-name="${escape(groupName)}" data-i="${index + 1}" ` +
-    `data-cx="${member.x}" data-cy="${member.y}"${stateData}${harnessStyle(member.harness)}>` +
+    `data-cx="${member.x}" data-cy="${member.y}"${stateData}${currentData}${harnessStyle(member.harness)}>` +
     title +
     `<rect class="member-shape" x="${member.x - MEMBER_GEOM.w / 2}" y="${member.y - MEMBER_GEOM.h / 2}" ` +
     `width="${MEMBER_GEOM.w}" height="${MEMBER_GEOM.h}" rx="1"/>` +
@@ -502,18 +518,29 @@ function renderGroups(layout: PlateLayout, state: PlateState | undefined): strin
   return layout.groups
     .map((group) => {
       const members = group.members
-        .map((member, index) =>
-          renderMember(group.name, member, index, markOf(state, [member.label, `${group.name}#${index + 1}`])),
-        )
+        .map((member, index) => {
+          const keys = [member.label, `${group.name}#${index + 1}`];
+          const current = state?.current !== undefined && keys.includes(state.current);
+          return renderMember(group.name, member, index, markOf(state, keys), current);
+        })
         .join("");
       const twin = groupRunning(state, group) ? renderStaticLitUnit(groupTwin(group)) : "";
+      const labelX = groupLabelX(group);
+      const maxLabelW = group.w - GROUP_LABEL_PAD * 2;
       return (
         `<g class="ensemble" data-name="${escape(group.name)}">` +
         `<rect class="group-box" x="${group.x - group.w / 2}" y="${group.y - group.h / 2}" ` +
         `width="${group.w}" height="${group.h}" rx="2"/>` +
         twin +
-        `<text class="group-title" x="${groupLabelX(group)}" y="${groupTitleY(group)}">${escape(group.title)}</text>` +
-        `<text class="group-subtitle" x="${groupLabelX(group)}" y="${groupSubtitleY(group)}">${escape(group.subtitle)}</text>` +
+        renderGroupLabel(
+          "group-title",
+          labelX,
+          groupTitleY(group),
+          group.title,
+          maxLabelW,
+          group.name.toUpperCase(),
+        ) +
+        renderGroupLabel("group-subtitle", labelX, groupSubtitleY(group), group.subtitle, maxLabelW) +
         members +
         `</g>`
       );
@@ -539,7 +566,7 @@ function renderShapeMark(node: PlacedNode): string {
   return `<path class="shape-mark" d="M${start} ${above}h0.8M${start} ${middle}h0.8M${start} ${below}h0.8"/>`;
 }
 
-function renderNode(node: PlacedNode, mark: Mark | null): string {
+function renderNode(node: PlacedNode, mark: Mark | null, current: boolean): string {
   const geom = GEOM[node.shape];
   const rotate = geom.rot === 0 ? "" : ` transform="rotate(${geom.rot} ${node.x} ${node.y})"`;
   const dataHarness = node.harness === null ? "" : ` data-harness="${escape(node.harness)}"`;
@@ -554,6 +581,7 @@ function renderNode(node: PlacedNode, mark: Mark | null): string {
     : `<title>${escape(node.name)} — ${STATE_WORD[mark.status]}</title>`;
   const stateCls = mark === null ? "" : ` state-${mark.status}`;
   const stateData = mark === null ? "" : ` data-state="${mark.status}"`;
+  const currentData = current ? ` data-current="true"` : "";
   const twin = mark?.lit === true ? renderStaticLitUnit(nodeTwin(node)) : "";
   const ring = mark?.lit === true
     ? renderRing(node.x, node.y, Math.max(geom.w, geom.h) / 2 + 2.2)
@@ -564,7 +592,7 @@ function renderNode(node: PlacedNode, mark: Mark | null): string {
   return (
     `<g class="node shape-${node.shape}${stateCls}" data-name="${escape(node.name)}" ` +
     `data-cx="${node.x}" data-cy="${node.y}" data-w="${node.w}" data-h="${node.h}" ` +
-    `data-rank="${node.rank}" data-lane="${node.lane}"${stateData}${dataHarness}${harnessStyle(node.harness)}>` +
+    `data-rank="${node.rank}" data-lane="${node.lane}"${stateData}${currentData}${dataHarness}${harnessStyle(node.harness)}>` +
     title +
     `<rect class="shape" x="${node.x - geom.w / 2}" y="${node.y - geom.h / 2}" ` +
     `width="${geom.w}" height="${geom.h}" rx="${geom.rx}"${rotate}/>` +
@@ -585,7 +613,7 @@ function num2(value: number): number {
 
 function renderNodes(layout: PlateLayout, state: PlateState | undefined): string {
   return layout.nodes
-    .map((node) => renderNode(node, markOf(state, [node.name])))
+    .map((node) => renderNode(node, markOf(state, [node.name]), state?.current === node.name))
     .join("");
 }
 

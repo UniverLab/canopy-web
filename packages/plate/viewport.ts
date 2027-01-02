@@ -149,6 +149,7 @@ interface State {
   content: PlateSize;
   view: PlateView;
   fit: number;
+  minLabelPx: number | undefined;
   /** True once the person zooms or moves the drawing; stops the autofit. */
   userMoved: boolean;
   pointers: Map<number, { x: number; y: number }>;
@@ -160,6 +161,31 @@ interface State {
 function apply(state: State): void {
   const { x, y, z } = state.view;
   state.svg.style.transform = `translate(${x}px, ${y}px) scale(${z})`;
+  const min = state.minLabelPx;
+  const unit = min === undefined ? null : pxPerUnitOf(state.svg, state.content);
+  if (min === undefined || unit === null || !(z > 0)) {
+    state.figure.classList.remove("is-labels-small");
+    state.figure.style.removeProperty("--plate-label-min-vb");
+    return;
+  }
+  const s = unit * z;
+  const small = s * PLATE_LABEL_PX < min;
+  state.figure.classList.toggle("is-labels-small", small);
+  if (small && s > 0) {
+    const vb = Math.ceil((min / s) * 100) / 100;
+    state.figure.style.setProperty("--plate-label-min-vb", `${vb}px`);
+  } else {
+    state.figure.style.removeProperty("--plate-label-min-vb");
+  }
+}
+
+/** Make every drawn node and ensemble member keyboard-focusable. */
+function focusable(svg: SVGSVGElement): void {
+  for (const el of svg.querySelectorAll("g.node, g.member")) {
+    if (!el.hasAttribute("tabindex")) {
+      el.setAttribute("tabindex", "0");
+    }
+  }
 }
 
 /** Refit around the live viewport and paint. */
@@ -176,9 +202,9 @@ function fit(state: State): void {
  * person has not zoomed or moved the drawing: any drag, wheel zoom or
  * button sets `userMoved` and stops the autofit.
  */
-function fitOnResize(state: State, open: () => void = () => fit(state)): void {
+function fitOnResize(state: State): void {
   if (!state.userMoved) {
-    open();
+    fit(state);
     return;
   }
   const viewport = viewportOf(state.figure);
@@ -234,20 +260,6 @@ export function minZoomForLabels(pxPerUnit: number, minLabelPx: number): number 
   return minLabelPx / (PLATE_LABEL_PX * pxPerUnit);
 }
 
-/** Centre of the running unit in content pixels, or null when none is drawn. */
-function runningCentre(svg: SVGSVGElement, pxPerUnit: number): { x: number; y: number } | null {
-  const running = svg.querySelector('[data-state="running"]');
-  if (running === null) {
-    return null;
-  }
-  const cx = Number(running.getAttribute("data-cx"));
-  const cy = Number(running.getAttribute("data-cy"));
-  if (!Number.isFinite(cx) || !Number.isFinite(cy)) {
-    return null;
-  }
-  return { x: cx * pxPerUnit, y: cy * pxPerUnit };
-}
-
 /**
  * Turn one figure into a pan-and-zoom viewport. Idempotent per figure;
  * figures without a sized svg answer null and keep scrolling.
@@ -275,6 +287,7 @@ export function mountPlateViewer(
     content,
     view: { x: 0, y: 0, z: 1 },
     fit: 1,
+    minLabelPx: options.minLabelPx,
     userMoved: false,
     pointers: new Map(),
     pinchPrev: null,
@@ -285,57 +298,9 @@ export function mountPlateViewer(
   figure.classList.add("is-live");
   initial.style.width = `${content.w}px`;
   initial.style.height = `${content.h}px`;
+  focusable(initial);
   figure.style.setProperty("--plate-ratio", `${content.w} / ${content.h}`);
-  // Open at the fit scale, unless the caller names a minimum label size
-  // the fit would shrink below: then open at that zoom centred on the
-  // running unit (or the drawing's centre), still pannable. Fit remains a
-  // separate action that frames the whole drawing, even after wandering.
-  const openFitted = (): void => {
-    const viewport = viewportOf(figure);
-    state.fit = fitScale(state.content, viewport);
-    const min = options.minLabelPx;
-    if (min === undefined) {
-      state.view = fitView(state.content, viewport);
-      state.userMoved = false;
-      apply(state);
-      return;
-    }
-    const unit = pxPerUnitOf(state.svg, state.content);
-    const minZ = unit === null ? state.fit : minZoomForLabels(unit, min);
-    if (!(minZ > state.fit)) {
-      state.view = fitView(state.content, viewport);
-      state.userMoved = false;
-      apply(state);
-      return;
-    }
-    const centre =
-      unit === null ? null : runningCentre(state.svg, unit);
-    const z = minZ;
-    if (centre === null) {
-      state.view = clampPan(
-        {
-          x: (viewport.w - state.content.w * z) / 2,
-          y: (viewport.h - state.content.h * z) / 2,
-          z,
-        },
-        state.content,
-        viewport,
-      );
-    } else {
-      state.view = clampPan(
-        {
-          x: viewport.w / 2 - centre.x * z,
-          y: viewport.h / 2 - centre.y * z,
-          z,
-        },
-        state.content,
-        viewport,
-      );
-    }
-    state.userMoved = false;
-    apply(state);
-  };
-  openFitted();
+  fit(state);
 
   const cleanups: Array<() => void> = [];
   const on = <T extends EventTarget>(
@@ -545,13 +510,13 @@ export function mountPlateViewer(
   let observer: ResizeObserver | null = null;
   if (typeof ResizeObserver !== "undefined") {
     observer = new ResizeObserver(() => {
-      fitOnResize(state, openFitted);
+      fitOnResize(state);
     });
     observer.observe(figure);
   }
   if (typeof window !== "undefined") {
     on(window, "resize", () => {
-      fitOnResize(state, openFitted);
+      fitOnResize(state);
     });
   }
 
@@ -570,6 +535,7 @@ export function mountPlateViewer(
       const same = size.w === state.content.w && size.h === state.content.h;
       next.style.width = `${size.w}px`;
       next.style.height = `${size.h}px`;
+      focusable(next);
       figure.style.setProperty("--plate-ratio", `${size.w} / ${size.h}`);
       state.svg.replaceWith(next);
       state.svg = next;
@@ -577,7 +543,7 @@ export function mountPlateViewer(
         apply(state);
       } else {
         state.content = size;
-        openFitted();
+        fit(state);
       }
     },
     dispose(): void {
@@ -589,8 +555,9 @@ export function mountPlateViewer(
       observer = null;
       bar.remove();
       delete figure.dataset["plateLive"];
-      figure.classList.remove("is-live");
+      figure.classList.remove("is-live", "is-labels-small");
       figure.style.removeProperty("--plate-ratio");
+      figure.style.removeProperty("--plate-label-min-vb");
     },
   };
 }

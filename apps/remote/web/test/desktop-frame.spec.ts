@@ -442,3 +442,30 @@ test("fake host serves 7 sessions with working, quiet, error, and disconnected s
   await expect(columnCard(page, "alpha").locator(".card-label")).toHaveText("Disconnected");
   await expect(columnCard(page, "gamma").locator(".card-label")).toHaveText("Disconnected");
 });
+
+test("sync dot is hidden on desktop and failed updates show Could not update", async ({ page }) => {
+  test.setTimeout(35_000);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/fake.html?board=on");
+  const dot = page.locator(".graph-board-head .sync-dot").first();
+  await expect(dot).toHaveCount(1);
+  await expect(dot).toBeHidden();
+  const status = page.locator('.graph-board-head .sync-dot + [role="status"]').first();
+  await expect(status).toHaveText("");
+
+  // Hold list replies and trigger an immediate refresh via visibilitychange
+  // so GraphsSync times out after 15 s and flips to failed.
+  await page.evaluate(() => {
+    window.__fake.graphHold?.("list", true);
+    let isHidden = true;
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => isHidden });
+    document.dispatchEvent(new Event("visibilitychange"));
+    isHidden = false;
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+
+  await expect(dot).toHaveClass(/is-failed/, { timeout: 20_000 });
+  await expect(dot).toBeHidden();
+  await expect(status).toBeVisible();
+  await expect(status).toHaveText("Could not update");
+});

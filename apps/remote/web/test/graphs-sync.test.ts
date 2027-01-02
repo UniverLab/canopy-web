@@ -4,7 +4,7 @@
 // the failure colour, and a repaint that keeps the list still.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderGraphsList } from "../src/graphs-list.js";
-import { patchSyncDot, syncDotText } from "../src/graphs-sync-dot.js";
+import { patchSyncDot, syncDotHtml, syncDotText } from "../src/graphs-sync-dot.js";
 import { GraphsSync } from "../src/graphs-sync.js";
 import type { GraphSummary } from "../src/protocol.js";
 
@@ -161,6 +161,14 @@ describe("sync dot", () => {
     expect(dot.classList.contains("is-failed")).toBe(false);
     expect(dot.getAttribute("aria-label")).toBe("Up to date");
     expect(live.textContent).toBe("Up to date");
+
+    // Initial HTML carries the failure message inside [role="status"].
+    expect(syncDotHtml({ pulsing: false, failed: true })).toContain(
+      `<span class="sr-only" role="status">Could not update</span>`,
+    );
+    expect(syncDotHtml({ pulsing: false, failed: false })).toContain(
+      `<span class="sr-only" role="status"></span>`,
+    );
   });
 
   it("keeps the list node when a reply brings no change, and repaints when it does", () => {

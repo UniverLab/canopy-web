@@ -43,6 +43,10 @@ const GROUP_W_MAX = 38;
 const GROUP_NAME_MAX = 20;
 /** Mono advance at the group/member type size, in viewBox units. */
 export const GROUP_CHAR = TYPE.harness * 0.6;
+/** Horizontal padding on each side of a group header label, in viewBox units. */
+export const GROUP_LABEL_PAD = 2;
+/** Mono advance for uppercase letter-spaced group header labels, in viewBox units. */
+export const GROUP_LABEL_CHAR = TYPE.harness * 0.75;
 
 export interface PlacedNode {
   name: string;
@@ -98,9 +102,26 @@ export function groupTitle(name: string): string {
   return clipped.toUpperCase();
 }
 
+/** Clip a group header label to `width` viewBox units, adding `…` when cut. */
+export function clipGroupText(text: string, width: number): string {
+  const max = Math.max(1, Math.floor(width / GROUP_LABEL_CHAR));
+  if (text.length <= max) {
+    return text;
+  }
+  return `${text.slice(0, max - 1)}…`;
+}
+
 export function groupWidth(title: string, subtitle: string, members: string[]): number {
-  const chars = Math.max(title.length, subtitle.length, ...members.map((m) => m.length));
-  return Math.min(GROUP_W_MAX, Math.max(MEMBER_W + 4, chars * GROUP_CHAR + 6));
+  const headerChars = Math.max(title.length, subtitle.length);
+  const memberChars = members.reduce((max, m) => Math.max(max, m.length), 0);
+  return Math.min(
+    GROUP_W_MAX,
+    Math.max(
+      MEMBER_W + 4,
+      headerChars * GROUP_LABEL_CHAR + GROUP_LABEL_PAD * 2,
+      memberChars * GROUP_CHAR + 6,
+    ),
+  );
 }
 
 /** The lowest point of a node: its harness line when it has one, else its label. */

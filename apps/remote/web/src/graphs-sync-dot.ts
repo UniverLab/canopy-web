@@ -23,7 +23,7 @@ export function syncDotHtml(view: SyncView): string {
   return (
     `<span class="${dotClasses(view)}" role="img" aria-label="${text}" title="${text}" ` +
     `data-failed="${String(view.failed)}"></span>` +
-    `<span class="sr-only" role="status"></span>`
+    `<span class="sr-only" role="status">${view.failed ? "Could not update" : ""}</span>`
   );
 }
 
