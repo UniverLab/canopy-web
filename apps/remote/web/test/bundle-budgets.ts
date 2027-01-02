@@ -628,3 +628,5 @@ export const AUTO_UPDATE_RECONNECT_BUDGET = 768;
 export const PDF_MARKER = "canopy-pdf-reader";
 /** The one class only the PDF reader's stylesheet carries. */
 export const PDF_CSS_MARKER = ".pdf-count";
+// The shared code was not counted before.
+export const MAIN_BUNDLE_CAP = 254_720;

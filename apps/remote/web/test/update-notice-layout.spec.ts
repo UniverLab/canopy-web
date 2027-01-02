@@ -31,6 +31,7 @@ for (const viewport of [
         };
       });
 
+    await expect.poll(async () => (await measure()).rows).toBeGreaterThan(0);
     const before = await measure();
     expect(before.height).toBeGreaterThan(100);
     expect(before.rows).toBeGreaterThan(0);

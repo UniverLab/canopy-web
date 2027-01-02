@@ -52,6 +52,69 @@ function pdfjsData(): Plugin {
   };
 }
 
+const DESKTOP_RE =
+  /(^|[\\/])(session-desktop|desktop-column-hooks|desktop-keys|desktop-key-gate|desktop-frame|desktop-overview|settings-keyboard|session-bar|terminal-search|session-status)\.ts$/;
+const DESKTOP_CSS_RE =
+  /(^|[\\/])(desktop-frame|session-desktop|home-desktop|settings-desktop|session-bar)\.css$/;
+const NON_DESKTOP_ROOT_RE =
+  /(^|[\\/])(main|guest|shelf-pdf|terminal-webgl)\.ts$|([\\/]editor[\\/]editor|[\\/]fondo[\\/]index)\.ts$/;
+
+function cleanId(id: string): string {
+  return id.split("?")[0] ?? id;
+}
+
+/**
+ * Put computer-only modules in `desktop` and modules statically imported by
+ * both computer and phone/guest code in `shared`, without recursively pulling
+ * dependencies into `desktop`.
+ */
+function classifyChunk(
+  id: string,
+  ctx: { getModuleInfo(moduleId: string): { importers: string[]; isEntry: boolean } | null },
+): string | undefined {
+  const cleaned = cleanId(id);
+  if (DESKTOP_RE.test(cleaned) || DESKTOP_CSS_RE.test(cleaned)) {
+    return "desktop";
+  }
+  const visited = new Set<string>([id]);
+  const queue: string[] = [id];
+  let fromDesktop = false;
+  let fromNonDesktop = false;
+  while (queue.length > 0 && !(fromDesktop && fromNonDesktop)) {
+    const current = queue.shift();
+    if (current === undefined) {
+      continue;
+    }
+    const info = ctx.getModuleInfo(current);
+    if (!info) {
+      continue;
+    }
+    if (info.isEntry || NON_DESKTOP_ROOT_RE.test(cleanId(current))) {
+      fromNonDesktop = true;
+      continue;
+    }
+    for (const importer of info.importers) {
+      if (visited.has(importer)) {
+        continue;
+      }
+      visited.add(importer);
+      const cleanedImporter = cleanId(importer);
+      if (DESKTOP_RE.test(cleanedImporter) || DESKTOP_CSS_RE.test(cleanedImporter)) {
+        fromDesktop = true;
+      } else {
+        queue.push(importer);
+      }
+    }
+  }
+  if (fromDesktop && fromNonDesktop) {
+    return "shared";
+  }
+  if (fromDesktop) {
+    return "desktop";
+  }
+  return undefined;
+}
+
 export default defineConfig({
   root: fileURLToPath(new URL(".", import.meta.url)),
   define: {
@@ -61,20 +124,15 @@ export default defineConfig({
   build: {
     outDir: "dist",
     emptyOutDir: true,
-    rollupOptions: {
+    rolldownOptions: {
+      preserveEntrySignatures: "allow-extension",
       output: {
         // The computer layout rides one lazy chunk: the frame, the column,
         // the keys, the overview, the desktop settings and the bars only
         // a computer paints. desktop-lazy.ts is its only entry.
-        manualChunks: (id) => {
-          if (
-            /(^|[\\/])(session-desktop|desktop-column-hooks|desktop-keys|desktop-key-gate|desktop-frame|desktop-overview|settings-keyboard|session-bar|terminal-search)\.ts$/.test(
-              id,
-            )
-          ) {
-            return "desktop";
-          }
-          return undefined;
+        codeSplitting: {
+          includeDependenciesRecursively: false,
+          groups: [{ name: classifyChunk }],
         },
       },
     },
