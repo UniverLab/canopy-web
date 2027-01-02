@@ -119,7 +119,9 @@ app), builder (`Ctrl+B`), terminal search (`Ctrl+F`), quick prompts
 (`Shift+Left`/`Shift+Right`), terminal text size (`Ctrl++`/`Ctrl+-`),
 close session (`F4`), the list keys (`j`/`k`, arrows, `Enter`, `n`,
 `r`/`p`/`c`, `d`, `Escape`), Copy selection (`Ctrl+Shift+C`), Paste
-(`Ctrl+V`), New line (`Shift+Enter`) and Interrupt (`Ctrl+C`). If push registration fails in
+(`Ctrl+V`), New line (`Shift+Enter`) and Interrupt (`Ctrl+C`), laid out
+in two columns when the section is at least 720 px wide and in one
+column below that. If push registration fails in
 Brave with a push service error, Settings tells you to open
 `brave://settings/privacy`, turn on "Use Google services for push
 messaging" and restart the browser; other registration failures name the
@@ -134,7 +136,7 @@ On phones (up to 639 px wide), the toolbar row above the key bar shows
 every tool as an icon-only 44 px-tall button that fits across 360 px
 without sliding the row; pressing or focusing a tool reveals its name.
 
-On a computer (1024 px and wider with a mouse or trackpad), every screen — the open session included — shares one frame: a top bar and a side column. The top bar carries the logo, the host name with its CPU, MEM and GPU readings, the notifications bell, the settings button and the user menu button with the signed-in login and a chevron; the logo goes to Overview and there is no back arrow. The user menu shows the host with its connection state below it, a separator, then flat icon rows for Disconnect, Install app (when available) and Sign out; Forget this browser lives in Settings, not in the menu. The side column holds Overview and Files (the current entry uses the same filled background as the selected session), then an Agents group with a + button that starts a new agent session and a Terminals group with a + button that starts a new terminal session. Each session is a card: a status stripe on the left edge, the full-width session name (no icon while expanded; a truncated name shows its full text on hover), the harness (or shell for a terminal) and state or elapsed time on the next line (with the reason for sessions in error), and the last two segments of its working directory in monospace on the third; the open card is highlighted and each card reads Working, Quiet, Exited with code N or Disconnected in words as well as colour. A button collapses the column to icons with each name as a hover label — the choice is remembered per browser. The open session fills the height the bar leaves, reaching the edges of its area with square corners and no frame. The page never scrolls and there is no bottom bar: the session bar carries the session name, the Session, Files, Graphs and Web tabs, and — at the far right — zoom out, the current size in px, zoom in, the Prompt Builder, quick prompts, Attach, dictate, fullscreen and a "…" menu, each naming itself on hover. The active tab wears the accent underline. The terminal keys, Copy, Paste and the close X stay on the phone layout; on a computer the "…" menu offers Rename session and Close session instead, and Close asks for confirmation first. The zoom steps the terminal text one pixel at a time and remembers the size in this browser. In the Files tab and the Files panel the header stays put while only the list scrolls, and the terminal keeps its size no matter how long the list is. At 1280 px and wider the Files, Graphs and Web
+On a computer (1024 px and wider with a mouse or trackpad), every screen — the open session and Settings included — shares one fixed frame: a top bar and a side column stay in place while only the content area scrolls (and the side column scrolls inside itself when taller than the window). The top bar carries the logo, the host name with its CPU, MEM and GPU readings, the notifications bell, the settings button and the user menu button with the signed-in login and a chevron; the logo goes to Overview and there is no back arrow. The user menu shows the host with its connection state below it, a separator, then flat icon rows for Disconnect, Install app (when available) and Sign out; Forget this browser lives in Settings, not in the menu. The side column holds Overview and Files (the current entry uses the same filled background as the selected session), then an Agents group with a + button that starts a new agent session and a Terminals group with a + button that starts a new terminal session. Each session is a card: a status stripe on the left edge, the full-width session name (no icon while expanded; a truncated name shows its full text on hover), the harness (or shell for a terminal) and state or elapsed time on the next line (with the reason for sessions in error), and the last two segments of its working directory in monospace on the third; the open card is highlighted and each card reads Working, Quiet, Exited with code N or Disconnected in words as well as colour. A button collapses the column to icons with each name as a hover label — the choice is remembered per browser. The open session fills the height the bar leaves, reaching the edges of its area with square corners and no frame. The page never scrolls and there is no bottom bar: the session bar carries the session name, the Session, Files, Graphs and Web tabs, and — at the far right — zoom out, the current size in px, zoom in, the Prompt Builder, quick prompts, Attach, dictate, fullscreen and a "…" menu, each naming itself on hover. The active tab wears the accent underline. The terminal keys, Copy, Paste and the close X stay on the phone layout; on a computer the "…" menu offers Rename session and Close session instead, and Close asks for confirmation first. The zoom steps the terminal text one pixel at a time and remembers the size in this browser. In the Files tab and the Files panel the header stays put while only the list scrolls, and the terminal keeps its size no matter how long the list is. At 1280 px and wider the Files, Graphs and Web
 tabs open a 420 px panel on the right with the terminal still usable:
 one replaces the other and its button closes it. The panel shows one
 title with its close icon at the far right, and its graphs and files
@@ -514,7 +516,9 @@ A small dot in the heading shows the sync: pulsing while a request is in
 progress, and the warning colour after a request that got no reply in 15
 seconds, until the next good reply. With reduced motion the dot changes
 colour without pulsing. The dot is not a button, and there is no reload;
-hovering shows its state as a tooltip.
+hovering shows its state as a tooltip. On a computer the sync dot is
+hidden; when graphs cannot be updated, **Could not update** appears
+beside the heading and is announced to assistive technology.
 Running graphs sort first, the rest by name; a row moves as its status
 changes.
 
@@ -529,7 +533,7 @@ removing a paired host drops that host's. A guest stores nothing.
 Tapping a row opens the graph: the same plate the catalogue draws, with
 the running node lit, the passed and failed nodes badged, and the queue
 below it as a checklist that ticks as specs finish. The plate is a pan and
-zoom canvas at every size. On a computer the open graph shares the computer frame — the top bar and side column with no back arrow, so the way back is the logo or the Overview entry — with the drawing at the left and the specs in a 380 px column at the right; the drawing opens centred on the running node when a whole-graph fit would make labels smaller than 11 px, stays pannable, and Fit shows the whole graph. It never overflows its frame or scrolls the page; the specs scroll in their own column. The computer view reads in the interface sans face with monospace for paths and identifiers, and its spec rows are flat with a thin separator and no box. A guest's shared sessions form a card grid with columns of at least 320 px. While the graphs list or a graph's drawing is
+zoom canvas at every size. On a computer the open graph shares the computer frame — the top bar and side column with no back arrow, so the way back is the logo or the Overview entry — with the drawing at the left and the specs in a 380 px column at the right; the drawing opens fitted whole inside its frame (the same as pressing Fit) and stays fitted when the window or side column changes size until you zoom or pan, with Fit returning to it. When zoomed out so labels would be smaller than 11 px on screen, the current node's name stays readable at 11 px or more (with its harness line hidden) while other node and member names and harness lines hide until you hover, focus them with the keyboard, or zoom in. Ensemble titles and member counts stay inside their boxes, cutting wider text with `…` and keeping the full text in the tooltip. It never overflows its frame or scrolls the page; the specs scroll in their own column. The computer view reads in the interface sans face with monospace for paths and identifiers, and its spec rows are flat with a thin separator and no box. A guest's shared sessions form a card grid with columns of at least 320 px. While the graphs list or a graph's drawing is
 still on its way, the stage shows the same dark honeycomb with a small
 quiet status line instead of a spinner, and it answers to taps the same
 way. Error edges (the dotted recovery links) stay
@@ -541,7 +545,8 @@ arrived, then resumes on reconnect.
 
 Watching never resets a graph, and the controls live only in the open
 view, never in the list rows. While a graph runs, the view offers
-**Pause**; a paused or refused graph offers **Continue** instead. Pause
+**Pause**; a paused or refused graph offers **Continue** instead (on a
+computer, sized to match the other controls of that bar). Pause
 takes no confirmation: it is reversible, and the running node finishes
 first. The new status arrives live through the same pushes, and a refused
 request names itself on the view's note. The buttons need a host that
@@ -611,7 +616,7 @@ and a reload asks the host again.
 
 Until settings is opened once, and while notifications are off or blocked
 for the host, the gear carries a small mark whose tooltip reads
-"Notifications are off". The sessions home
+"Notifications are off" (the mark is not shown in the computer layout). The sessions home
 itself starts with New session and the session list: it carries no
 notification row, no install notice and no computer card.
 Settings works offline with what the browser already knows.
